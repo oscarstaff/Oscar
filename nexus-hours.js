@@ -198,11 +198,18 @@ function _punctScore(onTimeDays, measuredDays){
 }
 const _PUNCT_MIN_DAYS = 4;
 const _CLUB_GOLD = 90, _CLUB_SILVER = 80;
+// Ties: whoever clocks in closest to (or before) the shift start, on average, ranks higher.
+// Uses the raw clock-in minute, so 9:00 beats 9:02. Name is only the last resort.
+function _hofTie(a,b){
+  const d=(a.avgDeltaMin||0)-(b.avgDeltaMin||0);
+  if(Math.abs(d)>0.005) return d;
+  return String(a.name||'').localeCompare(String(b.name||''));
+}
 function _hofSort(a,b){
   if(b.onTimeDays!==a.onTimeDays) return b.onTimeDays-a.onTimeDays;
   if(b.score!==a.score) return b.score-a.score;
   if(a.lateDays!==b.lateDays) return a.lateDays-b.lateDays;
-  return String(a.name||'').localeCompare(String(b.name||''));
+  return _hofTie(a,b);
 }
 
 
@@ -220,7 +227,7 @@ function _computePunctuality(shiftsByYmd, logs, leaveRows, start, end){
     if(firstInByYmd[sp.ymd]===undefined || mins<firstInByYmd[sp.ymd]) firstInByYmd[sp.ymd]=mins;
   });
   let measuredDays=0, onTimeDays=0, lateDays=0, totalLateMin=0, worstMin=0, worstDay='',
-      leaveDays=0, absentDays=0;
+      leaveDays=0, absentDays=0, sumDeltaMin=0;
   const cur=new Date(start);
   while(cur<end){
     if(_onLeave(leaveRows, cur)){ leaveDays++; cur.setDate(cur.getDate()+1); continue; }
@@ -233,6 +240,7 @@ function _computePunctuality(shiftsByYmd, logs, leaveRows, start, end){
         measuredDays++;
         const pp=String(expStart).split(':');
         const expMin=(+pp[0])*60+(+pp[1]||0);
+        sumDeltaMin+=firstInMin-expMin;
         const lateMin=_flexRoundMin(firstInMin)-expMin;
         if(lateMin>_PUNCT_GRACE_MIN){
           lateDays++; totalLateMin+=lateMin;
@@ -247,7 +255,8 @@ function _computePunctuality(shiftsByYmd, logs, leaveRows, start, end){
     cur.setDate(cur.getDate()+1);
   }
   return { measuredDays, onTimeDays, lateDays, totalLateMin, worstMin, worstDay, leaveDays,
-           absentDays, score:_punctScore(onTimeDays, measuredDays) };
+           absentDays, score:_punctScore(onTimeDays, measuredDays),
+           avgDeltaMin: measuredDays? sumDeltaMin/measuredDays : 0 };
 }
 
 let _rosterShiftCache=null;
@@ -658,7 +667,7 @@ function _leaderboardHTML(board){
   if(!board || !board.length) return '<div style="font-size:12.5px;color:var(--ui-ink-4,#94a3b8);">No punctuality data for this fortnight yet.</div>';
 
   const club=board.filter(function(b){ return b.measuredDays>=_PUNCT_MIN_DAYS && b.score>=_CLUB_SILVER; })
-                  .slice().sort(function(a,b){ return b.score-a.score || b.onTimeDays-a.onTimeDays || String(a.name).localeCompare(String(b.name)); });
+                  .slice().sort(function(a,b){ return b.score-a.score || b.onTimeDays-a.onTimeDays || a.lateDays-b.lateDays || _hofTie(a,b); });
   const gold=club.filter(function(b){ return b.score>=_CLUB_GOLD; });
   const silver=club.filter(function(b){ return b.score>=_CLUB_SILVER && b.score<_CLUB_GOLD; });
 
@@ -865,7 +874,7 @@ async function openFortReport(){
   function slideInner(s){
     if(s.kind==='leaderboard'){
       const club=(s.board||[]).filter(function(b){ return b.measuredDays>=_PUNCT_MIN_DAYS && b.score>=_CLUB_SILVER; })
-        .slice().sort(function(a,b){ return b.score-a.score || b.onTimeDays-a.onTimeDays || String(a.name).localeCompare(String(b.name)); });
+        .slice().sort(function(a,b){ return b.score-a.score || b.onTimeDays-a.onTimeDays || a.lateDays-b.lateDays || _hofTie(a,b); });
       const rows=club.length? club.slice(0,8).map(function(b,i){
         const isMe=b.name===me;
         const isGold=b.score>=_CLUB_GOLD;
@@ -1014,7 +1023,7 @@ async function _buildLeaderboard(fw){
   Object.keys(rosterBy).forEach(function(nm){
     const res=_computePunctuality(rosterBy[nm], logsBy[nm]||[], leaveBy[nm]||[], fw.start, fw.end);
     if(res.measuredDays>0){
-      board.push({ name:nm, score:res.score, onTimeDays:res.onTimeDays, measuredDays:res.measuredDays, lateDays:res.lateDays, leaveDays:res.leaveDays, absentDays:res.absentDays });
+      board.push({ name:nm, score:res.score, onTimeDays:res.onTimeDays, measuredDays:res.measuredDays, lateDays:res.lateDays, leaveDays:res.leaveDays, absentDays:res.absentDays, avgDeltaMin:res.avgDeltaMin });
     }
   });
   board.sort(_hofSort);
