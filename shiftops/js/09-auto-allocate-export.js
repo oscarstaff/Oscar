@@ -418,9 +418,10 @@ async function exportPDF(dayFilter=null){
 const ENROL_COVER={
   always:{ 'Sagun Pant':'Enrolment' },
   helpers:{ 'Placement':['Kushal Piya'], 'Enrolment':['Presna Aryal','Prabhushan KC'] },   // last resorts, only when the team is still short
-  // Evershine keeps 4 people in. Anyone above that on a weekday is lent to Enrolment, taking turns through the week.
-  lend:{ from:'Evershine', keep:4, to:'Enrolment', people:['Monica Kawadi','Prashna Sapkota'] },
-  min:{ 'Placement':3, 'Enrolment':5 }   // Enrolment: 2 on Checklist + 2 on Front Desk + 1 on Email
+  // Evershine keeps 3 people in (4 on Wednesday and Thursday, the class days; keepOn is by weekday, 0 = Monday).
+  // Anyone above that on a weekday is lent to Enrolment, taking turns through the week.
+  lend:{ from:'Evershine', keep:3, keepOn:{2:4,3:4}, to:'Enrolment', people:['Monica Kawadi','Prashna Sapkota'] },
+  min:{ 'Placement':3, 'Enrolment':6 }   // Enrolment: 2 on Checklist + 2 on Front Desk + 1 on Email + 1 on Follow-up
 };
 
 // Pure planner (no page access) so it can be tested on its own. Reads the roster, changes nothing.
@@ -473,7 +474,8 @@ function enrolPlan(o){
   if(L&&teamIn[L.to]){
     const turns={}; L.people.forEach(function(n){turns[n]=0;});
     for(let d=0;d<5;d++){
-      const spare=teamCount(L.from,d)-L.keep; if(spare<=0) continue;
+      const keep=(L.keepOn&&L.keepOn[d]!==undefined)?L.keepOn[d]:L.keep;
+      const spare=teamCount(L.from,d)-keep; if(spare<=0) continue;
       const order=L.people.map(function(n,i){return {n:n,i:i};}).sort(function(a,b){return turns[a.n]-turns[b.n]||a.i-b.i;});
       order.forEach(function(c){
         if(out.lent[d].length>=spare) return;
@@ -491,34 +493,46 @@ function enrolPlan(o){
   return out;
 }
 
-// Job roles (Work allocation). Front Desk 2, Checklist 2, Email 1, Follow-up is whoever is left.
-// Email only goes to emailOk. lastResort people are used only when nobody else on the team can do Email, and only for Email.
-const ENROL_ROLES={ team:'Enrolment', emailOk:['Kushal','Nidhi','Presna','Prabhushan'], lastResort:['Presna','Prabhushan'], front:2, check:2 };
+// Job roles (Work allocation). Front Desk 2, Checklist 2, Email 1, Follow-up is whoever is left (and always at least 1).
+// Email only goes to emailOk. lastResort people are kept for Email (when nobody else can do it) and for Follow-up (when the
+// team is too small to give Follow-up anyone); they are never given Front Desk or Checklist before everyone else.
+const ENROL_ROLES={ team:'Enrolment', emailOk:['Kushal','Nidhi','Presna','Prabhushan'], lastResort:['Presna','Prabhushan'], front:2, check:2, follow:1 };
 const ENROL_ROLE_KEYS=['C','F','U','E'];
 const ENROL_ROLE_NAMES={C:'Checklist',F:'Front Desk',U:'Follow-up',E:'Email'};
 // Pure (no page access). o.days: [{pool:[first names], extra:[first names who could be pulled in for Email]}]
 //   o.counts: {C:{name:n},...} turns done recently   o.prev: {C:[names],...} the day before   o.lastEmail: {name:order}
 function enrolRoles(o){
   const cfg=o.cfg||ENROL_ROLES, cnt={}, prev={}, lastE=Object.assign({},o.lastEmail), out=[];
+  const lr=function(n){return cfg.lastResort.indexOf(n)>-1;}, canEmail=function(n){return cfg.emailOk.indexOf(n)>-1;};
   ENROL_ROLE_KEYS.forEach(function(k){cnt[k]=Object.assign({},o.counts&&o.counts[k]);prev[k]=((o.prev&&o.prev[k])||[]).slice();});
   o.days.forEach(function(day,i){
     const P=day.pool.slice(), res={C:[],F:[],U:[],E:[],pulled:[]}, prevRole={};
     ENROL_ROLE_KEYS.forEach(function(k){prev[k].forEach(function(n){prevRole[n]=k;});});
-    let el=P.filter(function(n){return cfg.emailOk.indexOf(n)>-1;});
+    // Email: a regular emailOk person first; a last-resort one only if they are already on Enrolment today; otherwise pull one in.
+    let el=P.filter(function(n){return canEmail(n)&&!lr(n);});
+    if(!el.length) el=P.filter(canEmail);
     if(!el.length){
-      const x=cfg.lastResort.filter(function(n){return (day.extra||[]).indexOf(n)>-1;})[0];
+      const x=(day.extra||[]).filter(function(n){return canEmail(n)&&lr(n);})[0];
       if(x){ el=[x]; res.pulled.push(x); P.push(x); }
     }
     if(el.length){
-      const sc=function(n){return (cnt.E[n]||0)+(prevRole[n]==='E'?5:0);}, lr=function(n){return lastE[n]===undefined?-9:lastE[n];};
-      el.sort(function(a,b){return sc(a)-sc(b)||lr(a)-lr(b)||a.localeCompare(b);});
+      const sc=function(n){return (cnt.E[n]||0)+(prevRole[n]==='E'?5:0);}, lst=function(n){return lastE[n]===undefined?-9:lastE[n];};
+      el.sort(function(a,b){return sc(a)-sc(b)||lst(a)-lst(b)||a.localeCompare(b);});
       res.E=[el[0]]; P.splice(P.indexOf(el[0]),1);
     }
-    [['F',cfg.front],['C',cfg.check]].forEach(function(rn){
-      const k=rn[0], sc=function(n){return (cnt[k][n]||0)*2+(prevRole[n]===k?5:0)+(prevRole[n]==='E'?2:0);};
-      P.sort(function(a,b){return sc(a)-sc(b)||a.localeCompare(b);});
-      res[k]=P.splice(0,rn[1]);
+    // Follow-up must have someone. If the team is too small for that, pull in last-resort people who are on the roster today.
+    const minU=cfg.follow||0, want=cfg.front+cfg.check+minU;
+    (day.extra||[]).forEach(function(n){
+      if(P.length>=want||P.indexOf(n)>-1||res.E.indexOf(n)>-1) return;
+      P.push(n); res.pulled.push(n);
     });
+    // Front Desk first, then Checklist (always leaving Follow-up its minimum), Follow-up takes everyone left.
+    const score=function(k,n){return (cnt[k][n]||0)*2+(prevRole[n]===k?5:0)+(prevRole[n]==='E'?2:0)+(lr(n)?100:0);};
+    P.sort(function(a,b){return score('F',a)-score('F',b)||a.localeCompare(b);});
+    res.F=P.splice(0,Math.min(cfg.front,P.length));
+    const left=P.length, nC=Math.max(Math.min(1,left),Math.min(cfg.check,left-minU));
+    P.sort(function(a,b){return score('C',a)-score('C',b)||a.localeCompare(b);});
+    res.C=P.splice(0,nC);
     res.U=P.slice();
     ENROL_ROLE_KEYS.forEach(function(k){res[k].forEach(function(n){cnt[k][n]=(cnt[k][n]||0)+1;});prev[k]=res[k].slice();});
     res.E.forEach(function(n){lastE[n]=1000+i;});
@@ -590,14 +604,15 @@ function _enrolPool(d,r){
     const nm=s.first+' '+s.last, all=(shifts[s.id]&&shifts[s.id][d])||[];
     const blocks=all.filter(function(b){return b.type!=='leave';}), leave=all.some(function(b){return b.type==='leave';});
     if(leave||!blocks.length) return;
-    if(ENROL_ROLES.lastResort.indexOf(s.first)>-1){ extra.push(s.first); return; }
+    const tagged=blocks[0]._team||'';
+    if(ENROL_ROLES.lastResort.indexOf(s.first)>-1&&tagged!==ENROL_ROLES.team&&!(ENROL_COVER.always&&ENROL_COVER.always[nm])){ extra.push(s.first); return; }
     if(placeShort[nm]){ assumed.push(s.first+' is on Placement'); return; }
     if((r.lent&&r.lent[d]||[]).indexOf(nm)>-1){
       pool.push(s.first);
       assumed.push(s.first+' is lent from Evershine');
       return;
     }
-    const eff=(ENROL_COVER.always&&ENROL_COVER.always[nm])||blocks[0]._team||s.team;
+    const eff=(ENROL_COVER.always&&ENROL_COVER.always[nm])||tagged||s.team;
     if(eff===ENROL_ROLES.team) pool.push(s.first);
   });
   return {pool:pool,extra:extra,assumed:assumed};
@@ -645,7 +660,7 @@ async function _enrolRolesRun(){
       else{
         h+='<span style="color:var(--text-dim)">'+_enrolEsc(x.text).replace(/\n/g,'<br>')+'</span>';
         const nt=[];
-        if(x.res.pulled.length) nt.push(_enrolEsc(x.res.pulled.join(', '))+' pulled in for Email only (nobody else on Enrolment can). Set the shift to Enrolment.');
+        if(x.res.pulled.length) nt.push(_enrolEsc(x.res.pulled.join(', '))+' pulled in because Enrolment is short that day (Email or Follow-up). Set the shift to Enrolment.');
         x.info.assumed.forEach(function(a){nt.push(_enrolEsc(a)+' that day (set the shift by hand).');});
         if(!x.res.E.length) nt.push('Nobody available can do Email.');
         if(nt.length) h+='<div style="font-size:11.5px;color:#b45309;margin-top:2px">'+nt.join('<br>')+'</div>';
