@@ -405,17 +405,14 @@ async function exportPDF(dayFilter=null){
 
 
 // ── ROSTER MAKER ──────────────────────────────────────────────────────────
-// Builds a draft for the week that is open, for any week: everyone on the ticked teams is put on every day they are
-// available (that week's availability, including a change that starts that week and one-off weeks), within the hours
-// they gave. Leave and shifts already on the roster are kept as they are. Nothing reaches staff until the roster is
-// published. Hours over a person's max are warned about, not blocked.
-// People who are never rostered on a day by the maker (0 = Monday ... 6 = Sunday). Edit here to change.
-const ENROL_RULES={ 'Baruna Poudel':{noDays:[4]} };
-// Used when someone is "available" without set hours. Weekdays 9 to 7; Saturday and Sunday 9 to 4 (the same window the availability screen uses).
-const ENROL_DEFAULT={start:'09:00',end:'19:00'};
-const ENROL_WEEKEND={start:'09:00',end:'16:00'};
-// Cross-team cover. Monday to Friday only (Saturday and Sunday are not topped up).
-//   always:  this person is always on that team's side, on every shift the maker adds
+// Works from the roster exactly as it stands for the week that is open, draft or published. Make or edit the roster
+// first (Tools > Rostering Menu, or by hand), then run this. It does NOT use availability and never adds, changes or
+// removes a shift, so someone who is not on the roster on a day is simply not on that day here either.
+// It works out who is on each team each weekday, flags cover problems (Placement or Enrolment short, spare Evershine
+// people to lend to Enrolment) and shuffles the Enrolment job roles into Work allocation as a draft. Nothing reaches
+// staff until the Work allocation is saved. Hours over a person's max are warned about, not blocked.
+// Cross-team cover. Monday to Friday only (Saturday and Sunday are not checked).
+//   always:  this person is always on that team's side, on every day they are on the roster
 //   helpers: people who step in for a team, in this order, only when it is short that day
 //   min:     the number of people each team needs on a weekday
 const ENROL_COVER={
@@ -426,76 +423,48 @@ const ENROL_COVER={
   min:{ 'Placement':3, 'Enrolment':5 }   // Enrolment: 2 on Checklist + 2 on Front Desk + 1 on Email
 };
 
-// Pure planner (no page access) so it can be tested on its own.
-//   people: [{id,name,maxHours}]   getAvail(id,day) -> {type:'all'|'custom'|'no'|'unset',start,end}
-//   existing(id,day) -> [{type,start,end}]   rules: ENROL_RULES-shaped   overwrite: bool
+// Pure planner (no page access) so it can be tested on its own. Reads the roster, changes nothing.
+//   people: [{id,name,team,maxHours}]   existing(id,day) -> [{type,start,end,_team}]   cover: ENROL_COVER-shaped
 function enrolPlan(o){
   const mins=function(t){const p=String(t).split(':');return (+p[0])*60+(+p[1]||0);};
   const hrs=function(b){return Math.max(0,(mins(b.end)-mins(b.start))/60);};
-  const out={add:[],skipped:[],kept:[],short:[],hours:{},perDay:[0,0,0,0,0,0,0]};
-  const cover=o.cover||{};
+  const out={days:{},hours:{},perDay:[0,0,0,0,0,0,0],short:[],over:[],lent:[[],[],[],[],[]],lentByHand:[[],[],[],[],[]]};
+  const cover=o.cover||{}, always=cover.always||{}, moved={};   // moved: id|day -> team this person is assumed to work for that day
+  const real=function(p,d){return (o.existing(p.id,d)||[]).filter(function(b){return b.type!=='leave';});};
+  const teamOn=function(p,d){
+    const have=real(p,d);
+    return moved[p.id+'|'+d]||always[p.name]||(have[0]&&have[0]._team)||p.team;
+  };
   o.people.forEach(function(p){
-    let h=0;
+    let h=0; out.days[p.id]=[];
     for(let d=0;d<7;d++){
-      const rule=(o.rules&&o.rules[p.name])||{};
-      const have=(o.existing(p.id,d)||[]);
-      const leave=have.some(function(b){return b.type==='leave';});
-      const real=have.filter(function(b){return b.type!=='leave';});
-      if(leave){ out.skipped.push({p:p,d:d,why:'on leave'}); continue; }
-      if(rule.noDays&&rule.noDays.indexOf(d)>-1){
-        out.skipped.push({p:p,d:d,why:'not rostered on this day'});
-        real.forEach(function(b){h+=hrs(b);out.perDay[d]++;});   // a shift already there still counts
-        continue;
-      }
-      const av=o.getAvail(p.id,d)||{type:'unset'};
-      if(av.type!=='all'&&av.type!=='custom'){
-        out.skipped.push({p:p,d:d,why:av.type==='no'?'not available':'availability not set'});
-        real.forEach(function(b){h+=hrs(b);out.perDay[d]++;});
-        continue;
-      }
-      if(real.length&&!o.overwrite){
-        out.kept.push({p:p,d:d});
-        real.forEach(function(b){h+=hrs(b);}); out.perDay[d]++;
-        continue;
-      }
-      const dflt=d>=5?ENROL_WEEKEND:ENROL_DEFAULT;
-      const start=av.type==='custom'?av.start:dflt.start, end=av.type==='custom'?av.end:dflt.end;
-      if(!start||!end||mins(start)>=mins(end)){ out.skipped.push({p:p,d:d,why:'availability hours are not valid'}); continue; }
-      out.add.push({p:p,d:d,start:start,end:end,replaces:real.length>0,tag:(cover.always&&cover.always[p.name])||''});
-      h+=hrs({start:start,end:end}); out.perDay[d]++;
+      const have=real(p,d); if(!have.length) continue;
+      have.forEach(function(b){h+=hrs(b);});
+      out.perDay[d]++;
+      out.days[p.id].push({d:d,times:have.map(function(b){return b.start+'-'+b.end;}).join(', '),team:teamOn(p,d)});
     }
     out.hours[p.id]=h;
   });
-  // Who is on which team on a weekday: an existing shift's "works for" tag, a tag the maker is adding, or their own team.
   const teamCount=function(team,d){
     let n=0;
-    o.people.forEach(function(p){
-      const have=(o.existing(p.id,d)||[]).filter(function(b){return b.type!=='leave';});
-      const add=out.add.filter(function(a){return a.p.id===p.id&&a.d===d;})[0];
-      if(!have.length&&!add) return;
-      const tag=have.length?(have[0]._team||''):(add.tag||'');
-      if((tag||p.team)===team) n++;
-    });
+    o.people.forEach(function(p){ if(real(p,d).length&&teamOn(p,d)===team) n++; });
     return n;
   };
   const teamIn={}; o.people.forEach(function(p){teamIn[p.team]=true;});
-  out.lent=[[],[],[],[],[]]; out.lentByHand=[[],[],[],[],[]];
-  // Top up the teams that are short on a weekday, Placement first so Kushal goes there before anything else.
+  // Top up the teams that are short on a weekday. Helpers who are already on the roster that day are assumed to move
+  // across (the shift itself is not changed: set it by hand).
   const topUp=function(T){
     const need=cover.min&&cover.min[T]; if(!need||!teamIn[T]) return;
     for(let d=0;d<5;d++){
-      let n=teamCount(T,d);
+      const have=teamCount(T,d); if(have>=need) continue;
+      const ready=[]; let n=have;
       (cover.helpers&&cover.helpers[T]||[]).forEach(function(name){
-        if(n>=need) return;
-        const a=out.add.filter(function(x){return x.p.name===name&&x.d===d&&!x.tag;})[0];
-        if(a){ a.tag=T; n=teamCount(T,d); }
+        const p=o.people.filter(function(x){return x.name===name;})[0]; if(!p) return;
+        if(!real(p,d).some(function(b){return !b._team;})) return;
+        ready.push(name);
+        if(n<need){ moved[p.id+'|'+d]=T; n++; }
       });
-      if(n<need){
-        const ready=(cover.helpers&&cover.helpers[T]||[]).filter(function(name){
-          return o.people.some(function(p){return p.name===name&&(o.existing(p.id,d)||[]).some(function(b){return b.type!=='leave'&&!b._team;});});
-        });
-        out.short.push({team:T,d:d,have:n,need:need,ready:ready});
-      }
+      out.short.push({team:T,d:d,have:have,need:need,ready:ready});
     }
   };
   topUp('Placement');
@@ -509,12 +478,10 @@ function enrolPlan(o){
       order.forEach(function(c){
         if(out.lent[d].length>=spare) return;
         const p=o.people.filter(function(x){return x.name===c.n;})[0]; if(!p) return;
-        const have=(o.existing(p.id,d)||[]).filter(function(b){return b.type!=='leave';});
-        const add=out.add.filter(function(a){return a.p.id===p.id&&a.d===d;})[0];
-        if(!have.length&&!add) return;
-        if(have.length){ if(have[0]._team&&have[0]._team!==L.from) return; out.lentByHand[d].push(c.n); }
-        else{ if(add.tag&&add.tag!==L.from) return; add.tag=L.to; }
-        out.lent[d].push(c.n); turns[c.n]++;
+        const have=real(p,d); if(!have.length) return;
+        if(have[0]._team&&have[0]._team!==L.from) return;
+        moved[p.id+'|'+d]=L.to;
+        out.lentByHand[d].push(c.n); out.lent[d].push(c.n); turns[c.n]++;
       });
     }
   }
@@ -578,32 +545,30 @@ function _enrolPeople(){return _enrolAll().filter(function(s){return !_enrolOff[
 function enrolToggleTeam(t){ _enrolOff[t]=!_enrolOff[t]; _enrolRun(); }
 function _enrolEsc(x){return String(x).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
 function _enrolRun(){
-  const overwrite=false;   // shifts already on the roster are never changed or replaced
   const people=_enrolPeople().map(function(s){return {id:s.id,name:s.first+' '+s.last,team:_enrolTeamOf(s),maxHours:Number(s.maxHours)||0};});
-  _enrolLast=enrolPlan({people:people,rules:ENROL_RULES,cover:ENROL_COVER,overwrite:overwrite,
-    getAvail:function(id,d){return getAvail(id,d);},
+  _enrolLast=enrolPlan({people:people,cover:ENROL_COVER,
     existing:function(id,d){return (shifts[id]&&shifts[id][d])||[];}});
   const r=_enrolLast, f=function(n){return String(Math.round(n*10)/10);};
   const ws=currentWeekStart, we=addDays(ws,6), nm=function(p){return p.name.split(' ')[0];}, nmS=function(n){return String(n).split(' ')[0];};
-  let h='<div style="font-size:13px;color:var(--text-dim);margin-bottom:10px">Week of '+fmtDate(ws)+' to '+fmtDate(we)+' · '+people.length+' staff. This is a draft: staff only see it once you publish the roster.</div>';
+  const total=r.perDay.reduce(function(a,b){return a+b;},0);
+  let h='<div style="font-size:13px;color:var(--text-dim);margin-bottom:10px">Week of '+fmtDate(ws)+' to '+fmtDate(we)+' · '+people.length+' staff. Worked out from the roster as it is now, draft or published. Availability is not used and no shift is added or changed here. Make or edit the roster first, then run this.</div>';
   h+='<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px">'+_enrolTeams().map(function(t){
     return '<label style="display:flex;align-items:center;gap:6px;padding:5px 10px;background:var(--bg);border:1px solid var(--border);border-radius:16px;font-size:12px;cursor:pointer"><input type="checkbox" data-t="'+_enrolEsc(t)+'"'+(_enrolOff[t]?'':' checked')+' onchange="enrolToggleTeam(this.dataset.t)"> '+_enrolEsc(t)+'</label>';}).join('')+'</div>';
+  if(!total) h+='<div style="font-size:12.5px;color:#b45309;margin-bottom:12px">Nobody is on the roster for this week yet. Make the roster first (Tools &gt; Rostering Menu), then open this again.</div>';
   h+='<div style="display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-bottom:14px">'+DAYS_FULL.map(function(dn,i){
     return '<div style="text-align:center;padding:8px 2px;background:var(--bg);border:1px solid var(--border);border-radius:8px"><div style="font-size:10px;color:var(--text-dim)">'+dn.slice(0,3)+'</div><div style="font-size:18px;font-weight:700">'+r.perDay[i]+'</div></div>';}).join('')+'</div>';
-  h+='<div class="alloc-section-title">What will be added</div><div style="display:flex;flex-direction:column;gap:4px;margin-bottom:12px;font-size:12.5px">';
+  h+='<div class="alloc-section-title">On the roster this week</div><div style="display:flex;flex-direction:column;gap:4px;margin-bottom:12px;font-size:12.5px">';
   let lastTeam=null;
   people.slice().sort(function(a,b){return a.team.localeCompare(b.team)||a.name.localeCompare(b.name);}).forEach(function(p){
     if(p.team!==lastTeam){ lastTeam=p.team; h+='<div style="font-size:11px;font-weight:700;color:var(--text-dim);margin:8px 0 2px">'+_enrolEsc(p.team)+'</div>'; }
-    const mine=r.add.filter(function(a){return a.p.id===p.id;});
+    const mine=r.days[p.id]||[];
     h+='<div style="display:flex;gap:10px;justify-content:space-between;padding:6px 9px;background:var(--bg);border-radius:6px"><b>'+_enrolEsc(p.name)+'</b><span style="color:var(--text-dim);text-align:right">'+
-      (mine.length?mine.map(function(a){return DAYS_FULL[a.d].slice(0,3)+' '+a.start+'-'+a.end+(a.tag?' ('+_enrolEsc(a.tag)+')':'');}).join(' · '):'nothing new')+' · '+f(r.hours[p.id])+'h</span></div>';
+      (mine.length?mine.map(function(a){return DAYS_FULL[a.d].slice(0,3)+' '+a.times+(a.team!==p.team?' ('+_enrolEsc(a.team)+')':'');}).join(' · '):'not on the roster')+' · '+f(r.hours[p.id])+'h</span></div>';
   });
   h+='</div>';
   const notes=[];
-  if(r.over.length) notes.push('<b>'+r.over.length+' of '+people.length+'</b> would be over their max hours this week: '+r.over.map(function(x){return nm(x.p)+' '+f(x.h)+'h';}).join(', ')+'.');
-  r.skipped.filter(function(x){return x.why==='on leave'||x.why==='not rostered on this day';}).forEach(function(x){notes.push(_enrolEsc(nm(x.p))+': '+DAYS_FULL[x.d].slice(0,3)+' skipped ('+x.why+').');});
+  if(r.over.length) notes.push('<b>'+r.over.length+' of '+people.length+'</b> are over their max hours this week: '+r.over.map(function(x){return nm(x.p)+' '+f(x.h)+'h';}).join(', ')+'.');
   r.short.forEach(function(x){notes.push('<b>'+_enrolEsc(x.team)+'</b> has only '+x.have+' of '+x.need+' on '+DAYS_FULL[x.d]+'.'+(x.ready.length?' '+_enrolEsc(x.ready.map(nmS).join(', '))+' already '+(x.ready.length===1?'has':'have')+' a shift that day: set it to '+_enrolEsc(x.team)+' by hand.':''));});
-  if(r.kept.length) notes.push(r.kept.length+' day'+(r.kept.length===1?'':'s')+' already have a shift and are left as they are.');
   if(notes.length) h+='<div class="alloc-section-title">Worth a look</div><div style="font-size:12.5px;line-height:1.6;margin-bottom:10px">'+notes.join('<br>')+'</div>';
   h+='<div id="enrolRoles" style="margin-top:6px"></div>';
   document.getElementById('enrolBody').innerHTML=h;
@@ -613,30 +578,26 @@ function _enrolRun(){
 }
 let _enrolHist={wk:null,rows:null}, _enrolRoleOut=null;
 function _enrolBtn(){
-  const r=_enrolLast, b=document.getElementById('enrolGo'); if(!r||!b) return;
-  const nr=(_enrolRoleOut||[]).filter(function(x){return x.text&&!x.skip;}).length, ns=r.add.length, bits=[];
-  if(ns) bits.push(ns+' shift'+(ns===1?'':'s'));
-  if(nr) bits.push('job roles for '+nr+' day'+(nr===1?'':'s'));
-  b.disabled=!bits.length; b.textContent=bits.length?'Add '+bits.join(' and ')+' as a draft':'Nothing to add';
+  const b=document.getElementById('enrolGo'); if(!_enrolLast||!b) return;
+  const nr=(_enrolRoleOut||[]).filter(function(x){return x.text&&!x.skip;}).length;
+  b.disabled=!nr; b.textContent=nr?'Add job roles for '+nr+' day'+(nr===1?'':'s')+' as a draft':'Nothing to add';
 }
-// Who is on Enrolment each weekday: Enrolment staff plus anyone set to work for Enrolment, after the draft is added.
+// Who is on Enrolment each weekday: Enrolment staff plus anyone set to work for Enrolment, read from the roster as it is.
 function _enrolPool(d,r){
   const pool=[], extra=[], assumed=[], placeShort={};
   r.short.forEach(function(x){ if(x.team==='Placement'&&x.d===d) x.ready.forEach(function(n){placeShort[n]=true;}); });
   _enrolAll().forEach(function(s){
     const nm=s.first+' '+s.last, all=(shifts[s.id]&&shifts[s.id][d])||[];
     const blocks=all.filter(function(b){return b.type!=='leave';}), leave=all.some(function(b){return b.type==='leave';});
-    const add=r.add.filter(function(a){return a.p.id===s.id&&a.d===d;})[0];
-    if(leave||(!blocks.length&&!add)) return;
+    if(leave||!blocks.length) return;
     if(ENROL_ROLES.lastResort.indexOf(s.first)>-1){ extra.push(s.first); return; }
     if(placeShort[nm]){ assumed.push(s.first+' is on Placement'); return; }
     if((r.lent&&r.lent[d]||[]).indexOf(nm)>-1){
       pool.push(s.first);
-      if((r.lentByHand&&r.lentByHand[d]||[]).indexOf(nm)>-1) assumed.push(s.first+' is lent from Evershine');
+      assumed.push(s.first+' is lent from Evershine');
       return;
     }
-    const tag=blocks.length?(blocks[0]._team||''):(add?add.tag:'');
-    const eff=(ENROL_COVER.always&&ENROL_COVER.always[nm])||tag||s.team;
+    const eff=(ENROL_COVER.always&&ENROL_COVER.always[nm])||blocks[0]._team||s.team;
     if(eff===ENROL_ROLES.team) pool.push(s.first);
   });
   return {pool:pool,extra:extra,assumed:assumed};
@@ -708,24 +669,12 @@ function openEnrolmentRoster(){
   _enrolRun(); openModal('enrolModal');
 }
 async function enrolApply(){
-  const r=_enrolLast, btn=document.getElementById('enrolGo'), err=document.getElementById('enrolErr');
+  const btn=document.getElementById('enrolGo'), err=document.getElementById('enrolErr');
   const roles=(_enrolRoleOut||[]).some(function(x){return x.text&&!x.skip;});
-  if(!r||(!r.add.length&&!roles)) return;
+  if(!_enrolLast||!roles) return;
   err.textContent=''; btn.disabled=true;
   try{
-    if(r.add.length){
-      for(const a of r.add){
-        if(!shifts[a.p.id]) shifts[a.p.id]={};
-        const blk={_team:a.tag||'',start:a.start,end:a.end,type:parseInt(a.start.split(':')[0])<12?'morning':parseInt(a.start.split(':')[0])<17?'afternoon':'evening',role:(a.tag&&ENROL_COVER.always&&ENROL_COVER.always[a.p.name])?a.tag:staffRoleLabel(staff.find(function(s){return s.id===a.p.id;}))};
-        shifts[a.p.id][a.d]=[blk];
-        queueShift(a.p.id,a.d,blk);
-      }
-      markDirty(); renderAll();
-      const n=await flushShiftQueue();
-      if(!n){ err.textContent='The shifts were not saved. Check your connection and try again.'; btn.disabled=false; try{loadWeekShiftsFromDB(currentWeekStart);}catch(e){} return; }
-      loadWeekShiftsFromDB(currentWeekStart);
-    }
     closeModal('enrolModal');
-    if(roles) await _enrolWriteRoles();
+    await _enrolWriteRoles();
   }catch(e){ err.textContent='Something went wrong: '+(e&&e.message?e.message:e); btn.disabled=false; }
 }
