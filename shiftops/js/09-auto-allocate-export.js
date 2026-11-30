@@ -418,9 +418,9 @@ async function exportPDF(dayFilter=null){
 const ENROL_COVER={
   always:{ 'Sagun Pant':'Enrolment' },
   helpers:{ 'Placement':['Kushal Piya'], 'Enrolment':['Presna Aryal','Prabhushan KC'] },   // last resorts, only when the team is still short
-  // Evershine keeps 3 people in (4 on Wednesday and Thursday, the class days; keepOn is by weekday, 0 = Monday).
+  // Evershine keeps 3 people in (4 on Tuesday and Wednesday, the class days; keepOn is by weekday, 0 = Monday).
   // Anyone above that on a weekday is lent to Enrolment, taking turns through the week.
-  lend:{ from:'Evershine', keep:3, keepOn:{2:4,3:4}, to:'Enrolment', people:['Monica Kawadi','Prashna Sapkota'] },
+  lend:{ from:'Evershine', keep:3, keepOn:{1:4,2:4}, to:'Enrolment', people:['Monica Kawadi','Prashna Sapkota'] },
   min:{ 'Placement':3, 'Enrolment':6 }   // Enrolment: 2 on Checklist + 2 on Front Desk + 1 on Email + 1 on Follow-up
 };
 
