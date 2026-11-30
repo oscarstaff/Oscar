@@ -198,12 +198,29 @@ function _punctScore(onTimeDays, measuredDays){
 }
 const _PUNCT_MIN_DAYS = 4;
 const _CLUB_GOLD = 90, _CLUB_SILVER = 80;
-// Ties: whoever clocks in closest to (or before) the shift start, on average, ranks higher.
-// Uses the raw clock-in minute, so 9:00 beats 9:02. Name is only the last resort.
+// Ties (same on-time days, score and late days): more hours worked in the fortnight ranks higher.
+// If hours are also equal, whoever clocks in closest to (or before) the shift start on average
+// ranks higher, using the raw clock-in minute so 9:00 beats 9:02. Name is the last resort.
 function _hofTie(a,b){
+  const h=Math.round((b.hoursMs||0)/60000)-Math.round((a.hoursMs||0)/60000);
+  if(h) return h;
   const d=(a.avgDeltaMin||0)-(b.avgDeltaMin||0);
   if(Math.abs(d)>0.005) return d;
   return String(a.name||'').localeCompare(String(b.name||''));
+}
+// Total clocked time from in/out pairs (same pairing rule as the My Hours card: ignore spans of 24h+).
+function _pairedMs(logs){
+  let total=0, openIn=null;
+  (logs||[]).forEach(function(r){
+    const t=new Date(r.ts);
+    if(r.action==='in'){ openIn=t; }
+    else if(r.action==='out' && openIn){
+      const span=t-openIn;
+      if(span>0 && span<86400000) total+=span;
+      openIn=null;
+    }
+  });
+  return total;
 }
 function _hofSort(a,b){
   if(b.onTimeDays!==a.onTimeDays) return b.onTimeDays-a.onTimeDays;
@@ -1023,7 +1040,7 @@ async function _buildLeaderboard(fw){
   Object.keys(rosterBy).forEach(function(nm){
     const res=_computePunctuality(rosterBy[nm], logsBy[nm]||[], leaveBy[nm]||[], fw.start, fw.end);
     if(res.measuredDays>0){
-      board.push({ name:nm, score:res.score, onTimeDays:res.onTimeDays, measuredDays:res.measuredDays, lateDays:res.lateDays, leaveDays:res.leaveDays, absentDays:res.absentDays, avgDeltaMin:res.avgDeltaMin });
+      board.push({ name:nm, score:res.score, onTimeDays:res.onTimeDays, measuredDays:res.measuredDays, lateDays:res.lateDays, leaveDays:res.leaveDays, absentDays:res.absentDays, avgDeltaMin:res.avgDeltaMin, hoursMs:_pairedMs(logsBy[nm]) });
     }
   });
   board.sort(_hofSort);
