@@ -160,6 +160,13 @@
   .ag3-tag{font-family:ui-monospace,Menlo,monospace;font-size:10.5px;
     font-weight:700;padding:2px 7px;border-radius:5px;background:var(--panel);
     border:1px solid var(--border);color:var(--text-dim);}
+  .ag3-r3d{position:fixed;inset:0;z-index:9999;background:#0e1220;display:flex;flex-direction:column;}
+  .ag3-r3d-bar{display:flex;align-items:center;gap:10px;padding:8px 12px;color:var(--text,#e6e9f5);}
+  .ag3-r3d-bar span{font-size:11px;opacity:.7;text-transform:uppercase;letter-spacing:.08em;}
+  .ag3-r3d-bar .ag-btn{margin-left:auto;}
+  .ag3-r3d iframe{flex:1;border:0;width:100%;min-height:0;}
+  .rm-3d{display:flex;align-items:center;gap:12px;margin:0 0 12px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;}
+  .rm-3d p{margin:0;flex:1;font-size:12px;color:var(--text-dim);}
   @media (prefers-reduced-motion: reduce){ .ag3-wc{transition:none;} }`;
 
   /* ══════════════════════════════════════════════════════════════════
@@ -749,6 +756,28 @@
   };
   AG3.rashKey = function(k, down){ rKeys[k] = !!down; };
   AG3.rashStart = function(){ if(rSel <= rSave.unlocked) rStartRace(); };
+  /* RASH 3D (beta): the Godot build in /rash3d, opened over the arcade in an iframe.
+     It reads and writes the same rash_save_v1 save, so cash, bikes and records are shared
+     with this canvas version. Closing it reloads the save and redraws the menu. */
+  AG3.rash3dOpen = function(){
+    if(el('rash3dOverlay')) return;
+    AG3.rashStop();
+    var ov = document.createElement('div');
+    ov.id = 'rash3dOverlay';
+    ov.className = 'ag3-r3d';
+    ov.innerHTML = '<div class="ag3-r3d-bar"><b>RASH 3D</b><span>beta</span>' +
+      '<button class="ag-btn" onclick="AG3.rash3dClose()">Close</button></div>' +
+      '<iframe title="RASH 3D" src="rash3d/index.html" allow="autoplay; fullscreen" allowfullscreen></iframe>';
+    document.body.appendChild(ov);
+    var fr = ov.querySelector('iframe');
+    fr.addEventListener('load', function(){ try{ fr.focus(); fr.contentWindow.focus(); }catch(e){} });
+    document.body.style.overflow = 'hidden';
+  };
+  AG3.rash3dClose = function(){
+    var ov = el('rash3dOverlay'); if(ov) ov.remove();
+    document.body.style.overflow = '';
+    rLoad(); AG3.refreshLabels(); rMenu();
+  };
   AG3.rashQuit = function(){
     if(!rPlaying) return;
     AG3.rashStop(); rs = null; rResult = null;
@@ -836,6 +865,8 @@
       if(R.unlockedNew) h += '<p class="rm-note">New road unlocked: ' + R_TRACKS[R.trackIdx + 1].name + '</p>';
       h += '</div>';
     }
+    h += '<div class="rm-3d"><p>New: RASH in 3D (beta). First road only, and it shares your cash and bikes with this version.</p>' +
+         '<button class="ag-btn primary" onclick="AG3.rash3dOpen()">Play 3D</button></div>';
     h += '<h4>Roads</h4><div class="rm-tracks">';
     for(i=0;i<R_TRACKS.length;i++){
       var T = R_TRACKS[i], locked = i > rSave.unlocked, rec = rSave.rec[T.id];
