@@ -1018,7 +1018,7 @@ async function _epAddLeave(){
   if(sel==='Other' && !otherTxt){ setMsg('Please specify the reason.'); return; }
   const reason=(sel==='Other')?otherTxt:sel;
   const who=_soWho();
-  if(!who){ setMsg('Could not confirm who you are. Reopen ShiftOps from Nexus, then try again.'); return; }
+  if(!who){ setMsg('Could not confirm who you are. Reopen Oprs EMS from Nexus, then try again.'); return; }
   const btn=document.getElementById('_epLvSaveBtn');
   if(btn){ btn.disabled=true; btn.textContent='Adding…'; }
   try{

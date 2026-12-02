@@ -110,7 +110,7 @@ function _soTokAlive(margin){
 function _soSessionBanner(show, msg){
   var el=document.getElementById('soSessionBanner');
   if(!show){ if(el) el.remove(); return; }
-  var text = msg || 'Your session ended, so ShiftOps cannot load or save anything. Nothing you do now will be saved. Open Nexus (sign in again if it asks), then open ShiftOps from there.';
+  var text = msg || 'Your session ended, so Oprs EMS cannot load or save anything. Nothing you do now will be saved. Open Nexus (sign in again if it asks), then open Oprs EMS from there.';
   if(!el){
     el=document.createElement('div'); el.id='soSessionBanner'; el.setAttribute('role','alert');
     el.style.cssText='position:fixed;top:0;left:0;right:0;z-index:99999;padding:10px 16px;text-align:center;font-size:13px;font-weight:700;'+
@@ -145,7 +145,7 @@ function _soTakeToken(at){
 }
 if(_soBC) _soBC.addEventListener('message',function(ev){
   var m=ev&&ev.data; if(!m||m.id) return;
-  if(m.t==='out'){ _soHubWhy='signed_out'; _soAuthToken=null; try{ sessionStorage.removeItem('so_sb_at'); }catch(e){} _soSessionBanner(true,'You were signed out of Nexus, so this ShiftOps session has ended. Nothing you do now will be saved. Sign in to Nexus again, then open ShiftOps from there.'); }
+  if(m.t==='out'){ _soHubWhy='signed_out'; _soAuthToken=null; try{ sessionStorage.removeItem('so_sb_at'); }catch(e){} _soSessionBanner(true,'You were signed out of Nexus, so this Oprs EMS session has ended. Nothing you do now will be saved. Sign in to Nexus again, then open Oprs EMS from there.'); }
   else if(m.t==='tok' && m.at){ _soTakeToken(m.at); }
 });
 /** True when there is a live token to write with, renewing from Nexus if it is running low. Shows the ended notice when not. */
@@ -160,7 +160,7 @@ async function _soEnsureSession(){
 /** Guard admin actions with a message that says what to actually do. */
 function _soAdminReady(){
   if(_soTokAlive()) return true;
-  _soSessionBanner(true); showToast('Your session ended. Open ShiftOps again from Nexus.','error');
+  _soSessionBanner(true); showToast('Your session ended. Open Oprs EMS again from Nexus.','error');
   return false;
 }
 
@@ -184,7 +184,7 @@ function _soAdminReady(){
 function _relayErrMsg(err){
   const e = String(err||'').toLowerCase();
   if(e.indexOf('forbidden')>=0 || e.indexOf('session')>=0 || e.indexOf('unauthorized')>=0){
-    return 'Your session ended. Open ShiftOps again from Nexus, then try again.';
+    return 'Your session ended. Open Oprs EMS again from Nexus, then try again.';
   }
   if(!e || e==='failed') return 'Something went wrong on the server. Try again.';
   return err;
@@ -288,7 +288,7 @@ async function _soFreshTok(){
       var left=0; try{ var p=_soTok().split('.')[1].replace(/-/g,'+').replace(/_/g,'/'); while(p.length%4) p+='='; left=JSON.parse(atob(p)).exp*1000-Date.now(); }catch(e){}
       if(left>30000){
         var mins=Math.max(1,Math.ceil(left/60000));
-        _soSessionBanner(true,'Your session ends in about '+mins+' minute'+(mins===1?'':'s')+'. '+(_soHubWhy==='signed_out'?'Nexus has been signed out. ':'Nexus is not open in another tab. ')+'Finish what you are saving, then open ShiftOps again from Nexus.');
+        _soSessionBanner(true,'Your session ends in about '+mins+' minute'+(mins===1?'':'s')+'. '+(_soHubWhy==='signed_out'?'Nexus has been signed out. ':'Nexus is not open in another tab. ')+'Finish what you are saving, then open Oprs EMS again from Nexus.');
       }else{
         _soSessionBanner(true);
       }

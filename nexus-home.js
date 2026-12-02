@@ -134,7 +134,7 @@ async function loadHomeAttention(){
           items.push({
             color:'#3b82f6', icon:'inbox',
             title: pend.length===1 ? '1 leave request to review' : pend.length+' leave requests to review',
-            sub: 'Manage in ShiftOps',
+            sub: 'Manage in Oprs EMS',
             action: function(){ if(typeof goTo==='function') goTo('hub'); }
           });
         }

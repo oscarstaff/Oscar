@@ -148,7 +148,7 @@ function showSection(id){
   const crumbs={home:'Dashboard',roster:'Roster',availability:'Availability',staff:'Staff',payroll:'Payroll'};
   if(id==='payroll' && typeof initPayrollTab==='function'){ setTimeout(initPayrollTab,80); }
   const titleEl=document.getElementById('topbarTitle');
-  if(titleEl)titleEl.innerHTML='<span style="color:var(--muted);font-weight:400">ShiftOps</span><span style="color:var(--muted);margin:0 6px;font-weight:400">></span>'+(crumbs[id]||'Home');
+  if(titleEl)titleEl.innerHTML='<span style="color:var(--muted);font-weight:400">Oprs EMS</span><span style="color:var(--muted);margin:0 6px;font-weight:400">></span>'+(crumbs[id]||'Home');
   // Morning Board lives on Home now.
   if(id==='home'){ try{ startMorningBoard(); }catch(e){} }
   else { try{ stopMorningBoard(); }catch(e){} }
@@ -194,7 +194,7 @@ function switchNav(id,el){
   if(el)el.classList.add('active');
   const crumbs={home:'Dashboard',roster:'Roster',availability:'Availability',staff:'Staff',payroll:'Payroll'};
   const titleEl=document.getElementById('topbarTitle');
-  if(titleEl)titleEl.innerHTML='<span style="color:var(--muted);font-weight:400">ShiftOps</span><span style="color:var(--muted);margin:0 6px;font-weight:400">></span>'+(crumbs[id]||'Home');
+  if(titleEl)titleEl.innerHTML='<span style="color:var(--muted);font-weight:400">Oprs EMS</span><span style="color:var(--muted);margin:0 6px;font-weight:400">></span>'+(crumbs[id]||'Home');
   requestAnimationFrame(()=>{
     showSection(id);
     _navSwitchPending=false;
