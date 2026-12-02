@@ -23,7 +23,7 @@ route(/^\/teamreport$/, async () => {
   if (ME.admin) { const all = await sel('staff_credentials', 'select=team'); teams = Array.from(new Set((all || []).map(r => r.team).filter(Boolean))).filter(t => !TR_NO_REPORT[tKey(t)]).sort(); }
   if (!TR.team || (!ME.admin && tKey(TR.team) !== tKey(me.team))) TR.team = (ME.admin && teams.length && (!me.team || TR_NO_REPORT[tKey(me.team)])) ? teams[0] : (me.team || '');
   const team = TR.team, shape = TR_SHAPES[tKey(team)] || 'log';
-  if (!team) return pageHead('chart', 'Team report', 'Team report', '') + '<div class="nx-card">' + empty('You are not in a team yet', 'An admin sets your team in ShiftOps. Once that is done your daily entries and weekly report appear here.') + '</div>';
+  if (!team) return pageHead('chart', 'Team report', 'Team report', '') + '<div class="nx-card">' + empty('You are not in a team yet', 'An admin sets your team in Oprs EMS. Once that is done your daily entries and weekly report appear here.') + '</div>';
   if (TR_NO_REPORT[tKey(team)]) return pageHead('chart', team, 'Team report', '') + '<div class="nx-card">' + empty('The ' + team + ' team does not use the team report', 'There is nothing to fill in here.') + '</div>';
   const canEnter = ME.admin || tKey(me.team) === tKey(team);
   const isLead = ME.admin || ((me.shiftAdmin || me.shiftops) && tKey(me.team) === tKey(team));
@@ -141,7 +141,7 @@ async function teamReportHtml(team, shape, M, mon) {
     sel('processing_reports', 'select=staff_name,report_date,metrics,tasks&report_date=gte.' + mon + '&report_date=lte.' + sun + '&order=staff_name.asc,report_date.asc')
   ]);
   const names = (members || []).map(m => m.staff_name).filter(Boolean);
-  if (!names.length) return empty('No ' + team + ' staff found', 'Team membership is set in ShiftOps.');
+  if (!names.length) return empty('No ' + team + ' staff found', 'Team membership is set in Oprs EMS.');
   const by = {}; names.forEach(n => by[n] = {}); (reps || []).forEach(r => { if (by[r.staff_name]) by[r.staff_name][r.report_date] = r; });
   const head = '<div class="nx-rephead"><h2>' + esc(team) + ': ' + (shape === 'placement' ? 'weekly report' : shape === 'metrics' ? 'weekly report' : 'daily work log') + '</h2><div class="nx-muted">Week of ' + esc(trDay(mon)) + ' to ' + esc(trDay(sun)) + ' · prepared by ' + esc(ME.name) + '</div></div>';
   const tbl = (cols, rows) => '<div class="nx-tablewrap"><table class="nx-table tight auto"><thead><tr>' + cols.map(c => '<th' + (c[1] ? ' class="nx-right"' : '') + '>' + esc(c[0]) + '</th>').join('') + '</tr></thead><tbody>' + rows.join('') + '</tbody></table></div>';

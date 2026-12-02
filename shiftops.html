@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Oscars ShiftOprs — Employee Management</title>
+<title>Oprs EMS — Employee Management</title>
 <script>
 // "Today" as a YYYY-MM-DD string in SYDNEY time. (new Date().toISOString() is the UTC date, which is
 // still yesterday in Sydney until ~10-11am.)
@@ -71,7 +71,7 @@ function _sydToday(){ return new Date().toLocaleDateString('en-CA',{timeZone:'Au
       }
       var r=await _rpc('has_app_access',{p_app:APP},_at);
       if(r.status===401||r.status===403){
-        fail('Your Nexus session had already ended. Go back to Nexus, sign in again if it asks, then open ShiftOps.');
+        fail('Your Nexus session had already ended. Go back to Nexus, sign in again if it asks, then open Oprs EMS.');
         return;
       }
       var allowed=r.ok?await r.json():false;
@@ -108,7 +108,7 @@ function _sydToday(){ return new Date().toLocaleDateString('en-CA',{timeZone:'Au
   <header class="appbar">
     <div class="appbar-brand">
       <div class="brand-mark"><svg viewBox="0 0 28 28" aria-hidden="true" focusable="false"><rect x="6" y="7.5" width="11" height="3.6" rx="1.8" fill="#fff"/><rect x="10" y="12.2" width="12" height="3.6" rx="1.8" fill="#fff" fill-opacity=".8"/><rect x="7.5" y="16.9" width="9" height="3.6" rx="1.8" fill="#fff" fill-opacity=".6"/></svg></div>
-      <span class="brand-name">Shift<span class="brand-ops">Ops</span></span>
+      <span class="brand-name">Oprs<span class="brand-ops"> EMS</span></span>
     </div>
     <nav class="appbar-nav seg">
       <div class="nav-item active" onclick="switchNav('home',this)">Dashboard</div>
@@ -172,7 +172,7 @@ function _sydToday(){ return new Date().toLocaleDateString('en-CA',{timeZone:'Au
   <main class="main">
 
     <div id="soBootLoading" style="position:absolute;inset:0;z-index:500;background:var(--bg,#0f1117);overflow:hidden;">
-      <div class="sk-wrap" aria-label="Loading ShiftOps">
+      <div class="sk-wrap" aria-label="Loading Oprs EMS">
         <div class="sk-topbar">
           <div class="sk sk-logo"></div>
           <div class="sk sk-tab"></div><div class="sk sk-tab"></div><div class="sk sk-tab"></div>
@@ -191,7 +191,7 @@ function _sydToday(){ return new Date().toLocaleDateString('en-CA',{timeZone:'Au
           </div>
           <div class="sk-rows" id="skRows"></div>
         </div>
-        <div class="sk-caption">Loading ShiftOps…</div>
+        <div class="sk-caption">Loading Oprs EMS…</div>
       </div>
     </div>
     <script>
@@ -469,14 +469,14 @@ function _sydToday(){ return new Date().toLocaleDateString('en-CA',{timeZone:'Au
       <span>Access &amp; Admin</span>
       <button class="modal-close" onclick="closeModal('accessAdminModal')">×</button>
     </div>
-    <div style="font-family:var(--mono);font-size:9px;color:var(--text-dim);margin-bottom:18px;letter-spacing:.5px">Control who can open each Nexus app and who is an Admin. ADMIN = full manager rights (roster + timesheet + auto ShiftOps access).</div>
+    <div style="font-family:var(--mono);font-size:9px;color:var(--text-dim);margin-bottom:18px;letter-spacing:.5px">Control who can open each Nexus app and who is an Admin. ADMIN = full manager rights (roster + timesheet + auto Oprs EMS access).</div>
     <div style="display:flex;gap:6px;margin-bottom:16px;flex-wrap:wrap;">
       <button class="aa-tab" id="aatab-formcraft" onclick="aaSwitch('formcraft')">FormCraft</button>
       <button class="aa-tab" id="aatab-slip" onclick="aaSwitch('slip')">Slip</button>
       <button class="aa-tab" id="aatab-nex" onclick="aaSwitch('nex')">Yatra</button>
       <button class="aa-tab" id="aatab-dialtrac" onclick="aaSwitch('dialtrac')">Call Logger</button>
       <button class="aa-tab" id="aatab-borekade" onclick="aaSwitch('borekade')">Bore-KADE</button>
-      <button class="aa-tab" id="aatab-shiftops" onclick="aaSwitch('shiftops')">ShiftOps</button>
+      <button class="aa-tab" id="aatab-shiftops" onclick="aaSwitch('shiftops')">Oprs EMS</button>
       <button class="aa-tab" id="aatab-admin" onclick="aaSwitch('admin')">Admin</button>
     </div>
     <div id="aaQuick" style="display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap;"></div>
@@ -541,9 +541,9 @@ function _sydToday(){ return new Date().toLocaleDateString('en-CA',{timeZone:'Au
       </div>
 
       <div style="font-family:var(--mono);font-size:9px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;color:var(--muted);margin-bottom:6px;">Permissions</div>
-      <div style="font-size:11px;color:var(--text-dim);margin-bottom:10px;line-height:1.5;">What this person can do in ShiftOps. <b>Admin</b> grants full manager rights (roster + timesheet) and includes ShiftOps access automatically.</div>
+      <div style="font-size:11px;color:var(--text-dim);margin-bottom:10px;line-height:1.5;">What this person can do in Oprs EMS. <b>Admin</b> grants full manager rights (roster + timesheet) and includes Oprs EMS access automatically.</div>
       <div id="staffPermChecks" style="display:flex;flex-direction:column;gap:9px;margin-bottom:14px;">
-        <label class="sa-acc-row"><input type="checkbox" id="saAccess_shiftops"><span class="sa-acc-label">Team Lead</span><span class="sa-acc-desc">Read-only ShiftOps, own team</span></label>
+        <label class="sa-acc-row"><input type="checkbox" id="saAccess_shiftops"><span class="sa-acc-label">Team Lead</span><span class="sa-acc-desc">Read-only Oprs EMS, own team</span></label>
         <label class="sa-acc-row sa-acc-admin"><input type="checkbox" id="saAccess_admin" onchange="onStaffAdminToggle(this)"><span class="sa-acc-label">Admin</span><span class="sa-acc-desc">Full manager rights</span></label>
       </div>
 
@@ -641,7 +641,7 @@ function _sydToday(){ return new Date().toLocaleDateString('en-CA',{timeZone:'Au
 <div class="modal-overlay" id="sharedFolderModal">
   <div class="modal" style="width:500px">
     <div class="modal-title"><span>Shared Folder</span><button class="modal-close" onclick="closeModal('sharedFolderModal')">×</button></div>
-    <div style="background:var(--accent-dim);border:1px solid var(--accent-border);border-radius:8px;padding:12px 14px;margin-bottom:16px;font-size:12px;color:var(--text-dim);line-height:1.7">Point Oscars ShiftOprs to a <strong style="color:var(--accent)">Google Drive or Dropbox folder</strong>shared with your coworker. Both of you set the same folder — whoever saves last wins, so coordinate who edits when.
+    <div style="background:var(--accent-dim);border:1px solid var(--accent-border);border-radius:8px;padding:12px 14px;margin-bottom:16px;font-size:12px;color:var(--text-dim);line-height:1.7">Point Oprs EMS to a <strong style="color:var(--accent)">Google Drive or Dropbox folder</strong>shared with your coworker. Both of you set the same folder — whoever saves last wins, so coordinate who edits when.
     </div>
     <div class="form-group">
       <label class="form-label">Current Data Location</label>
@@ -789,21 +789,21 @@ function _sydToday(){ return new Date().toLocaleDateString('en-CA',{timeZone:'Au
 
 <div class="toast" id="toast"></div>
 
-<script src="shiftops/js/01-shim-config.js?v=1"></script>
+<script src="shiftops/js/01-shim-config.js?v=2"></script>
 <script src="shiftops/js/02-state-helpers.js?v=1"></script>
 <script src="shiftops/js/03-roster.js?v=1"></script>
 <script src="shiftops/js/04-availability.js?v=1"></script>
 <script src="shiftops/js/05-class-days.js?v=1"></script>
 <script src="shiftops/js/06-availability-pdf-edit.js?v=1"></script>
 <script src="shiftops/js/07-staff-list-role-view-modals.js?v=2"></script>
-<script src="shiftops/js/08-employee-profile-staff-form.js?v=1"></script>
+<script src="shiftops/js/08-employee-profile-staff-form.js?v=2"></script>
 <script src="shiftops/js/09-auto-allocate-export.js?v=8"></script>
-<script src="shiftops/js/10-nav-wellbeing-health.js?v=1"></script>
+<script src="shiftops/js/10-nav-wellbeing-health.js?v=2"></script>
 <script src="shiftops/js/11-team-lead-devices.js?v=1"></script>
-<script src="shiftops/js/12-leave.js?v=1"></script>
-<script src="shiftops/js/13-password-sync-auth.js?v=1"></script>
-<script src="shiftops/js/14-init-conflict-radar-morning-board.js?v=8"></script>
-<script src="payroll.js?v=10"></script>
+<script src="shiftops/js/12-leave.js?v=2"></script>
+<script src="shiftops/js/13-password-sync-auth.js?v=2"></script>
+<script src="shiftops/js/14-init-conflict-radar-morning-board.js?v=9"></script>
+<script src="payroll.js?v=11"></script>
 <script id="so-early-js">
 /* ── EARLY CLOCK-INS ──────────────────────────────────────────────────────
    Nexus files a row in clock_early_notices when someone clocks in more than

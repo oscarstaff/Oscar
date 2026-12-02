@@ -136,7 +136,7 @@ function _whoBuildMenu(me, display, role, team, rec){
     '<div class="who-rows">'+row('Team',team||'—')+row('Email',email)+row('Access',access)+row('Last sign-in',last)+'</div>'+
     '<div class="who-sep"></div>'+
     '<button type="button" class="who-act" role="menuitem" onclick="toggleTheme();setTimeout(_renderWhoami,0)"><span>Appearance</span><em>'+(dark?'Dark':'Light')+'</em></button>'+
-    '<button type="button" class="who-act" role="menuitem" onclick="whoCloseApp()"><span>Close ShiftOps</span></button>';
+    '<button type="button" class="who-act" role="menuitem" onclick="whoCloseApp()"><span>Close Oprs EMS</span></button>';
   _whoPaintAva(document.getElementById('whoAvaLg'), me, rec);
 }
 function _whoOpen(){ return document.getElementById('whoMenu')&&document.getElementById('whoMenu').classList.contains('open'); }
@@ -158,7 +158,7 @@ document.addEventListener('keydown',function(e){ if(e.key==='Escape'&&_whoOpen()
 function whoCloseApp(){
   closeWhoMenu();
   try{ window.close(); }catch(e){}
-  setTimeout(function(){ try{ showToast('You can close this tab to leave ShiftOps'); }catch(e){} }, 250);
+  setTimeout(function(){ try{ showToast('You can close this tab to leave Oprs EMS'); }catch(e){} }, 250);
 }
 async function _loadMyProfile(){
   if(_meProfile||_meProfileTries>=4) return;

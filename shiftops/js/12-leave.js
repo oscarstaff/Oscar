@@ -1028,7 +1028,7 @@ function syncLeaveToPortal(staffId,from,to,reason,reasonType){
       // fresh one, tell the admin plainly instead of a vague sync failure.
       _soRefreshToken(function(ok){
         if(ok){ _send(); }
-        else { _soSessionBanner(true); showToast('Your session ended, so the portal was not updated. Open ShiftOps again from Nexus, then re-add this leave.','error'); }
+        else { _soSessionBanner(true); showToast('Your session ended, so the portal was not updated. Open Oprs EMS again from Nexus, then re-add this leave.','error'); }
       });
     }
   }catch(e){ /* never block the local save */ }
@@ -1059,7 +1059,7 @@ let pendingDeclineId=null;
 
 async function confirmDecline(){
   const reason=document.getElementById('declineReasonInput').value.trim();
-  if(!(await _soEnsureSession())){ showToast('Your session ended, so this was not saved. Open ShiftOps again from Nexus and redo it.','error'); return; }
+  if(!(await _soEnsureSession())){ showToast('Your session ended, so this was not saved. Open Oprs EMS again from Nexus and redo it.','error'); return; }
   closeModal('declineModal');
   applyLeaveUpdate(pendingDeclineId,'declined',reason);
   pendingDeclineId=null;
@@ -1237,7 +1237,7 @@ async function releaseShiftsForLeave(s, fromStr, toStr){
 // go through anonymously and showed "approver not recorded", so it is refused here with a clear message instead.
 async function applyLeaveUpdate(id,status,declineReason){
   if(!(await _soEnsureSession())){
-    showToast('Your session ended, so this was not saved. Open ShiftOps again from Nexus and redo it.','error');
+    showToast('Your session ended, so this was not saved. Open Oprs EMS again from Nexus and redo it.','error');
     return;
   }
   _applyLeaveUpdateNow(id,status,declineReason);
