@@ -404,7 +404,7 @@ function loadMe(){const n=sessionStorage.getItem("ou");if(n){me=n;return true;}r
 function saveMe(n){me=n;sessionStorage.setItem("ou",n);}
 
 
-async function hash(p){const e=new TextEncoder().encode(p+"oscar_roster_salt_2024"),b=await crypto.subtle.digest("SHA-256",e);return Array.from(new Uint8Array(b)).map(x=>x.toString(16).padStart(2,"0")).join("");}
+// (Legacy SHA-256 password hash() removed: logins use Supabase Auth, which stores bcrypt hashes server-side.)
 
 
 
