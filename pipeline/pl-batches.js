@@ -94,18 +94,18 @@ async function renderBatches(body, stale) {
   const othersIds = new Set(cards.filter(c => c.is_others).map(c => c.id)), othersPlaces = places.filter(p => othersIds.has(p.batch_facility_id) && btLive(p));
   cards.splice(0, cards.length, ...cards.filter(c => !c.is_others));   /* every Others confirmed card is shown as the one standing card below: those students start on their own dates */
   cards.sort((a, b) => startOf(a).localeCompare(startOf(b)) || (a.is_others - b.is_others) || btCardName(a).localeCompare(btCardName(b)));
-  const cut = btAddDays(today, -14), shown = cards.filter(c => BT.past || startOf(c) >= cut), hidden = cards.length - cards.filter(c => startOf(c) >= cut).length;
-  const live = places.filter(btLive).length, nCare = cards.filter(c => !c.is_others && startOf(c) >= cut).length;
+  /* a card stays through its start day, then it is chopped off this page: the students who started are in the Started placement tab */
+  const upcoming = cards.filter(c => startOf(c) >= today);
+  const live = places.filter(btLive).length, nCare = upcoming.length;
   const head = '<div class="nx-toolbar" style="border-top:0">' +
-    '<span class="nx-muted">' + nCare + (nCare === 1 ? ' aged care' : ' aged cares') + ' coming up or just started · ' + live + ' students placed in all</span>' +
-    '<span class="nx-btnrow" style="margin-left:auto">' + (hidden || BT.past ? '<button class="nx-btn sm" id="btPast" aria-pressed="' + !!BT.past + '">' + (BT.past ? 'Hide earlier' : 'Show earlier (' + hidden + ')') + '</button>' : '') +
+    '<span class="nx-muted">' + nCare + (nCare === 1 ? ' aged care' : ' aged cares') + ' starting today or coming up · ' + live + ' students placed in all</span>' +
+    '<span class="nx-btnrow" style="margin-left:auto">' +
     '<button class="nx-btn sm primary" id="btAdd">' + ico('plus') + 'Add aged care</button></span></div>';
-  const grid = '<div class="nx-bgrid">' + othersCardHtml(othersPlaces, today) + shown.map(c => acCardHtml(c, places, today, asked)).join('') + '</div>' + (shown.length ? ''
-    : '<div class="nx-card-b">' + empty('No aged cares yet', 'Add an aged care and the date you want students to start. Each one gets its own card, and you add students inside it.', '<button class="nx-btn primary" id="btAdd2">' + ico('plus') + 'Add aged care</button>') + '</div>');
+  const grid = '<div class="nx-bgrid">' + othersCardHtml(othersPlaces, today) + upcoming.map(c => acCardHtml(c, places, today, asked)).join('') + '</div>' + (upcoming.length ? ''
+    : '<div class="nx-card-b">' + empty('Nothing coming up', 'Add an aged care and the date you want students to start. Each one gets its own card, and you add students inside it.', '<button class="nx-btn primary" id="btAdd2">' + ico('plus') + 'Add aged care</button>') + '</div>');
   body.innerHTML = head + grid;
   $('#btAdd').onclick = () => agedCareNew();
   if ($('#btAdd2')) $('#btAdd2').onclick = () => agedCareNew();
-  if ($('#btPast')) $('#btPast').onclick = () => { BT.past = !BT.past; btRefresh(); };
   $$('.nx-bcard', body).forEach(b => b.onclick = () => go('#/placement/aged-care/' + b.dataset.bf));
 }
 
