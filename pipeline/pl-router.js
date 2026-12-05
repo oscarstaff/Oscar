@@ -99,7 +99,7 @@ let firstPaint = true;
 /* The page redraw that follows a save. Modals wait for it (see openModal), so the screen changes once, behind the closing window,
    instead of showing the old text for half a second and then swapping to the new. */
 let RENDER_P = Promise.resolve();
-function render() { const p = renderNow(); RENDER_P = p.catch(() => {}); return p; }
+function render() { const p = renderNow(), tok = navToken; RENDER_P = p.catch(() => {}); p.then(() => { if (tok === navToken) rfStamp(); }, () => {}); return p; }
 async function renderNow() {
   const h = location.hash.replace(/^#/, '') || '/';
   const tok = ++navToken;
@@ -154,6 +154,64 @@ function pageHead(icon, eyebrow, title, actions) {
 }
 function empty(t, s, act) { return '<div class="nx-empty"><b>' + esc(t) + '</b>' + esc(s || '') + (act ? '<div class="nx-empty-act">' + act + '</div>' : '') + '</div>'; }
 
+/* ---------- Refresh button (top bar) ----------
+   Like PowerChart: one Refresh button in the top bar for every page, next to a quiet "Updated 3 min ago". It re-runs the page you are on
+   (render(), same as a live update, so the scroll position stays and no placeholder flashes). The time resets after every finished render,
+   live or by hand; a render that ended on "Could not load this page" does not count. While a dialog is open the whole app is inert, so the
+   button cannot be pressed then; if the page itself has typing that is not saved yet, it asks first. */
+const RF = { at: 0, busy: false, tick: null };
+function rfAgo() {
+  if (!RF.at) return 'Loading…';
+  const s = (Date.now() - RF.at) / 1000;
+  if (s < 45) return 'Updated just now';
+  if (s < 3600) return 'Updated ' + Math.max(1, Math.round(s / 60)) + ' min ago';
+  return 'Updated at ' + new Date(RF.at).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' });
+}
+function rfPaint() { const t = $('#rfTime'); if (t && !RF.busy) { const s = rfAgo(); if (t.textContent !== s) t.textContent = s; } }
+function rfStamp() {
+  const v = $('#view'); if (v && $('#retryLoad', v)) return;   /* the page could not load: the time stays at the last good one */
+  RF.at = Date.now(); rfPaint();
+}
+/* typing on the page itself that a refresh would wipe (filters and searches are kept by the page, so they do not count) */
+function rfDirty() {
+  const v = $('#view'); if (!v) return false;
+  return $$('input,textarea', v).some(f => {
+    if (f.disabled || f.readOnly || f.closest('.nx-toolbar')) return false;
+    const t = (f.getAttribute('type') || 'text').toLowerCase();
+    if (!/^(text|email|tel|number|url|date|time|datetime-local)$/.test(t) && f.tagName !== 'TEXTAREA') return false;
+    return f.value !== f.defaultValue;
+  });
+}
+async function rfGo() {
+  const b = $('#rfBtn'); if (!b || RF.busy || locked || modalStack.length) return;
+  if (rfDirty() && !(await confirmBox('Refresh this page?', 'You have typed something on this page that is not saved. Refreshing will clear it.', 'Refresh anyway'))) return;
+  RF.busy = true; b.setAttribute('aria-busy', 'true');
+  const ic = $('.nx-ico', b), t = $('#rfTime');
+  if (t) t.textContent = 'Refreshing…';
+  if (ic && !motionReduced()) b.classList.add('is-spin');
+  const before = RF.at;
+  try {
+    await render();
+    for (let last = null; last !== RENDER_P;) { last = RENDER_P; await last; }   /* a newer render (live update, page change) took over: wait for that one */
+  } catch (e) {}
+  RF.busy = false; b.removeAttribute('aria-busy'); rfPaint();
+  /* let the icon finish the turn it is on instead of snapping back to upright */
+  if (b.classList.contains('is-spin')) {
+    let off = null;
+    const stop = () => { clearTimeout(off); ic.removeEventListener('animationiteration', stop); if (!RF.busy) b.classList.remove('is-spin'); };
+    ic.addEventListener('animationiteration', stop); off = setTimeout(stop, 900);
+  }
+  /* the error itself is already on the page ("Could not load this page" with Try again) */
+  if (RF.at !== before && !$('#retryLoad')) toast('Page updated', false, false);
+}
+function rfInit() {
+  const me = $('.nx-top .nx-me'); if (!me || $('#rfBtn')) return;
+  me.insertAdjacentHTML('beforebegin', '<div class="nx-rf"><span class="nx-rf-t" id="rfTime">' + rfAgo() + '</span><button type="button" class="nx-rf-b" id="rfBtn" aria-label="Refresh" title="Refresh this page" aria-describedby="rfTime">' + ico('refresh') + '</button></div>');
+  $('#rfBtn').addEventListener('click', rfGo);
+  RF.tick = setInterval(rfPaint, 30000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) rfPaint(); });   /* timers sleep in a hidden tab */
+}
+
 /* ---------- press feedback ----------
    A control reacts the moment it is pressed (not on release) and holds the pressed look long enough to be seen on a quick tap. */
 function pressFeedback() {
@@ -192,6 +250,7 @@ async function boot() {
   window.addEventListener('hashchange', render);
   pressFeedback();
   lockGuard();
+  rfInit();
   nexiInit();
   await meP;
   staffDir().then(d => { paintGlowWho(d); glowStart(); }).catch(() => {});   /* top-bar name shimmers once Glow is known; not worth holding the page for */

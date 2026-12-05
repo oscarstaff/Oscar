@@ -1453,6 +1453,22 @@ html[data-fx="lite"][data-theme^="glass"] .modal-bg{background:rgba(11,31,75,.5)
 .nx-vobar b{font-weight:600}
 /* student profile payments table: date, amount and status stay on one line */
 .nx-paytbl td:nth-child(1),.nx-paytbl td:nth-child(2),.nx-paytbl td:nth-child(6){white-space:nowrap}
+/* Refresh button in the top bar, with how long ago the page was updated (5 Dec 2026). Same look as the appearance buttons beside it. */
+.nx-rf{display:flex;align-items:center;gap:8px;flex:none}
+.nx-rf-t{font-size:12px;color:var(--nx-shell-dim);white-space:nowrap;font-variant-numeric:tabular-nums}
+.nx-rf-b{display:grid;place-items:center;width:32px;height:32px;padding:0;border:1px solid #2a427c;border-radius:var(--nx-r);background:#162b5e;color:var(--nx-shell-ink);cursor:pointer;transition:background-color var(--nx-t-fast) var(--nx-out)}
+.nx-rf-b:hover{background:rgba(255,255,255,.12);color:#fff}
+.nx-rf-b:active{background:rgba(255,255,255,.2)}
+.nx-rf-b:focus-visible{outline:2px solid #5aa9ff;outline-offset:2px}
+.nx-rf-b[aria-busy="true"]{cursor:progress}
+.nx-rf-b[aria-busy="true"]:not(.is-spin) .nx-ico{opacity:.55}
+html[data-theme^="glass"] .nx-rf-b{background:rgba(255,255,255,.16);border-color:rgba(255,255,255,.34);box-shadow:inset 0 1px 0 rgba(255,255,255,.35)}
+html[data-theme^="glass"] .nx-rf-b:hover{background:rgba(255,255,255,.26)}
+html[data-theme^="glass"] .nx-rf-t{color:rgba(232,239,252,.78)}
+@media (prefers-reduced-motion:no-preference){.nx-rf-b.is-spin .nx-ico{animation:nxspin .8s linear infinite}}
+@media (max-width:760px),(pointer:coarse){.nx-rf-b{width:40px;height:40px}}
+@media (max-width:760px){.nx-rf-t{display:none}}
+@media print{.nx-rf{display:none}}
 </style>
 </head>
 <body class="nx">
