@@ -105,11 +105,11 @@ function rowLeave(el, dir, opt) {
 let swapSeq = 0;
 async function slideSwap(sel, dir, run) {
   const my = ++swapSeq, old = document.querySelector(sel); let out = null;
-  try { if (dir && motionOk(old)) out = old.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(' + (-dir * 16) + 'px)' }], { duration: 110, easing: NX_IN, fill: 'forwards' }); } catch (e) { out = null; }
+  try { if (dir && motionOk(old)) out = old.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(' + (-dir * 16) + 'px)' }], { duration: 110, easing: NX_IN, fill: 'forwards' });  if (out) old.inert = true; } catch (e) { out = null; }
   try { return await run(); } finally {
     try {
       const nu = document.querySelector(sel);
-      if (out && old.isConnected && (my !== swapSeq || nu === old)) out.cancel();   /* nothing replaced it: show it again */
+      if (out && old.isConnected && (my !== swapSeq || nu === old)) { out.cancel(); old.inert = false; }   /* nothing replaced it: show it again */
       if (my === swapSeq && dir && nu && nu !== old && motionOk(nu)) nu.animate([{ opacity: 0, transform: 'translateX(' + (dir * 16) + 'px)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: NX_MOVE, fill: 'backwards' });
     } catch (e) {}
   }

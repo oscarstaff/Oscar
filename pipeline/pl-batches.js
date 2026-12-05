@@ -285,7 +285,8 @@ route(/^\/placement\/aged-care\/([0-9a-f-]{36})$/, async m => {
     });
     $$('#acStu [data-ed]').forEach(b => b.onclick = () => placementEdit(places.find(x => x.id === b.dataset.ed), card, async () => { render(); }));
     /* withdraw: once saved, the dialog closes and the row fades and closes up, then the page redraws (motion: pl-motion.js) */
-    $$('#acStu [data-wd]').forEach(b => b.onclick = () => { const p = places.find(x => x.id === b.dataset.wd), s = btStudent(p); btWithdraw(p, s ? fullName(s) : '', async () => {
+    $$('#acStu [data-wd]').forEach(b => b.onclick = () => { const wl = b.closest('li'); if (wl && wl.dataset.leaving) return;   /* already on its way out */
+      const p = places.find(x => x.id === b.dataset.wd), s = btStudent(p); btWithdraw(p, s ? fullName(s) : '', async () => {
       let lv = null; try { lv = typeof rowLeave === 'function' ? rowLeave(b.closest('li'), 0, { delay: 100 }) : null; } catch (e) { lv = null; }
       if (lv) lv.done.then(() => render(), () => render()); else render();
     }, card.is_others); });
@@ -294,9 +295,9 @@ route(/^\/placement\/aged-care\/([0-9a-f-]{36})$/, async m => {
     const ci = k => BT_CONF.findIndex(x => x[0] === k);
     $$('#acStu [data-cf]').forEach(b => b.onclick = async () => {
       const li = b.closest('li'), to = b.dataset.to; if (li && li.dataset.leaving) return;   /* already on its way out (a second press during the slide) */
-      b.disabled = true;
+      const sibs = li ? $$('[data-cf]', li) : [b]; sibs.forEach(x => { x.disabled = true; });   /* both choices on the row, so a fast second press cannot send a second save */
       let lv = null; try { lv = typeof rowLeave === 'function' ? rowLeave(li, Math.sign(ci(to) - ci(BT.tab || 'not_confirmed'))) : null; } catch (e) { lv = null; }
-      try { await upd('nex_placements', 'id=eq.' + b.dataset.cf, { confirmation: to }); } catch (e) { try { if (lv) lv.undo(); } catch (x) {} toast(e.message, true); b.disabled = false; return; }
+      try { await upd('nex_placements', 'id=eq.' + b.dataset.cf, { confirmation: to }); } catch (e) { try { if (lv) lv.undo(); } catch (x) {} toast(e.message, true); sibs.forEach(x => { x.disabled = false; }); return; }
       toast(BT_CONF_L[to]);
       if (lv) await lv.done;
       render().then(() => { try { if (typeof tabFlash === 'function') tabFlash($('#acTabs [data-ct="' + to + '"]')); } catch (e) {} }, () => {});
