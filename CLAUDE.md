@@ -8,7 +8,7 @@ For any new feature or rule change, use the agents in `.claude/agents/` in this 
 
 1. `yatra-planner` reads the code and schema and returns a plan, with open questions for Sanny.
 2. `yatra-builder` builds it on a `claude/<feature>` branch.
-3. `yatra-motion` adds the transitions for anything that moves, opens, closes or changes count. It can run alongside the builder when the plan separates the work.
+3. `yatra-ui-manager` owns the look and feel: fits the design system, clear states and wording, accessibility, phone layout, the glass theme, and the transitions. It can run alongside the builder when the plan separates the work.
 4. `yatra-tester` checks every rule in the plan against the real files, with all network calls stubbed.
 5. `yatra-reviewer` reviews the diff fresh, without the builder's notes.
 6. `yatra-security` (cybersecurity analyst) checks access, RLS, injection and data exposure. It runs alongside the tester and reviewer, and is required for anything that touches data, logins, roles, uploads, emails or relays.
