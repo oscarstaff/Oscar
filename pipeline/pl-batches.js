@@ -26,7 +26,9 @@ function btStageOptions(p) { return opts('placement_stage', true).filter(o => o.
 const btReasonField = p => ({ k: 'withdrawn_reason', label: 'Reason for withdrawal', type: 'textarea', value: (p || {}).withdrawn_reason, full: true, placeholder: 'Why is this student withdrawing?' });
 function btWireReason(m, p) {
   const st = $('#f_status', m.el), ta = $('#f_withdrawn_reason', m.el); if (!st || !ta) return;
-  const box = ta.parentElement, sync = () => { const on = st.value === 'withdrawn'; box.style.display = on ? '' : 'none'; if (on && (p || {}).status !== 'withdrawn') { try { ta.focus(); } catch (e) {} } };
+  const box = ta.parentElement, sync = () => { const on = st.value === 'withdrawn', focus = () => { if (on && (p || {}).status !== 'withdrawn' && st.value === 'withdrawn') { try { ta.focus(); } catch (e) {} } };
+    try { if (typeof boxToggle === 'function') { boxToggle(box, on, focus); return; } } catch (e) {}   /* eases open and shut (pl-motion.js); without it, it snaps as before */
+    box._nxAnim = null; box.style.overflow = ''; box.inert = false; box.style.display = on ? '' : 'none'; focus(); };
   st.addEventListener('change', sync); box.style.display = st.value === 'withdrawn' ? '' : 'none';
 }
 /* run on Save: Withdrawn needs a Confirmed student and a reason; any other stage clears the reason */
@@ -259,7 +261,7 @@ route(/^\/placement\/aged-care\/([0-9a-f-]{36})$/, async m => {
   const tab = card.is_others ? '' : (BT.tab || 'not_confirmed'), shown = card.is_others ? live : live.filter(p => btConf(p) === tab);
   const tabsHtml = card.is_others ? '' : '<div class="nx-toolbar" style="border-top:0"><div class="nx-seg" id="acTabs">' + BT_CONF.map(([k, l]) => '<button type="button" data-ct="' + k + '" aria-pressed="' + (tab === k) + '">' + l + ' (' + live.filter(p => btConf(p) === k).length + ')</button>').join('') + '</div></div>';
   const stu = '<div class="nx-card-h"><h3>Students (' + live.length + ')</h3><button type="button" class="nx-btn sm primary" id="acAdd">' + ico('plus') + 'Add student</button></div>' + shiftsLine + tabsHtml +
-    '<div style="padding:6px 16px 16px">' + (shown.length ? '<ul class="nx-list">' + shown.map(row).join('') + '</ul>' : '<div class="nx-help">' + (live.length ? 'Nobody is in ' + BT_CONF_L[tab] + '.' : 'Nobody is placed here yet. Press + Add student to start.') + '</div>') +
+    '<div style="padding:6px 16px 16px"><div id="acShown">' + (shown.length ? '<ul class="nx-list">' + shown.map(row).join('') + '</ul>' : '<div class="nx-help">' + (live.length ? 'Nobody is in ' + BT_CONF_L[tab] + '.' : 'Nobody is placed here yet. Press + Add student to start.') + '</div>') + '</div>' +
     (asked.length ? '<h3 style="font-size:15px;margin:16px 0 4px">Asked for this aged care (' + asked.length + ')</h3><div class="nx-help">They asked for this aged care around this date. Pick a shift and add them.</div><ul class="nx-list">' + asked.map(r => '<li><div><b>' + esc(fullName(r)) + '</b> ' + (r.placement_docs_missing > 0 ? '<span class="nx-pill bad">Missing ' + r.placement_docs_missing + ' documents</span>' : (r.paid_ok ? '<span class="nx-pill ok">Ready</span>' : '<span class="nx-pill bad">Needs more payment</span>')) + ' ' + ppPills(r) + '<small>' + esc([r.want_start ? 'Wants ' + fmtDate(r.want_start) : '', ppShiftText(r), r.want_note].filter(Boolean).join(' · ')) + '</small></div><span class="nx-btnrow"><select class="nx-sel sm" data-ashift="' + r.enrolment_id + '" aria-label="Shift">' + '<option value="">Choose a shift</option>' + BT_SHIFTS.map(([k, l]) => '<option value="' + k + '"' + (((r.pref_shifts || [])[0] || '') === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select><button type="button" class="nx-btn sm primary" data-aadd="' + r.enrolment_id + '">Add</button></span></li>').join('') + '</ul>' : '') +
     (gone.length ? '<details style="margin-top:10px"><summary class="nx-muted">Withdrawn or closed (' + gone.length + ')</summary><ul class="nx-list">' + gone.map(row).join('') + '</ul></details>' : '') + '</div>';
   const details = card.is_others ? '<dl class="nx-facts">' + fact('Note', card.note) + '</dl>' :
@@ -282,9 +284,29 @@ route(/^\/placement\/aged-care\/([0-9a-f-]{36})$/, async m => {
       if (await ppPlace(batch, card, r, sh)) render(); else b.disabled = false;
     });
     $$('#acStu [data-ed]').forEach(b => b.onclick = () => placementEdit(places.find(x => x.id === b.dataset.ed), card, async () => { render(); }));
-    $$('#acStu [data-wd]').forEach(b => b.onclick = () => { const p = places.find(x => x.id === b.dataset.wd), s = btStudent(p); btWithdraw(p, s ? fullName(s) : '', async () => { render(); }, card.is_others); });
-    $$('#acStu [data-cf]').forEach(b => b.onclick = async () => { b.disabled = true; try { await upd('nex_placements', 'id=eq.' + b.dataset.cf, { confirmation: b.dataset.to }); toast(BT_CONF_L[b.dataset.to]); render(); } catch (e) { toast(e.message, true); b.disabled = false; } });
-    $$('#acTabs [data-ct]').forEach(b => b.onclick = () => { BT.tab = b.dataset.ct; render(); });
+    /* withdraw: once saved, the dialog closes and the row fades and closes up, then the page redraws (motion: pl-motion.js) */
+    $$('#acStu [data-wd]').forEach(b => b.onclick = () => { const wl = b.closest('li'); if (wl && wl.dataset.leaving) return;   /* already on its way out */
+      const p = places.find(x => x.id === b.dataset.wd), s = btStudent(p); btWithdraw(p, s ? fullName(s) : '', async () => {
+      let lv = null; try { lv = typeof rowLeave === 'function' ? rowLeave(b.closest('li'), 0, { delay: 100 }) : null; } catch (e) { lv = null; }
+      if (lv) lv.done.then(() => render(), () => render()); else render();
+    }, card.is_others); });
+    /* confirmation: on press the row slides toward its new tab and closes up while the save runs; the new tab then gets a short tint.
+       The save is never held back. If it fails the row comes back. */
+    const ci = k => BT_CONF.findIndex(x => x[0] === k);
+    $$('#acStu [data-cf]').forEach(b => b.onclick = async () => {
+      const li = b.closest('li'), to = b.dataset.to; if (li && li.dataset.leaving) return;   /* already on its way out (a second press during the slide) */
+      const sibs = li ? $$('[data-cf]', li) : [b]; sibs.forEach(x => { x.disabled = true; });   /* both choices on the row, so a fast second press cannot send a second save */
+      let lv = null; try { lv = typeof rowLeave === 'function' ? rowLeave(li, Math.sign(ci(to) - ci(BT.tab || 'not_confirmed'))) : null; } catch (e) { lv = null; }
+      try { await upd('nex_placements', 'id=eq.' + b.dataset.cf, { confirmation: to }); } catch (e) { try { if (lv) lv.undo(); } catch (x) {} toast(e.message, true); sibs.forEach(x => { x.disabled = false; }); return; }
+      toast(BT_CONF_L[to]);
+      if (lv) await lv.done;
+      render().then(() => { try { if (typeof tabFlash === 'function') tabFlash($('#acTabs [data-ct="' + to + '"]')); } catch (e) {} }, () => {});
+    });
+    /* tabs: the list slides in from the side of the tab you moved to */
+    $$('#acTabs [data-ct]').forEach(b => b.onclick = () => {
+      const to = b.dataset.ct, dir = Math.sign(ci(to) - ci(BT.tab || 'not_confirmed')); BT.tab = to;
+      if (typeof slideSwap === 'function') slideSwap('#acShown', dir, render).catch(() => {}); else render();
+    });
     const dl = $('#acDel'); if (dl) dl.onclick = async () => {
       if (places.length) { toast('This card has placement history, so it cannot be removed. Set its places to 0 instead.', true); return; }
       if (!await confirmBox('Remove this aged care', 'Remove ' + btCardName(card) + ' from the list?', 'Remove', true)) return;
@@ -337,7 +359,7 @@ async function batchAddStudent(batch, card, places, done) {
   const draw = () => {
     const q = ($('#ba_q', m.el).value || '').trim().toLowerCase(), box = $('#ba_list', m.el), noShift = !card.is_others && !$('#ba_shift', m.el).value;
     const shown = rows.filter(r => !q || fullName(r).toLowerCase().includes(q)).slice(0, 60);
-    box.innerHTML = (noShift && shown.length ? '<div class="nx-help" style="margin-bottom:6px">Choose a shift above to turn on Add.</div>' : '') + (shown.length ? '<ul class="nx-list">' + shown.map(r => {
+    box.innerHTML = (noShift && shown.length ? '<div class="nx-help" data-shifthint style="margin-bottom:6px">Choose a shift above to turn on Add.</div>' : '') + (shown.length ? '<ul class="nx-list">' + shown.map(r => {
       const due = r.docs_complete_on ? btAddDays(r.docs_complete_on, BT_WAIT_DAYS) : null;
       const st = !due ? '<span class="nx-pill bad">' + (r.placement_docs_missing > 0 ? 'Missing ' + r.placement_docs_missing + (r.placement_docs_missing === 1 ? ' document' : ' documents') : 'No documents recorded') + '</span>' : (due <= today ? '<span class="nx-pill ok">Ready</span>' : '<span class="nx-pill warn">From ' + esc(fmtDate(due)) + '</span>');
       return '<li><div><b>' + esc(fullName(r)) + '</b> ' + st + ' ' + ppPills(r) + '<small>' + esc([qualName(r.qualification_id), money(r.paid_total) + ' received', r.docs_complete_on ? 'documents complete ' + fmtDate(r.docs_complete_on) : '', r.calls + (r.calls === 1 ? ' call' : ' calls')].filter(Boolean).join(' · ')) + '</small></div>' +
@@ -351,7 +373,16 @@ async function batchAddStudent(batch, card, places, done) {
     draw();
   } catch (e) { $('#ba_list', m.el).innerHTML = '<div class="nx-err">' + esc(e.message) + '</div>'; }
   $('#ba_q', m.el).addEventListener('input', draw);
-  $('#ba_shift', m.el).addEventListener('change', () => { clearErr(m); draw(); });
+  $('#ba_shift', m.el).addEventListener('change', () => {
+    clearErr(m);
+    const box = $('#ba_list', m.el), hint = $('[data-shifthint]', box), wasOff = !!$('[data-add][disabled]', box);
+    draw();
+    /* a shift was just picked: the hint fades and closes up, and the Add buttons ease on (pl-motion.js). draw() alone decides what is enabled. */
+    try {
+      if (hint && !$('[data-shifthint]', box) && typeof rowLeave === 'function') { box.insertBefore(hint, box.firstChild); if (!rowLeave(hint, 0, { remove: true })) hint.remove(); }
+      if (wasOff && typeof easeEnabled === 'function') easeEnabled($$('[data-add]', box));
+    } catch (e) { if (hint && hint.parentNode) hint.remove(); }
+  });
   $('#ba_find', m.el).onclick = () => { if (!card.is_others && !$('#ba_shift', m.el).value) { showErr(m, fieldError('#ba_shift', 'Choose a shift first.')); return; } pickStudent('Find a student', st => pickEnrolment('Which enrolment?', async en => {
     const paid = (await sel('nex_student_paid', 'select=paid_total&student_id=eq.' + st.id))[0], got = paid ? Number(paid.paid_total) : 0;
     if (got < need) {
