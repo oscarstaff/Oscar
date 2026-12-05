@@ -9,12 +9,47 @@
    - quotas are a guide: going over shows in red but does not block
    - all placement documents must be received (nex_placement_docs); the 3-week wait counts from the day the last one arrived
    - only hub admins can delete a batch or a card */
-const BT = { min: null, past: false };
+const BT = { min: null, past: false, tab: 'not_confirmed' };
 const BT_OFF = ['withdrawn', 'cancelled', 'denied', 'not_accommodated', 'rejected'];   /* placements that no longer use a place */
 const BT_SHIFTS = [['am', 'AM'], ['pm', 'PM'], ['night', 'Night']];
 const BT_SHIFT_L = { am: 'AM', pm: 'PM', night: 'Night' };
 const BT_WAIT_DAYS = 21;
 const BT_LOGBOOK = [{ id: 'not_scheduled', label: 'Not scheduled' }, { id: 'scheduled', label: 'Scheduled' }, { id: 'sent', label: 'Sent' }];
+
+/* ---------- confirmation: is the student going? (separate from the placement stage) ---------- */
+const BT_CONF = [['not_confirmed', 'Not Confirmed'], ['confirmed', 'Confirmed'], ['didnt_agree', "Didn't Agree"]];
+const BT_CONF_L = { not_confirmed: 'Not Confirmed', confirmed: 'Confirmed', didnt_agree: "Didn't Agree" };
+const btConf = p => (p && BT_CONF_L[p.confirmation]) ? p.confirmation : 'not_confirmed';
+/* Withdrawn can only be picked once the student is Confirmed. A placement that is already withdrawn keeps showing it. */
+function btStageOptions(p) { return opts('placement_stage', true).filter(o => o.key !== 'withdrawn' || btConf(p) === 'confirmed' || (p || {}).status === 'withdrawn'); }
+/* the reason box in an edit form: it only shows while Stage is Withdrawn */
+const btReasonField = p => ({ k: 'withdrawn_reason', label: 'Reason for withdrawal', type: 'textarea', value: (p || {}).withdrawn_reason, full: true, placeholder: 'Why is this student withdrawing?' });
+function btWireReason(m, p) {
+  const st = $('#f_status', m.el), ta = $('#f_withdrawn_reason', m.el); if (!st || !ta) return;
+  const box = ta.parentElement, sync = () => { const on = st.value === 'withdrawn'; box.style.display = on ? '' : 'none'; if (on && (p || {}).status !== 'withdrawn') { try { ta.focus(); } catch (e) {} } };
+  st.addEventListener('change', sync); box.style.display = st.value === 'withdrawn' ? '' : 'none';
+}
+/* run on Save: Withdrawn needs a Confirmed student and a reason; any other stage clears the reason */
+function btWithdrawCheck(p, v, noGate) {
+  if (v.status === 'withdrawn') {
+    if (!noGate && (p || {}).status !== 'withdrawn' && btConf(p) !== 'confirmed') throw fieldError('status', 'A student can only be withdrawn after they are Confirmed.');
+    if (!(v.withdrawn_reason || '').trim()) throw fieldError('withdrawn_reason', 'Write the reason this student is withdrawing.');
+    v.withdrawn_reason = v.withdrawn_reason.trim();
+  } else v.withdrawn_reason = null;
+  return v;
+}
+/* the Withdraw button: asks for the reason first, then frees the place */
+function btWithdraw(p, who, done, noGate) {
+  if (!p) return;
+  if (!noGate && btConf(p) !== 'confirmed') { toast('A student can only be withdrawn after they are Confirmed.', true); return; }
+  openModal({ title: 'Withdraw ' + (who || 'this student'),
+    body: '<div class="nx-form"><div class="full"><label class="nx-lbl" for="wd_reason">Reason for withdrawal *</label><textarea class="nx-ta" id="wd_reason" placeholder="Why is this student withdrawing?"></textarea><div class="nx-help">Their place is freed once you press Withdraw.</div></div></div>',
+    buttons: [{ label: 'Cancel', close: true }, { label: 'Withdraw', primary: true, run: async m => {
+      const reason = ($('#wd_reason', m.el).value || '').trim();
+      if (!reason) throw fieldError('#wd_reason', 'Write the reason first.');
+      await upd('nex_placements', 'id=eq.' + p.id, { status: 'withdrawn', withdrawn_reason: reason }); toast('Withdrawn'); await done();
+    } }] });
+}
 
 const btLive = p => !BT_OFF.includes(p.status);
 function btDate(d) { return d ? new Date(d + 'T12:00:00').toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: TZ }) : ''; }
@@ -65,6 +100,8 @@ function acCardHtml(c, places, today, asked) {
   const bars = c.is_others ? '' : BT_SHIFTS.map(([k, l]) => { const q = c['quota_' + k], n = mine.filter(p => p.shift === k).length; if (!q && !n) return '';
     return '<span class="nx-ac-sh ' + (n > q ? 'over' : (q && n === q ? 'full' : '')) + '"><span>' + l + '</span><i><u style="width:' + (q ? Math.min(100, Math.round(n / q * 100)) : 100) + '%"></u></i><b>' + n + '/' + q + '</b></span>'; }).join('');
   const nAsked = c.is_others ? 0 : ppAskedFor(b, c, asked).length;
+  const nConf = mine.filter(p => btConf(p) === 'confirmed').length, nNot = mine.filter(p => btConf(p) === 'not_confirmed').length;   /* "Didn't Agree" is left out on purpose */
+  const confLine = (c.is_others || !(nConf || nNot)) ? '' : '<span class="nx-bchk">' + (nConf ? '<span class="nx-pill ok">' + nConf + ' Confirmed</span>' : '') + (nNot ? '<span class="nx-pill warn">' + nNot + ' Not Confirmed</span>' : '') + '</span>';
   const pills = c.is_others ? '' :
     '<span class="nx-pill ' + (c.docs_sent_on ? 'ok' : '') + '">Docs ' + (c.docs_sent_on ? 'sent' : 'not sent') + '</span>' +
     '<span class="nx-pill ' + (c.info_sent_on ? 'ok' : '') + '">Info ' + (c.info_sent_on ? 'sent' : 'not sent') + '</span>' +
@@ -77,7 +114,7 @@ function acCardHtml(c, places, today, asked) {
       (c.is_others ? acFact('users', 'Placed', mine.length + (mine.length === 1 ? ' student' : ' students')) :
         '<span class="nx-ac-facts">' + acFact('clock', 'Start time', btTime(c.start_time)) + acFact('calendar', 'Orientation', acOrient(c)) +
         acFact('list', 'Shift times', c.shift_note) + acFact('users', 'Placed', mine.length + (quota ? ' of ' + quota : '')) + '</span>') +
-      (bars ? '<span class="nx-ac-shifts">' + bars + '</span>' : '') +
+      (bars ? '<span class="nx-ac-shifts">' + bars + '</span>' : '') + confLine +
       (pills ? '<span class="nx-bchk">' + pills + '</span>' : '') +
     '</span></button>';
 }
@@ -86,7 +123,7 @@ async function renderBatches(body, stale) {
   const today = sydToday();
   const [cards, places, asked] = await Promise.all([
     sel('nex_batch_facilities', 'select=*,nex_facilities(name,suburb,brand_color),nex_batches(id,starts_on,name,note)&limit=1000'),
-    sel('nex_placements', 'select=id,status,shift,batch_facility_id&batch_facility_id=not.is.null&limit=5000'),
+    sel('nex_placements', 'select=id,status,shift,batch_facility_id,confirmation&batch_facility_id=not.is.null&limit=5000'),
     sel('nex_placement_queue', 'select=*&has_placement=eq.false&hold=eq.false&want_start=gte.' + btAddDays(today, -40) + '&order=enrolment_id&limit=1000').catch(() => [])
   ]);
   if ((stale && stale()) || PL.tab !== 'batches' || !body.isConnected) return;   /* the person went to another tab while this loaded */
@@ -134,7 +171,7 @@ function othersConfirmedAsk(r, after) {
   ], async v => {
     const { batch, card } = await btOthersFor(v.start_date);
     if ((await sel('nex_placements', 'select=id,status&enrolment_id=eq.' + r.enrolment_id + '&batch_id=eq.' + batch.id)).some(btLive)) throw new Error('This student is already placed for that week. Open Others confirmed to change them.');
-    await ins('nex_placements', { enrolment_id: r.enrolment_id, batch_id: batch.id, batch_facility_id: card.id, facility_id: r.facility_id || null, facility_text: r.facility_text || (r.nex_facilities || {}).name || null, status: 'site_date_allocated', start_date: v.start_date, note: v.note }, true);
+    await ins('nex_placements', { enrolment_id: r.enrolment_id, batch_id: batch.id, batch_facility_id: card.id, facility_id: r.facility_id || null, facility_text: r.facility_text || (r.nex_facilities || {}).name || null, status: 'site_date_allocated', confirmation: 'confirmed', start_date: v.start_date, note: v.note }, true);
     toast((name || 'Student') + ' moved to Others confirmed'); if (after) await after(); else render();
   }, 'Move to Others confirmed', '<div class="nx-card-b" style="padding:0 0 10px"><b>' + esc(name || 'This student') + '</b>' + (fac ? ' at <b>' + esc(fac) + '</b>' : '') + ': request granted. Each student has their own start date.</div>');
 }
@@ -154,11 +191,7 @@ route(/^\/placement\/aged-care\/others$/, async () => {
       setTimeout(() => batchAddStudent(batch, card, mine, async () => { render(); }), 350);
     }, 'Continue');
     $$('#acStu [data-ed]').forEach(b => b.onclick = () => placementEdit(places.find(x => x.id === b.dataset.ed), { is_others: true }, async () => { render(); }));
-    $$('#acStu [data-wd]').forEach(b => b.onclick = async () => {
-      const p = places.find(x => x.id === b.dataset.wd), s = btStudent(p);
-      if (!await confirmBox('Withdraw from Others confirmed', (s ? fullName(s) : 'This student') + ' will be marked withdrawn.', 'Withdraw', true)) return;
-      try { await upd('nex_placements', 'id=eq.' + p.id, { status: 'withdrawn' }); render(); } catch (e) { toast(e.message, true); }
-    });
+    $$('#acStu [data-wd]').forEach(b => b.onclick = () => { const p = places.find(x => x.id === b.dataset.wd), s = btStudent(p); btWithdraw(p, s ? fullName(s) : '', async () => { render(); }, true); });   /* Others confirmed students are confirmed by nature */
   });
   return '<div class="nx-crumbs"><a href="#/placement">Placement</a> / <a href="#/placement">Batches</a> / <span>Others confirmed</span></div>' +
     '<div class="nx-card nx-achead" data-tone="later"><span class="nx-ac-date big"><small>Others</small><b>' + live.length + '</b><i>' + (live.length === 1 ? 'student' : 'students') + '</i></span>' +
@@ -216,12 +249,18 @@ route(/^\/placement\/aged-care\/([0-9a-f-]{36})$/, async m => {
   const fact = (k, v) => '<div><dt>' + esc(k) + '</dt><dd>' + (v ? esc(v) : '<span class="nx-muted">Not set</span>') + '</dd></div>';
   const where = [fac.suburb, fac.address].filter(Boolean).join(' · '), who = [fac.contact_name, fac.phone].filter(Boolean).join(' · ');
   const shiftsLine = card.is_others ? '' : '<div class="nx-help" style="padding:0 16px">' + BT_SHIFTS.map(([k, l]) => l + ' ' + live.filter(p => p.shift === k).length + ' of ' + (card['quota_' + k] || 0)).join(' · ') + '</div>';
-  const row = p => { const s = btStudent(p); return '<li><div>' + (s ? '<a href="#/students/' + s.id + '"><b>' + esc(fullName(s)) + '</b></a>' : '–') + ' <span class="nx-pill info">' + esc(BT_SHIFT_L[p.shift] || '') + '</span>' +
-    '<small>' + esc([card.is_others ? p.facility_text : '', statusLabel('placement_stage', p.status), p.start_date && p.start_date !== start ? 'Starts ' + btDate(p.start_date) : '', p.note].filter(Boolean).join(' · ')) + '</small></div>' +
-    '<span class="nx-btnrow"><button class="nx-btn sm" data-ed="' + p.id + '">Edit</button>' + (btLive(p) ? '<button class="nx-btn sm" data-wd="' + p.id + '">Withdraw</button>' : '') + '</span></li>'; };
-  const stu = '<div class="nx-card-h"><h3>Students (' + live.length + ')</h3><button type="button" class="nx-btn sm primary" id="acAdd">' + ico('plus') + 'Add student</button></div>' + shiftsLine +
-    '<div style="padding:6px 16px 16px">' + (live.length ? '<ul class="nx-list">' + live.map(row).join('') + '</ul>' : '<div class="nx-help">Nobody is placed here yet. Press + Add student to start.</div>') +
-    (asked.length ? '<h3 style="font-size:15px;margin:16px 0 4px">Asked for this aged care (' + asked.length + ')</h3><div class="nx-help">They asked for this aged care around this date. Pick a shift and add them.</div><ul class="nx-list">' + asked.map(r => '<li><div><b>' + esc(fullName(r)) + '</b> ' + (r.placement_docs_missing > 0 ? '<span class="nx-pill bad">Missing ' + r.placement_docs_missing + ' documents</span>' : (r.paid_ok ? '<span class="nx-pill ok">Ready</span>' : '<span class="nx-pill bad">Needs more payment</span>')) + ' ' + ppPills(r) + '<small>' + esc([r.want_start ? 'Wants ' + fmtDate(r.want_start) : '', ppShiftText(r), r.want_note].filter(Boolean).join(' · ')) + '</small></div><span class="nx-btnrow"><select class="nx-sel sm" data-ashift="' + r.enrolment_id + '" aria-label="Shift">' + BT_SHIFTS.map(([k, l]) => '<option value="' + k + '"' + (((r.pref_shifts || [])[0] || 'am') === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select><button type="button" class="nx-btn sm primary" data-aadd="' + r.enrolment_id + '">Add</button></span></li>').join('') + '</ul>' : '') +
+  const cf = (p, to, label, cls) => '<button type="button" class="nx-btn sm ' + (cls || '') + '" data-cf="' + p.id + '" data-to="' + to + '">' + label + '</button>';
+  const row = p => { const s = btStudent(p), c = btConf(p), on = btLive(p);
+    const pre = (!on || card.is_others) ? '' : (c === 'not_confirmed' ? cf(p, 'confirmed', 'Confirm', 'primary') + cf(p, 'didnt_agree', "Didn't agree") : c === 'confirmed' ? cf(p, 'not_confirmed', 'Not confirmed') : cf(p, 'not_confirmed', 'Back to Not Confirmed'));
+    const post = (on && (card.is_others || c === 'confirmed')) ? '<button class="nx-btn sm" data-wd="' + p.id + '">Withdraw</button>' : '';   /* Withdraw only shows once the student is Confirmed */
+    return '<li><div>' + (s ? '<a href="#/students/' + s.id + '"><b>' + esc(fullName(s)) + '</b></a>' : '–') + ' <span class="nx-pill info">' + esc(BT_SHIFT_L[p.shift] || '') + '</span>' +
+    '<small>' + esc([card.is_others ? p.facility_text : '', statusLabel('placement_stage', p.status), p.status === 'withdrawn' && p.withdrawn_reason ? 'Reason: ' + p.withdrawn_reason : '', p.start_date && p.start_date !== start ? 'Starts ' + btDate(p.start_date) : '', p.note].filter(Boolean).join(' · ')) + '</small></div>' +
+    '<span class="nx-btnrow">' + pre + '<button class="nx-btn sm" data-ed="' + p.id + '">Edit</button>' + post + '</span></li>'; };
+  const tab = card.is_others ? '' : (BT.tab || 'not_confirmed'), shown = card.is_others ? live : live.filter(p => btConf(p) === tab);
+  const tabsHtml = card.is_others ? '' : '<div class="nx-toolbar" style="border-top:0"><div class="nx-seg" id="acTabs">' + BT_CONF.map(([k, l]) => '<button type="button" data-ct="' + k + '" aria-pressed="' + (tab === k) + '">' + l + ' (' + live.filter(p => btConf(p) === k).length + ')</button>').join('') + '</div></div>';
+  const stu = '<div class="nx-card-h"><h3>Students (' + live.length + ')</h3><button type="button" class="nx-btn sm primary" id="acAdd">' + ico('plus') + 'Add student</button></div>' + shiftsLine + tabsHtml +
+    '<div style="padding:6px 16px 16px">' + (shown.length ? '<ul class="nx-list">' + shown.map(row).join('') + '</ul>' : '<div class="nx-help">' + (live.length ? 'Nobody is in ' + BT_CONF_L[tab] + '.' : 'Nobody is placed here yet. Press + Add student to start.') + '</div>') +
+    (asked.length ? '<h3 style="font-size:15px;margin:16px 0 4px">Asked for this aged care (' + asked.length + ')</h3><div class="nx-help">They asked for this aged care around this date. Pick a shift and add them.</div><ul class="nx-list">' + asked.map(r => '<li><div><b>' + esc(fullName(r)) + '</b> ' + (r.placement_docs_missing > 0 ? '<span class="nx-pill bad">Missing ' + r.placement_docs_missing + ' documents</span>' : (r.paid_ok ? '<span class="nx-pill ok">Ready</span>' : '<span class="nx-pill bad">Needs more payment</span>')) + ' ' + ppPills(r) + '<small>' + esc([r.want_start ? 'Wants ' + fmtDate(r.want_start) : '', ppShiftText(r), r.want_note].filter(Boolean).join(' · ')) + '</small></div><span class="nx-btnrow"><select class="nx-sel sm" data-ashift="' + r.enrolment_id + '" aria-label="Shift">' + '<option value="">Choose a shift</option>' + BT_SHIFTS.map(([k, l]) => '<option value="' + k + '"' + (((r.pref_shifts || [])[0] || '') === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select><button type="button" class="nx-btn sm primary" data-aadd="' + r.enrolment_id + '">Add</button></span></li>').join('') + '</ul>' : '') +
     (gone.length ? '<details style="margin-top:10px"><summary class="nx-muted">Withdrawn or closed (' + gone.length + ')</summary><ul class="nx-list">' + gone.map(row).join('') + '</ul></details>' : '') + '</div>';
   const details = card.is_others ? '<dl class="nx-facts">' + fact('Note', card.note) + '</dl>' :
     '<dl class="nx-facts">' + fact('Start date', btDate(start)) + fact('Start time', btTime(card.start_time)) + fact('Orientation', acOrient(card)) + fact('Orientation notes', card.orientation_on || card.orientation_time ? card.orientation_note : '') + fact('Shift times', card.shift_note) +
@@ -237,15 +276,15 @@ route(/^\/placement\/aged-care\/([0-9a-f-]{36})$/, async m => {
       });
     };
     $$('[data-aadd]').forEach(b => b.onclick = async () => {
-      const r = asked.find(x => x.enrolment_id === b.dataset.aadd); if (!r) return; b.disabled = true;
-      if (await ppPlace(batch, card, r, $('[data-ashift="' + r.enrolment_id + '"]').value)) render(); else b.disabled = false;
+      const r = asked.find(x => x.enrolment_id === b.dataset.aadd); if (!r) return;
+      const sh = $('[data-ashift="' + r.enrolment_id + '"]').value; if (!sh) { toast('Choose a shift before adding ' + fullName(r) + '.', true); return; }
+      b.disabled = true;
+      if (await ppPlace(batch, card, r, sh)) render(); else b.disabled = false;
     });
     $$('#acStu [data-ed]').forEach(b => b.onclick = () => placementEdit(places.find(x => x.id === b.dataset.ed), card, async () => { render(); }));
-    $$('#acStu [data-wd]').forEach(b => b.onclick = async () => {
-      const p = places.find(x => x.id === b.dataset.wd), s = btStudent(p);
-      if (!await confirmBox('Withdraw from this aged care', (s ? fullName(s) : 'This student') + ' will be marked withdrawn and their place is freed.', 'Withdraw', true)) return;
-      try { await upd('nex_placements', 'id=eq.' + p.id, { status: 'withdrawn' }); render(); } catch (e) { toast(e.message, true); }
-    });
+    $$('#acStu [data-wd]').forEach(b => b.onclick = () => { const p = places.find(x => x.id === b.dataset.wd), s = btStudent(p); btWithdraw(p, s ? fullName(s) : '', async () => { render(); }, card.is_others); });
+    $$('#acStu [data-cf]').forEach(b => b.onclick = async () => { b.disabled = true; try { await upd('nex_placements', 'id=eq.' + b.dataset.cf, { confirmation: b.dataset.to }); toast(BT_CONF_L[b.dataset.to]); render(); } catch (e) { toast(e.message, true); b.disabled = false; } });
+    $$('#acTabs [data-ct]').forEach(b => b.onclick = () => { BT.tab = b.dataset.ct; render(); });
     const dl = $('#acDel'); if (dl) dl.onclick = async () => {
       if (places.length) { toast('This card has placement history, so it cannot be removed. Set its places to 0 instead.', true); return; }
       if (!await confirmBox('Remove this aged care', 'Remove ' + btCardName(card) + ' from the list?', 'Remove', true)) return;
@@ -264,12 +303,15 @@ route(/^\/placement\/aged-care\/([0-9a-f-]{36})$/, async m => {
 
 function placementEdit(p, card, done) {
   if (!p) return;
-  const f = [{ k: 'shift', label: 'Shift', type: 'select', options: BT_SHIFTS.map(([id, label]) => ({ id, label })), value: p.shift, required: !card.is_others },   /* Others confirmed students come in without a shift */
-    { k: 'status', label: 'Stage', type: 'select', options: opts('placement_stage', true), value: p.status, blank: 'Not set' },
-    { k: 'start_date', label: 'Start date', type: 'date', value: p.start_date }];
-  if (card.is_others) f.push({ k: 'facility_text', label: 'Aged care they found', value: p.facility_text, full: true });
+  const oth = !!card.is_others;
+  const f = [{ k: 'shift', label: 'Shift', type: 'select', options: BT_SHIFTS.map(([id, label]) => ({ id, label })), value: p.shift, required: !oth }];   /* Others confirmed students come in without a shift */
+  if (!oth) f.push({ k: 'confirmation', label: 'Confirmation', type: 'select', options: BT_CONF.map(([id, label]) => ({ id, label })), value: btConf(p) });
+  f.push({ k: 'status', label: 'Stage', type: 'select', options: oth ? opts('placement_stage', true) : btStageOptions(p), value: p.status, blank: 'Not set', help: (!oth && btConf(p) !== 'confirmed' && p.status !== 'withdrawn') ? 'Withdrawn shows here once the student is Confirmed.' : '' },
+    btReasonField(p), { k: 'start_date', label: 'Start date', type: 'date', value: p.start_date });
+  if (oth) f.push({ k: 'facility_text', label: 'Aged care they found', value: p.facility_text, full: true });
   f.push({ k: 'note', label: 'Note', type: 'textarea', value: p.note, full: true });
-  formModal('Update placement', f, async v => { await upd('nex_placements', 'id=eq.' + p.id, v); toast('Saved'); await done(); });
+  const m = formModal('Update placement', f, async v => { btWithdrawCheck(p, v, oth); await upd('nex_placements', 'id=eq.' + p.id, v); toast('Saved'); await done(); });
+  btWireReason(m, p);
 }
 
 /* the add-student dialog: students who are ready (documents complete and enough received), longest-waiting and most-in-touch first */
@@ -277,28 +319,29 @@ async function batchAddStudent(batch, card, places, done) {
   const need = await btMin(), today = sydToday();
   let rows = [];
   const m = openModal({ title: 'Add a student to ' + btCardName(card), wide: true, footer: false, noFocus: true,
-    body: '<div class="nx-form"><div><label class="nx-lbl" for="ba_shift">Shift</label><select class="nx-sel" id="ba_shift">' + BT_SHIFTS.map(([k, l]) => '<option value="' + k + '">' + l + (card.is_others ? '' : ' (' + btCount(places, card.id, k) + ' of ' + (card['quota_' + k] || 0) + ')') + '</option>').join('') + '</select></div>' +
+    body: '<div class="nx-form"><div><label class="nx-lbl" for="ba_shift">Shift' + (card.is_others ? '' : ' *') + '</label><select class="nx-sel" id="ba_shift">' + (card.is_others ? '' : '<option value="">Choose a shift</option>') + BT_SHIFTS.map(([k, l]) => '<option value="' + k + '">' + l + (card.is_others ? '' : ' (' + btCount(places, card.id, k) + ' of ' + (card['quota_' + k] || 0) + ')') + '</option>').join('') + '</select></div>' +
       (card.is_others ? '<div><label class="nx-lbl" for="ba_other">Aged care they found *</label><input class="nx-in" id="ba_other" placeholder="Name of the aged care"></div>' : '') +
       '<div class="full"><label class="nx-lbl" for="ba_q">Find in the ready list</label><input class="nx-in" id="ba_q" placeholder="Type a name" autocomplete="off"></div></div>' +
       '<div class="nx-help" style="margin:8px 0">Ready means all placement documents received and at least ' + esc(money(need)) + ' received. Ordered: waited the 3 weeks first, then most calls. Students still missing documents are last and cannot be added until their documents are ticked.</div><div id="ba_list"><div class="nx-help">Loading…</div></div>' +
       '<div style="margin-top:12px"><button type="button" class="nx-btn sm" id="ba_find">' + ico('search') + 'Find someone who is not on this list</button></div>' });
   const assign = async (enrolmentId, who, flags) => {
     const shift = $('#ba_shift', m.el).value; let other = null;
+    if (!card.is_others && !shift) { showErr(m, fieldError('#ba_shift', 'Choose a shift before adding a student.')); return false; }
     if (card.is_others) { other = ($('#ba_other', m.el).value || '').trim(); if (!other) { showErr(m, fieldError('#ba_other', 'Type the aged care they found first.')); return false; } }
     if (flags !== undefined && !await ppGate(flags, who, { facility_id: card.facility_id, start: btStart(batch, card) })) return false;     /* hold, English, irregular availability, asked for another date or aged care */
     try {
-      await ins('nex_placements', { enrolment_id: enrolmentId, batch_id: batch.id, batch_facility_id: card.id, facility_id: card.facility_id || null, facility_text: other, shift, status: 'site_date_allocated', start_date: btStart(batch, card) }, true);
+      await ins('nex_placements', { enrolment_id: enrolmentId, batch_id: batch.id, batch_facility_id: card.id, facility_id: card.facility_id || null, facility_text: other, shift, status: 'site_date_allocated', start_date: btStart(batch, card), ...(card.is_others ? { confirmation: 'confirmed' } : {}) }, true);
       toast((who || 'Student') + ' added'); await done(); return true;
     } catch (e) { toast(e.message, true); return false; }
   };
   const draw = () => {
-    const q = ($('#ba_q', m.el).value || '').trim().toLowerCase(), box = $('#ba_list', m.el);
+    const q = ($('#ba_q', m.el).value || '').trim().toLowerCase(), box = $('#ba_list', m.el), noShift = !card.is_others && !$('#ba_shift', m.el).value;
     const shown = rows.filter(r => !q || fullName(r).toLowerCase().includes(q)).slice(0, 60);
-    box.innerHTML = shown.length ? '<ul class="nx-list">' + shown.map(r => {
+    box.innerHTML = (noShift && shown.length ? '<div class="nx-help" style="margin-bottom:6px">Choose a shift above to turn on Add.</div>' : '') + (shown.length ? '<ul class="nx-list">' + shown.map(r => {
       const due = r.docs_complete_on ? btAddDays(r.docs_complete_on, BT_WAIT_DAYS) : null;
       const st = !due ? '<span class="nx-pill bad">' + (r.placement_docs_missing > 0 ? 'Missing ' + r.placement_docs_missing + (r.placement_docs_missing === 1 ? ' document' : ' documents') : 'No documents recorded') + '</span>' : (due <= today ? '<span class="nx-pill ok">Ready</span>' : '<span class="nx-pill warn">From ' + esc(fmtDate(due)) + '</span>');
       return '<li><div><b>' + esc(fullName(r)) + '</b> ' + st + ' ' + ppPills(r) + '<small>' + esc([qualName(r.qualification_id), money(r.paid_total) + ' received', r.docs_complete_on ? 'documents complete ' + fmtDate(r.docs_complete_on) : '', r.calls + (r.calls === 1 ? ' call' : ' calls')].filter(Boolean).join(' · ')) + '</small></div>' +
-        '<button type="button" class="nx-btn sm primary" data-add="' + r.enrolment_id + '">Add</button></li>'; }).join('') + '</ul>' : '<div class="nx-help">' + (rows.length ? 'Nobody matches.' : 'Nobody is ready and unplaced right now.') + '</div>';
+        '<button type="button" class="nx-btn sm primary" data-add="' + r.enrolment_id + '"' + (noShift ? ' disabled title="Choose a shift first"' : '') + '>Add</button></li>'; }).join('') + '</ul>' : '<div class="nx-help">' + (rows.length ? 'Nobody matches.' : 'Nobody is ready and unplaced right now.') + '</div>');
     $$('[data-add]', box).forEach(b => b.onclick = async () => { const r = rows.find(x => x.enrolment_id === b.dataset.add); b.disabled = true; if (await assign(r.enrolment_id, fullName(r), r)) { rows = rows.filter(x => x !== r); draw(); } else b.disabled = false; });
   };
   try {
@@ -308,12 +351,13 @@ async function batchAddStudent(batch, card, places, done) {
     draw();
   } catch (e) { $('#ba_list', m.el).innerHTML = '<div class="nx-err">' + esc(e.message) + '</div>'; }
   $('#ba_q', m.el).addEventListener('input', draw);
-  $('#ba_find', m.el).onclick = () => pickStudent('Find a student', st => pickEnrolment('Which enrolment?', async en => {
+  $('#ba_shift', m.el).addEventListener('change', () => { clearErr(m); draw(); });
+  $('#ba_find', m.el).onclick = () => { if (!card.is_others && !$('#ba_shift', m.el).value) { showErr(m, fieldError('#ba_shift', 'Choose a shift first.')); return; } pickStudent('Find a student', st => pickEnrolment('Which enrolment?', async en => {
     const paid = (await sel('nex_student_paid', 'select=paid_total&student_id=eq.' + st.id))[0], got = paid ? Number(paid.paid_total) : 0;
     if (got < need) {
       if (!ME.admin) { toast(fullName(st) + ' has ' + money(got) + ' received. A student needs at least ' + money(need) + ' before going in a batch.', true); return; }
       if (!await confirmBox('Below the minimum', fullName(st) + ' has only ' + money(got) + ' received (the minimum is ' + money(need) + '). Place them anyway?', 'Place anyway')) return;
     }
     if (await assign(en.id, fullName(st), (await ppLoad(st.id)) || {})) { rows = rows.filter(x => x.enrolment_id !== en.id); draw(); }
-  }));
+  })); };
 }
