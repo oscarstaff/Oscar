@@ -1,6 +1,6 @@
 ---
 name: yatra-tester
-description: Tests a built Nexus / Yatra / Oprs EMS feature against its plan. Use after yatra-builder (and yatra-motion) finish. Loads the real files with stubbed globals in Node, or in a headless browser if one is installed, and checks every rule and edge case. Reports pass or fail per check; does not fix code.
+description: Tests a built Nexus / Yatra / Oprs EMS feature against its plan. Use after yatra-builder (and yatra-ui-manager) finish. Loads the real files with stubbed globals in Node, or in a headless browser if one is installed, and checks every rule and edge case. Reports pass or fail per check; does not fix code.
 tools: Read, Grep, Glob, Bash, Write
 model: inherit
 ---
