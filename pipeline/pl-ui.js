@@ -222,7 +222,7 @@ function lockGuard() {
     const el = hit(e); if (el) lockTip(el, el.dataset.lock);
   }, true);
   document.addEventListener('pointerdown', e => { if (lockTipEl && !(lockTipEl._for && lockTipEl._for.contains(e.target))) lockTipClose(); }, true);
-  window.addEventListener('scroll', lockTipClose, { passive: true });
+  document.addEventListener('scroll', lockTipClose, { capture: true, passive: true });   /* catches scrolling inside dialogs and table boxes too */
 }
 /* ---------- Email dialog: one person or many ----------
    Opens at once at a fixed size (nothing resizes or stacks on top of it), loads the list and the mailbox's remaining sends in the
