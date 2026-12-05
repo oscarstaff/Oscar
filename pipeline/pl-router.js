@@ -16,7 +16,7 @@ const HEADS = { '/': ['home', 'Overview'], '/leads': ['user', 'Leads'], '/studen
 function baseOf(h) { return '/' + ((h.split('/')[1] || '').split('?')[0]); }
 function isRecord(h) { return /^\/students\/[0-9a-f-]{36}$/.test(h); }
 /* after a page paints: name it for the browser tab and screen readers, and move keyboard focus to it when the page (not just its data) changed */
-function tidyView(v) { v.querySelectorAll('th:not([scope])').forEach(th => th.setAttribute('scope', 'col')); }
+function tidyView(v) { v.querySelectorAll('th:not([scope])').forEach(th => th.setAttribute('scope', 'col')); lockViewOnly(v); }
 function pageArrived(h) {
   const hd = HEADS[baseOf(h)];
   document.title = (hd && !isRecord(h) ? hd[1] + ' · ' : '') + 'Yatra';
@@ -160,7 +160,7 @@ function pressFeedback() {
   const SEL = '.nx-btn,.nx-chip,.nx-seg button,.nx-tab,.nx-nav a,.nx-navbtn,.nx-menu a,.nx-att,.nx-day,.nx-pick,.nx-sec-h';
   let el = null, t0 = 0;
   const up = () => { if (!el) return; const e = el, wait = Math.max(0, 90 - (performance.now() - t0)); el = null; setTimeout(() => e.classList.remove('is-down'), wait); };
-  document.addEventListener('pointerdown', e => { if (e.button) return; const t = e.target.closest && e.target.closest(SEL); if (!t || t.disabled) return; up(); el = t; t0 = performance.now(); t.classList.add('is-down'); }, true);
+  document.addEventListener('pointerdown', e => { if (e.button) return; const t = e.target.closest && e.target.closest(SEL); if (!t || t.disabled || t.getAttribute('aria-disabled') === 'true') return; up(); el = t; t0 = performance.now(); t.classList.add('is-down'); }, true);
   ['pointerup', 'pointercancel', 'dragend'].forEach(n => document.addEventListener(n, up, true));
   document.addEventListener('pointerout', e => { if (el && e.target === el) up(); }, true);
 }
@@ -191,6 +191,7 @@ async function boot() {
   $('#gSearch').addEventListener('submit', e => { e.preventDefault(); const q = $('#gSearchIn').value.trim(); go('#/search' + (q ? '?q=' + encodeURIComponent(q) : '')); });
   window.addEventListener('hashchange', render);
   pressFeedback();
+  lockGuard();
   nexiInit();
   await meP;
   staffDir().then(d => { paintGlowWho(d); glowStart(); }).catch(() => {});   /* top-bar name shimmers once Glow is known; not worth holding the page for */

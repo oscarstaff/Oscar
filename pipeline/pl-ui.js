@@ -159,6 +159,71 @@ function confirmBox(title, msg, okLabel, danger) {
       buttons: [{ label: 'Cancel', close: true }, { label: okLabel || 'OK', primary: true, run: () => { done = true; res(true); } }] });
   });
 }
+/* ---------- role locks ----------
+   A button the person's role does not allow is shown greyed with a small lock, not hidden, so they know it exists and who can use it.
+   Role locks use aria-disabled (not disabled): a disabled button gets no tap, so a phone user could never learn why.
+   `disabled` stays for state rules (already sent, class passed, and so on). Each handler still checks the role itself. */
+const LOCK = { admin: 'Admins only', pay: 'Processing and Accounts teams only', verify: 'Accounts team only', flag: 'Evershine team only',
+  welcome: 'Enrolment and Follow-Up teams only', placement: 'Placement team only', classMail: 'Evershine team only', lead: 'Team leads only', vo: VIEW_ONLY_MSG };
+/* lockIf(ok, reason): '' when allowed, otherwise the attributes that lock a button. lockCls(ok): the matching class.
+   lockIco(ok, name): the button's own icon (name, or none) when allowed, the lock icon when locked, so a lock is never shown by colour alone.
+   An icon-only button keeps its own icon and says the reason in its aria-label instead (lockLabel). */
+function lockIf(ok, reason) { return ok ? '' : ' aria-disabled="true" data-lock="' + esc(reason || LOCK.admin) + '"'; }
+function lockCls(ok) { return ok ? '' : ' is-locked'; }
+const lockSvg = () => ico('lock').replace('class="nx-ico"', 'class="nx-ico nx-lockico"');
+function lockIco(ok, name) { return ok ? (name ? ico(name) : '') : lockSvg(); }
+function lockLabel(ok, label, reason) { return esc(ok ? label : label + ' (' + (reason || LOCK.admin) + ')'); }
+/* lock a button that is already on the page (the dialog footers built in code, and the view-only main actions) */
+function lockEl(el, reason) {
+  if (!el || el.getAttribute('aria-disabled') === 'true') return el;
+  el.setAttribute('aria-disabled', 'true'); el.dataset.lock = reason; el.classList.add('is-locked');
+  if (!el.textContent.trim()) { ['aria-label', 'title'].forEach(k => { const l = el.getAttribute(k); if (l) el.setAttribute(k, l + ' (' + reason + ')'); }); return el; }
+  if (!el.querySelector('.nx-lockico')) { const own = el.firstElementChild; if (own && own.classList.contains('nx-ico')) own.remove(); el.insertAdjacentHTML('afterbegin', lockSvg()); }
+  return el;
+}
+/* the page-head main actions (Add lead, Record payment, New class day, Add booking, Add document) carry data-w: while Yatra is view-only they are locked */
+function lockViewOnly(root) { if (ME.viewOnly) $$('[data-w]', root).forEach(b => lockEl(b, LOCK.vo)); }
+let lockTipEl = null, lockTipT = 0;
+const lockTipStill = () => (typeof motionReduced === 'function' && motionReduced()) || typeof Element.prototype.animate !== 'function';
+/* leaving is quick (100ms fade, ease-in); the tip is out of the way at once (no taps, no id), so a new one can open while it fades */
+function lockTipClose() {
+  clearTimeout(lockTipT); if (!lockTipEl) return;
+  const t = lockTipEl; lockTipEl = null; t.removeAttribute('id'); t.style.pointerEvents = 'none';
+  if (t._for) t._for.removeAttribute('aria-describedby');
+  if (lockTipStill() || !t.isConnected) { t.remove(); return; }
+  const a = t.animate([{ opacity: getComputedStyle(t).opacity }, { opacity: 0 }], { duration: 100, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards' });
+  a.finished.then(() => t.remove(), () => t.remove());
+}
+/* the reason, in a small note next to the button; one at a time, gone on the next press, Escape or after a moment.
+   It grows out of the button (120ms fade and scale from the side facing it, --nx-move); with reduced motion it just appears. */
+function lockTip(el, reason) {
+  if (lockTipEl && lockTipEl._for === el && lockTipEl._why === reason) { clearTimeout(lockTipT); lockTipT = setTimeout(lockTipClose, 2600); return; }   /* a second tap keeps it up, no replay */
+  lockTipClose();
+  const t = document.createElement('div'); t.className = 'nx-locktip'; t.id = 'nxLockTip'; t.setAttribute('role', 'status');
+  t.innerHTML = ico('lock') + '<span aria-hidden="true"></span><span class="nx-sr"></span>'; t.children[1].textContent = reason;
+  document.body.appendChild(t); lockTipEl = t; t._for = el; t._why = reason; el.setAttribute('aria-describedby', t.id);
+  requestAnimationFrame(() => { if (t.isConnected) t.lastChild.textContent = reason; });   /* text that arrives after the live region does gets read out */
+  const r = el.getBoundingClientRect(), z = parseFloat(getComputedStyle(document.body).zoom) || 1;
+  const w = t.offsetWidth, h = t.offsetHeight, de = document.documentElement, vw = (de.clientWidth || window.innerWidth) / z, vh = (de.clientHeight || window.innerHeight) / z;   /* client size: the page always keeps a scrollbar gutter */
+  let top = r.bottom / z + 6, above = false; if (top + h > vh - 8) { top = Math.max(8, r.top / z - h - 6); above = true; }
+  const left = Math.round(Math.max(8, Math.min(r.left / z + (r.width / z - w) / 2, vw - w - 8)));
+  t.style.top = Math.round(top) + 'px'; t.style.left = left + 'px';
+  t.style.transformOrigin = Math.round(Math.max(12, Math.min(w - 12, r.left / z + r.width / z / 2 - left))) + 'px ' + (above ? '100%' : '0');
+  if (!lockTipStill()) t.animate([{ opacity: 0, transform: 'translateY(' + (above ? 3 : -3) + 'px) scale(.94)' }, { opacity: 1, transform: 'none' }],
+    { duration: 120, easing: getComputedStyle(document.documentElement).getPropertyValue('--nx-move').trim() || 'cubic-bezier(.2,0,0,1)' });
+  lockTipT = setTimeout(lockTipClose, 2600);
+}
+function lockGuard() {
+  const hit = e => { const el = e.target.closest && e.target.closest('[aria-disabled="true"][data-lock]'); if (!el) return null; e.preventDefault(); e.stopImmediatePropagation(); return el; };
+  document.addEventListener('click', e => { const el = hit(e); if (el) lockTip(el, el.dataset.lock); }, true);
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && lockTipEl) { lockTipClose(); e.stopImmediatePropagation(); return; }
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const el = hit(e); if (el) lockTip(el, el.dataset.lock);
+  }, true);
+  document.addEventListener('pointerdown', e => { if (lockTipEl && !(lockTipEl._for && lockTipEl._for.contains(e.target))) lockTipClose(); }, true);
+  document.addEventListener('scroll', lockTipClose, { capture: true, passive: true });   /* catches scrolling inside dialogs and table boxes too */
+}
 /* ---------- Email dialog: one person or many ----------
    Opens at once at a fixed size (nothing resizes or stacks on top of it), loads the list and the mailbox's remaining sends in the
    background, previews inline, and sends with progress shown in place. A few emails go out at the same time, so a bulk send is not one slow wait.
@@ -251,20 +316,24 @@ function mailDialog(cfg) {
   })();
   return m;
 }
-/* field: {k,label,type:text|email|tel|date|number|select|textarea|check|time,options,value,full,help,required,placeholder} */
+/* field: {k,label,type:text|email|tel|date|number|select|textarea|check|time,options,value,full,help,required,placeholder,locked}
+   locked: the reason this person's role cannot change the field. It shows disabled with the reason under it, and readFields never sends it. */
 function fieldHtml(f, prefix) {
   const id = (prefix || 'f') + '_' + f.k, v = f.value == null ? '' : f.value;
+  const dis = f.locked ? ' disabled aria-describedby="' + id + '_lk"' : '';
+  const help = (f.help ? '<div class="nx-help">' + esc(f.help) + '</div>' : '') + (f.locked ? '<div class="nx-help nx-lockhelp" id="' + id + '_lk">' + lockSvg() + esc(f.locked) + '</div>' : '');
   let c = '';
   if (f.type === 'help') return '<div class="full"><div class="nx-help" style="margin-top:-4px">' + esc(f.text) + '</div></div>';
-  if (f.type === 'select') c = '<select class="nx-sel" id="' + id + '">' + selectOpts(f.options || [], v, f.blank != null ? f.blank : '') + '</select>';
-  else if (f.type === 'textarea') c = '<textarea class="nx-ta" id="' + id + '" placeholder="' + esc(f.placeholder || '') + '">' + esc(v) + '</textarea>';
-  else if (f.type === 'check') return '<div class="' + (f.full ? 'full' : '') + '"><label class="nx-check"><input type="checkbox" id="' + id + '"' + (v ? ' checked' : '') + '> ' + esc(f.label) + '</label>' + (f.help ? '<div class="nx-help">' + esc(f.help) + '</div>' : '') + '</div>';
-  else c = '<input class="nx-in" id="' + id + '" type="' + (f.type || 'text') + '" value="' + esc(v) + '" placeholder="' + esc(f.placeholder || '') + '"' + (f.type === 'number' ? ' step="any"' : '') + (f.required ? ' aria-required="true"' : '') + '>';
-  return '<div class="' + (f.full ? 'full' : '') + '"><label class="nx-lbl" for="' + id + '">' + esc(f.label) + (f.required ? ' *' : '') + '</label>' + c + (f.help ? '<div class="nx-help">' + esc(f.help) + '</div>' : '') + '</div>';
+  if (f.type === 'select') c = '<select class="nx-sel" id="' + id + '"' + dis + '>' + selectOpts(f.options || [], v, f.blank != null ? f.blank : '') + '</select>';
+  else if (f.type === 'textarea') c = '<textarea class="nx-ta" id="' + id + '" placeholder="' + esc(f.placeholder || '') + '"' + dis + '>' + esc(v) + '</textarea>';
+  else if (f.type === 'check') return '<div class="' + (f.full ? 'full' : '') + '"><label class="nx-check' + (f.locked ? ' is-locked' : '') + '"><input type="checkbox" id="' + id + '"' + (v ? ' checked' : '') + dis + '> ' + esc(f.label) + '</label>' + help + '</div>';
+  else c = '<input class="nx-in" id="' + id + '" type="' + (f.type || 'text') + '" value="' + esc(v) + '" placeholder="' + esc(f.placeholder || '') + '"' + (f.type === 'number' ? ' step="any"' : '') + (f.required ? ' aria-required="true"' : '') + dis + '>';
+  return '<div class="' + (f.full ? 'full' : '') + '"><label class="nx-lbl" for="' + id + '">' + esc(f.label) + (f.required ? ' *' : '') + '</label>' + c + help + '</div>';
 }
 function readFields(fields, root, prefix) {
   const out = {};
   for (const f of fields) {
+    if (f.locked) continue;   /* a field the role cannot change is never sent */
     const el = $('#' + (prefix || 'f') + '_' + f.k, root); if (!el) continue;
     let v = f.type === 'check' ? el.checked : el.value.trim();
     if (f.type === 'number') v = v === '' ? null : Number(v);

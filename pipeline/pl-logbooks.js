@@ -27,7 +27,7 @@ function lbTable() {
     const nm = r.student_id ? '<a href="#/students/' + esc(r.student_id) + '">' + esc(r.student_name) + '</a>' : esc(r.student_name);
     const acts = [];
     if (r.created_by === ME.name || ME.admin) acts.push('<button class="nx-btn sm" data-le="' + esc(r.id) + '">' + ico('edit') + 'Edit</button>');
-    if (ME.admin) acts.push('<button class="nx-btn sm quiet" data-ld="' + esc(r.id) + '" aria-label="Delete this receipt">' + ico('trash') + '</button>');
+    acts.push('<button class="nx-btn sm quiet' + lockCls(ME.admin) + '" data-ld="' + esc(r.id) + '"' + lockIf(ME.admin, LOCK.admin) + (ME.admin ? '' : ' title="' + lockLabel(false, 'Delete this receipt', LOCK.admin) + '"') + ' aria-label="' + lockLabel(ME.admin, 'Delete this receipt', LOCK.admin) + '">' + ico('trash') + '</button>');
     return '<tr><td class="nx-nowrap">' + esc(fmtDate(r.received_on)) + '</td><td><b>' + nm + '</b></td><td>' + esc(r.email || '–') + '</td><td>' + esc(r.receiver || '–') + '</td><td class="nx-lbcomment">' + esc(r.comments || '') + '</td><td><div class="nx-btnrow">' + acts.join('') + '</div></td></tr>';
   }).join('') + '</tbody></table></div>';
 }
