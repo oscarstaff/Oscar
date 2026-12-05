@@ -12,6 +12,10 @@
 const BT = { min: null, past: false, tab: 'not_confirmed' };
 const BT_OFF = ['withdrawn', 'cancelled', 'denied', 'not_accommodated', 'rejected'];   /* placements that no longer use a place */
 const BT_SHIFTS = [['am', 'AM'], ['pm', 'PM'], ['night', 'Night']];
+/* the shifts a student can be put on for this aged care: only the ones it has places for (quota above 0). keep: a shift the student
+   is already on stays in the list so an edit doesn't silently change it. Others confirmed has no quotas, so every shift. */
+const btShiftsFor = (card, keep) => (!card || card.is_others) ? BT_SHIFTS : BT_SHIFTS.filter(([k]) => (+card['quota_' + k] || 0) > 0 || k === keep);
+const BT_NO_SHIFTS = 'This aged care has no places on any shift yet. Add places with Edit details first.';
 const BT_SHIFT_L = { am: 'AM', pm: 'PM', night: 'Night' };
 const BT_WAIT_DAYS = 21;
 const BT_LOGBOOK = [{ id: 'not_scheduled', label: 'Not scheduled' }, { id: 'scheduled', label: 'Scheduled' }, { id: 'sent', label: 'Sent' }];
@@ -259,10 +263,10 @@ route(/^\/placement\/aged-care\/([0-9a-f-]{36})$/, async m => {
     '<small>' + esc([card.is_others ? p.facility_text : '', statusLabel('placement_stage', p.status), p.status === 'withdrawn' && p.withdrawn_reason ? 'Reason: ' + p.withdrawn_reason : '', p.start_date && p.start_date !== start ? 'Starts ' + btDate(p.start_date) : '', p.note].filter(Boolean).join(' · ')) + '</small></div>' +
     '<span class="nx-btnrow">' + pre + '<button class="nx-btn sm" data-ed="' + p.id + '">Edit</button>' + post + '</span></li>'; };
   const tab = card.is_others ? '' : (BT.tab || 'not_confirmed'), shown = card.is_others ? live : live.filter(p => btConf(p) === tab);
-  const tabsHtml = card.is_others ? '' : '<div class="nx-toolbar" style="border-top:0"><div class="nx-seg" id="acTabs">' + BT_CONF.map(([k, l]) => '<button type="button" data-ct="' + k + '" aria-pressed="' + (tab === k) + '">' + l + ' (' + live.filter(p => btConf(p) === k).length + ')</button>').join('') + '</div></div>';
+  const tabsHtml = card.is_others ? '' : '<div class="nx-toolbar" style="border-top:0"><div class="nx-seg" id="acTabs">' + BT_CONF.map(([k, l]) => '<button type="button" data-ct="' + k + '" aria-pressed="' + (tab === k) + '">' + l + ' (<span class="nx-tabn">' + live.filter(p => btConf(p) === k).length + '</span>)</button>').join('') + '</div></div>';
   const stu = '<div class="nx-card-h"><h3>Students (' + live.length + ')</h3><button type="button" class="nx-btn sm primary" id="acAdd">' + ico('plus') + 'Add student</button></div>' + shiftsLine + tabsHtml +
     '<div style="padding:6px 16px 16px"><div id="acShown">' + (shown.length ? '<ul class="nx-list">' + shown.map(row).join('') + '</ul>' : '<div class="nx-help">' + (live.length ? 'Nobody is in ' + BT_CONF_L[tab] + '.' : 'Nobody is placed here yet. Press + Add student to start.') + '</div>') + '</div>' +
-    (asked.length ? '<h3 style="font-size:15px;margin:16px 0 4px">Asked for this aged care (' + asked.length + ')</h3><div class="nx-help">They asked for this aged care around this date. Pick a shift and add them.</div><ul class="nx-list">' + asked.map(r => '<li><div><b>' + esc(fullName(r)) + '</b> ' + (r.placement_docs_missing > 0 ? '<span class="nx-pill bad">Missing ' + r.placement_docs_missing + ' documents</span>' : (r.paid_ok ? '<span class="nx-pill ok">Ready</span>' : '<span class="nx-pill bad">Needs more payment</span>')) + ' ' + ppPills(r) + '<small>' + esc([r.want_start ? 'Wants ' + fmtDate(r.want_start) : '', ppShiftText(r), r.want_note].filter(Boolean).join(' · ')) + '</small></div><span class="nx-btnrow"><select class="nx-sel sm" data-ashift="' + r.enrolment_id + '" aria-label="Shift">' + '<option value="">Choose a shift</option>' + BT_SHIFTS.map(([k, l]) => '<option value="' + k + '"' + (((r.pref_shifts || [])[0] || '') === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select><button type="button" class="nx-btn sm primary" data-aadd="' + r.enrolment_id + '">Add</button></span></li>').join('') + '</ul>' : '') +
+    (asked.length ? '<h3 style="font-size:15px;margin:16px 0 4px">Asked for this aged care (' + asked.length + ')</h3><div class="nx-help">They asked for this aged care around this date. Pick a shift and add them.</div><ul class="nx-list">' + asked.map(r => '<li><div><b>' + esc(fullName(r)) + '</b> ' + (r.placement_docs_missing > 0 ? '<span class="nx-pill bad">Missing ' + r.placement_docs_missing + ' documents</span>' : (r.paid_ok ? '<span class="nx-pill ok">Ready</span>' : '<span class="nx-pill bad">Needs more payment</span>')) + ' ' + ppPills(r) + '<small>' + esc([r.want_start ? 'Wants ' + fmtDate(r.want_start) : '', ppShiftText(r), r.want_note].filter(Boolean).join(' · ')) + '</small></div><span class="nx-btnrow"><select class="nx-sel sm" data-ashift="' + r.enrolment_id + '" aria-label="Shift">' + '<option value="">Choose a shift</option>' + btShiftsFor(card).map(([k, l]) => '<option value="' + k + '"' + (((r.pref_shifts || [])[0] || '') === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select><button type="button" class="nx-btn sm primary" data-aadd="' + r.enrolment_id + '">Add</button></span></li>').join('') + '</ul>' : '') +
     (gone.length ? '<details style="margin-top:10px"><summary class="nx-muted">Withdrawn or closed (' + gone.length + ')</summary><ul class="nx-list">' + gone.map(row).join('') + '</ul></details>' : '') + '</div>';
   const details = card.is_others ? '<dl class="nx-facts">' + fact('Note', card.note) + '</dl>' :
     '<dl class="nx-facts">' + fact('Start date', btDate(start)) + fact('Start time', btTime(card.start_time)) + fact('Orientation', acOrient(card)) + fact('Orientation notes', card.orientation_on || card.orientation_time ? card.orientation_note : '') + fact('Shift times', card.shift_note) +
@@ -287,7 +291,7 @@ route(/^\/placement\/aged-care\/([0-9a-f-]{36})$/, async m => {
     /* withdraw: once saved, the dialog closes and the row fades and closes up, then the page redraws (motion: pl-motion.js) */
     $$('#acStu [data-wd]').forEach(b => b.onclick = () => { const wl = b.closest('li'); if (wl && wl.dataset.leaving) return;   /* already on its way out */
       const p = places.find(x => x.id === b.dataset.wd), s = btStudent(p); btWithdraw(p, s ? fullName(s) : '', async () => {
-      let lv = null; try { lv = typeof rowLeave === 'function' ? rowLeave(b.closest('li'), 0, { delay: 100 }) : null; } catch (e) { lv = null; }
+      let lv = null; try { lv = typeof rowLeave === 'function' ? rowLeave(b.closest('li'), 'down', { delay: 100 }) : null; } catch (e) { lv = null; }
       if (lv) lv.done.then(() => render(), () => render()); else render();
     }, card.is_others); });
     /* confirmation: on press the row slides toward its new tab and closes up while the save runs; the new tab then gets a short tint.
@@ -300,7 +304,11 @@ route(/^\/placement\/aged-care\/([0-9a-f-]{36})$/, async m => {
       try { await upd('nex_placements', 'id=eq.' + b.dataset.cf, { confirmation: to }); } catch (e) { try { if (lv) lv.undo(); } catch (x) {} toast(e.message, true); sibs.forEach(x => { x.disabled = false; }); return; }
       toast(BT_CONF_L[to]);
       if (lv) await lv.done;
-      render().then(() => { try { if (typeof tabFlash === 'function') tabFlash($('#acTabs [data-ct="' + to + '"]')); } catch (e) {} }, () => {});
+      const from = BT.tab || 'not_confirmed';
+      render().then(() => { try {
+        if (typeof tabFlash === 'function') tabFlash($('#acTabs [data-ct="' + to + '"]'));
+        if (typeof countTick === 'function') { countTick($('#acTabs [data-ct="' + to + '"] .nx-tabn'), 1); if (from !== to) countTick($('#acTabs [data-ct="' + from + '"] .nx-tabn'), -1); }   /* the counts roll toward where the student went */
+      } catch (e) {} }, () => {});
     });
     /* tabs: the list slides in from the side of the tab you moved to */
     $$('#acTabs [data-ct]').forEach(b => b.onclick = () => {
@@ -327,7 +335,7 @@ route(/^\/placement\/aged-care\/([0-9a-f-]{36})$/, async m => {
 function placementEdit(p, card, done) {
   if (!p) return;
   const oth = !!card.is_others;
-  const f = [{ k: 'shift', label: 'Shift', type: 'select', options: BT_SHIFTS.map(([id, label]) => ({ id, label })), value: p.shift, required: !oth }];   /* Others confirmed students come in without a shift */
+  const f = [{ k: 'shift', label: 'Shift', type: 'select', options: btShiftsFor(oth ? null : card, p.shift).map(([id, label]) => ({ id, label })), value: p.shift, required: !oth }];   /* Others confirmed students come in without a shift */
   if (!oth) f.push({ k: 'confirmation', label: 'Confirmation', type: 'select', options: BT_CONF.map(([id, label]) => ({ id, label })), value: btConf(p) });
   f.push({ k: 'status', label: 'Stage', type: 'select', options: oth ? opts('placement_stage', true) : btStageOptions(p), value: p.status, blank: 'Not set', help: (!oth && btConf(p) !== 'confirmed' && p.status !== 'withdrawn') ? 'Withdrawn shows here once the student is Confirmed.' : '' },
     btReasonField(p), { k: 'start_date', label: 'Start date', type: 'date', value: p.start_date });
@@ -342,10 +350,10 @@ async function batchAddStudent(batch, card, places, done) {
   const need = await btMin(), today = sydToday();
   let rows = [];
   const m = openModal({ title: 'Add a student to ' + btCardName(card), wide: true, footer: false, noFocus: true,
-    body: '<div class="nx-form"><div><label class="nx-lbl" for="ba_shift">Shift' + (card.is_others ? '' : ' *') + '</label><select class="nx-sel" id="ba_shift">' + (card.is_others ? '' : '<option value="">Choose a shift</option>') + BT_SHIFTS.map(([k, l]) => '<option value="' + k + '">' + l + (card.is_others ? '' : ' (' + btCount(places, card.id, k) + ' of ' + (card['quota_' + k] || 0) + ')') + '</option>').join('') + '</select></div>' +
+    body: '<div class="nx-form"><div><label class="nx-lbl" for="ba_shift">Shift' + (card.is_others ? '' : ' *') + '</label><select class="nx-sel" id="ba_shift">' + (card.is_others ? '' : '<option value="">' + (btShiftsFor(card).length ? 'Choose a shift' : 'No shifts with places') + '</option>') + btShiftsFor(card).map(([k, l]) => '<option value="' + k + '">' + l + (card.is_others ? '' : ' (' + btCount(places, card.id, k) + ' of ' + (card['quota_' + k] || 0) + ')') + '</option>').join('') + '</select></div>' +
       (card.is_others ? '<div><label class="nx-lbl" for="ba_other">Aged care they found *</label><input class="nx-in" id="ba_other" placeholder="Name of the aged care"></div>' : '') +
       '<div class="full"><label class="nx-lbl" for="ba_q">Find in the ready list</label><input class="nx-in" id="ba_q" placeholder="Type a name" autocomplete="off"></div></div>' +
-      '<div class="nx-help" style="margin:8px 0">Ready means all placement documents received and at least ' + esc(money(need)) + ' received. Ordered: waited the 3 weeks first, then most calls. Students still missing documents are last and cannot be added until their documents are ticked.</div><div id="ba_list"><div class="nx-help">Loading…</div></div>' +
+      '<div class="nx-help" style="margin:8px 0">Ready means all placement documents received and at least ' + esc(money(need)) + ' received. Ordered: waited the 3 weeks first, then most placement calls. Students still missing documents are last and cannot be added until their documents are ticked.</div><div id="ba_list"><div class="nx-help">Loading…</div></div>' +
       '<div style="margin-top:12px"><button type="button" class="nx-btn sm" id="ba_find">' + ico('search') + 'Find someone who is not on this list</button></div>' });
   const assign = async (enrolmentId, who, flags) => {
     const shift = $('#ba_shift', m.el).value; let other = null;
@@ -360,10 +368,10 @@ async function batchAddStudent(batch, card, places, done) {
   const draw = () => {
     const q = ($('#ba_q', m.el).value || '').trim().toLowerCase(), box = $('#ba_list', m.el), noShift = !card.is_others && !$('#ba_shift', m.el).value;
     const shown = rows.filter(r => !q || fullName(r).toLowerCase().includes(q)).slice(0, 60);
-    box.innerHTML = (noShift && shown.length ? '<div class="nx-help" data-shifthint style="margin-bottom:6px">Choose a shift above to turn on Add.</div>' : '') + (shown.length ? '<ul class="nx-list">' + shown.map(r => {
+    box.innerHTML = (noShift && shown.length ? '<div class="nx-help" data-shifthint style="margin-bottom:6px">' + esc(btShiftsFor(card).length ? 'Choose a shift above to turn on Add.' : BT_NO_SHIFTS) + '</div>' : '') + (shown.length ? '<ul class="nx-list">' + shown.map(r => {
       const due = r.docs_complete_on ? btAddDays(r.docs_complete_on, BT_WAIT_DAYS) : null;
       const st = !due ? '<span class="nx-pill bad">' + (r.placement_docs_missing > 0 ? 'Missing ' + r.placement_docs_missing + (r.placement_docs_missing === 1 ? ' document' : ' documents') : 'No documents recorded') + '</span>' : (due <= today ? '<span class="nx-pill ok">Ready</span>' : '<span class="nx-pill warn">From ' + esc(fmtDate(due)) + '</span>');
-      return '<li><div><b>' + esc(fullName(r)) + '</b> ' + st + ' ' + ppPills(r) + '<small>' + esc([qualName(r.qualification_id), money(r.paid_total) + ' received', r.docs_complete_on ? 'documents complete ' + fmtDate(r.docs_complete_on) : '', r.calls + (r.calls === 1 ? ' call' : ' calls')].filter(Boolean).join(' · ')) + '</small></div>' +
+      return '<li><div><b>' + esc(fullName(r)) + '</b> ' + st + ' ' + ppPills(r) + '<small>' + esc([qualName(r.qualification_id), money(r.paid_total) + ' received', r.docs_complete_on ? 'documents complete ' + fmtDate(r.docs_complete_on) : '', r.calls + (r.calls === 1 ? ' placement call' : ' placement calls')].filter(Boolean).join(' · ')) + '</small></div>' +
         '<button type="button" class="nx-btn sm primary" data-add="' + r.enrolment_id + '"' + (noShift ? ' disabled title="Choose a shift first"' : '') + '>Add</button></li>'; }).join('') + '</ul>' : '<div class="nx-help">' + (rows.length ? 'Nobody matches.' : 'Nobody is ready and unplaced right now.') + '</div>');
     $$('[data-add]', box).forEach(b => b.onclick = async () => { const r = rows.find(x => x.enrolment_id === b.dataset.add); b.disabled = true; if (await assign(r.enrolment_id, fullName(r), r)) { rows = rows.filter(x => x !== r); draw(); } else b.disabled = false; });
   };
