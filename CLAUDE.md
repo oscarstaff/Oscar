@@ -11,8 +11,10 @@ For any new feature or rule change, use the agents in `.claude/agents/` in this 
 3. `yatra-motion` adds the transitions for anything that moves, opens, closes or changes count. It can run alongside the builder when the plan separates the work.
 4. `yatra-tester` checks every rule in the plan against the real files, with all network calls stubbed.
 5. `yatra-reviewer` reviews the diff fresh, without the builder's notes.
+6. `yatra-security` (cybersecurity analyst) checks access, RLS, injection and data exposure. It runs alongside the tester and reviewer, and is required for anything that touches data, logins, roles, uploads, emails or relays.
+7. `yatra-dispatcher` writes what Sanny tells the staff: who to tell, a paste-ready announcement, how-to steps and likely questions.
 
-Fix what the tester and reviewer find, then open a PR with `gh api repos/oscarstaff/Oscar/pulls` (GraphQL is blocked). Small fixes and one-line changes can skip the team.
+Fix what the tester, reviewer and security analyst find, then open a PR with `gh api repos/oscarstaff/Oscar/pulls` (GraphQL is blocked). Small fixes and one-line changes can skip the team.
 
 ## Always
 - Never commit to `main`. Never run SQL on the live project without Sanny's go-ahead.
