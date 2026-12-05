@@ -62,6 +62,9 @@ function callVisible() {
   });
 }
 function callCanEdit(r) { return r.logged_by === ME.name && Date.now() - new Date(r.created_at).getTime() < CL_EDIT_MIN * 60000; }
+/* Archive: admins any time; staff only their own call, in the same first minutes as Edit. After that the button goes away
+   (the database enforces the same rule). Archived calls leave the log, the person's Activity and the number's history. */
+function callCanArchive(r) { return !!ME.admin || callCanEdit(r); }
 
 function callTable() {
   const rows = callVisible();
@@ -71,7 +74,7 @@ function callTable() {
     const acts = [];
     if (!r.resolved_at) acts.push('<button class="nx-btn sm primary" data-cb="' + esc(r.id) + '">' + ico('phone') + 'Called back</button>');
     if (callCanEdit(r)) acts.push('<button class="nx-btn sm" data-ce="' + esc(r.id) + '">' + ico('edit') + 'Edit</button>');
-    acts.push('<button class="nx-btn sm quiet' + lockCls(ME.admin) + '" data-cd="' + esc(r.id) + '"' + lockIf(ME.admin, LOCK.admin) + (ME.admin ? '' : ' title="' + lockLabel(false, 'Delete this call', LOCK.admin) + '"') + ' aria-label="' + lockLabel(ME.admin, 'Delete this call', LOCK.admin) + '">' + ico('trash') + '</button>');
+    if (callCanArchive(r)) acts.push('<button class="nx-btn sm quiet" data-cd="' + esc(r.id) + '" aria-label="Archive this call" title="' + (ME.admin ? 'Archive this call' : 'Archive this call, for the first ' + CL_EDIT_MIN + ' minutes') + '">' + ico('archive') + '</button>');
     return '<tr><td class="nx-nowrap">' + esc(fmtDT(r.created_at)) + '</td>' +
       '<td><div class="nx-who"><div><b>' + who + '</b><span>' + esc(callPhoneFmt(r.phone_e164) || 'No number') + '</span></div></div></td>' +
       '<td><span class="nx-dirtag">' + (r.direction === 'out' ? 'Out' : 'In') + '</span> ' + esc(r.reason) + (r.note ? '<div class="nx-muted nx-callnote">' + esc(r.note) + '</div>' : '') + (r.plc_offered ? '<div class="nx-muted">PLC offered' + (r.plc_remarks ? ': ' + esc(r.plc_remarks) : '') + '</div>' : '') + '</td>' +
@@ -105,6 +108,23 @@ route(/^\/calls$/, async () => {
       cnt.classList.toggle('over', n > CL_MAX_WORDS);
     };
     [forTeam, notStu, reason].forEach(e => { e.addEventListener('input', sync); e.addEventListener('change', sync); });
+    /* archived calls for this number: not shown, only counted */
+    let archT = null, archFor = '';
+    const archFlag = () => {
+      const e164 = callE164(phone.value.trim()), box = $('#clArch'); if (!box) return;
+      if (!e164) { archFor = ''; box.hidden = true; return; }
+      if (e164 === archFor) return; archFor = e164;
+      clearTimeout(archT); archT = setTimeout(async () => {
+        try {
+          const rows = await sel('call_log', 'select=id&phone_e164=eq.' + encodeURIComponent(e164) + '&deleted_at=not.is.null&limit=100');
+          if (archFor !== e164) return;
+          const n = (rows || []).length;
+          box.textContent = n ? 'This number has ' + n + (n >= 100 ? '+' : '') + ' archived call' + (n === 1 ? '' : 's') + '.' : '';
+          box.hidden = !n;
+        } catch (e) { box.hidden = true; }
+      }, 350);
+    };
+    phone.addEventListener('input', archFlag); phone.addEventListener('change', archFlag);
     sync();
     const reloadTable = async () => { try { await callLoad(); } catch (e) { toast(e.message, true); } paint(); };
     const paint = () => {
@@ -143,10 +163,12 @@ route(/^\/calls$/, async () => {
         } }] });
     };
     const deleteCall = async r => {
-      if (!r || !ME.admin) return;
-      if (!(await confirmBox('Delete this call?', 'It is hidden from the queue and from the person’s Activity. An admin can still see it in the database.', 'Delete', true))) return;
-      await upd('call_log', 'id=eq.' + encodeURIComponent(r.id), { deleted_at: new Date().toISOString(), deleted_by: ME.name });
-      toast('Call deleted'); await reloadTable();
+      if (!r) return;
+      if (!callCanArchive(r)) { toast('You can only archive your own call in its first ' + CL_EDIT_MIN + ' minutes.', true); return; }
+      if (!(await confirmBox('Archive this call?', (r.resolved_at ? '' : 'This caller is still waiting for a call back, so nobody will ring them. ') + 'It leaves the log, the person’s Activity and this number’s history. An admin can restore it.', 'Archive', true))) return;
+      try { await upd('call_log', 'id=eq.' + encodeURIComponent(r.id), { deleted_at: new Date().toISOString(), deleted_by: ME.name }); }
+      catch (e) { toast(e.message || 'Could not archive the call.', true); return; }
+      toast('Call archived'); await reloadTable();
     };
 
     f.onsubmit = async e => {
@@ -177,7 +199,7 @@ route(/^\/calls$/, async () => {
         else msg = 'Call logged.';
         if (j && j.cleared) msg += ' ' + j.cleared + ' earlier call' + (j.cleared === 1 ? '' : 's') + ' from this number cleared.';
         toast(msg);
-        f.reset(); lk.clear(); sync();
+        f.reset(); lk.clear(); sync(); archFlag();
         await reloadTable();
       } catch (err) { toast(err.message || 'Could not log the call.', true); }
       finally { save.disabled = !(CL.gate && CL.gate.ok); save.classList.remove('busy'); }
@@ -199,7 +221,7 @@ route(/^\/calls$/, async () => {
     '<div class="nx-note nx-calllock" id="clLock"' + (g.ok ? ' hidden' : '') + ' role="status">' + esc(g.ok ? '' : g.why) + '</div>' +
     '<form id="clForm" class="nx-callform" novalidate><fieldset class="nx-fs" ' + (g.ok ? '' : 'disabled') + '><div class="nx-form">' +
     '<div><label class="nx-lbl" for="clName">Caller name *</label><input class="nx-in" id="clName" autocomplete="off"></div>' +
-    '<div><label class="nx-lbl" for="clPhone">Phone<span id="clPhoneReq"> *</span></label><input class="nx-in" id="clPhone" type="tel" inputmode="tel" autocomplete="off" placeholder="0412 345 678"></div>' +
+    '<div><label class="nx-lbl" for="clPhone">Phone<span id="clPhoneReq"> *</span></label><input class="nx-in" id="clPhone" type="tel" inputmode="tel" autocomplete="off" placeholder="0412 345 678"><div class="nx-help nx-callarch" id="clArch" role="note" hidden></div></div>' +
     '<div><label class="nx-lbl" for="clEmail">Email</label><input class="nx-in" id="clEmail" type="email" autocomplete="off" placeholder="Optional"></div>' +
     '<div class="full">' + idBoxHtml('') + '</div>' +
     '<div><label class="nx-lbl" for="clDir">Direction</label><select class="nx-sel" id="clDir"><option value="in">Incoming</option><option value="out">Outgoing</option></select></div>' +
