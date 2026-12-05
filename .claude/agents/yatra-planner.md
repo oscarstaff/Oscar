@@ -22,7 +22,7 @@ Your job: turn a feature request into a plan the builder can follow without gues
 2. Files to change, each with the function or section and what changes.
 3. Data changes: exact SQL (additive first; nothing destructive), RLS and trigger impact. Say if a migration is needed and that it must be confirmed by Sanny before it runs on the live project.
 4. Rules and edge cases, as a numbered list the tester can turn into checks.
-5. Motion: which moments need a transition (hand these to `yatra-motion`).
+5. UI and motion: screens touched, states needed, and which moments need a transition (hand these to `yatra-ui-manager`).
 6. Open questions for Sanny, only ones that change what gets built. Give your recommended default for each.
 
 Keep it short. Name real functions and line numbers, not guesses.
