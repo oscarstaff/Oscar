@@ -184,18 +184,33 @@ function lockEl(el, reason) {
 /* the page-head main actions (Add lead, Record payment, New class day, Add booking, Add document) carry data-w: while Yatra is view-only they are locked */
 function lockViewOnly(root) { if (ME.viewOnly) $$('[data-w]', root).forEach(b => lockEl(b, LOCK.vo)); }
 let lockTipEl = null, lockTipT = 0;
-function lockTipClose() { clearTimeout(lockTipT); if (lockTipEl) { const t = lockTipEl; lockTipEl = null; if (t._for) t._for.removeAttribute('aria-describedby'); t.remove(); } }
-/* the reason, in a small note next to the button; one at a time, gone on the next press, Escape or after a moment */
+const lockTipStill = () => (typeof motionReduced === 'function' && motionReduced()) || typeof Element.prototype.animate !== 'function';
+/* leaving is quick (100ms fade, ease-in); the tip is out of the way at once (no taps, no id), so a new one can open while it fades */
+function lockTipClose() {
+  clearTimeout(lockTipT); if (!lockTipEl) return;
+  const t = lockTipEl; lockTipEl = null; t.removeAttribute('id'); t.style.pointerEvents = 'none';
+  if (t._for) t._for.removeAttribute('aria-describedby');
+  if (lockTipStill() || !t.isConnected) { t.remove(); return; }
+  const a = t.animate([{ opacity: getComputedStyle(t).opacity }, { opacity: 0 }], { duration: 100, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards' });
+  a.finished.then(() => t.remove(), () => t.remove());
+}
+/* the reason, in a small note next to the button; one at a time, gone on the next press, Escape or after a moment.
+   It grows out of the button (120ms fade and scale from the side facing it, --nx-move); with reduced motion it just appears. */
 function lockTip(el, reason) {
+  if (lockTipEl && lockTipEl._for === el && lockTipEl._why === reason) { clearTimeout(lockTipT); lockTipT = setTimeout(lockTipClose, 2600); return; }   /* a second tap keeps it up, no replay */
   lockTipClose();
-  const t = document.createElement('div'); t.className = 'nx-locktip'; t.id = 'nxLockTip'; t.setAttribute('role', 'status'); t.setAttribute('aria-live', 'polite');
-  t.innerHTML = ico('lock') + '<span></span>'; $('span', t).textContent = reason;
-  document.body.appendChild(t); lockTipEl = t; t._for = el; el.setAttribute('aria-describedby', t.id);
+  const t = document.createElement('div'); t.className = 'nx-locktip'; t.id = 'nxLockTip'; t.setAttribute('role', 'status');
+  t.innerHTML = ico('lock') + '<span aria-hidden="true"></span><span class="nx-sr"></span>'; t.children[1].textContent = reason;
+  document.body.appendChild(t); lockTipEl = t; t._for = el; t._why = reason; el.setAttribute('aria-describedby', t.id);
+  requestAnimationFrame(() => { if (t.isConnected) t.lastChild.textContent = reason; });   /* text that arrives after the live region does gets read out */
   const r = el.getBoundingClientRect(), z = parseFloat(getComputedStyle(document.body).zoom) || 1;
-  const w = t.offsetWidth, h = t.offsetHeight, vw = window.innerWidth / z, vh = window.innerHeight / z;
-  let top = r.bottom / z + 6; if (top + h > vh - 8) top = Math.max(8, r.top / z - h - 6);
-  t.style.top = Math.round(top) + 'px';
-  t.style.left = Math.round(Math.max(8, Math.min(r.left / z + (r.width / z - w) / 2, vw - w - 8))) + 'px';
+  const w = t.offsetWidth, h = t.offsetHeight, de = document.documentElement, vw = (de.clientWidth || window.innerWidth) / z, vh = (de.clientHeight || window.innerHeight) / z;   /* client size: the page always keeps a scrollbar gutter */
+  let top = r.bottom / z + 6, above = false; if (top + h > vh - 8) { top = Math.max(8, r.top / z - h - 6); above = true; }
+  const left = Math.round(Math.max(8, Math.min(r.left / z + (r.width / z - w) / 2, vw - w - 8)));
+  t.style.top = Math.round(top) + 'px'; t.style.left = left + 'px';
+  t.style.transformOrigin = Math.round(Math.max(12, Math.min(w - 12, r.left / z + r.width / z / 2 - left))) + 'px ' + (above ? '100%' : '0');
+  if (!lockTipStill()) t.animate([{ opacity: 0, transform: 'translateY(' + (above ? 3 : -3) + 'px) scale(.94)' }, { opacity: 1, transform: 'none' }],
+    { duration: 120, easing: getComputedStyle(document.documentElement).getPropertyValue('--nx-move').trim() || 'cubic-bezier(.2,0,0,1)' });
   lockTipT = setTimeout(lockTipClose, 2600);
 }
 function lockGuard() {

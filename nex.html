@@ -631,16 +631,21 @@ body.nx-busy::before{opacity:1;animation:nxbar 1s linear infinite}
 .nx-btn:not(.primary):not(.quiet).is-down:not(:disabled):not([aria-disabled="true"]){background:var(--nx-accent-line)}
 .nx-btn.quiet.is-down{background:var(--nx-line)}
 .nx-btn:disabled{opacity:.45;cursor:not-allowed}
-/* role locks (lockIf in pl-ui.js): look like a disabled button but stay tappable, so a tap can say why */
-.nx-btn[aria-disabled="true"]{opacity:.45;cursor:not-allowed;transform:none}
-.nx-btn[aria-disabled="true"]:hover .nx-ico{transform:none}
+/* role locks (lockIf in pl-ui.js): look like a disabled button but stay tappable, so a tap can say why.
+   Flat and muted rather than faded: opacity took the label under 3:1, this keeps it near 5:1 in every theme (same idea as #faBook .nx-sentbtn).
+   !important because the button variants (primary, glass, card-head, table) all set their own fill at higher specificity; a lock wins over all of them. */
+.nx-btn[aria-disabled="true"],.nx-btn[aria-disabled="true"]:hover,.nx-btn[aria-disabled="true"]:active,.nx-btn[aria-disabled="true"].is-down{background:var(--nx-sunken)!important;border-color:var(--nx-line)!important;color:var(--nx-ink-3)!important;box-shadow:none!important;filter:none!important;transform:none!important;opacity:1;cursor:not-allowed}
+.nx-btn.quiet[aria-disabled="true"],.nx-btn.quiet[aria-disabled="true"]:hover,.nx-btn.quiet[aria-disabled="true"]:active{background:transparent!important;border-color:transparent!important}
+.nx-btn[aria-disabled="true"] .nx-ico,.nx-btn[aria-disabled="true"]:hover .nx-ico,.nx-btn[aria-disabled="true"]:hover svg{transform:none!important}
 .nx-btn .nx-lockico{width:13px;height:13px}
 .nx-check.is-locked,.nx-check:has(input[aria-disabled="true"]){cursor:not-allowed}
 .nx-check input[aria-disabled="true"]{opacity:.55;cursor:not-allowed}
-.nx-lockhelp,.nx-lockline{display:flex;align-items:center;gap:6px;color:var(--nx-ink-3)}
-.nx-lockhelp .nx-ico,.nx-lockline .nx-ico{width:14px;height:14px;flex:none}
-.nx-locktip{position:fixed;z-index:9600;display:flex;align-items:center;gap:6px;max-width:min(280px,calc(100vw - 16px));padding:7px 10px;border-radius:8px;background:var(--nx-ink,#1b2433);color:var(--nx-surface,#fff);font-size:12.5px;font-weight:500;line-height:1.35;box-shadow:0 6px 18px rgba(0,0,0,.18);pointer-events:none}
-.nx-locktip .nx-ico{width:13px;height:13px;flex:none}
+/* the lock line (locked form field, locked card) reads as an .nx-help line with a lock in front; the icon sits on the first line when it wraps */
+.nx-lockhelp,.nx-lockline{display:flex;align-items:flex-start;gap:6px;color:var(--nx-ink-3);font-size:12px;line-height:1.4;letter-spacing:.01em;text-wrap:pretty}
+.nx-lockhelp .nx-ico,.nx-lockline .nx-ico{width:13px;height:13px;flex:none;margin-top:1.5px}
+/* the lock tip (lockTip in pl-ui.js) is the same material as the menus: surface, strong hairline, pop shadow; glass gets the frosted menu fill */
+.nx-locktip{position:fixed;z-index:9600;display:flex;align-items:flex-start;gap:7px;max-width:min(280px,calc(100vw - 16px));padding:8px 11px;border:1px solid var(--nx-line-strong);border-radius:var(--nx-r);background:var(--nx-surface);color:var(--nx-ink);font-size:12.5px;font-weight:500;line-height:1.4;box-shadow:var(--nx-shadow-pop);pointer-events:none;text-wrap:pretty}
+.nx-locktip .nx-ico{width:14px;height:14px;flex:none;margin-top:1px;color:var(--nx-ink-3)}
 .nx-seg button,.nx-chip,.nx-day,.nx-pick{transition:background-color .16s var(--nx-ease),color .16s var(--nx-ease),border-color .16s var(--nx-ease),transform .3s cubic-bezier(.2,.8,.2,1)}
 .nx-seg button:hover:not([aria-pressed="true"]){background:color-mix(in srgb,var(--nx-surface) 55%,transparent);color:var(--nx-ink)}
 .nx-seg button.is-down,.nx-chip.is-down,.nx-day.is-down,.nx-pick.is-down{transform:scale(.97);transition-duration:.06s}
@@ -1405,6 +1410,7 @@ html[data-theme^="glass"] .modal-h{border-bottom-color:var(--gl-edge)}
 html[data-theme^="glass"] .modal-f{background:var(--gl-foot);border-top-color:var(--gl-edge);border-radius:0 0 24px 24px}
 html[data-theme^="glass"] .modal-bg{background:var(--gl-scrim);-webkit-backdrop-filter:blur(6px) saturate(1.2);backdrop-filter:blur(6px) saturate(1.2)}
 html[data-theme^="glass"] .nx-menu,html[data-theme^="glass"] .nx-nexi,html[data-theme^="glass"] #pipSay,html[data-theme^="glass"] #pipSay::after{background-color:var(--gl-menu)}
+html[data-theme^="glass"] .nx-locktip{background-color:var(--gl-menu);border-color:var(--gl-edge-strong);box-shadow:var(--nx-spec),var(--nx-shadow-pop);-webkit-backdrop-filter:var(--gl-blur);backdrop-filter:var(--gl-blur)}
 html[data-theme^="glass"] .nx-menu,html[data-theme^="glass"] .nx-nexi{border-radius:16px;border-color:var(--gl-edge-strong);box-shadow:var(--nx-spec),var(--nx-shadow-pop)}
 html[data-theme^="glass"] .nx-nexifab{background:var(--gl-menu);box-shadow:var(--nx-spec),var(--nx-shadow)}
 html[data-theme="glass"] .toast{background:rgba(14,30,72,.72);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);box-shadow:inset 0 1px 0 rgba(255,255,255,.3),var(--nx-shadow-pop)}
