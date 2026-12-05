@@ -259,7 +259,7 @@ route(/^\/placement\/aged-care\/([0-9a-f-]{36})$/, async m => {
     '<small>' + esc([card.is_others ? p.facility_text : '', statusLabel('placement_stage', p.status), p.status === 'withdrawn' && p.withdrawn_reason ? 'Reason: ' + p.withdrawn_reason : '', p.start_date && p.start_date !== start ? 'Starts ' + btDate(p.start_date) : '', p.note].filter(Boolean).join(' · ')) + '</small></div>' +
     '<span class="nx-btnrow">' + pre + '<button class="nx-btn sm" data-ed="' + p.id + '">Edit</button>' + post + '</span></li>'; };
   const tab = card.is_others ? '' : (BT.tab || 'not_confirmed'), shown = card.is_others ? live : live.filter(p => btConf(p) === tab);
-  const tabsHtml = card.is_others ? '' : '<div class="nx-toolbar" style="border-top:0"><div class="nx-seg" id="acTabs">' + BT_CONF.map(([k, l]) => '<button type="button" data-ct="' + k + '" aria-pressed="' + (tab === k) + '">' + l + ' (' + live.filter(p => btConf(p) === k).length + ')</button>').join('') + '</div></div>';
+  const tabsHtml = card.is_others ? '' : '<div class="nx-toolbar" style="border-top:0"><div class="nx-seg" id="acTabs">' + BT_CONF.map(([k, l]) => '<button type="button" data-ct="' + k + '" aria-pressed="' + (tab === k) + '">' + l + ' (<span class="nx-tabn">' + live.filter(p => btConf(p) === k).length + '</span>)</button>').join('') + '</div></div>';
   const stu = '<div class="nx-card-h"><h3>Students (' + live.length + ')</h3><button type="button" class="nx-btn sm primary" id="acAdd">' + ico('plus') + 'Add student</button></div>' + shiftsLine + tabsHtml +
     '<div style="padding:6px 16px 16px"><div id="acShown">' + (shown.length ? '<ul class="nx-list">' + shown.map(row).join('') + '</ul>' : '<div class="nx-help">' + (live.length ? 'Nobody is in ' + BT_CONF_L[tab] + '.' : 'Nobody is placed here yet. Press + Add student to start.') + '</div>') + '</div>' +
     (asked.length ? '<h3 style="font-size:15px;margin:16px 0 4px">Asked for this aged care (' + asked.length + ')</h3><div class="nx-help">They asked for this aged care around this date. Pick a shift and add them.</div><ul class="nx-list">' + asked.map(r => '<li><div><b>' + esc(fullName(r)) + '</b> ' + (r.placement_docs_missing > 0 ? '<span class="nx-pill bad">Missing ' + r.placement_docs_missing + ' documents</span>' : (r.paid_ok ? '<span class="nx-pill ok">Ready</span>' : '<span class="nx-pill bad">Needs more payment</span>')) + ' ' + ppPills(r) + '<small>' + esc([r.want_start ? 'Wants ' + fmtDate(r.want_start) : '', ppShiftText(r), r.want_note].filter(Boolean).join(' · ')) + '</small></div><span class="nx-btnrow"><select class="nx-sel sm" data-ashift="' + r.enrolment_id + '" aria-label="Shift">' + '<option value="">Choose a shift</option>' + BT_SHIFTS.map(([k, l]) => '<option value="' + k + '"' + (((r.pref_shifts || [])[0] || '') === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select><button type="button" class="nx-btn sm primary" data-aadd="' + r.enrolment_id + '">Add</button></span></li>').join('') + '</ul>' : '') +
@@ -287,7 +287,7 @@ route(/^\/placement\/aged-care\/([0-9a-f-]{36})$/, async m => {
     /* withdraw: once saved, the dialog closes and the row fades and closes up, then the page redraws (motion: pl-motion.js) */
     $$('#acStu [data-wd]').forEach(b => b.onclick = () => { const wl = b.closest('li'); if (wl && wl.dataset.leaving) return;   /* already on its way out */
       const p = places.find(x => x.id === b.dataset.wd), s = btStudent(p); btWithdraw(p, s ? fullName(s) : '', async () => {
-      let lv = null; try { lv = typeof rowLeave === 'function' ? rowLeave(b.closest('li'), 0, { delay: 100 }) : null; } catch (e) { lv = null; }
+      let lv = null; try { lv = typeof rowLeave === 'function' ? rowLeave(b.closest('li'), 'down', { delay: 100 }) : null; } catch (e) { lv = null; }
       if (lv) lv.done.then(() => render(), () => render()); else render();
     }, card.is_others); });
     /* confirmation: on press the row slides toward its new tab and closes up while the save runs; the new tab then gets a short tint.
@@ -300,7 +300,11 @@ route(/^\/placement\/aged-care\/([0-9a-f-]{36})$/, async m => {
       try { await upd('nex_placements', 'id=eq.' + b.dataset.cf, { confirmation: to }); } catch (e) { try { if (lv) lv.undo(); } catch (x) {} toast(e.message, true); sibs.forEach(x => { x.disabled = false; }); return; }
       toast(BT_CONF_L[to]);
       if (lv) await lv.done;
-      render().then(() => { try { if (typeof tabFlash === 'function') tabFlash($('#acTabs [data-ct="' + to + '"]')); } catch (e) {} }, () => {});
+      const from = BT.tab || 'not_confirmed';
+      render().then(() => { try {
+        if (typeof tabFlash === 'function') tabFlash($('#acTabs [data-ct="' + to + '"]'));
+        if (typeof countTick === 'function') { countTick($('#acTabs [data-ct="' + to + '"] .nx-tabn'), 1); if (from !== to) countTick($('#acTabs [data-ct="' + from + '"] .nx-tabn'), -1); }   /* the counts roll toward where the student went */
+      } catch (e) {} }, () => {});
     });
     /* tabs: the list slides in from the side of the tab you moved to */
     $$('#acTabs [data-ct]').forEach(b => b.onclick = () => {
