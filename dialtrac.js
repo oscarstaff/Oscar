@@ -834,6 +834,7 @@ textarea.cl-edit-in{min-height:52px;resize:vertical;line-height:1.45;}
 /* ── Caller history card (form pane) ── */
 .cl-hist{margin-top:8px;border:1px solid var(--m-border);border-radius:10px;
   background:var(--m-surface,#fff);overflow:hidden;}
+.cl-hist-arch{margin:8px 11px;padding:5px 9px;border-radius:6px;border:1px solid rgba(190,120,20,.5);background:rgba(190,120,20,.12);font-size:12px;font-weight:600;}
 .cl-hist-t{font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;
   color:var(--m-mut,#8a8f98);padding:8px 11px 6px;border-bottom:1px solid var(--m-border);}
 .cl-hist-row{display:flex;align-items:center;gap:9px;padding:7px 11px;
@@ -1278,8 +1279,10 @@ function clCanEdit(r){
   if(!mine) return false;
   return (Date.now() - new Date(r.created_at).getTime()) < CL_EDIT_WINDOW_MS;
 }
+/* Archive: admins any time; staff only their own call, in the same 15 minutes as Edit.
+   After that the button goes away (the database enforces the same rule). */
 function clCanDelete(r){
-  return !!r && !r.deleted_at && clIsAdmin();
+  return !!r && !r.deleted_at && (clIsAdmin() || clCanEdit(r));
 }
 /** Minutes left in the edit window, for the button tooltip. */
 function clEditLeft(r){
@@ -2713,21 +2716,21 @@ async function clEditSave(id){
 }
 
 /**
- * Soft delete — admin only. Sets deleted_at rather than removing the row,
- * so a mistake is recoverable and the record stays complete. Warns first
- * if the row is still waiting, because deleting one drops a caller.
+ * Archive (soft delete). Admins any time; staff their own call in its first 15 minutes.
+ * Sets deleted_at rather than removing the row, so it can be restored and the record stays
+ * complete. Warns first if the row is still waiting, because archiving one drops a caller.
  */
 async function clDeleteRow(id){
   const r=_clQueue.find(x=>x.id===id);
   if(!r) return;
-  if(!clCanDelete(r)){ showToast('Only admins can remove calls','error'); return; }
+  if(!clCanDelete(r)){ showToast('You can only archive your own call in its first 15 minutes','error'); return; }
   const waiting = !r.resolved_at;
   const msg = ''+
     r.caller_name+' · '+(clFmtPhone(r.phone_e164)||'no number')+'\n'+
-    (waiting ? '\n⚠ This call is still WAITING on a callback. Removing it '+
+    (waiting ? '\n⚠ This call is still WAITING on a callback. Archiving it '+
                'means nobody will ring them back.\n' : '')+
-    '\nIt stays in the database and can be restored.';
-  if(!(await nxConfirm(msg,{title:'Remove this call from the log?',okText:'Remove',danger:true}))) return;
+    '\nIt leaves the log and this number\u2019s history. An admin can restore it.';
+  if(!(await nxConfirm(msg,{title:'Archive this call?',okText:'Archive',danger:true}))) return;
 
   try{
     const res=await fetch(SB+'/rest/v1/call_log?id=eq.'+encodeURIComponent(id),{
@@ -2737,13 +2740,13 @@ async function clDeleteRow(id){
       body:JSON.stringify({deleted_at:new Date().toISOString(),
                            deleted_by:(window.me||me||'Unknown')})
     });
-    if(!res.ok){ showToast('Could not remove the call','error'); return; }
+    if(!res.ok){ showToast('Could not archive the call','error'); return; }
     r.deleted_at=new Date().toISOString();
     r.deleted_by=(window.me||me||'Unknown');
     clRenderQueue(); clRefreshOpenCount();
     showUndoToast
-      ? showUndoToast('Call removed', ()=>clRestoreRow(id))
-      : showToast('Call removed','success');
+      ? showUndoToast('Call archived', ()=>clRestoreRow(id))
+      : showToast('Call archived','success');
   }catch(e){ console.warn('clDeleteRow',e); showToast('Network error','error'); }
 }
 
@@ -3028,8 +3031,8 @@ function clRenderQueue(){
         '</button>'
       : '';
     const del = canDel
-      ? '<button class="cl-act cl-act-del" aria-label="Remove" '+
-        'title="Remove from the log (admin only)" '+
+      ? '<button class="cl-act cl-act-del" aria-label="Archive this call" '+
+        'title="'+(clIsAdmin() ? 'Archive this call' : 'Archive this call \u2014 '+clEditLeft(r)+' min left')+'" '+
         'onclick="event.stopPropagation();clDeleteRow(\''+r.id+'\')">'+
         '<svg width="14" height="14" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z" clip-rule="evenodd"/></svg>'+
         '</button>'
@@ -3585,22 +3588,35 @@ function clHistLookup(e164){
     _clHistTimer=null;
     try{
       const since=new Date(Date.now()-14*86400000).toISOString();
-      const rows=await sbGet('call_log',
-        '?phone_e164=eq.'+encodeURIComponent(e164)+
-        '&deleted_at=is.null'+
-        '&created_at=gte.'+encodeURIComponent(since)+
-        '&select=caller_name,reason,logged_by,resolved_at,created_at'+
-        '&order=created_at.desc&limit=80');
+      const [rows, arch]=await Promise.all([
+        sbGet('call_log',
+          '?phone_e164=eq.'+encodeURIComponent(e164)+
+          '&deleted_at=is.null'+
+          '&created_at=gte.'+encodeURIComponent(since)+
+          '&select=caller_name,reason,logged_by,resolved_at,created_at'+
+          '&order=created_at.desc&limit=80'),
+        // archived calls stay out of the card; only how many there are is shown
+        sbGet('call_log',
+          '?phone_e164=eq.'+encodeURIComponent(e164)+
+          '&deleted_at=not.is.null&select=id&limit=100').catch(()=>[])
+      ]);
       // The number may have changed while the fetch was in flight.
-      if(_clHistLast===e164) clRenderHist(rows||[]);
+      if(_clHistLast===e164) clRenderHist(rows||[], (arch||[]).length);
     }catch(err){ console.warn('clHistLookup',err); }
   },350);
 }
 
-function clRenderHist(rows){
+function clRenderHist(rows, archived){
   const box=document.getElementById('clHist');
   if(!box) return;
-  if(!rows.length){ box.innerHTML=''; box.style.display='none'; return; }
+  const flag=archived>0
+    ? '<div class="cl-hist-arch" role="note">This number has '+archived+(archived>=100?'+':'')+' archived call'+(archived===1?'':'s')+'</div>'
+    : '';
+  if(!rows.length){
+    if(flag){ box.innerHTML=flag; box.style.display='block'; }
+    else { box.innerHTML=''; box.style.display='none'; }
+    return;
+  }
 
   // Group by Sydney day → one ticket per day, rows are its attempts.
   const groups={};
@@ -3634,7 +3650,7 @@ function clRenderHist(rows){
       '</div>'+pill+'</div>';
   }).join('');
 
-  box.innerHTML='<div class="cl-hist-t">This number \u00b7 last 14 days</div>'+items;
+  box.innerHTML='<div class="cl-hist-t">This number \u00b7 last 14 days</div>'+items+flag;
   box.style.display='block';
 }
 
