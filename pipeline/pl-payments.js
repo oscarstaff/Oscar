@@ -21,7 +21,7 @@ route(/^\/payments(?:\?(.*))?$/, async m => {
   ]);
   afterRender(() => bindPayments());
   const seg = [['all', 'All payments', null], ['drafts', 'Drafts', cDr], ['toprocess', 'To process', cTo], ['processed', 'Processed', cDone], ['verify', 'To verify', cVer]].concat(ME.admin ? [['cash', 'Cash receipts', cCash]] : [], [['unmatched', 'Unmatched', cUnm]]);
-  return pageHead('cash', 'Payments', 'Payment queue', '<button class="nx-btn primary" id="pyAdd">' + ico('plus') + 'Record payment</button>') +
+  return pageHead('cash', 'Payments', 'Payment queue', '<button class="nx-btn primary" id="pyAdd" data-w>' + ico('plus') + 'Record payment</button>') +
     '<div class="nx-split"><div class="nx-card"><div class="nx-toolbar" style="border-top:0"><div class="nx-seg" id="pySeg">' + seg.map(([k, l, n]) => '<button data-v="' + k + '" aria-pressed="' + (PY.view === k) + '">' + l + (n != null ? ' <span class="nx-count">' + n + '</span>' : '') + '</button>').join('') + '</div><input class="nx-in sm" id="pyQ" style="min-width:220px" placeholder="Search name or reference" value="' + esc(PY.q) + '"><select class="nx-sel sm" id="pyQs" aria-label="Queue status"' + (['drafts', 'toprocess', 'processed'].indexOf(PY.view) < 0 ? ' hidden' : '') + '><option value="">All queue statuses</option><option value="__none"' + (PY.qs === '__none' ? ' selected' : '') + '>Not set</option>' + selectOpts(opts('payment_queue'), PY.qs) + '</select></div>' +
     '<div id="pyBody"></div><div class="nx-foot" id="pyFoot"><span></span></div></div><div class="nx-drawer" id="pyDrawer" hidden></div></div>';
 });
@@ -129,10 +129,11 @@ function openQueueDrawer(r, reload) {
     '<div><label class="nx-lbl" for="pdQs">Queue status</label><select class="nx-sel" id="pdQs">' + selectOpts(opts('payment_queue', true), r.queue_status, 'Not set') + '</select></div>' +
     '<div><label class="nx-lbl" for="pdSt">Processing step</label><select class="nx-sel" id="pdSt">' + selectOpts(opts('processing', true), r.processing_step) + '</select></div>' +
     '<div><label class="nx-lbl" for="pdNote">Note</label><textarea class="nx-ta" id="pdNote">' + esc(r.note || '') + '</textarea></div>' +
-    '<div class="nx-btnrow">' + (canPay() ? '<button class="nx-btn primary" id="pdSave">Save</button>' : '') + (s ? '<a class="nx-btn" href="#/students/' + s.id + '">Open student</a>' : (canPay() ? '<button class="nx-btn" id="pdLink">Link to student</button>' : '')) + '</div>' + (canPay() ? '' : '<div class="nx-help">Only the Processing and Accounts teams can change payments.</div>') + '<div class="nx-err" id="pdErr"></div></div></div>';
+    '<div class="nx-btnrow">' + '<button class="nx-btn primary' + lockCls(canPay()) + '" id="pdSave"' + lockIf(canPay(), LOCK.pay) + '>' + lockIco(canPay()) + 'Save</button>' + (s ? '<a class="nx-btn" href="#/students/' + s.id + '">Open student</a>' : '<button class="nx-btn' + lockCls(canPay()) + '" id="pdLink"' + lockIf(canPay(), LOCK.pay) + '>' + lockIco(canPay()) + 'Link to student</button>') + '</div>' + (canPay() ? '' : '<div class="nx-help">Only the Processing and Accounts teams can change payments.</div>') + '<div class="nx-err" id="pdErr"></div></div></div>';
   if (!canPay()) $$('#pdPl, #pdQs, #pdSt, #pdAs, #pdNote', d).forEach(x => { x.disabled = true; });
   $('#pdX').onclick = () => { d.hidden = true; PY.sel = null; $$('#pyBody .nx-tr').forEach(tr => tr.classList.remove('sel')); };
   if ($('#pdSave')) $('#pdSave').onclick = async () => {
+    if (!canPay()) return;
     try { await upd('nex_payment_queue', 'id=eq.' + r.id, { placement_status: $('#pdPl').value || null, queue_status: $('#pdQs').value || null, processing_step: $('#pdSt').value || null, note: $('#pdNote').value.trim() || null, updated_by: ME.name }); toast('Saved'); d.hidden = true; PY.sel = null; render(); }
     catch (err) { $('#pdErr').textContent = err.message; }
   };
@@ -141,6 +142,7 @@ function openQueueDrawer(r, reload) {
 
 function linkPayment(p, queueRow) {
   if (!p) return;
+  if (!canPay()) return toast('Only the Processing and Accounts teams can link a payment.', true);
   pickStudent('Link payment to a student', async st => {
     try {
       const en = await sel('nex_enrolments', 'select=id,qualification_id,year,stage&student_id=eq.' + st.id + '&deleted_at=is.null&order=enrolled_on.desc.nullslast');
@@ -159,6 +161,7 @@ function linkPayment(p, queueRow) {
 /* fix a payment that was keyed or imported wrongly (date, amount, method, reference, note). The toast offers Undo; the change is kept in the audit trail. */
 function editPayment(p, after) {
   if (!p) return;
+  if (!canPay()) return toast('Only the Processing and Accounts teams can edit a payment.', true);
   const f = [
     { k: 'paid_on', label: 'Payment date', type: 'date', value: p.paid_on || '', required: true },
     { k: 'amount', label: 'Amount ($)', type: 'number', value: p.amount, required: true },
@@ -214,15 +217,18 @@ function globalAddPayment() {
 /* The buttons on a payment row: link it to a student, Accounts verify a bank payment, an admin checks a cash handover. */
 function payActions(p) {
   const b = [];
-  if (!p.student_id && canPay()) b.push('<button class="nx-btn sm" data-link="' + p.id + '">Link to student</button>');
-  if (p.verify_status === 'pending_verification' && canVerify()) b.push('<button class="nx-btn sm primary" data-vok="' + p.id + '">Verify</button><button class="nx-btn sm" data-vno="' + p.id + '">Not found</button>');
-  if (canPay()) b.push('<button class="nx-btn sm" data-editpay="' + p.id + '">' + ico('edit') + 'Edit</button>');
-  if (p.handover_status === 'awaiting' && ME.admin && p.student_id) b.push('<button class="nx-btn sm primary" data-hand="' + p.id + '">Handover checked</button>');
+  /* the state decides which buttons show; the role only greys them (lockIf), so everyone can see what can be done and who does it */
+  const pay = canPay(), ver = canVerify(), adm = !!ME.admin;
+  if (!p.student_id) b.push('<button class="nx-btn sm' + lockCls(pay) + '" data-link="' + p.id + '"' + lockIf(pay, LOCK.pay) + '>' + lockIco(pay) + 'Link to student</button>');
+  if (p.verify_status === 'pending_verification') b.push('<button class="nx-btn sm primary' + lockCls(ver) + '" data-vok="' + p.id + '"' + lockIf(ver, LOCK.verify) + '>' + lockIco(ver) + 'Verify</button><button class="nx-btn sm' + lockCls(ver) + '" data-vno="' + p.id + '"' + lockIf(ver, LOCK.verify) + '>' + lockIco(ver) + 'Not found</button>');
+  b.push('<button class="nx-btn sm' + lockCls(pay) + '" data-editpay="' + p.id + '"' + lockIf(pay, LOCK.pay) + '>' + lockIco(pay, 'edit') + 'Edit</button>');
+  if (p.handover_status === 'awaiting' && p.student_id) b.push('<button class="nx-btn sm primary' + lockCls(adm) + '" data-hand="' + p.id + '"' + lockIf(adm, LOCK.admin) + '>' + lockIco(adm) + 'Handover checked</button>');
   return b.length ? '<div class="nx-btnrow">' + b.join('') + '</div>' : '';
 }
 /* Accounts check a bank payment against the bank statement: confirm it, or say the money was not found (a reason is needed). A confirmed payment counts as received. */
 function verifyPayment(p, result, after) {
   if (!p) return;
+  if (!canVerify()) return toast('Only the Accounts team can verify a payment.', true);
   const who = esc(p.payer_name || 'this payer'), ok = result === 'confirmed';
   const body = '<p style="margin:0 0 12px">' + (ok ? 'Confirm that ' + money(p.amount) + ' from ' + who + ' (' + esc(fmtDate(p.paid_on)) + ') is on the bank statement.' : 'Say why ' + money(p.amount) + ' from ' + who + ' was not found on the bank statement. It will not count as received.') +
     '</p><label class="nx-lbl" for="vpNote">Note' + (ok ? '' : ' *') + '</label><input class="nx-in" id="vpNote" autocomplete="off" placeholder="' + (ok ? 'Optional, for example the statement line' : 'For example: not on the statement yet') + '">';
@@ -236,6 +242,7 @@ function verifyPayment(p, result, after) {
 /* An admin checks that the cash was handed over. The payment must already be on a student's profile, which is where it is recorded. */
 function handoverCheck(p, after) {
   if (!p) return;
+  if (!ME.admin) return toast('Only admins can check a cash handover.', true);
   return openModal({ title: 'Check cash handover', body: '<p style="margin:0 0 12px">Confirm you have received ' + money(p.amount) + ' in cash for ' + esc(p.payer_name || 'this student') + ' (' + esc(fmtDate(p.paid_on)) + '). It is then recorded as checked on their profile.</p><label class="nx-lbl" for="hoNote">Note</label><input class="nx-in" id="hoNote" autocomplete="off" placeholder="Optional">',
     buttons: [{ label: 'Cancel', close: true }, { label: 'Handover checked', primary: true, run: async mm => {
       await api('rpc/nex_verify_cash_handover', { method: 'POST', body: { p_payment: p.id, p_note: $('#hoNote', mm.el).value.trim() || null } });

@@ -73,7 +73,7 @@ function fbRow(cur, b, i, payBy, showSeats) {
       '<td>' + bookingPayCell(b, payBy[b.student_id]) + '</td><td>' + attCell(b) + '</td>' +
       '<td class="nx-flagcell"><div class="nx-flags">' + bookingFlags(cur, b, showSeats && !off) + '</div></td>' +
       (showSeats ? '<td class="nx-seatcell">' + (b.seat_no ? '<b>Seat ' + b.seat_no + '</b>' : (off ? '' : '<button class="nx-btn sm" data-seat="' + b.id + '" title="Give the next free seat">Allocate</button>')) + '</td>' : '') +
-      '<td class="nx-actcell"><div class="nx-btnrow">' + (canFlag() && cur.kind !== 'renewal' && !off ? '<button class="nx-btn sm icon' + (b.conf_sent ? ' nx-sentbtn' : '') + '" data-conf="' + b.id + '"' + (b.conf_sent ? ' disabled title="Confirmation email already sent"' : ' title="Email confirmation"') + ' aria-label="' + (b.conf_sent ? 'Confirmation email already sent to ' : 'Email confirmation to ') + esc(b.name) + '">' + ico('mail') + '</button>' : '') + '<button class="nx-btn sm" data-edit="' + b.id + '">Edit</button></div></td></tr>';
+      '<td class="nx-actcell"><div class="nx-btnrow">' + (cur.kind !== 'renewal' && !off ? (fl => '<button class="nx-btn sm icon' + (b.conf_sent ? ' nx-sentbtn' : lockCls(fl)) + '" data-conf="' + b.id + '"' + (b.conf_sent ? ' disabled title="Confirmation email already sent"' : ' title="' + lockLabel(fl, 'Email confirmation', LOCK.flag) + '"' + lockIf(fl, LOCK.flag)) + ' aria-label="' + (b.conf_sent ? 'Confirmation email already sent to ' + esc(b.name) : lockLabel(fl, 'Email confirmation to ' + b.name, LOCK.flag)) + '">' + ico('mail') + '</button>')(canFlag()) : '') + '<button class="nx-btn sm" data-edit="' + b.id + '">Edit</button></div></td></tr>';
 }
 function fbTable(cur, live, payBy, showSeats) {
   const list = fbRows(live);
@@ -105,7 +105,7 @@ route(/^\/firstaid(?:\/([0-9a-f-]{36}))?$/, async m => {
     '<label class="nx-muted" style="display:flex;align-items:center;gap:4px">From <input class="nx-in sm" type="date" id="cfFrom" value="' + esc(CF.from) + '"> to <input class="nx-in sm" type="date" id="cfTo" value="' + esc(CF.to) + '"></label>' +
     (filtered ? '<button class="nx-btn sm" id="cfClear">Clear</button>' : '') + '<span class="nx-muted" style="margin-left:auto" title="Pick a From date to look back at earlier class days">' + (CF.from || CF.to ? 'Class days in this date range' : 'Today and later') + '</span></div></div>';
   afterRender(() => bindFirstAid(cur, books, { payBy, live }));
-  const head = pageHead('aid', 'First Aid and CPR', 'Class', (canFlag() ? '<button class="nx-btn" id="faExport">' + ico('download') + 'Export to Sheets</button>' : '') + '<button class="nx-btn" id="faJump">Past classes</button><button class="nx-btn primary" id="faNew">' + ico('plus') + 'New class day</button>');
+  const head = pageHead('aid', 'First Aid and CPR', 'Class', '<button class="nx-btn' + lockCls(canFlag()) + '" id="faExport"' + lockIf(canFlag(), LOCK.flag) + '>' + lockIco(canFlag(), 'download') + 'Export to Sheets</button>' + '<button class="nx-btn" id="faJump">Past classes</button><button class="nx-btn primary" id="faNew" data-w>' + ico('plus') + 'New class day</button>');
   if (!cur) return head + bar + '<div class="nx-card">' + (filtered ? empty('No class days match', 'Try clearing a filter or widening the dates.') : empty('No classes scheduled', 'Add the next class day to start taking bookings.')) + '</div>';
   var live = books.filter(b => !bkOff(b.status));
   /* the booking and the payment are separate things: a booking is confirmed whether or not anything is paid, and each payment has its own status */
@@ -124,7 +124,7 @@ route(/^\/firstaid(?:\/([0-9a-f-]{36}))?$/, async m => {
     else if (pair[0]) {
       const rb = await selAll('nex_class_bookings', 'select=status&session_id=eq.' + pair[0].id).catch(() => []), rn = rb.filter(x => !bkOff(x.status)).length;
       tuck = '<div class="nx-tuck"><span class="nx-tuck-t">Renewal and signature</span><span class="nx-muted"><b>' + rn + '</b> of ' + pair[0].seats + ' booked</span><a class="nx-btn sm" href="#/firstaid/' + pair[0].id + '">Open renewal day</a></div>';
-    } else if (canFlag()) tuck = '<div class="nx-tuck"><span class="nx-tuck-t">Renewal and signature</span><span class="nx-muted">No renewal day for this date yet.</span><button class="nx-btn sm" id="faAddRen">' + ico('plus') + 'Add renewal day</button></div>';
+    } else tuck = '<div class="nx-tuck"><span class="nx-tuck-t">Renewal and signature</span><span class="nx-muted">No renewal day for this date yet.</span><button class="nx-btn sm' + lockCls(canFlag()) + '" id="faAddRen"' + lockIf(canFlag(), LOCK.flag) + '>' + lockIco(canFlag(), 'plus') + 'Add renewal day</button></div>';
   }
   const d = fmtDay(cur.class_date);
   const closed = cur.class_date < today;   /* the database refuses new bookings into a class that has passed (admins can still add) */
@@ -141,7 +141,7 @@ route(/^\/firstaid(?:\/([0-9a-f-]{36}))?$/, async m => {
     (showSeats ? '<div class="nx-cap"><i class="a" style="width:' + Math.min(100, seated.length / cur.seats * 100) + '%"></i></div>' : '') +
     (live.length > cur.seats ? '<div class="nx-warnbox">This class has more bookings than seats. Move some people to another day.</div>' : '') +
     '</div></div>' +
-    '<div class="nx-card" id="faBook"><div class="nx-card-h"><h3>Bookings</h3><div class="nx-btnrow">' + (canFlag() && cur.kind !== 'renewal' && live.length ? '<button class="nx-btn sm' + (live.every(b => b.conf_sent) ? ' nx-sentbtn' : '') + '" id="faMail"' + (live.every(b => b.conf_sent) ? ' disabled title="Every booking has had its confirmation email"' : '') + '>' + ico('mail') + 'Email confirmations</button>' : '') + (canFlag() && live.length ? '<button class="nx-btn sm" id="faMass" disabled>Mass flag setter</button>' : '') + (closed && !ME.admin ? '<span class="nx-pill">Closed</span>' : '<button class="nx-btn primary sm" id="faAdd">' + ico('plus') + (closed ? 'Add booking (admin)' : 'Add booking') + '</button>') + '</div></div>' +
+    '<div class="nx-card" id="faBook"><div class="nx-card-h"><h3>Bookings</h3><div class="nx-btnrow">' + (cur.kind !== 'renewal' && live.length ? (allSent => '<button class="nx-btn sm' + (allSent ? ' nx-sentbtn' : lockCls(canFlag())) + '" id="faMail"' + (allSent ? ' disabled title="Every booking has had its confirmation email"' : lockIf(canFlag(), LOCK.flag)) + '>' + lockIco(canFlag() || allSent, 'mail') + 'Email confirmations</button>')(live.every(b => b.conf_sent)) : '') + (live.length ? '<button class="nx-btn sm' + lockCls(canFlag()) + '" id="faMass"' + (canFlag() ? ' disabled' : lockIf(false, LOCK.flag)) + '>' + lockIco(canFlag()) + 'Mass flag setter</button>' : '') + (canAddBk => (closed && !ME.admin ? '<span class="nx-pill">Closed</span>' : '') + '<button class="nx-btn primary sm' + lockCls(canAddBk) + '" id="faAdd" data-w' + lockIf(canAddBk, 'This class has passed. Admins only.') + '>' + lockIco(canAddBk, 'plus') + 'Add booking</button>')(!closed || !!ME.admin) + '</div></div>' +
     (closed ? '<div class="nx-card-b nx-muted" style="padding-bottom:0">This class has passed, so it is closed. Attendance and notes can still be updated' + (ME.admin ? '; as an admin you can still add a booking.' : '.') + '</div>' : '') +
     (live.length ? '<div class="nx-toolbar" style="border-top:0;flex-wrap:wrap"><input class="nx-in sm" id="fbQ" placeholder="Search name, phone or email" value="' + esc(CB.q) + '" style="min-width:200px"><select class="nx-sel sm" id="fbSort" aria-label="Sort bookings">' + FB_SORTS.map(([k, l]) => o(k, CB.sort, l)).join('') + '</select><select class="nx-sel sm" id="fbType" aria-label="Booking type">' + o('', CB.type, 'All booking types') + FB_TYPES.map(([k, l]) => o(k, CB.type, l)).join('') + '</select><select class="nx-sel sm" id="fbAtt" aria-label="Attendance">' + o('', CB.att, 'Any attendance') + o('attended', CB.att, 'Attended') + o('open', CB.att, 'Not marked attended') + '</select><span class="nx-muted" id="fbCount" style="margin-left:auto"></span></div>' : '') +
     '<div id="fbRows">' + fbTable(cur, live, payBy, showSeats) + '</div>' + (live.length ? '<div class="nx-legend nx-flaglegend"><span><b>QS</b> quiz sent</span>' + (cur.kind !== 'renewal' ? '<span><b>PP</b> placement plan yes or done</span>' : '<span><b>SG</b> signature done</span>') + (canFlag() ? '<span class="nx-muted">Press a flag to change it.</span>' : '') + '<span class="nx-confkey"><i></i>Confirmation email sent</span>' + '</div>' : '') + '</div>' +
@@ -167,13 +167,13 @@ function bindFirstAid(cur, books, ctx) {
   [['cfTrainer', 'trainer'], ['cfFrom', 'from'], ['cfTo', 'to']].forEach(([id, k]) => { const el = $('#' + id); if (el) el.onchange = () => { CF[k] = el.value; render(); }; });
   if ($('#cfClear')) $('#cfClear').onclick = () => { Object.assign(CF, { trainer: '', from: '', to: '' }); render(); };
   if ($('#faNew')) $('#faNew').onclick = () => classForm(null);
-  if ($('#faExport')) $('#faExport').onclick = () => exportDay(cur);
+  if ($('#faExport')) $('#faExport').onclick = () => { if (canFlag()) exportDay(cur); };
   if ($('#faJump')) $('#faJump').onclick = () => pastClasses();
   if (!cur) return;
   $$('#faDays .nx-day').forEach(b => b.onclick = () => go('#/firstaid/' + b.dataset.id));
   $('#faEdit').onclick = () => classForm(cur);
-  if ($('#faAddRen')) $('#faAddRen').onclick = async e => { const btn = e.currentTarget; btn.disabled = true; try { await ensureRenewal(cur.class_date); toast('Renewal day added'); render(); } catch (err) { toast(err.message || 'Could not add the renewal day', true); btn.disabled = false; } };
-  if ($('#faAdd')) $('#faAdd').onclick = () => bookingForm(cur, null, books);
+  if ($('#faAddRen')) $('#faAddRen').onclick = async e => { if (!canFlag()) return; const btn = e.currentTarget; btn.disabled = true; try { await ensureRenewal(cur.class_date); toast('Renewal day added'); render(); } catch (err) { toast(err.message || 'Could not add the renewal day', true); btn.disabled = false; } };
+  if ($('#faAdd')) $('#faAdd').onclick = () => { if (cur.class_date < sydToday() && !ME.admin) return; bookingForm(cur, null, books); };
   const fm = $('#faMail'); if (fm) fm.onclick = () => confirmEmail(cur, books);
   const by = id => books.find(x => x.id === id);
   if (FB_SEL_SID !== cur.id) { FB_SEL.clear(); FB_SEL_SID = cur.id; }
@@ -230,8 +230,9 @@ function bindFirstAid(cur, books, ctx) {
     toast('Could not allocate a seat. Try again.', true);
   };
   /* Mass flag setter: tick bookings, then set a flag on all of them at once */
-  const massBtn = () => { const bt = $('#faMass'); if (!bt) return; const n = FB_SEL.size; bt.disabled = !n; bt.textContent = n ? 'Mass flag setter (' + n + ')' : 'Mass flag setter'; };
+  const massBtn = () => { const bt = $('#faMass'); if (!bt || bt.dataset.lock) return; const n = FB_SEL.size; bt.disabled = !n; bt.textContent = n ? 'Mass flag setter (' + n + ')' : 'Mass flag setter'; };
   const massModal = () => {
+    if (!canFlag()) return;
     const picked = (ctx.live || []).filter(x => FB_SEL.has(x.id)); if (!picked.length) return;
     const sl = (id, label, opts) => '<div style="margin-bottom:12px"><label class="nx-lbl" for="' + id + '">' + label + '</label><select class="nx-sel" id="' + id + '">' + opts.map(([v, l]) => '<option value="' + v + '">' + l + '</option>').join('') + '</select></div>';
     openModal({ title: 'Mass flag setter', noFocus: true,
@@ -396,6 +397,7 @@ function bookingFlags(cur, b, click) {
 /* "Email confirmation": one booking from its row, or everyone booked on the class day, through the shared email dialog
    (edge function nex-send-class-confirm, from the First Aid and CPR team mailbox; Evershine team and admins only). */
 function confirmEmail(cur, books, only) {
+  if (!canClassMail()) return toast('Only the Evershine team can send the class confirmation.', true);
   const list = books.filter(b => !bkOff(b.status) && (!only || b.id === only.id));
   mailDialog({ title: only ? 'Email confirmation: ' + only.name : 'Email class confirmations', fn: 'nex-send-class-confirm', htmlPreview: true, empty: 'No bookings on this class day.', onDone: () => render(),
     load: async () => {
@@ -425,7 +427,7 @@ function bookingForm(cur, b, books) {
     OPTS.forEach(o => f.push({ k: 'sec_' + o[0], label: o[1], type: 'check', value: on[o[0]] }));
   }
   if (cur.kind === 'renewal') f.push({ k: 'signature_done', label: 'Signature done', type: 'check', value: b.signature_done });
-  if (!canFlag()) for (let i = f.length - 1; i >= 0; i--) if (['quiz_sent', 'placement_plan', 'signature_done'].includes(f[i].k)) f.splice(i, 1);   /* the flags are Evershine's. Seats are never typed in here: only the Allocate button gives a seat. */
+  if (!canFlag()) f.forEach(x => { if (['quiz_sent', 'placement_plan', 'signature_done'].includes(x.k)) x.locked = LOCK.flag; });   /* the flags are Evershine's: shown, locked and never sent for anyone else. Seats are never typed in here: only the Allocate button gives a seat. */
   f.push({ k: 'note', label: 'Note', type: 'textarea', value: b.note, full: true });
   const top = b.id ? '' : idBoxHtml('Type the name, phone and email. If they are already a student or lead, they show up here and their details fill in. If they are not in Yatra yet, they are added as a new lead when you save.');
   const m = formModal(b.id ? 'Edit booking' : 'Add booking', f, async v => {
@@ -462,9 +464,11 @@ function bookingForm(cur, b, books) {
     const foot = $('.modal-f', m.el); const cb = iconBtn('ban', 'Cancel booking'); cb.style.marginRight = 'auto';
     cb.onclick = async () => { try { await bkMark(b, 'cancelled'); m.close(); toast('Booking cancelled. Follow-up task added.'); render(); } catch (e) { showErr(m, e); } };
     foot.prepend(cb);
-    if (ME.admin) {   /* only admins can remove a booking for good (the database enforces this too) */
+    {   /* only admins can remove a booking for good (the database enforces this too); everyone else sees it locked */
       const db = iconBtn('trash', 'Delete booking');
+      if (!ME.admin) lockEl(db, LOCK.admin);
       db.onclick = async () => {
+        if (!ME.admin) return;
         m.close();
         const ok = await confirmBox('Delete this booking?', 'This removes ' + b.name + '’s booking from this class for good, with its seat, confirmation-email record and follow-ups. The person stays in Yatra. The delete is recorded in their Activity. To keep a record that they did not come, use Cancel booking instead.', 'Delete booking', true);
         if (!ok) { bookingForm(cur, b, books); return; }
@@ -473,7 +477,7 @@ function bookingForm(cur, b, books) {
       };
       foot.prepend(db);
     }
-    if (canFlag() && cur.kind !== 'renewal' && !bkOff(b.status)) { const eb = iconBtn('mail', 'Email confirmation'); eb.onclick = () => { m.close(); confirmEmail(cur, books, b); }; foot.prepend(eb); }
+    if (cur.kind !== 'renewal' && !bkOff(b.status)) { const eb = iconBtn('mail', 'Email confirmation'); if (!canFlag()) lockEl(eb, LOCK.flag); eb.onclick = () => { if (!canFlag()) return; m.close(); confirmEmail(cur, books, b); }; foot.prepend(eb); }
   } else {
     identityLookup(m, { ids: { name: 'f_name', phone: 'f_phone', email: 'f_email' }, onChange: st => { studentId = st ? st.id : null; if (st) { const bt = $('#f_booking_type', m.el); if (bt) bt.value = 'student'; } } });
   }

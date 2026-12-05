@@ -29,6 +29,7 @@ async function openDoc(url, title) {
 }
 function readB64(file) { return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = () => rej(new Error('Could not read the file')); r.readAsDataURL(file); }); }
 async function addDocument() {
+  if (!ME.admin) return toast('Only admins can add a document.', true);
   const dir = await staffDir().catch(() => ({}));
   const teams = Array.from(new Set(Object.keys(dir).map(n => dir[n].team).filter(Boolean))).sort();
   const m = openModal({
@@ -58,6 +59,7 @@ async function addDocument() {
   return m;
 }
 async function deleteDocumentRow(id) {
+  if (!ME.admin) return toast('Only admins can delete a document.', true);
   const d = (DC.rows || []).find(x => String(x.id) === String(id)); if (!d) return;
   const fid = docDriveId(d.url);
   if (!(await confirmBox('Delete this document?', fid ? 'The file also moves to the Drive trash, where it can be restored for 30 days.' : 'This removes the document from the list.', 'Delete', true))) return;
@@ -66,7 +68,7 @@ async function deleteDocumentRow(id) {
       let j = null, why = 'no reply from Apps Script';
       try { j = await docCall({ action: 'deleteDoc', fileId: fid }); } catch (e) { why = e.message || String(e); }
       if (!(j && j.ok)) {
-        if (j && j.error === 'forbidden') { toast('Only hub admins can delete documents.', true); return; }
+        if (j && j.error === 'forbidden') { toast('Only admins can delete documents.', true); return; }
         const msg = j && j.error === 'not found' ? 'The file was not found in Drive (it may already be gone).' : j && j.error === 'not a document' ? 'That file is not in the Documents folder, so it will not be touched.' : 'Drive would not remove the file (' + ((j && j.error) || why) + ').';
         if (!(await confirmBox('Could not remove the file from Drive', msg + ' Remove it from the list anyway? The file stays in Drive.', 'Remove from list', true))) return;
       }
@@ -90,7 +92,7 @@ route(/^\/documents$/, async () => {
       const list = mine.filter(d => !q || String(d.title || '').toLowerCase().includes(q) || String(d.category || '').toLowerCase().includes(q));
       body.innerHTML = list.length ? '<div class="nx-tablewrap"><table class="nx-table tight auto"><thead><tr><th>Document</th><th>Category</th><th>For</th><th>Added</th><th></th></tr></thead><tbody>' + list.map(d => {
         const u = safeUrl(d.url);
-        return '<tr><td><b>' + (u ? '<a href="#" data-opendoc="' + esc(d.id) + '">' + esc(d.title || 'Untitled') + '</a>' : esc(d.title || 'Untitled')) + '</b>' + (hasQuiz[d.id] ? ' <span class="nx-tag walk">Has a quiz</span>' : '') + '</td><td>' + esc(d.category || '–') + '</td><td>' + (Array.isArray(d.teams) && d.teams.length ? d.teams.map(t => '<span class="nx-tag">' + esc(t) + '</span>').join(' ') : 'Everyone') + '</td><td>' + esc(fmtDate(d.created_at)) + (d.uploaded_by ? ' <span class="nx-muted">· ' + esc(d.uploaded_by) + '</span>' : '') + '</td><td class="nx-right">' + (u ? '<a class="nx-btn sm" href="#" data-opendoc="' + esc(d.id) + '">Open</a>' : '<span class="nx-muted">No link</span>') + (ME.admin && !anyQuiz[d.id] ? ' <button class="nx-btn sm" data-mkquiz="' + esc(d.id) + '">Make quiz</button>' : '') + (ME.admin ? ' <button class="nx-btn sm quiet" data-deldoc="' + esc(d.id) + '">Delete</button>' : '') + '</td></tr>';
+        return '<tr><td><b>' + (u ? '<a href="#" data-opendoc="' + esc(d.id) + '">' + esc(d.title || 'Untitled') + '</a>' : esc(d.title || 'Untitled')) + '</b>' + (hasQuiz[d.id] ? ' <span class="nx-tag walk">Has a quiz</span>' : '') + '</td><td>' + esc(d.category || '–') + '</td><td>' + (Array.isArray(d.teams) && d.teams.length ? d.teams.map(t => '<span class="nx-tag">' + esc(t) + '</span>').join(' ') : 'Everyone') + '</td><td>' + esc(fmtDate(d.created_at)) + (d.uploaded_by ? ' <span class="nx-muted">· ' + esc(d.uploaded_by) + '</span>' : '') + '</td><td class="nx-right">' + (u ? '<a class="nx-btn sm" href="#" data-opendoc="' + esc(d.id) + '">Open</a>' : '<span class="nx-muted">No link</span>') + (!anyQuiz[d.id] ? ' <button class="nx-btn sm' + lockCls(ME.admin) + '" data-mkquiz="' + esc(d.id) + '"' + lockIf(ME.admin, LOCK.admin) + '>' + lockIco(ME.admin) + 'Make quiz</button>' : '') + ' <button class="nx-btn sm quiet' + lockCls(ME.admin) + '" data-deldoc="' + esc(d.id) + '"' + lockIf(ME.admin, LOCK.admin) + '>' + lockIco(ME.admin) + 'Delete</button>' + '</td></tr>';
       }).join('') + '</tbody></table></div>' : empty(q ? 'No documents match' : 'No documents yet', q ? 'Try a different word.' : ME.admin ? 'Use Add document to upload the first one.' : 'Documents your team needs will show here.');
     };
     let t = 0; $('#dcQ').addEventListener('input', e => { clearTimeout(t); t = setTimeout(() => { DC.q = e.target.value; paint(); }, 200); });
@@ -103,7 +105,7 @@ route(/^\/documents$/, async () => {
     const addB = $('#dcAdd'); if (addB) addB.addEventListener('click', addDocument);
     paint();
   });
-  return pageHead('doc', ME.admin ? 'All teams' : me.team ? 'Documents for the ' + me.team + ' team' : 'Documents for everyone', 'Documents', ME.admin && !ME.viewOnly ? '<button class="nx-btn primary" id="dcAdd">Add document</button>' : '') +
+  return pageHead('doc', ME.admin ? 'All teams' : me.team ? 'Documents for the ' + me.team + ' team' : 'Documents for everyone', 'Documents', '<button class="nx-btn primary' + lockCls(ME.admin) + '" id="dcAdd" data-w' + lockIf(ME.admin, LOCK.admin) + '>' + lockIco(ME.admin, 'plus') + 'Add document</button>') +
     '<div class="nx-card"><div class="nx-toolbar" style="border-top:0"><input class="nx-in sm" style="min-width:280px" id="dcQ" placeholder="Search documents" value="' + esc(DC.q) + '"><span class="nx-grow"></span></div><div id="dcBody"></div></div>';
 });
 
@@ -153,7 +155,7 @@ route(/^\/profile$/, async () => {
   });
   const fact = (k, v) => '<div><dt>' + k + '</dt><dd>' + (v ? esc(v) : '<span class="nx-muted">–</span>') + '</dd></div>';
   return pageHead('user', 'Shared with your Nexus profile', 'Profile', '') +
-    '<div class="nx-card"><div class="nx-hl"><span class="nx-avatar nx-pfava' + (me.avatar ? ' has-photo" style="background-image:url(&quot;' + esc(me.avatar) + '&quot;)"' : '"') + '>' + (me.avatar ? '' : esc(initials(ME.name))) + '</span><div><div class="nx-eyebrow">' + (ME.admin ? 'Hub admin' : 'Staff') + '</div><h2 class="nx-title">' + glowName(ME.name, dir[ME.name]) + '</h2></div>' +
+    '<div class="nx-card"><div class="nx-hl"><span class="nx-avatar nx-pfava' + (me.avatar ? ' has-photo" style="background-image:url(&quot;' + esc(me.avatar) + '&quot;)"' : '"') + '>' + (me.avatar ? '' : esc(initials(ME.name))) + '</span><div><div class="nx-eyebrow">' + (ME.admin ? 'Admin' : 'Staff') + '</div><h2 class="nx-title">' + glowName(ME.name, dir[ME.name]) + '</h2></div>' +
     '<dl class="nx-facts">' + fact('Team', me.team) + fact('Email', me.email) + '</dl><div class="nx-btnrow"><a class="nx-btn" href="' + esc(staffHref(ME.name)) + '">View my profile</a><button class="nx-btn" id="pfPhoto">' + ico('edit') + 'Change photo</button><input type="file" id="pfFile" accept="image/jpeg,image/png,image/webp" hidden></div></div></div>' +
     '<div class="nx-card"><div class="nx-card-h"><h3>About you</h3></div><div class="nx-card-b"><div class="nx-form">' +
     '<div><label class="nx-lbl" for="pf_nickname">Nickname</label><input class="nx-in" id="pf_nickname" maxlength="40" value="' + esc(me.nickname) + '"><div class="nx-help">Shown beside your name in Nexus and Yatra.</div></div>' +

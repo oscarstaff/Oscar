@@ -71,7 +71,7 @@ function callTable() {
     const acts = [];
     if (!r.resolved_at) acts.push('<button class="nx-btn sm primary" data-cb="' + esc(r.id) + '">' + ico('phone') + 'Called back</button>');
     if (callCanEdit(r)) acts.push('<button class="nx-btn sm" data-ce="' + esc(r.id) + '">' + ico('edit') + 'Edit</button>');
-    if (ME.admin) acts.push('<button class="nx-btn sm quiet" data-cd="' + esc(r.id) + '" aria-label="Delete this call">' + ico('trash') + '</button>');
+    acts.push('<button class="nx-btn sm quiet' + lockCls(ME.admin) + '" data-cd="' + esc(r.id) + '"' + lockIf(ME.admin, LOCK.admin) + (ME.admin ? '' : ' title="' + lockLabel(false, 'Delete this call', LOCK.admin) + '"') + ' aria-label="' + lockLabel(ME.admin, 'Delete this call', LOCK.admin) + '">' + ico('trash') + '</button>');
     return '<tr><td class="nx-nowrap">' + esc(fmtDT(r.created_at)) + '</td>' +
       '<td><div class="nx-who"><div><b>' + who + '</b><span>' + esc(callPhoneFmt(r.phone_e164) || 'No number') + '</span></div></div></td>' +
       '<td><span class="nx-dirtag">' + (r.direction === 'out' ? 'Out' : 'In') + '</span> ' + esc(r.reason) + (r.note ? '<div class="nx-muted nx-callnote">' + esc(r.note) + '</div>' : '') + (r.plc_offered ? '<div class="nx-muted">PLC offered' + (r.plc_remarks ? ': ' + esc(r.plc_remarks) : '') + '</div>' : '') + '</td>' +

@@ -308,6 +308,7 @@ route(/^\/placement\/aged-care\/([0-9a-f-]{36})$/, async m => {
       if (typeof slideSwap === 'function') slideSwap('#acShown', dir, render).catch(() => {}); else render();
     });
     const dl = $('#acDel'); if (dl) dl.onclick = async () => {
+      if (!ME.admin) return;
       if (places.length) { toast('This card has placement history, so it cannot be removed. Set its places to 0 instead.', true); return; }
       if (!await confirmBox('Remove this aged care', 'Remove ' + btCardName(card) + ' from the list?', 'Remove', true)) return;
       try { await del('nex_batch_facilities', 'id=eq.' + card.id); toast('Removed'); go('#/placement'); } catch (e) { toast(e.message, true); }
@@ -320,7 +321,7 @@ route(/^\/placement\/aged-care\/([0-9a-f-]{36})$/, async m => {
     '<div class="nx-btnrow"><button class="nx-btn" id="acEdit">' + ico('edit') + 'Edit details</button></div></div>' +
     '<div class="nx-card"><div class="nx-card-h"><h3>Details</h3></div><div style="padding:4px 16px 16px">' + details + '</div></div>' +
     '<div class="nx-card" id="acStu">' + stu + '</div>' +
-    (ME.admin ? '<div style="margin:14px 0"><button type="button" class="nx-btn sm" id="acDel">Remove this aged care from the list</button></div>' : '');
+    '<div style="margin:14px 0"><button type="button" class="nx-btn sm' + lockCls(ME.admin) + '" id="acDel"' + lockIf(ME.admin, LOCK.admin) + '>' + lockIco(ME.admin) + 'Remove this aged care from the list</button></div>';
 });
 
 function placementEdit(p, card, done) {

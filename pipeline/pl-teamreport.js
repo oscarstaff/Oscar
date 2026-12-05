@@ -93,6 +93,7 @@ route(/^\/teamreport$/, async () => {
       $$('[data-add]', plHost).forEach(b => b.onclick = () => { plHarvest(); (TR.pl[b.dataset.add] = TR.pl[b.dataset.add] || []).push({}); plPaint(); });
       $$('[data-del]', plHost).forEach(b => b.onclick = () => { plHarvest(); TR.pl[b.dataset.del].splice(+b.dataset.i, 1); plPaint(); });
       $('#plSave', plHost).onclick = async e => {
+        if (!isLead) return;
         plHarvest(); const btn = e.currentTarget; btn.classList.add('busy'); btn.disabled = true;
         try { await api('placement_weekly?on_conflict=team,week_start', { method: 'POST', body: { team, week_start: trMonday($('#trRepWeek').value || today), students: TR.pl.students || {}, cancellations: TR.pl.cancellations || [], facility_issues: TR.pl.facility_issues || [], student_issues: TR.pl.student_issues || [], updated_by: ME.name, updated_at: new Date().toISOString() }, headers: { Prefer: 'resolution=merge-duplicates,return=minimal' } }); toast('Weekly sections saved'); }
         catch (err) { $('#plMsg', plHost).textContent = 'Not saved. ' + err.message; }
@@ -129,8 +130,9 @@ route(/^\/teamreport$/, async () => {
       '<div style="margin-top:' + (M.length ? '14' : '0') + 'px"><label class="nx-lbl" for="trTasks">' + (shape === 'metrics' ? 'Other tasks' : 'What you worked on') + '</label><textarea class="nx-ta" id="trTasks" rows="5" placeholder="One task per line"></textarea></div>' +
       '<div class="nx-btnrow" style="margin-top:14px"><button class="nx-btn primary" id="trSave">Save entry</button><span class="nx-err" id="trMsg" role="alert"></span></div></div></div>' +
       '<div class="nx-card nx-noprint"><div class="nx-card-h"><div><h3>My week</h3><div class="nx-muted" id="trWeekL"></div></div><span class="nx-btnrow"><button class="nx-btn sm" id="trPrev">Previous</button><button class="nx-btn sm" id="trThis">This week</button><button class="nx-btn sm" id="trNext">Next</button></span></div><div id="trWeek"></div></div>'
-      : '<div class="nx-card nx-noprint"><div class="nx-note">' + ico('lock') + 'You are viewing the ' + esc(team) + ' team. Daily entries are made by people in that team.</div></div>') +
-    (isLead ? (shape === 'placement' ? '<div class="nx-card nx-noprint"><div class="nx-card-h"><div><h3>Weekly placement sections</h3><div class="nx-muted">Filled in by the team lead for the week chosen below.</div></div></div><div class="nx-card-b" id="trPl"></div></div>' : '') +
+      : '<div class="nx-card nx-noprint"><div class="nx-card-h"><h3>Daily entry</h3></div><div class="nx-card-b nx-lockline">' + lockSvg() + '<span>You are viewing the ' + esc(team) + ' team. Daily entries are made by people in that team.</span></div></div>') +
+    (shape === 'placement' ? '<div class="nx-card nx-noprint"><div class="nx-card-h"><div><h3>Weekly placement sections</h3><div class="nx-muted">Filled in by the team lead for the week chosen below.</div></div></div>' + (isLead ? '<div class="nx-card-b" id="trPl"></div>' : '<div class="nx-card-b nx-lockline">' + lockSvg() + '<span>Only the team lead fills this in.</span></div>') + '</div>' : '') +
+    (isLead ? 
       '<div class="nx-card nx-printwrap"><div class="nx-card-h nx-noprint"><div><h3>Weekly team report</h3><div class="nx-muted">Monday to Saturday for everyone in ' + esc(team) + '.</div></div><span class="nx-btnrow"><input class="nx-in sm" type="date" id="trRepWeek" aria-label="Any day in the week" value="' + today + '"><button class="nx-btn primary sm" id="trGen">Generate</button><button class="nx-btn sm" id="trPrint" hidden>' + ico('print') + 'Print or save as PDF</button></span></div><div id="trOut"></div></div>'
       : '');
 });

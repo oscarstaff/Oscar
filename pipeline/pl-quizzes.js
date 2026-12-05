@@ -171,11 +171,11 @@ route(/^\/quizzes$/, async () => {
       body.innerHTML = list.length ? '<ul class="nx-list nx-qzlist">' + list.map(t => {
         const r = t.result, st = !r ? '<span class="nx-pill warn">To do</span>' : r.passed ? '<span class="nx-pill ok">Passed ' + r.score + ' / ' + r.total + '</span>' : '<span class="nx-pill bad">Needs review ' + r.score + ' / ' + r.total + '</span>';
         const u = t.doc ? safeUrl(t.doc.url) : '';
-        const canTake = t.questions.length && (!r || ME.admin);
-        return '<li><div class="nx-qz"><b>' + esc(t.title) + (t.draft ? ' <span class="nx-tag">Draft</span>' : '') + '</b><small>' + esc(t.sub) + ' · ' + t.questions.length + (t.questions.length === 1 ? ' question' : ' questions') + ' · pass mark ' + t.pass_pct + '%' + (r && r.created_at ? ' · taken ' + esc(fmtDate(r.created_at)) : '') + '</small>' + (t.doc ? '<small>' + (u ? '<a href="' + esc(u) + '" target="_blank" rel="noopener noreferrer">' + esc(t.doc.title) + '</a>' : esc(t.doc.title)) + '</small>' : '') + '</div><span class="nx-btnrow">' + st + (canTake ? '<button class="nx-btn sm ' + (r ? '' : 'primary') + '" data-take="' + esc(t.id) + '">' + (r ? 'Take again' : 'Start quiz') + '</button>' : '') + (ME.admin ? '<button class="nx-btn sm quiet" data-manage="' + esc(t.id) + '">Manage</button>' : '') + '</span></li>';
+        const canTake = t.questions.length, again = !r || !!ME.admin;   /* staff get one try; a second needs an admin to reopen it */
+        return '<li><div class="nx-qz"><b>' + esc(t.title) + (t.draft ? ' <span class="nx-tag">Draft</span>' : '') + '</b><small>' + esc(t.sub) + ' · ' + t.questions.length + (t.questions.length === 1 ? ' question' : ' questions') + ' · pass mark ' + t.pass_pct + '%' + (r && r.created_at ? ' · taken ' + esc(fmtDate(r.created_at)) : '') + '</small>' + (t.doc ? '<small>' + (u ? '<a href="' + esc(u) + '" target="_blank" rel="noopener noreferrer">' + esc(t.doc.title) + '</a>' : esc(t.doc.title)) + '</small>' : '') + '</div><span class="nx-btnrow">' + st + (canTake ? '<button class="nx-btn sm ' + (r ? '' : 'primary') + lockCls(again) + '" data-take="' + esc(t.id) + '"' + lockIf(again, 'Ask an admin to reopen it') + '>' + lockIco(again) + (r ? 'Take again' : 'Start quiz') + '</button>' : '') + '<button class="nx-btn sm quiet' + lockCls(ME.admin) + '" data-manage="' + esc(t.id) + '"' + lockIf(ME.admin, LOCK.admin) + '>' + lockIco(ME.admin) + 'Manage</button>' + '</span></li>';
       }).join('') + '</ul>' : empty(QZ.filter === 'todo' ? 'Nothing left to do' : QZ.filter === 'done' ? 'No passed quizzes yet' : 'No quizzes assigned yet', QZ.filter === 'all' ? 'When a quiz is assigned to you it shows up here.' : '');
-      $$('[data-manage]', body).forEach(b => b.onclick = () => { const t = QZ.items.find(x => String(x.id) === b.dataset.manage); if (t) manageQuiz(t); });
-      $$('[data-take]', body).forEach(b => b.onclick = () => { const t = QZ.items.find(x => String(x.id) === b.dataset.take); if (t) takeQuiz(t); });
+      $$('[data-manage]', body).forEach(b => b.onclick = () => { if (!ME.admin) return; const t = QZ.items.find(x => String(x.id) === b.dataset.manage); if (t) manageQuiz(t); });
+      $$('[data-take]', body).forEach(b => b.onclick = () => { const t = QZ.items.find(x => String(x.id) === b.dataset.take); if (t && (!t.result || ME.admin)) takeQuiz(t); });
     };
     $$('#qzSeg button').forEach(b => b.onclick = () => { QZ.filter = b.dataset.v; $$('#qzSeg button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); paint(); });
     paint();
@@ -387,6 +387,7 @@ async function quizFromAi(doc) {
   } catch (e) { wait.close(); toast('The AI could not make a quiz: ' + (e.message || e) + '. You can write it yourself.', true); manual(); }
 }
 function quizModeChoice(doc) {
+  if (!ME.admin) return toast('Only admins can make a quiz.', true);
   const m = openModal({ title: 'Make a quiz for this document', footer: false, noFocus: true,
     body: '<p style="margin:0 0 12px">How do you want to write the questions for <b>' + esc(doc.title || 'this document') + '</b>?</p><div class="nx-btnrow" style="flex-direction:column;align-items:stretch;gap:8px"><button class="nx-btn primary" id="qmAi">Write them with AI (you review before saving)</button><button class="nx-btn" id="qmMan">Write them myself</button><button class="nx-btn quiet" id="qmSkip">No quiz</button></div>' });
   $('#qmAi', m.el).onclick = () => { m.close(); quizFromAi(doc); };
