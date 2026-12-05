@@ -150,11 +150,13 @@ async function placementForm(p, en, st) {
   const fac = await facilityOptions();
   const f = [{ k: 'facility_id', label: 'Facility', type: 'select', options: fac, value: p.facility_id, blank: 'Type a name instead', full: true }, { k: 'facility_text', label: 'Facility name (if not in the list)', value: p.facility_text, full: true },
     { k: 'start_date', label: 'Start date', type: 'date', value: p.start_date }, { k: 'end_date', label: 'End date', type: 'date', value: p.end_date }, { k: 'hours', label: 'Hours', type: 'number', value: p.hours },
-    { k: 'status', label: 'Stage', type: 'select', options: opts('placement_stage', true), value: p.status, blank: 'Not set' }, { k: 'note', label: 'Note', type: 'textarea', value: p.note, full: true }];
-  formModal(p.id ? 'Update placement' : 'New placement', f, async v => {
+    { k: 'status', label: 'Stage', type: 'select', options: btStageOptions(p), value: p.status, blank: 'Not set', help: btConf(p) !== 'confirmed' && p.status !== 'withdrawn' ? 'Withdrawn shows here once the student is Confirmed (on the aged care card).' : '' }, btReasonField(p), { k: 'note', label: 'Note', type: 'textarea', value: p.note, full: true }];
+  const fm = formModal(p.id ? 'Update placement' : 'New placement', f, async v => {
+    btWithdrawCheck(p, v);
     if (p.id) await upd('nex_placements', 'id=eq.' + p.id, v); else await ins('nex_placements', Object.assign({ enrolment_id: en.id, created_by: ME.name }, v), true);
     toast('Saved'); render();
   });
+  btWireReason(fm, p);
 }
 function facilityForm(r, after) {
   r = r || {};
