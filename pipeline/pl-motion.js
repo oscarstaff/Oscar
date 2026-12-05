@@ -67,3 +67,81 @@ function motionInit() {
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { document.documentElement.classList.add('nx-ink-still'); inkRefresh(); setTimeout(() => document.documentElement.classList.remove('nx-ink-still'), 60); });
   queue();
 }
+
+/* ---------- Motion for lists that change under a press (placement confirmation, withdraw, reason box) ----------
+   Same family as above: ease-out, no overshoot. Leaving is quick, arriving is standard. Web Animations only, so nothing is left behind
+   in the stylesheet and every helper is a no-op (returns null) when motion is reduced or not supported: the feature then works exactly as before. */
+const NX_MOVE = 'cubic-bezier(.2,0,0,1)', NX_IN = 'cubic-bezier(.4,0,1,1)';
+function motionReduced() { try { return !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; } }
+const motionOk = el => !!(el && el.isConnected && typeof el.animate === 'function' && !motionReduced());
+const motionWait = (a, cap) => new Promise(res => { const t = setTimeout(res, cap); a.finished.then(() => { clearTimeout(t); res(); }, () => { clearTimeout(t); res(); }); });
+
+/* A row leaves toward where it goes: a short slide (dir -1 left, 1 right, 0 none) with a fade, then its height closes so the rows below
+   move up into the gap. Returns null when it did nothing, otherwise { done, undo }:
+   done resolves once it has gone (never later than ~0.45s), undo() brings it back (for a failed save). opt.remove: take it out of the page at the end. */
+function rowLeave(el, dir, opt) {
+  opt = opt || {};
+  if (!motionOk(el) || el.dataset.leaving) return null;
+  const cs = getComputedStyle(el), h = el.getBoundingClientRect().height, delay = opt.delay || 0;
+  el.dataset.leaving = '1'; el.style.overflow = 'hidden'; el.style.pointerEvents = 'none';
+  const slide = el.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(' + (Math.sign(dir || 0) * 32) + 'px)' }],
+    { duration: 160, delay, easing: NX_IN, fill: 'forwards' });
+  const shut = el.animate([
+    { height: h + 'px', paddingTop: cs.paddingTop, paddingBottom: cs.paddingBottom, borderBottomWidth: cs.borderBottomWidth, marginTop: cs.marginTop, marginBottom: cs.marginBottom },
+    { height: '0px', paddingTop: '0px', paddingBottom: '0px', borderBottomWidth: '0px', marginTop: '0px', marginBottom: '0px' }
+  ], { duration: 260, delay: delay + 60, easing: NX_MOVE, fill: 'forwards' });
+  let undone = false;
+  const done = motionWait(shut, 450 + delay).then(() => { if (opt.remove && !undone) el.remove(); });
+  return { done, undo() {
+    if (undone) return; undone = true;
+    const tidy = () => { slide.cancel(); shut.cancel(); el.style.overflow = ''; el.style.pointerEvents = ''; delete el.dataset.leaving; };
+    try { if (!el.isConnected) return tidy(); slide.reverse(); shut.reverse(); motionWait(shut, 450).then(tidy); } catch (e) { tidy(); }
+  } };
+}
+
+/* Content swapped by a re-render slides in from the side the person moved toward (dir 1 = from the right). The old content leaves
+   quickly the other way while the page reloads, the new content arrives after run() resolves (Yatra's render() rebuilds the page, so
+   the element is looked up again by selector). A newer swap wins; a render that did not replace the element just shows it again. */
+let swapSeq = 0;
+async function slideSwap(sel, dir, run) {
+  const my = ++swapSeq, old = document.querySelector(sel); let out = null;
+  try { if (dir && motionOk(old)) out = old.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(' + (-dir * 16) + 'px)' }], { duration: 110, easing: NX_IN, fill: 'forwards' }); } catch (e) { out = null; }
+  try { return await run(); } finally {
+    try {
+      const nu = document.querySelector(sel);
+      if (out && old.isConnected && (my !== swapSeq || nu === old)) out.cancel();   /* nothing replaced it: show it again */
+      if (my === swapSeq && dir && nu && nu !== old && motionOk(nu)) nu.animate([{ opacity: 0, transform: 'translateX(' + (dir * 16) + 'px)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: NX_MOVE, fill: 'backwards' });
+    } catch (e) {}
+  }
+}
+
+/* A brief tint on a tab, no movement: "this is where it went". */
+function tabFlash(el) {
+  if (!motionOk(el)) return;
+  try { el.animate([{ backgroundColor: getComputedStyle(document.documentElement).getPropertyValue('--nx-accent-weak').trim() || '#e4edfc' }, { backgroundColor: getComputedStyle(el).backgroundColor }], { duration: 400, easing: NX_MOVE }); } catch (e) {}
+}
+
+/* Show or hide a field box with a height ease instead of a snap. Hidden at rest is display:none, exactly as before (not focusable,
+   not seen); while closing it is inert. Interruptible: a new call starts from wherever the last one had got to. then() runs once it is open. */
+function boxToggle(box, on, then) {
+  if (!box) return;
+  const run = box._nxAnim; box._nxAnim = null;
+  const from = run ? box.getBoundingClientRect().height : null;   /* mid-way: start from where it has got to */
+  if (run) { try { run.cancel(); } catch (e) {} }
+  const snap = () => { box.style.display = on ? '' : 'none'; box.style.overflow = ''; box.inert = false; if (on && then) then(); };
+  const hidden = getComputedStyle(box).display === 'none';
+  if (from == null && hidden === !on) { if (on && then) then(); return; }   /* already where it should be */
+  if (!box.isConnected || typeof box.animate !== 'function' || motionReduced()) return snap();
+  box.style.display = ''; box.style.overflow = 'hidden'; box.inert = !on;
+  const full = box.getBoundingClientRect().height, f = from == null ? (on ? 0 : full) : from, k = full ? Math.min(1, f / full) : 0;
+  const at = x => ({ height: (full * x) + 'px', opacity: x });
+  let a;
+  try { a = box.animate([at(k), at(on ? 1 : 0)], { duration: on ? 240 : 200, easing: on ? NX_MOVE : NX_IN, fill: 'forwards' }); } catch (e) { return snap(); }
+  box._nxAnim = a;
+  a.finished.then(() => { if (box._nxAnim !== a) return; box._nxAnim = null; box.style.display = on ? '' : 'none'; box.style.overflow = ''; box.inert = false; a.cancel(); if (on && then) then(); }, () => {});
+}
+
+/* Disabled buttons that just turned on ease up to full strength instead of popping. */
+function easeEnabled(btns) {
+  (btns || []).forEach(b => { if (motionOk(b) && !b.disabled) { try { b.animate([{ opacity: 0.45 }, { opacity: 1 }], { duration: 220, easing: NX_MOVE }); } catch (e) {} } });
+}
