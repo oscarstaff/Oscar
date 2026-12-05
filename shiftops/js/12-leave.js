@@ -978,11 +978,8 @@ function sendAdminLeaveEmail(staffId,from,to,reason,reasonType){
 }
 
 // Push an admin-entered leave to the shared leave_submissions table that the
-// staff portal (Nexus) reads — via the Apps Script relay (service key bypasses
-// RLS; direct anon writes are blocked by the table's authenticated-only policy).
-// The staff_name MUST match what Nexus uses, so we build it the same way
-// ShiftOps does everywhere else: `first last`. The fetch interceptor auto-adds
-// sbAccessToken for the relay's admin gate.
+// staff portal (Nexus) reads. The staff_name MUST match what Nexus uses, so we
+// build it the same way ShiftOps does everywhere else: `first last`.
 function syncLeaveToPortal(staffId,from,to,reason,reasonType){
   try{
     const s=staff.find(x=>x.id===staffId);
@@ -990,35 +987,34 @@ function syncLeaveToPortal(staffId,from,to,reason,reasonType){
     const fullName=((s.first||'').trim()+' '+(s.last||'').trim()).trim();
     if(!fullName){return;}
 
-    // The relay's addLeave is admin-gated: it needs a LIVE Supabase session
-    // token to verify the caller is an admin. Tokens age out after ~1h. Every
-    // other admin action checks this first; this path used to skip it, so a
-    // stale token produced a bare "forbidden" that surfaced as the misleading
-    // "portal sync failed" — when the real cause was an expired session. Now we
-    // make sure the token is fresh (refreshing if we can) before sending.
+    // Write straight to leave_submissions, the same way the employee profile's
+    // "Add leave" does (that path has worked every time). This used to go through
+    // the Apps Script relay's addLeave action, which was answering with an error,
+    // so every leave added from this tab said "portal sync failed". The table's
+    // own rules decide who may insert (hub admins), and the database stamps
+    // created_by from the login. The session token still has to be live: the
+    // fetch wrapper swaps it into the Authorization header.
     const _send = function(){
-      fetch(GAS_EXEC_URL,{
+      fetch(SUPABASE_URL+'/rest/v1/leave_submissions',{
         method:'POST',
-        headers:{'Content-Type':'text/plain;charset=utf-8'},
+        headers:{'apikey':SUPABASE_KEY,'Authorization':'Bearer '+SUPABASE_KEY,'Content-Type':'application/json','Prefer':'return=minimal'},
         body:JSON.stringify({
-          action:'addLeave',
-          staff:fullName,
-          from:from,        // yyyy-MM-dd from the date inputs
-          to:to,
+          staff_name:fullName,   // must match the name Nexus uses: first + last
+          from_date:from,        // yyyy-MM-dd from the date inputs
+          to_date:to,
           reason:reason||'',
-          reasonType:reasonType||'',   // categorised leave type → leave_submissions.reason_type
-          source:'Admin',   // stamps leave_submissions.source (relay must persist this)
-          addedBy:_soWho(), // who added it; the relay should store this as created_by / resolved_by
-          token:GAS_TOKEN
+          reason_type:reasonType||null,
+          status:'approved',     // admin-entered leave lands pre-approved
+          source:'Admin',        // the Leave Requests table labels these "Added"
+          resolved_by:_soWho()||'Admin',
+          resolved_at:new Date().toISOString()
         })
-      }).then(function(r){ return r.json().catch(function(){return {};}); })
-        .then(function(res){
-          if(!res || res.ok!==true){
-            showToast('Leave saved locally, portal sync failed'+(res&&res.error?(' ('+res.error+')'):''));
-          }
-        }).catch(function(){
-          showToast('Leave saved locally, portal sync failed (offline)');
-        });
+      }).then(function(r){
+        if(r.ok||r.status===201) return;
+        showToast('Leave saved here, but the staff portal was not updated (error '+r.status+').','error');
+      }).catch(function(){
+        showToast('Leave saved here, but the staff portal was not updated (offline). Try again.','error');
+      });
     };
 
     if(typeof _soTokAlive==='function' && _soTokAlive()){
