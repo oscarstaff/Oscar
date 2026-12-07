@@ -382,11 +382,11 @@ async function bindLock() {
   box.setAttribute('aria-busy', 'true'); if (box.querySelector('.nx-row-s')) box.classList.add('is-busy');   /* a reload after a change: the old content dims until the new one is ready */
   let cfg;
   try { cfg = (await sel('yatra_lock_config', 'select=*&id=eq.1'))[0]; }
-  catch (e) { box.classList.remove('is-busy'); box.removeAttribute('aria-busy'); if (e.message === 'session') return; box.innerHTML = e.status === 404 ? empty('Not installed yet', 'The lock is not in the database yet. Its SQL files are scripts/sql/yatra-lock-1-schema.sql to 4.') : empty('Could not load the lock settings', 'Check your connection, then open this page again. (' + e.message + ')'); return; }
+  catch (e) { box.classList.remove('is-busy'); box.removeAttribute('aria-busy'); if (e.message === 'session') return; box.innerHTML = e.status === 404 ? empty('Not installed yet', 'The lock is not in the database yet. Its SQL files are scripts/sql/yatra-lock-1-schema.sql and yatra-lock-2-functions.sql.') : empty('Could not load the lock settings', 'Check your connection, then open this page again. (' + e.message + ')'); return; }
   if (!cfg) { box.classList.remove('is-busy'); box.removeAttribute('aria-busy'); box.innerHTML = empty('No settings found', 'The settings row is missing. Run scripts/sql/yatra-lock-1-schema.sql again.'); return; }
   const today = sydToday(), wk = [lockMonday(today), lockAddDays(lockMonday(today), 7)];
   const [log, passes, exempt, seen, people, pubs, counts] = await Promise.all([
-    sel('yatra_lock_log', 'select=at,staff_name,reason,mode&reason=not.in.(overseas_exempt,mode_changed)&order=at.desc&limit=40').catch(() => []),
+    sel('yatra_lock_log', 'select=at,staff_name,reason,mode&reason=not.in.(overseas_exempt,mode_changed,config_changed,pass_added,pass_changed,pass_removed,exempt_added,exempt_changed,exempt_removed)&order=at.desc&limit=40').catch(() => []),
     sel('yatra_lock_passes', 'select=id,staff_name,pass_date,reason,created_by&pass_date=gte.' + today + '&order=pass_date.asc,staff_name.asc').catch(() => []),
     sel('yatra_lock_exempt', 'select=staff_name,reason,set_by&order=staff_name.asc').catch(() => []),
     sel('yatra_lock_log', 'select=at,staff_name&reason=eq.overseas_exempt&order=at.desc&limit=14').catch(() => []),
