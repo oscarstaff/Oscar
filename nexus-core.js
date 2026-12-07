@@ -560,6 +560,16 @@ async function restoreAuthSession(){
   return false;
 }
 
+/* Ask the browser to offer "Save password?" after a good sign-in. Chrome, Edge and Android use this;
+   Safari, Firefox and password managers pick it up from the real login form. Never blocks sign-in. */
+function nxOfferSaveLogin(){
+  try{
+    const f=document.getElementById("loginForm");
+    if(f && window.PasswordCredential && navigator.credentials && navigator.credentials.store){
+      navigator.credentials.store(new PasswordCredential(f)).catch(()=>{});
+    }
+  }catch(e){}
+}
 async function doLogin(){
   const name=document.getElementById("loginName").value.trim();
   const pass=document.getElementById("loginPass").value;
@@ -602,7 +612,7 @@ async function doLogin(){
             showForcedReset(m);
             return;
           }
-          saveMe(m); enterHub(); return;
+          saveMe(m); nxOfferSaveLogin(); enterHub(); return;
         }
       }catch(e){ console.error('[auth] signInWithPassword THREW:', e && (e.message||e), e); }
     }
