@@ -247,21 +247,24 @@ route(/^\/placement\/aged-care\/([0-9a-f-]{36})$/, async m => {
   if (!card) return pageHead('pin', 'Placement', 'Aged care', '') + '<div class="nx-card"><div class="nx-card-b">' + empty('This aged care no longer exists', 'Someone may have removed it from the list.', '<a class="nx-btn primary" href="#/placement">Back to Batches</a>') + '</div></div>';
   const batch = card.nex_batches, fac = card.nex_facilities || {}, start = btStart(batch, card), w = acWhen(start, today);
   const [places, askedAll] = await Promise.all([
-    sel('nex_placements', 'select=*,nex_enrolments(student_id,nex_students(id,first_name,last_name))&batch_facility_id=eq.' + card.id + '&order=created_at.asc&limit=500'),
+    sel('nex_placements', 'select=*,nex_enrolments(student_id,qualification_id,nex_students(id,first_name,last_name))&batch_facility_id=eq.' + card.id + '&order=created_at.asc&limit=500'),
     card.is_others ? Promise.resolve([]) : ppAskedRows(batch)
   ]);
   const asked = card.is_others ? [] : ppAskedFor(batch, card, askedAll);
   const live = places.filter(btLive), gone = places.filter(p => !btLive(p));
-  const fact = (k, v) => '<div><dt>' + esc(k) + '</dt><dd>' + (v ? esc(v) : '<span class="nx-muted">Not set</span>') + '</dd></div>';
+  const handouts = card.is_others ? {} : await btHandouts(live.filter(p => btConf(p) === 'confirmed').map(p => p.id));   /* newest logbook handed out, by placement */
+  const fact =(k, v) => '<div><dt>' + esc(k) + '</dt><dd>' + (v ? esc(v) : '<span class="nx-muted">Not set</span>') + '</dd></div>';
   const where = [fac.suburb, fac.address].filter(Boolean).join(' · '), who = [fac.contact_name, fac.phone].filter(Boolean).join(' · ');
   const shiftsLine = card.is_others ? '' : '<div class="nx-help" style="padding:0 16px">' + BT_SHIFTS.map(([k, l]) => l + ' ' + live.filter(p => p.shift === k).length + ' of ' + (card['quota_' + k] || 0)).join(' · ') + '</div>';
   const cf = (p, to, label, cls) => '<button type="button" class="nx-btn sm ' + (cls || '') + '" data-cf="' + p.id + '" data-to="' + to + '">' + label + '</button>';
   const row = p => { const s = btStudent(p), c = btConf(p), on = btLive(p);
     const pre = (!on || card.is_others) ? '' : (c === 'not_confirmed' ? cf(p, 'confirmed', 'Confirm', 'primary') + cf(p, 'didnt_agree', "Didn't agree") : c === 'confirmed' ? cf(p, 'not_confirmed', 'Not confirmed') : cf(p, 'not_confirmed', 'Back to Not Confirmed'));
+    /* Confirmed tab only: the course they are enrolled in, and the logbook button. A logbook that is not the enrolled one is flagged. A student with no enrolment gets no button. */
+    const lg = (on && !card.is_others && c === 'confirmed' && s && p.enrolment_id) ? btLogbookState(p, handouts[p.id]) : null;
     const post = (on && (card.is_others || c === 'confirmed')) ? '<button class="nx-btn sm" data-wd="' + p.id + '">Withdraw</button>' : '';   /* Withdraw only shows once the student is Confirmed */
-    return '<li><div>' + (s ? '<a href="#/students/' + s.id + '"><b>' + esc(fullName(s)) + '</b></a>' : '–') + ' <span class="nx-pill info">' + esc(BT_SHIFT_L[p.shift] || '') + '</span>' +
-    '<small>' + esc([card.is_others ? p.facility_text : '', statusLabel('placement_stage', p.status), p.status === 'withdrawn' && p.withdrawn_reason ? 'Reason: ' + p.withdrawn_reason : '', p.start_date && p.start_date !== start ? 'Starts ' + btDate(p.start_date) : '', p.note].filter(Boolean).join(' · ')) + '</small></div>' +
-    '<span class="nx-btnrow">' + pre + '<button class="nx-btn sm" data-ed="' + p.id + '">Edit</button>' + post + '</span></li>'; };
+    return '<li><div>' + (s ? '<a href="#/students/' + s.id + '"><b>' + esc(fullName(s)) + '</b></a>' : '–') + ' <span class="nx-pill info">' + esc(BT_SHIFT_L[p.shift] || '') + '</span>' + (lg && lg.pill ? ' ' + lg.pill : '') +
+    '<small>' + esc([card.is_others ? p.facility_text : '', lg ? lg.line : '', statusLabel('placement_stage', p.status), p.status === 'withdrawn' && p.withdrawn_reason ? 'Reason: ' + p.withdrawn_reason : '', p.start_date && p.start_date !== start ? 'Starts ' + btDate(p.start_date) : '', p.note].filter(Boolean).join(' · ')) + '</small></div>' +
+    '<span class="nx-btnrow">' + pre + (lg ? '<button type="button" class="nx-btn sm" data-lb="' + p.id + '">' + (lg.given ? 'Change logbook' : 'Logbook collected') + '</button>' : '') + '<button class="nx-btn sm" data-ed="' + p.id + '">Edit</button>' + post + '</span></li>'; };
   const tab = card.is_others ? '' : (BT.tab || 'not_confirmed'), shown = card.is_others ? live : live.filter(p => btConf(p) === tab);
   const tabsHtml = card.is_others ? '' : '<div class="nx-toolbar" style="border-top:0"><div class="nx-seg" id="acTabs">' + BT_CONF.map(([k, l]) => '<button type="button" data-ct="' + k + '" aria-pressed="' + (tab === k) + '">' + l + ' (<span class="nx-tabn">' + live.filter(p => btConf(p) === k).length + '</span>)</button>').join('') + '</div></div>';
   const stu = '<div class="nx-card-h"><h3>Students (' + live.length + ')</h3><button type="button" class="nx-btn sm primary" id="acAdd">' + ico('plus') + 'Add student</button></div>' + shiftsLine + tabsHtml +
@@ -287,6 +290,7 @@ route(/^\/placement\/aged-care\/([0-9a-f-]{36})$/, async m => {
       b.disabled = true;
       if (await ppPlace(batch, card, r, sh)) render(); else b.disabled = false;
     });
+    $$('#acStu [data-lb]').forEach(b => b.onclick = () => { const pl = places.find(x => x.id === b.dataset.lb); if (pl) btLogbookModal(pl, btStudent(pl), (pl.nex_enrolments || {}).qualification_id, async () => { render(); }); });
     $$('#acStu [data-ed]').forEach(b => b.onclick = () => placementEdit(places.find(x => x.id === b.dataset.ed), card, async () => { render(); }));
     /* withdraw: once saved, the dialog closes and the row fades and closes up, then the page redraws (motion: pl-motion.js) */
     $$('#acStu [data-wd]').forEach(b => b.onclick = () => { const wl = b.closest('li'); if (wl && wl.dataset.leaving) return;   /* already on its way out */
@@ -331,6 +335,53 @@ route(/^\/placement\/aged-care\/([0-9a-f-]{36})$/, async m => {
     '<div class="nx-card" id="acStu">' + stu + '</div>' +
     '<div style="margin:14px 0"><button type="button" class="nx-btn sm' + lockCls(ME.admin) + '" id="acDel"' + lockIf(ME.admin, LOCK.admin) + '>' + lockIco(ME.admin) + 'Remove this aged care from the list</button></div>';
 });
+
+/* ---------- logbook collected: which logbook did the front desk give the student? ----------
+   One row per handout in nex_logbook_handouts (scripts/sql/logbook-qualification.sql); the newest for a placement is the current one and the older ones are history.
+   It is judged live against the qualification the enrolment has now, so a later change of course shows up too. Nothing here ever blocks a save.
+   The table may not exist yet: reading it falls back to nothing, so the card still opens. */
+async function btHandouts(placementIds) {
+  const by = {}; if (!placementIds.length) return by;
+  const chunks = []; for (let i = 0; i < placementIds.length; i += 100) chunks.push(placementIds.slice(i, i + 100));
+  const lists = await Promise.all(chunks.map(ids => sel('nex_logbook_handouts', 'select=id,placement_id,qualification_id,enrolled_qualification_id,note,created_by,created_at&placement_id=in.' + inList(ids) + '&order=created_at.desc&limit=1000').catch(() => [])));
+  lists.forEach(l => l.forEach(h => { if (!by[h.placement_id]) by[h.placement_id] = h; }));   /* newest first, so the first one seen is current */
+  return by;
+}
+/* what a Confirmed row says about the logbook: the course line, the pill, and whether the button reads "Change logbook" */
+function btLogbookState(p, h) {
+  const eq = (p.nex_enrolments || {}).qualification_id, en = qualName(eq), has = !!eq;
+  const course = has ? 'Enrolled in ' + (qualShort(eq) || en || 'a course') : 'No course on the enrolment';
+  if (!h) return { given: false, line: course, pill: '' };
+  const given = qualName(h.qualification_id) || 'a logbook';
+  if (has && h.qualification_id !== eq) return { given: true, line: 'Enrolled in ' + (en || 'a course') + ', given ' + given, pill: '<span class="nx-pill bad" title="Enrolled in ' + esc(en) + ', given ' + esc(given) + '">Wrong logbook given</span>' };
+  return { given: true, line: course, pill: '<span class="nx-pill ok">Logbook given: ' + esc(qualShort(h.qualification_id) || given) + '</span>' };
+}
+function btLogbookModal(p, s, enrolQual, done) {
+  if (!p || !s) return;
+  const enName = qualName(enrolQual);
+  const list = REF.quals.filter(q => q.active || q.id === enrolQual), first = list.find(q => q.id === enrolQual);
+  const options = '<option value="">Choose the logbook</option>' + (first ? '<option value="' + esc(first.id) + '">' + esc(first.name) + ' (their enrolled course)</option>' : '') + list.filter(q => q !== first).map(q => '<option value="' + esc(q.id) + '">' + esc(q.name) + '</option>').join('');
+  const m = openModal({ title: 'Logbook given to ' + fullName(s),
+    body: '<div class="nx-help" style="margin:0 0 10px">Enrolled in: <b>' + esc(enName || 'No course on the enrolment') + '</b></div><div class="nx-form">' +
+      '<div class="full"><label class="nx-lbl" for="lg_qual">Which logbook did you give them?</label><select class="nx-sel" id="lg_qual">' + options + '</select></div>' +
+      '<div class="full"><div class="nx-warnbox" id="lg_flag" role="alert" aria-live="polite" style="display:none"></div></div>' +
+      '<div class="full"><label class="nx-lbl" for="lg_note">Note (optional)</label><textarea class="nx-ta" id="lg_note" maxlength="1000" placeholder="Anything the next person should know."></textarea></div></div>',
+    buttons: [{ label: 'Cancel', close: true }, { label: 'Save', primary: true, run: async mm => {
+      const qv = $('#lg_qual', mm.el).value, note = $('#lg_note', mm.el).value.trim();
+      if (!qv) throw fieldError('#lg_qual', 'Choose the logbook first.');
+      await ins('nex_logbook_handouts', { student_id: s.id, enrolment_id: p.enrolment_id, placement_id: p.id, qualification_id: qv, enrolled_qualification_id: enrolQual || null, note: note || null });   /* who and when come from the database */
+      toast(enrolQual && qv !== enrolQual ? 'Saved. This is not the logbook they enrolled in.' : 'Logbook recorded');
+      await done();
+    } }] });
+  const q = $('#lg_qual', m.el), flag = $('#lg_flag', m.el), save = $('.modal-f .nx-btn.primary', m.el);
+  if (save) save.disabled = true;   /* nothing is preselected: Save waits for a choice */
+  q.addEventListener('change', () => {
+    const wrong = !!(q.value && enrolQual && q.value !== enrolQual);
+    if (wrong) flag.innerHTML = '<b>Not the logbook they enrolled in.</b> They are enrolled in ' + esc(enName) + ', but you chose ' + esc(qualName(q.value)) + '. You can still save it. It will be flagged on their row.';
+    try { boxToggle(flag, wrong); } catch (e) { flag.style.display = wrong ? '' : 'none'; }
+    if (save) { save.disabled = !q.value; save.textContent = wrong ? 'Save anyway' : 'Save'; }
+  });
+}
 
 function placementEdit(p, card, done) {
   if (!p) return;

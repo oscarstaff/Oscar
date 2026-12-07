@@ -46,7 +46,7 @@ const PIP_TIPS = [
   [/^#\/firstaid/, 'Tip: press Attended on a booking and your name is kept against it.'],
   [/^#\/calls/, 'Tip: log every call. A number we do not know becomes a lead flagged to you.'],
   [/^#\/payments/, 'Tip: a lead who pays $200 or more becomes a student on their own.'],
-  [/^#\/logbooks/, 'Tip: add the receipt here and it shows in their Activity.']
+  [/^#\/logbooks/, 'Tip: choose the logbook the receipt is for. If it is not the one they were given, it is flagged.']
 ];
 function pipLife(fab, panel, first) {
   const reduce = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
