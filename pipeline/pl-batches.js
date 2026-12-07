@@ -290,7 +290,7 @@ route(/^\/placement\/aged-care\/([0-9a-f-]{36})$/, async m => {
       b.disabled = true;
       if (await ppPlace(batch, card, r, sh)) render(); else b.disabled = false;
     });
-    $$('#acStu [data-lb]').forEach(b => b.onclick = () => { const pl = places.find(x => x.id === b.dataset.lb); if (pl) btLogbookModal(pl, btStudent(pl), (pl.nex_enrolments || {}).qualification_id, async () => { render(); }); });
+    $$('#acStu [data-lb]').forEach(b => b.onclick = () => { const pl = places.find(x => x.id === b.dataset.lb); if (pl) btLogbookModal(pl, btStudent(pl), (pl.nex_enrolments || {}).qualification_id, async () => { render(); }, handouts[pl.id]); });
     $$('#acStu [data-ed]').forEach(b => b.onclick = () => placementEdit(places.find(x => x.id === b.dataset.ed), card, async () => { render(); }));
     /* withdraw: once saved, the dialog closes and the row fades and closes up, then the page redraws (motion: pl-motion.js) */
     $$('#acStu [data-wd]').forEach(b => b.onclick = () => { const wl = b.closest('li'); if (wl && wl.dataset.leaving) return;   /* already on its way out */
@@ -354,17 +354,20 @@ function btLogbookState(p, h) {
   if (!h) return { given: false, line: course, pill: '' };
   const given = qualName(h.qualification_id) || 'a logbook';
   if (has && h.qualification_id !== eq) return { given: true, line: 'Enrolled in ' + (en || 'a course') + ', given ' + given, pill: '<span class="nx-pill bad" title="Enrolled in ' + esc(en) + ', given ' + esc(given) + '">Wrong logbook given</span>' };
-  return { given: true, line: course, pill: '<span class="nx-pill ok">Logbook given: ' + esc(qualShort(h.qualification_id) || given) + '</span>' };
+  return { given: true, line: course, pill: '<span class="nx-pill ok">Logbook given</span>' };   /* the course is in the line under the name: a pill never wraps, so a long course name stays out of it */
 }
-function btLogbookModal(p, s, enrolQual, done) {
+function btLogbookModal(p, s, enrolQual, done, current) {
   if (!p || !s) return;
   const enName = qualName(enrolQual);
   const list = REF.quals.filter(q => q.active || q.id === enrolQual), first = list.find(q => q.id === enrolQual);
   const options = '<option value="">Choose the logbook</option>' + (first ? '<option value="' + esc(first.id) + '">' + esc(first.name) + ' (their enrolled course)</option>' : '') + list.filter(q => q !== first).map(q => '<option value="' + esc(q.id) + '">' + esc(q.name) + '</option>').join('');
-  const m = openModal({ title: 'Logbook given to ' + fullName(s),
-    body: '<div class="nx-help" style="margin:0 0 10px">Enrolled in: <b>' + esc(enName || 'No course on the enrolment') + '</b></div><div class="nx-form">' +
-      '<div class="full"><label class="nx-lbl" for="lg_qual">Which logbook did you give them?</label><select class="nx-sel" id="lg_qual">' + options + '</select></div>' +
-      '<div class="full"><div class="nx-warnbox" id="lg_flag" role="alert" aria-live="polite" style="display:none"></div></div>' +
+  /* Change logbook: say what is recorded now, so the person knows what they are replacing */
+  const now = current ? '<div class="nx-help" style="margin:0 0 10px">Recorded now: <b>' + esc(qualName(current.qualification_id) || 'a logbook') + '</b></div>' : '';
+  const m = openModal({ title: 'Logbook collected by ' + fullName(s),
+    body: '<div class="nx-help" style="margin:0 0 ' + (current ? '4' : '10') + 'px">' + (enName ? 'Enrolled in: <b>' + esc(enName) + '</b>' : '<b>No course on the enrolment</b>, so nothing can be flagged.') + '</div>' + now + '<div class="nx-form">' +
+      '<div class="full"><label class="nx-lbl" for="lg_qual">Which logbook did you give them?</label><select class="nx-sel" id="lg_qual">' + options + '</select>' +
+      /* the live region is always on the page (empty); the warning is put inside it, so a screen reader announces it when it appears */
+      '<div id="lg_live" role="status" aria-live="polite"><div class="nx-warnbox" id="lg_flag" style="display:none;margin-top:8px"></div></div></div>' +
       '<div class="full"><label class="nx-lbl" for="lg_note">Note (optional)</label><textarea class="nx-ta" id="lg_note" maxlength="1000" placeholder="Anything the next person should know."></textarea></div></div>',
     buttons: [{ label: 'Cancel', close: true }, { label: 'Save', primary: true, run: async mm => {
       const qv = $('#lg_qual', mm.el).value, note = $('#lg_note', mm.el).value.trim();
@@ -379,7 +382,7 @@ function btLogbookModal(p, s, enrolQual, done) {
     const wrong = !!(q.value && enrolQual && q.value !== enrolQual);
     if (wrong) flag.innerHTML = '<b>Not the logbook they enrolled in.</b> They are enrolled in ' + esc(enName) + ', but you chose ' + esc(qualName(q.value)) + '. You can still save it. It will be flagged on their row.';
     try { boxToggle(flag, wrong); } catch (e) { flag.style.display = wrong ? '' : 'none'; }
-    if (save) { save.disabled = !q.value; save.textContent = wrong ? 'Save anyway' : 'Save'; }
+    if (save && !save.classList.contains('busy')) { save.disabled = !q.value; save.textContent = wrong ? 'Save anyway' : 'Save'; }   /* while saving, the choice is already taken: never re-enable Save */
   });
 }
 
