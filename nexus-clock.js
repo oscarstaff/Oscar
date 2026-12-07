@@ -64,12 +64,17 @@ async function ccIsRemoteToday(force){
   }catch(e){ return false; }
 }
 
+/* The roster read can stall on a bad connection. It must never hold up clocking in: after 3 seconds the answer is "not remote" and the normal GPS path runs. */
+function ccIsRemoteQuick(force){
+  return Promise.race([ccIsRemoteToday(force), new Promise(function(res){ setTimeout(function(){ res(false); }, 3000); })]);
+}
+
 async function applyGpsLock(){
   const btn = document.getElementById('clockBtn');
   if(!btn) return;
   localStorage.removeItem('oscars_gps_bypass');
   const state = await checkGpsPermission();
-  const _remoteDay = (state === 'denied' && _clockState !== 'in') ? await ccIsRemoteToday() : false;   /* a remote shift does not need location */
+  const _remoteDay = (state === 'denied' && _clockState !== 'in') ? await ccIsRemoteQuick() : false;   /* a remote shift does not need location */
   if(state === 'denied' && _clockState !== 'in' && !_remoteDay){
     btn.disabled = true;
     btn.style.opacity = '.45';
@@ -996,7 +1001,7 @@ function startBackgroundLocation(){
   if(_bgWatchId !== null) return;
   if(!me) return;
   /* no location watching on a remote shift (see ccIsRemoteToday); if the roster cannot be read, behave as before */
-  ccIsRemoteToday().then(function(remote){ if(!remote) _ccWatchLocation(); }, function(){ _ccWatchLocation(); });
+  ccIsRemoteQuick().then(function(remote){ if(!remote) _ccWatchLocation(); }, function(){ _ccWatchLocation(); });
 }
 function _ccWatchLocation(){
   if(!navigator.geolocation) return;
@@ -1319,7 +1324,7 @@ async function toggleClock(opts){
   btn.disabled = true;
   btn.classList.add('cc-btn--working');
   const prevText = btn.textContent;
-  const _remote = await ccIsRemoteToday(true);   /* a remote shift today: no GPS and no distance test */
+  const _remote = await ccIsRemoteQuick(true);   /* a remote shift today: no GPS and no distance test */
   btn.textContent = _remote ? 'Saving...' : (_bgPosition ? 'Verifying...' : 'Locating GPS...');
   if(!_remote){ try{ ccSync.set('locating', next); }catch(_){} }
   const _geoCtx = { action: next, breakNote: _breakNote, early: _earlyNotice, at: Date.now() };

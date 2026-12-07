@@ -517,10 +517,22 @@ async function dbUpdateShift(sh, staffId, dayIdx){
     if(name) body.staff_name=name;
     if(dayIdx!==undefined && dayIdx!==null) body.shift_date=_shiftDateFor(dayIdx);
     Object.assign(body,_remoteBody(sh));   // is_remote only when an admin set it (or cleared it)
+    // A non-admin (a lead) cannot change the Remote tick, and the database clears it when they move the shift to another
+    // person or day. Ask for the row back so the badge on screen matches the database instead of waiting for a reload.
+    const _leadOnRemote=(sh._remoteDb===true&&!_soCanSetRemote());
     const r=await fetch(SUPABASE_URL+'/rest/v1/roster_shifts?id=eq.'+encodeURIComponent(sh._dbId),
-      {method:'PATCH',headers:_DB_H,body:JSON.stringify(body)});
+      {method:'PATCH',headers:_leadOnRemote?Object.assign({Prefer:'return=representation'},_DB_H):_DB_H,body:JSON.stringify(body)});
     if(!r.ok) throw new Error('HTTP '+r.status);
-    sh._remoteDb=(sh._remote===true);
+    if(_leadOnRemote){
+      const _rows=await r.json().catch(function(){return null;});
+      const _row=(_rows&&_rows[0])||null;
+      const _now=_row?_row.is_remote===true:true;   // no row back: leave the badge as it was
+      sh._remote=_now; sh._remoteDb=_now;
+      if(!_now){
+        showToast('Moving a remote shift clears its Remote tick. An admin can tick it again.');
+        try{ if(typeof renderRoster==='function') renderRoster(); }catch(_){}
+      }
+    }else sh._remoteDb=(sh._remote===true);
     _rcnWarn(name);
     return true;
   }catch(e){

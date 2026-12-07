@@ -260,8 +260,9 @@ async function api(path, opt) {
   try { r = await doFetch(); } catch (e) { if (e && e.message === 'session') throw e; throw offlineError(); }
   if (r.status === 401) { if (await refreshToken()) r = await doFetch(); else { endSession(); throw new Error('session'); } }
   if (!r.ok) {
-    let m = ''; try { const j = await r.json(); m = j.message || j.hint || j.details || ''; } catch (e) {}
-    if (/row-level security|permission denied/i.test(m)) m = "You don't have permission to do that.";
+    let m = '', code = ''; try { const j = await r.json(); m = j.message || j.hint || j.details || ''; code = String(j.code || ''); } catch (e) {}
+    if ((r.status === 403 || code === '42501' || /Yatra is closed|row-level security|permission denied/i.test(m)) && typeof lockSuspect === 'function' && lockSuspect()) m = HRS_TEXT.maybeLocked;   /* it may be the opening-hours lock (pl-lock.js): check now */
+    else if (/row-level security|permission denied/i.test(m)) m = "You don't have permission to do that.";
     else if (r.status >= 500) m = 'Yatra had a problem saving or loading that. Try again in a moment.';
     const err = new Error(m || ('Request failed (' + r.status + ')')); err.status = r.status; throw err;
   }

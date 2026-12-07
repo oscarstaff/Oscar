@@ -929,10 +929,17 @@ async function fillFromPreviousWeek(){
       };
     });
     // Remote shifts copy as remote, but only an admin can send that (the database refuses it from anyone else).
-    // When the source has any remote shift, every copied row says so explicitly, so the batch has the same columns throughout.
-    if(_soCanSetRemote()&&srcRows.some(function(x){return x.is_remote===true;})){
-      payload.forEach(function(p,i){ p.is_remote=srcRows[i].is_remote===true; });
-    }
+    // is_remote is only ever sent as true, and in its own request: a column that is in the batch is written for EVERY row in it, so
+    // mixing it in would reset the remote tick of identical shifts that already exist in this week. A lead's copy leaves remote ticks off.
+    const canRemote=_soCanSetRemote();
+    const plain=[], remote=[]; let leftOut=0;
+    payload.forEach(function(p,i){
+      if(srcRows[i].is_remote===true){
+        if(canRemote){ p.is_remote=true; remote.push(p); return; }
+        leftOut++;
+      }
+      plain.push(p);
+    });
 
     // merge-duplicates lets the unique constraint absorb exact repeats
     // instead of failing the whole batch.
@@ -940,20 +947,27 @@ async function fillFromPreviousWeek(){
     // merge-duplicates against the PK unless told otherwise. Without it the
     // upsert tried a plain INSERT, hit roster_shifts_no_exact_dupe, and came
     // back 409 — so nothing copied.
-    const r=await fetch(SUPABASE_URL+'/rest/v1/roster_shifts'+
-      '?on_conflict=staff_name,shift_date,start_time,end_time',{
-      method:'POST',
-      headers:Object.assign({Prefer:'resolution=merge-duplicates,return=representation'},_DB_H),
-      body:JSON.stringify(payload)
-    });
-    if(!r.ok){
-      const d=await r.text().catch(function(){return '';});
-      console.error('[FILL-WEEK] HTTP '+r.status, d);
-      showToast('Copy failed ('+r.status+')');
-      return;
+    let copied=0;
+    for(const rows of [plain,remote]){
+      if(!rows.length) continue;
+      const r=await fetch(SUPABASE_URL+'/rest/v1/roster_shifts'+
+        '?on_conflict=staff_name,shift_date,start_time,end_time',{
+        method:'POST',
+        headers:Object.assign({Prefer:'resolution=merge-duplicates,return=representation'},_DB_H),
+        body:JSON.stringify(rows)
+      });
+      if(!r.ok){
+        const d=await r.text().catch(function(){return '';});
+        console.error('[FILL-WEEK] HTTP '+r.status, d);
+        showToast('Copy failed ('+r.status+')');
+        if(copied) loadWeekShiftsFromDB(currentWeekStart);
+        return;
+      }
+      const made=await r.json().catch(function(){return [];});
+      copied+=(made.length||rows.length);
     }
-    const made=await r.json().catch(function(){return [];});
-    showToast('Copied '+(made.length||payload.length)+' shifts into week of '+fmt(tgtFrom));
+    showToast('Copied '+copied+' shifts into week of '+fmt(tgtFrom));
+    if(leftOut) setTimeout(function(){ showToast('Remote ticks were not copied. Ask an admin to tick them.'); },1800);
     loadWeekShiftsFromDB(currentWeekStart);
   }catch(e){
     console.warn('fillFromPreviousWeek',e);

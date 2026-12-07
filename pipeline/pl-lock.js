@@ -14,7 +14,7 @@
    Checks: on boot, every 60 s (every 15 s while locked), on focus / visibility / coming back online, and at the opening and closing time
    using the server-time offset. If a check cannot be made (offline, slow) the last good answer is kept for 5 minutes, then Yatra stays open
    with a small "could not check" banner: in On mode the database still decides. */
-const HRS = { st: null, locked: false, soft: '', offset: 0, goodAt: 0, sodAt: -1, tryAt: 0, fails: 0, busy: null, started: false, stale: false, absent: false, prevFocus: null, sig: '', armed: null };
+const HRS = { st: null, locked: false, soft: '', offset: 0, goodAt: 0, sodAt: -1, tryAt: 0, fails: 0, busy: null, started: false, stale: false, absent: false, prevFocus: null, sig: '', armed: null, armedAt: 0, hintAt: 0 };
 const HRS_KEEP_MS = 5 * 60 * 1000;
 /* calls that still work while the lock screen is up: the lock's own check and switch, the view-only test, the two-step login, and the token gate */
 const HRS_OPEN = /^rpc\/(yatra_session_state|yatra_lock_set_mode|nex_can_act|nex_mfa_[a-z_]+|current_staff_name|has_app_access)(\?|$)/;
@@ -29,14 +29,14 @@ const HRS_TEXT = {
     not_clocked_in: 'Clock in to use Yatra', clocked_out: 'You have clocked out', no_staff_record: 'Your login is not set up yet', other: 'Yatra is locked'
   },
   refused: 'That was not saved because Yatra is locked right now. The lock screen says what to do.',
-  closed: s => 'It opens again at ' + hrsClock(s.opens) + (s.next_open_day === 'tomorrow' ? ' tomorrow' : s.next_open_day === 'today' ? ' today' : '') + '. You do not need to do anything: this page opens by itself.',
-  notRostered: s => 'You are not on the roster for ' + hrsDay(s.today) + '. Ask an admin to add your shift or give you a one-day pass. Yatra opens by itself once they do.',
-  notPublished: () => 'Ask an admin to publish it. Yatra opens by itself once they do.',
+  closed: s => 'It opens again at ' + hrsClock(s.opens) + (s.next_open_day === 'tomorrow' ? ' tomorrow' : s.next_open_day === 'today' ? ' today' : '') + ' if you are rostered and clocked in. This page checks again by itself.',
+  notRostered: s => 'You are not on the roster for ' + hrsDay(s.today) + '. Ask your team lead to add your shift, or an admin for a one-day pass. This page checks again by itself.',
+  notPublished: () => 'Ask your team lead or an admin to publish it. This page checks again by itself.',
   notClockedIn: s => (s.shift ? 'You are on the roster today (' + hrsClock(s.shift.start) + ' to ' + hrsClock(s.shift.end) + ') but you are not clocked in. ' : 'You are not clocked in. ')
     + 'Clock in on Nexus, then come back to this tab. Yatra opens by itself.',
   clockedOut: s => 'You clocked out' + (hrsTime(s.clocked_out_at) ? ' at ' + hrsTime(s.clocked_out_at) : '') + '. To use Yatra again, clock in on Nexus, then come back to this tab.',
-  noStaff: () => 'Ask an admin to link your login to your staff profile. Yatra opens by itself once they do.',
-  other: () => 'Ask an admin for help. Yatra opens by itself once it can.',
+  noStaff: () => 'Ask an admin to link your login to your staff profile. This page checks again by itself.',
+  other: () => 'Ask an admin for help. This page checks again by itself.',
   hours: s => s && s.opens && s.closes ? 'Open ' + hrsClock(s.opens) + ' to ' + hrsClock(s.closes) + ' every day (Sydney time)' : '',
   remoteTag: 'Remote shift',
   remoteHint: ' Your shift is remote, so Nexus will not check your location.',
@@ -60,8 +60,10 @@ const HRS_TEXT = {
     overseas_exempt: 'overseas (no rules apply)', mode_changed: 'the lock was switched'
   },
   warnBar: why => 'Yatra would be locked right now: ' + why + '. The lock is in test mode, so nothing is blocked.',
-  soonBar: 'Yatra closes at {t} in about 15 minutes. Finish what you are saving.',
-  soonBar5: 'Yatra closes at {t} in about 5 minutes. Save what you are doing now.',
+  /* the visible words carry the real minutes left and change quietly; only the first one (15 minutes) and the urgent one (5) are read out */
+  soonBar: (t, n) => 'Yatra closes at ' + t + ', in ' + n + (n === 1 ? ' minute' : ' minutes') + '. Finish what you are saving.',
+  soonBar5: (t, n) => 'Yatra closes at ' + t + ', in ' + n + (n === 1 ? ' minute' : ' minutes') + '. Save what you are doing now.',
+  maybeLocked: 'Yatra may be locked. Checking now.',
   verifyBar: 'Yatra could not check the opening hours (no connection?). You can keep working. It will try again by itself.',
   hide: 'Hide',
   openAgain: 'Yatra is open again'
@@ -262,9 +264,10 @@ function lockNote(t) { const n = $('#hrsNote'); if (n) n.textContent = t; }
 function lockAdminMode(b) {
   const T = HRS_TEXT, mode = b.dataset.m;
   const rearm = x => { x.textContent = x.dataset.t; x.removeAttribute('aria-label'); x.classList.remove('is-armed'); };
+  if (HRS.armed === b && Date.now() - HRS.armedAt < 500) return;   /* a double click is one press: it must not confirm itself */
   if (HRS.armed !== b) {
     if (HRS.armed) rearm(HRS.armed);
-    HRS.armed = b; b.dataset.t = b.textContent; b.textContent = T.armed; b.classList.add('is-armed'); b.setAttribute('aria-label', b.dataset.t + '. ' + T.armed);
+    HRS.armed = b; HRS.armedAt = Date.now(); b.dataset.t = b.textContent; b.textContent = T.armed; b.classList.add('is-armed'); b.setAttribute('aria-label', b.dataset.t + '. ' + T.armed);
     hrsSay(b.dataset.t + '. ' + T.armed);
     setTimeout(() => { if (HRS.armed === b && b.isConnected) { rearm(b); HRS.armed = null; } }, 4000);
     return;
@@ -308,8 +311,9 @@ function lockBar(s) {
     if (s.mode === 'warn' && s.ok === false) { msg = HRS_TEXT.warnBar(HRS_TEXT.short[s.reason] || 'a rule is not met'); kind = 'warn'; if (ss.get(HRS_BAR_KEY) === msg) msg = ''; }
     else if (s.enforced && s.ok && HRS_FREE.indexOf(s.reason) < 0) {
       const left = hrsSecs(s.closes) - hrsSod();
-      if (left > 0 && left <= 300) { msg = HRS_TEXT.soonBar5.replace('{t}', hrsClock(s.closes)); kind = 'soon5'; }
-      else if (left > 300 && left <= 900) { msg = HRS_TEXT.soonBar.replace('{t}', hrsClock(s.closes)); kind = 'soon'; }
+      const mins = Math.max(1, Math.ceil(left / 60));
+      if (left > 0 && left <= 300) { msg = HRS_TEXT.soonBar5(hrsClock(s.closes), mins); kind = 'soon5'; }
+      else if (left > 300 && left <= 900) { msg = HRS_TEXT.soonBar(hrsClock(s.closes), mins); kind = 'soon'; }
     }
   }
   let el = $('#hrsBar');
@@ -335,7 +339,9 @@ function lockBar(s) {
   } else if (el.dataset.out) {   /* it was on its way out and the words came back: carry on from where it is */
     delete el.dataset.out; if (el.dataset.msg !== msg) fill(); boxToggle(el, true); hrsBarSlide(el, true);
   } else if (el.dataset.msg !== msg) { fill(); if (typeof swapIn === 'function') swapIn(el); }
-  if (HRS_V.said !== msg) { HRS_V.said = msg; hrsSay(msg, kind === 'soon5'); }
+  /* read out once per kind: 'soon' (15 minutes) and 'soon5' (5 minutes) each once; the minute count in between changes on screen only */
+  const sayKey = (kind === 'soon' || kind === 'soon5') ? kind : msg;
+  if (HRS_V.said !== sayKey) { HRS_V.said = sayKey; hrsSay(msg, kind === 'soon5'); }
 }
 /* the sideways half of the bar's arrival: it comes down from the top edge and goes back up the same way */
 function hrsBarSlide(el, on) {
@@ -346,6 +352,17 @@ function hrsBarSlide(el, on) {
     const a = el.animate([{ transform: now === 'none' && on ? up : now }, { transform: on ? 'none' : up }], { duration: on ? sp.duration : 140, easing: on ? sp.easing : NX_IN, fill: on ? 'none' : 'forwards' });
     a.id = 'hrs-slide';
   } catch (e) {}
+}
+
+/* api() calls this when a request is refused in a way that looks like the lock (403, 42501, "Yatra is closed", row-level security).
+   It starts one extra check (never more than one every 5 seconds) and says whether the person should be told "Yatra may be locked".
+   False when the lock is Off or Warn or not installed, or the last check said yes less than 15 seconds ago (a refusal is then a genuine permission problem). */
+function lockSuspect() {
+  if (HRS.locked || HRS.absent || locked) return false;
+  if (HRS.st && HRS.st.mode !== 'on') return false;
+  if (HRS.st && HRS.st.ok && Date.now() - HRS.goodAt < 15000) return false;   /* a check said yes a moment ago: this is an ordinary permission refusal */
+  if (Date.now() - HRS.hintAt >= 5000) { HRS.hintAt = Date.now(); lockCheck('manual'); }
+  return true;
 }
 
 /* ---------- keep checking ---------- */

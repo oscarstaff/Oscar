@@ -1,9 +1,10 @@
 -- NOT APPLIED - needs Sanny's go-ahead.
--- Yatra lock, step 1 of 4: tables, columns and guard triggers. Additive and safe to run again. Nothing here locks anyone:
+-- Yatra lock, step 1 of 5: tables, columns and guard triggers. Additive and safe to run again. Nothing here locks anyone:
 -- the lock stays OFF (mode = 'off') until step 2 is applied AND an admin switches it to Warn or On in Yatra > Admin.
 --
--- Run order:  yatra-lock-preflight.sql (read only)  ->  1-schema  ->  2-functions  ->  3-enforce  ->  4-rpc-guards
--- Steps 3 and 4 are the ones that actually refuse writes; both do nothing while the mode is not 'on'.
+-- Run order:  yatra-lock-preflight.sql (read only)  ->  1-schema  ->  2-functions  ->  [switch the mode to Warn in Yatra > Admin and watch the list for a few days]
+--              ->  roster-published-lead-only.sql (needs Sanny's approval)  ->  3-enforce  ->  4-rpc-guards  ->  5-nex-open  ->  switch the mode to On.
+-- Five SQL files in all (1 to 5). Steps 3, 4 and 5 are the ones that actually refuse things; they do nothing while the mode is not 'on'.
 --
 -- The rules (judged on SERVER time, Australia/Sydney, never the browser clock) are in yatra-lock-2-functions.sql.
 -- Roster_shifts.is_remote: a rostered shift worked from outside the office. It only skips the GPS test when clocking in
@@ -216,11 +217,15 @@ create trigger yatra_lock_exempt_actor before insert on public.yatra_lock_exempt
 --     (log.staff_name = the person who made the change; detail says who or what it was about).
 --     Reasons: pass_added, pass_changed, pass_removed, exempt_added, exempt_changed, exempt_removed, mode_changed, config_changed.
 --     The log has no triggers of its own and these are security definer (owner), so nothing here can loop or be blocked by the lock policy.
+--     If the log ever cannot be written, the change still goes through (a warning is raised). Break-glass for the trigger itself:
+--       alter table public.yatra_lock_config disable trigger yatra_lock_config_audit;  (update, then ... enable trigger yatra_lock_config_audit)
 --     Mode changes are logged here (also when an admin edits the row directly), so yatra_lock_set_mode in step 2 does not log them itself.
 create or replace function public.yatra_lock_audit() returns trigger
 language plpgsql security definer set search_path = public, pg_temp as $$
 declare who text := coalesce(case when auth.uid() is not null then public.current_staff_name() end, '(no login)');
 begin
+  -- a logging problem must never block a mode change, a pass or the overseas list: it becomes a warning instead
+  begin
   if tg_table_name = 'yatra_lock_passes' then
     insert into public.yatra_lock_log (staff_name, reason, mode, detail) values (who,
       case tg_op when 'INSERT' then 'pass_added' when 'UPDATE' then 'pass_changed' else 'pass_removed' end, null,
@@ -240,6 +245,9 @@ begin
                            'require_clock_in', new.require_clock_in, 'only_teams', new.only_teams));
     end if;
   end if;
+  exception when others then
+    raise warning 'yatra_lock_audit: %', sqlerrm;
+  end;
   return null;
 end $$;
 revoke all on function public.yatra_lock_audit() from public, anon, authenticated;
@@ -256,6 +264,7 @@ create trigger yatra_lock_config_audit after update on public.yatra_lock_config
 commit;
 
 -- ROLLBACK (run by hand if needed). Safe: none of this is read by anything that existed before.
+-- STEP 0: run the STEP 5 rollback FIRST (nex_open() and nex_lead_open() call yatra_lock_ok()), then the step 4 and step 3 rollbacks, then this one.
 -- begin;
 --   drop trigger if exists yatra_lock_config_audit on public.yatra_lock_config;
 --   drop trigger if exists yatra_lock_exempt_audit on public.yatra_lock_exempt;

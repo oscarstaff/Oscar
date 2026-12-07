@@ -1,6 +1,6 @@
 -- NOT APPLIED - needs Sanny's go-ahead.
 -- Yatra lock, step 5 of 5: fold the lock into nex_open(), the one check that Yatra's database rules already go through.
--- Apply AFTER steps 1 and 2 (it calls yatra_lock_ok()). Steps 3 and 4 can be applied before or after. Safe to run again.
+-- Apply AFTER steps 1 to 4 (see the run order in yatra-lock-1-schema.sql); it refuses to run unless steps 1 and 2 are in. Safe to run again.
 --
 -- WHY: nex_open() is the choke point. On the live project 133 policies use it (all but one wrapped as (select nex_open())), and so do:
 --   - the views nex_placement_queue and nex_placement_ready. They are owner-run (no security_invoker), so they BYPASS the table
@@ -29,6 +29,19 @@
 
 begin;
 
+-- Refuse to run if an earlier step has not been applied
+do $$ begin
+  if to_regprocedure('public.yatra_lock_eval(boolean)') is null or to_regprocedure('public.yatra_lock_set_mode(text)') is null then
+    raise exception 'Run yatra-lock-2-functions.sql first.';
+  end if;
+  if to_regclass('public.yatra_lock_config') is null or to_regclass('public.yatra_lock_passes') is null or to_regclass('public.yatra_lock_exempt') is null or to_regclass('public.yatra_lock_log') is null then
+    raise exception 'Run yatra-lock-1-schema.sql (and then yatra-lock-2-functions.sql) first.';
+  end if;
+  if to_regprocedure('public.yatra_lock_ok()') is null or to_regprocedure('public.yatra_session_state()') is null then
+    raise exception 'Run yatra-lock-2-functions.sql first (yatra_lock_ok() is missing).';
+  end if;
+end $$;
+
 -- 1. nex_open(): live body + the lock
 create or replace function public.nex_open()
 returns boolean
@@ -47,7 +60,7 @@ create or replace function public.nex_lead_open(p_student uuid)
 returns boolean
 language sql
 stable security definer
-set search_path to 'public'
+set search_path to 'public', 'pg_temp'
 as $$
   select (select public.yatra_lock_ok())
      and not exists (select 1 from nex_class_bookings b where b.student_id = p_student and b.status in ('booked', 'attended'))
@@ -61,7 +74,7 @@ commit;
 --   select pg_get_functiondef('public.nex_open'::regproc);
 --   select pg_get_functiondef('public.nex_lead_open(uuid)'::regprocedure);
 
--- ROLLBACK (the live bodies as they were on 7 Dec 2026):
+-- ROLLBACK (the live bodies as they were on 7 Dec 2026). Run this FIRST of all the rollbacks (before steps 4, 3, 2 and 1):
 -- begin;
 --   create or replace function public.nex_open() returns boolean language sql stable security definer
 --     set search_path to 'public', 'pg_temp'

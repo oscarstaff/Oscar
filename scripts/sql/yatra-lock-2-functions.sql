@@ -1,6 +1,6 @@
 -- NOT APPLIED - needs Sanny's go-ahead.
--- Yatra lock, step 2 of 4: the rules and the functions that answer "may this person use Yatra right now?".
--- Needs yatra-lock-1-schema.sql first. Safe to run again. Nothing is refused by this file alone: step 3 and 4 call these functions,
+-- Yatra lock, step 2 of 5: the rules and the functions that answer "may this person use Yatra right now?".
+-- Needs yatra-lock-1-schema.sql first. Safe to run again. Nothing is refused by this file alone: steps 3, 4 and 5 call these functions,
 -- and even then only while yatra_lock_config.mode = 'on'.
 --
 -- THE RULES (all judged on SERVER time, Australia/Sydney; the browser clock is never used). Yatra is usable only when ALL are true:
@@ -8,16 +8,30 @@
 --   2. Rostered: a roster_shifts row for the person's Sydney date with status 'assigned' or 'pending_release' ('open' never counts),
 --                names matched with trim + lower case + collapsed spaces on both sides, AND that shift's week is published
 --                (roster_published.week_start = the Monday of shift_date) while require_published is true.
---                Overnight: a shift dated yesterday whose end_time <= start_time still counts until its end time.
+--                Overnight: a shift dated yesterday whose end_time <= start_time still counts until its end time. Only a shift that ends
+--                AFTER the opening time can matter here (the window test below runs first), and the shift editor cannot make one today.
 --                A one-day admin pass (yatra_lock_passes) counts as rostered.
 --   3. Clocked in: the person's latest clock_log row (exact staff_name) is action 'in' AND its Sydney date is today
 --                (a forgotten 'in' from yesterday fails, except for the overnight shift above).
---   Clock-out locks Yatra on the next check. The shift end time does NOT lock it (overtime is fine); only a clock-out or the closing time does.
+--   Clock-out locks Yatra on the next check on screen. In the database, saves are still accepted for grace_seconds (90) after a clock-out
+--   or after the closing time, so a save already on its way is not lost. The shift end time does NOT lock it (overtime is fine).
+--   THE CLOCK-IN RULE IS A POLICY CONTROL, NOT A SECURITY ONE: a signed-in person can write their own 'in' row to clock_log by REST, so a
+--   determined person can satisfy rule 3 (the existing clock_log triggers only limit how far the time can be moved). Rules 1 and 2 are firm,
+--   but only once roster-published-lead-only.sql is applied: until then ANY signed-in person can publish a week. A Yatra admin can also add a
+--   one-day pass for themselves (passes are admin-written); every pass is logged with who added it.
 -- Exemptions: ADMINS ARE NOT EXEMPT. The only bypass in the database is no auth at all (auth.uid() is null: SQL editor, cron, edge function
 -- with the service key), the same as the clock_log triggers. People in yatra_lock_exempt (overseas) skip all three rules.
 -- Break-glass: `update public.yatra_lock_config set mode = 'off';` in the SQL editor, or an admin uses yatra_lock_set_mode() from the lock screen.
+--   (If the audit trigger ever gets in the way: alter table public.yatra_lock_config disable trigger yatra_lock_config_audit; update ...; then enable it again.)
 
 begin;
+
+-- Refuse to run if an earlier step has not been applied
+do $$ begin
+  if to_regclass('public.yatra_lock_config') is null or to_regclass('public.yatra_lock_passes') is null or to_regclass('public.yatra_lock_exempt') is null or to_regclass('public.yatra_lock_log') is null then
+    raise exception 'Run yatra-lock-1-schema.sql first.';
+  end if;
+end $$;
 
 -- 1. the full answer for the signed-in person, as jsonb. Read-only. p_with_grace widens the closing edge (and a just-made clock-out)
 --    by grace_seconds, so a save that was already on its way at 19:30 is not refused; the on-screen check uses false.
@@ -209,10 +223,11 @@ commit;
 -- To test a person, use Yatra in Warn mode: Yatra > Admin > Opening hours lock shows who WOULD have been locked.
 
 -- ROLLBACK:
+-- STEP 0: run the STEP 5 rollback FIRST (nex_open() and nex_lead_open() call yatra_lock_ok()), then the step 4 and step 3 rollbacks, then this one.
 -- begin;
 --   update public.yatra_lock_config set mode = 'off';
 --   drop function if exists public.yatra_lock_set_mode(text);
---   drop function if exists public.yatra_lock_ok();      -- drop steps 3 and 4 first (they call it)
+--   drop function if exists public.yatra_lock_ok();      -- steps 5, 4 and 3 first (they call it)
 --   drop function if exists public.yatra_session_state();
 --   drop function if exists public.yatra_lock_eval(boolean);
 -- commit;

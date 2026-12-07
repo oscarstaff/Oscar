@@ -1,5 +1,5 @@
 -- NOT APPLIED - needs Sanny's go-ahead.
--- Yatra lock, step 3 of 4: the database refuses to read or write the Yatra (nex_*) tables unless yatra_lock_ok() says yes.
+-- Yatra lock, step 3 of 5: the database refuses to read or write the Yatra (nex_*) tables unless yatra_lock_ok() says yes.
 -- Needs steps 1 and 2. Safe to run again. While yatra_lock_config.mode is 'off' or 'warn', yatra_lock_ok() is always true,
 -- so applying this file changes nothing you can see until an admin switches the lock to On.
 --
@@ -9,8 +9,11 @@
 -- It only applies to the 'authenticated' role (signed-in staff). The service key, the SQL editor and edge functions using the
 -- service key are not affected. Anonymous form intake (anon key) is not affected either.
 --
--- Not covered on purpose: nex_config, nex_live_ping, nex_status_options, nex_doc_types, nex_facilities, nex_intake_keys
+-- Not given a policy HERE on purpose: nex_config, nex_live_ping, nex_status_options, nex_doc_types, nex_facilities, nex_intake_keys
 -- (reference / boot tables, and the form-sync tables that the anon intake uses).
+-- BUT read this with step 5: once yatra-lock-5-nex-open.sql is applied, nex_open() itself says no while the lock is On, so any of those
+-- tables whose existing policy calls nex_open() (nex_status_options, nex_doc_types, nex_facilities, the nex_live_ping read policy, and
+-- so on) IS locked in 'on' mode too. nex_config and nex_intake_keys are not affected (their policies do not go through nex_open()).
 -- VIEWS cannot have policies. nex_name_twins is security_invoker, so it follows the policies of the tables under it. But
 -- nex_placement_queue and nex_placement_ready are OWNER-RUN (no security_invoker): they bypass the table policies below. They are
 -- protected only through nex_open(), which yatra-lock-5-nex-open.sql changes to include the lock. Apply step 5 as well.
@@ -26,6 +29,16 @@
 -- the two names from the list below before running.
 
 begin;
+
+-- Refuse to run if an earlier step has not been applied
+do $$ begin
+  if to_regclass('public.yatra_lock_config') is null then
+    raise exception 'Run yatra-lock-1-schema.sql (and then yatra-lock-2-functions.sql) first.';
+  end if;
+  if to_regprocedure('public.yatra_lock_ok()') is null or to_regprocedure('public.yatra_session_state()') is null then
+    raise exception 'Run yatra-lock-2-functions.sql first (yatra_lock_ok() is missing).';
+  end if;
+end $$;
 
 do $$
 declare
@@ -82,6 +95,7 @@ commit;
 --      and not exists (select 1 from pg_policies p where p.tablename = c.relname and p.policyname = 'yatra_lock_hours') order by 1;
 
 -- ROLLBACK (one drop per table; or loop):
+-- STEP 0: run the STEP 5 rollback FIRST (nex_open() and nex_lead_open() call yatra_lock_ok()), then the step 4 and step 3 rollbacks, then this one.
 -- do $$ declare r record; begin
 --   for r in select schemaname, tablename from pg_policies where policyname = 'yatra_lock_hours' loop
 --     execute format('drop policy yatra_lock_hours on %I.%I', r.schemaname, r.tablename);

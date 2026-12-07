@@ -1,5 +1,7 @@
 -- READ ONLY (select statements only). Run these in the SQL editor before and after the Yatra lock files, one block at a time.
 -- They re-check the facts the lock was designed around. Nothing here changes anything.
+-- Full run order: this file  ->  yatra-lock-1-schema.sql  ->  2-functions  ->  [mode Warn, watch the list]  ->  roster-published-lead-only.sql
+--                  ->  3-enforce  ->  4-rpc-guards  ->  5-nex-open  ->  mode On. (Five yatra-lock files in all.)
 
 -- 1. Roster statuses (only assigned and pending_release can count; open never does)
 select status, count(*) from public.roster_shifts group by status order by 2 desc;
@@ -14,14 +16,23 @@ select r.staff_name, count(*) as shifts
  group by r.staff_name order by 2 desc;
 
 -- 3. Which weeks have shifts and are NOT published. Anyone rostered in an unpublished week is locked out while "require published" is on.
-select date_trunc('week', s.shift_date::timestamp)::date as week_start, count(*) as shifts,
-       exists (select 1 from public.roster_published p where p.week_start = date_trunc('week', s.shift_date::timestamp)::date) as published
-  from public.roster_shifts s
- where s.shift_date >= (now() at time zone 'Australia/Sydney')::date - 7 and s.status in ('assigned', 'pending_release')
- group by 1 order by 1;
+select w.week_start, count(*) as shifts,
+       exists (select 1 from public.roster_published p where p.week_start = w.week_start) as published
+  from (select date_trunc('week', shift_date::timestamp)::date as week_start
+          from public.roster_shifts
+         where shift_date >= (now() at time zone 'Australia/Sydney')::date - 7 and status in ('assigned', 'pending_release')) w
+ group by w.week_start order by w.week_start;
 
 -- 4. Overnight shifts (end time not after start time). The editor does not allow them today; the lock handles them anyway.
 select staff_name, shift_date, start_time, end_time from public.roster_shifts where end_time <= start_time order by shift_date desc limit 20;
+
+-- 4b. clock_log names (last 30 days) with no exact match in staff_credentials. The lock reads clock_log by EXACT staff_name, so anyone listed
+--     here can never count as clocked in. Fix the name in clock_log or in staff_credentials before the lock goes On.
+select c.staff_name, count(*) as punches, max(c.ts) as last_punch
+  from public.clock_log c
+ where c.ts > now() - interval '30 days'
+   and not exists (select 1 from public.staff_credentials sc where sc.staff_name = c.staff_name)
+ group by c.staff_name order by 2 desc;
 
 -- 5. Today's staff: rostered today, and whether the newest clock_log row is an 'in' from today (what the lock would see)
 select r.staff_name, r.start_time, r.end_time,
@@ -62,8 +73,9 @@ select * from public.yatra_lock_exempt order by staff_name;
 
 -- 12. nex_open(): the choke point step 5 changes. Its definition, and every policy / view / function that depends on it.
 select pg_get_functiondef('public.nex_open'::regproc);
-select schemaname, tablename, policyname, cmd, roles
-  from pg_policies where (coalesce(qual, '') || coalesce(with_check, '')) like '%nex_open%' order by 1, 2, 3;
+select schemaname, tablename, policyname, cmd, roles,
+       (tablename not like 'nex\_%') as not_a_nex_table   -- true = step 5 will lock this table too (check each one is meant to be locked)
+  from pg_policies where (coalesce(qual, '') || coalesce(with_check, '')) like '%nex_open%' order by not_a_nex_table desc, 1, 2, 3;
 select p.proname, p.prosecdef as security_definer from pg_proc p
  where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.prosrc like '%nex_open%' order by 1;
 
@@ -101,3 +113,13 @@ select count(*) filter (where student_id is not null) as linked_to_student, coun
 
 -- 19. roster_published policies (step: roster-published-lead-only.sql changes these)
 select policyname, cmd, roles, qual, with_check from pg_policies where tablename = 'roster_published' order by 1;
+
+-- 20. Triggers on call_log, staff_credentials, app_access and staff_settings: are they security definer, and does their source touch nex_ tables?
+--     (A trigger that writes a nex_* table as the signed-in person would be blocked while the lock is On.)
+select c.relname as on_table, t.tgname, p.proname as function, p.prosecdef as security_definer, p.prosrc like '%nex\_%' as mentions_nex
+  from pg_trigger t
+  join pg_class c on c.oid = t.tgrelid
+  join pg_proc p on p.oid = t.tgfoid
+ where not t.tgisinternal and c.relnamespace = 'public'::regnamespace
+   and c.relname in ('call_log', 'staff_credentials', 'app_access', 'staff_settings')
+ order by 1, 2;
