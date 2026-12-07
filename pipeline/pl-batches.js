@@ -170,7 +170,7 @@ async function btOthersFor(date) {
 /* A self-placement request was just set to Request granted: ask for the start date and notes, then move the student into Others confirmed. */
 function othersConfirmedAsk(r, after) {
   const s = (r.nex_enrolments || {}).nex_students, name = s ? fullName(s) : '', fac = (r.nex_facilities || {}).name || r.facility_text || '';
-  if (!r.enrolment_id) { toast('Link this request to a student first, then you can move them to Others confirmed.', true); return; }
+  if (!r.enrolment_id) { toast('Link this request to a student first. Then you can move them to Others confirmed.', true); return; }
   formModal('Move to Others confirmed', [
     { k: 'start_date', label: 'Start date', type: 'date', required: true, full: true },
     { k: 'note', label: 'Notes / Orientation', type: 'textarea', full: true, placeholder: 'Orientation date and time, who to see, anything else to remember' }
@@ -244,7 +244,7 @@ route(/^\/placement\/aged-care\/([0-9a-f-]{36})$/, async m => {
   PL.tab = 'batches';   /* "Back" lands on the Batches tab */
   const id = m[1], today = sydToday();
   const card = (await sel('nex_batch_facilities', 'select=*,nex_facilities(name,suburb,address,contact_name,phone,brand_color),nex_batches(id,starts_on,name,note)&id=eq.' + id))[0];
-  if (!card) return pageHead('pin', 'Placement', 'Aged care', '') + '<div class="nx-card"><div class="nx-card-b">' + empty('This aged care is not here any more', 'It may have been removed from the list.', '<a class="nx-btn primary" href="#/placement">Back to Batches</a>') + '</div></div>';
+  if (!card) return pageHead('pin', 'Placement', 'Aged care', '') + '<div class="nx-card"><div class="nx-card-b">' + empty('This aged care no longer exists', 'Someone may have removed it from the list.', '<a class="nx-btn primary" href="#/placement">Back to Batches</a>') + '</div></div>';
   const batch = card.nex_batches, fac = card.nex_facilities || {}, start = btStart(batch, card), w = acWhen(start, today);
   const [places, askedAll] = await Promise.all([
     sel('nex_placements', 'select=*,nex_enrolments(student_id,nex_students(id,first_name,last_name))&batch_facility_id=eq.' + card.id + '&order=created_at.asc&limit=500'),

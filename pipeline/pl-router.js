@@ -185,7 +185,7 @@ function rfDirty() {
 }
 async function rfGo() {
   const b = $('#rfBtn'); if (!b || RF.busy || locked || modalStack.length) return;
-  if (rfDirty() && !(await confirmBox('Refresh this page?', 'You have typed something on this page that is not saved. Refreshing will clear it.', 'Refresh anyway'))) return;
+  if (rfDirty() && !(await confirmBox('Refresh this page?', 'This page has unsaved changes. Refreshing discards them.', 'Refresh anyway'))) return;
   RF.busy = true; b.setAttribute('aria-busy', 'true');
   const ic = $('.nx-ico', b), t = $('#rfTime');
   if (t) t.textContent = 'Refreshing…';

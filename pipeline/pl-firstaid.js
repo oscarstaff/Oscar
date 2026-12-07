@@ -227,7 +227,7 @@ function bindFirstAid(cur, books, ctx) {
       try { await upd('nex_class_bookings', 'id=eq.' + x.id, { seat_no: n }); x.seat_no = n; toast('Seat ' + n + ' allocated to ' + (x.name || 'booking')); return patchRow(x.id, true); }
       catch (e) { if (!/duplicate|unique/i.test(e.message)) return toast(e.message, true); }   /* somebody took that seat a moment ago: try the next one */
     }
-    toast('Could not allocate a seat. Try again.', true);
+    toast('Yatra could not allocate a seat. Try again.', true);
   };
   /* Mass flag setter: tick bookings, then set a flag on all of them at once */
   const massBtn = () => { const bt = $('#faMass'); if (!bt || bt.dataset.lock) return; const n = FB_SEL.size; bt.disabled = !n; bt.textContent = n ? 'Mass flag setter (' + n + ')' : 'Mass flag setter'; };

@@ -396,7 +396,7 @@ function quizModeChoice(doc) {
   return m;
 }
 /* delete that does not mind there being nothing to delete (a quiz nobody took has no results) */
-async function qbDelAny(table, match) { try { await del(table, match); } catch (e) { if (!/Nothing was deleted/.test(e.message || '')) throw e; } }
+async function qbDelAny(table, match) { try { await del(table, match); } catch (e) { if (!/did not delete anything/.test(e.message || '')) throw e; } }
 async function qbPublish(t, access, m) {
   if (!(await confirmBox('Publish this quiz?', 'Staff with access will see it and get a notification (' + access.size + ' people have access now).', 'Publish'))) return;
   try {

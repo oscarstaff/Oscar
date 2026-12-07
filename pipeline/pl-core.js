@@ -243,7 +243,7 @@ function watchSession() {
 function offlineError() { const e = new Error("Can't reach the server. Check your internet connection and try again."); e.offline = true; return e; }
 /* view-only lock (24 Nov 2026): while the database switch nex_config.view_only is on, staff who are not admins can look but not change anything.
    The database refuses the changes too; this check just stops them early with a clear message. These few paths stay open: reads sent as POST, view logging, and a person's own profile and quiz results. */
-const VIEW_ONLY_MSG = 'Yatra is view-only right now. You can look around, but changes are switched off.';
+const VIEW_ONLY_MSG = 'Yatra is view-only. You can look around, but changes are switched off.';
 const VO_OPEN = /^(rpc\/(nex_can_act|nex_view_allowed|nex_get_details|nex_placement_min_paid|nex_mfa_[a-z_]+)|nex_view_log|nex_live_ping|staff_credentials|staff_avatars|training_quiz_results|custom_quiz_results)(\?|$)/;
 async function api(path, opt) {
   opt = opt || {};
@@ -263,7 +263,7 @@ async function api(path, opt) {
     let m = '', code = ''; try { const j = await r.json(); m = j.message || j.hint || j.details || ''; code = String(j.code || ''); } catch (e) {}
     if ((r.status === 403 || code === '42501' || /Yatra is closed|row-level security|permission denied/i.test(m)) && typeof lockSuspect === 'function' && lockSuspect()) m = HRS_TEXT.maybeLocked;   /* it may be the opening-hours lock (pl-lock.js): check now */
     else if (/row-level security|permission denied/i.test(m)) m = "You don't have permission to do that.";
-    else if (r.status >= 500) m = 'Yatra had a problem saving or loading that. Try again in a moment.';
+    else if (r.status >= 500) m = 'Yatra hit a problem saving or loading that. Try again in a moment.';
     const err = new Error(m || ('Request failed (' + r.status + ')')); err.status = r.status; throw err;
   }
   return r;
@@ -322,14 +322,14 @@ async function upd(table, match, patch) {
   const before = await undoSnap(table, match, patch);   /* the old values, so the change can be put back */
   const r = await api(table + '?' + match, { method: 'PATCH', body: patch, headers: { Prefer: 'return=representation' } });
   const j = await r.json();
-  if (!j.length) throw new Error('Nothing was changed. You may not have permission for that.');
+  if (!j.length) throw new Error('Yatra did not change anything. You may not have permission.');
   if (before) undoNote({ t: 'upd', table, rows: before.filter(o => j.some(n => n.id === o.id)) }); else undoBad();
   return j[0];
 }
 async function del(table, match) {
   const r = await api(table + '?' + match, { method: 'DELETE', headers: { Prefer: 'return=representation' } });
   const j = await r.json();
-  if (!j.length) throw new Error('Nothing was deleted. Only admins can delete.');
+  if (!j.length) throw new Error('Yatra did not delete anything. Only admins can delete.');
   undoNote({ t: 'del', table, rows: j });
 }
 /* ---------- Undo: every change a person makes is remembered for a few seconds so its toast can offer Undo ----------
@@ -362,7 +362,7 @@ function undoTake() {
         else if (op.t === 'del') await api(op.table, { method: 'POST', body: op.rows, headers: { Prefer: 'return=minimal' } });
       }
     } finally { UNDO.mute--; }
-    if (missed) { if (typeof render === 'function') render(); throw new Error(missed === ops.length ? "Could not undo that. You may not have permission to." : 'Part of that could not be undone. You may not have permission for the rest.'); }
+    if (missed) { if (typeof render === 'function') render(); throw new Error(missed === ops.length ? "Yatra could not undo that. You may not have permission." : 'Yatra could not undo all of that. You may not have permission for the rest.'); }
     if (typeof render === 'function') render();
   };
 }
