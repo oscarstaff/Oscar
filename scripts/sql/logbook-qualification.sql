@@ -35,6 +35,9 @@ create policy nex_logbook_handouts_ins on public.nex_logbook_handouts for insert
 create policy nex_logbook_handouts_del on public.nex_logbook_handouts for delete using (
   (select public.nex_open()) and ((select public.is_current_user_hub_admin())
     or (created_by = public.current_staff_name() and created_at > now() - interval '15 minutes')));
+-- Supabase hands new tables broad default grants; take them back first, then give only what is used (same as yatra-lock-1-schema.sql)
+revoke all on public.nex_logbook_handouts from anon, public;
+revoke all on public.nex_logbook_handouts from authenticated;
 grant select, insert, delete on public.nex_logbook_handouts to authenticated;
 
 -- the opening-hours lock, the same restrictive policy yatra-lock-3-enforce.sql puts on every nex_ table
@@ -44,6 +47,23 @@ create policy yatra_lock_hours on public.nex_logbook_handouts as restrictive for
 
 drop trigger if exists nex_guard on public.nex_logbook_handouts;
 create trigger nex_guard before insert or update on public.nex_logbook_handouts for each row execute function public.nex_guard_row();
+-- A handout's time, student and snapshot are set here, not by the browser: nex_guard_row stamps created_by but not created_at, and nothing else ties the
+-- columns together. Named nex_h_check so it fires after nex_guard (triggers run in name order). It runs as the signed-in user (not security definer).
+create or replace function public.nex_logbook_handout_check() returns trigger language plpgsql set search_path to 'public', 'pg_temp' as $f$
+declare e record;
+begin
+  select student_id, qualification_id into e from public.nex_enrolments where id = new.enrolment_id and deleted_at is null;
+  if not found then raise exception 'That enrolment was not found'; end if;
+  if new.placement_id is not null and not exists (select 1 from public.nex_placements where id = new.placement_id and enrolment_id = new.enrolment_id) then
+    raise exception 'That placement does not belong to this enrolment';
+  end if;
+  new.created_at := now();
+  new.student_id := e.student_id;
+  new.enrolled_qualification_id := e.qualification_id;
+  return new;
+end $f$;
+drop trigger if exists nex_h_check on public.nex_logbook_handouts;
+create trigger nex_h_check before insert on public.nex_logbook_handouts for each row execute function public.nex_logbook_handout_check();
 drop trigger if exists t_audit on public.nex_logbook_handouts;
 create trigger t_audit after insert or update or delete on public.nex_logbook_handouts for each row execute function public.nex_audit_row();
 drop trigger if exists t_live_ping on public.nex_logbook_handouts;
