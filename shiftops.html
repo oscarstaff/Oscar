@@ -714,8 +714,8 @@ function _sydToday(){ return new Date().toLocaleDateString('en-CA',{timeZone:'Au
 
     <!-- Set password panel -->
     <div id="rpanel-set">
-      <div class="form-group"><label class="form-label">New Password</label><input type="password" class="form-input" id="resetPassNew" placeholder="Enter new password (min 8 chars)"></div>
-      <div class="form-group"><label class="form-label">Confirm Password</label><input type="password" class="form-input" id="resetPassConfirm" placeholder="Repeat new password"></div>
+      <div class="form-group"><label class="form-label">New Password</label><input type="password" class="form-input" id="resetPassNew" autocomplete="new-password" placeholder="Enter new password (min 8 chars)"></div>
+      <div class="form-group"><label class="form-label">Confirm Password</label><input type="password" class="form-input" id="resetPassConfirm" autocomplete="new-password" placeholder="Repeat new password"></div>
       <div id="resetPassMsg" style="font-size:12px;padding:8px 12px;border-radius:8px;margin-bottom:8px;display:none"></div>
       <div class="modal-actions">
         <button class="btn btn-ghost" onclick="closeModal('resetPassModal')">Cancel</button>

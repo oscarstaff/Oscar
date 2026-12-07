@@ -4373,15 +4373,18 @@ html .notif-drop .notif-drop-actions{ background:none !important; border:0 !impo
       </div>
       <div class="auth-card">
         <div class="alert alert-err" id="loginErr"></div>
+        <!-- A real form with username / current-password hints, so browsers and password managers offer to save and fill it. -->
+        <form id="loginForm" method="post" action="#" autocomplete="on" onsubmit="event.preventDefault();doLogin()" style="margin:0">
         <div class="field">
-          <label class="field-label">Full Name</label>
-          <input class="f-input" type="text" id="loginName" placeholder="Enter your full name" autocorrect="off" autocapitalize="words">
+          <label class="field-label" for="loginName">Full Name</label>
+          <input class="f-input" type="text" id="loginName" name="username" autocomplete="username" placeholder="Enter your full name" autocorrect="off" autocapitalize="words" spellcheck="false">
         </div>
         <div class="field" style="margin-bottom:20px">
-          <label class="field-label">Password</label>
-          <input class="f-input" type="password" id="loginPass" placeholder="Enter your password" onkeydown="if(event.key==='Enter')doLogin()">
+          <label class="field-label" for="loginPass">Password</label>
+          <input class="f-input" type="password" id="loginPass" name="password" autocomplete="current-password" placeholder="Enter your password">
         </div>
-        <button class="btn btn-green btn-block" id="loginBtn" onclick="doLogin()">Sign In</button>
+        <button type="submit" class="btn btn-green btn-block" id="loginBtn">Sign In</button>
+        </form>
       </div>
       <button class="auth-link" onclick="showAuth('forgot')">Forgot password?</button>
       </div>
@@ -4412,8 +4415,8 @@ html .notif-drop .notif-drop-actions{ background:none !important; border:0 !impo
         <div class="alert alert-err" id="snErr"></div>
         <div class="alert alert-ok" id="snOk"></div>
         <div id="snForm">
-          <div class="field"><label class="field-label">New Password</label><input class="f-input" type="password" id="snNew" placeholder="Minimum 8 characters"></div>
-          <div class="field" style="margin-bottom:20px"><label class="field-label">Confirm Password</label><input class="f-input" type="password" id="snConfirm" placeholder="Repeat your password" onkeydown="if(event.key==='Enter')doSetNewPassword()"></div>
+          <div class="field"><label class="field-label">New Password</label><input class="f-input" type="password" id="snNew" autocomplete="new-password" placeholder="Minimum 8 characters"></div>
+          <div class="field" style="margin-bottom:20px"><label class="field-label">Confirm Password</label><input class="f-input" type="password" id="snConfirm" autocomplete="new-password" placeholder="Repeat your password" onkeydown="if(event.key==='Enter')doSetNewPassword()"></div>
           <button class="btn btn-green btn-block" id="snBtn" onclick="doSetNewPassword()">Set Password &amp; Sign In</button>
         </div>
         <button class="btn btn-outline btn-block" onclick="showAuth('login')" style="margin-top:8px">Back to Sign In</button>
@@ -4427,8 +4430,8 @@ html .notif-drop .notif-drop-actions{ background:none !important; border:0 !impo
         <div class="alert alert-err" id="spErr"></div>
         <div class="alert alert-ok" id="spOk"></div>
         <div class="field"><label class="field-label">Full Name</label><input class="f-input" type="text" id="spName" autocorrect="off" autocapitalize="words" placeholder="Enter your full name"></div>
-        <div class="field"><label class="field-label">New Password</label><input class="f-input" type="password" id="spNew" placeholder="Minimum 8 characters"></div>
-        <div class="field" style="margin-bottom:20px"><label class="field-label">Confirm Password</label><input class="f-input" type="password" id="spConfirm" placeholder="Repeat your password"></div>
+        <div class="field"><label class="field-label">New Password</label><input class="f-input" type="password" id="spNew" autocomplete="new-password" placeholder="Minimum 8 characters"></div>
+        <div class="field" style="margin-bottom:20px"><label class="field-label">Confirm Password</label><input class="f-input" type="password" id="spConfirm" autocomplete="new-password" placeholder="Repeat your password"></div>
         <button class="btn btn-green btn-block" id="spBtn" onclick="doSetPass()">Set Password</button>
         <button class="btn btn-outline btn-block" onclick="showAuth('login')" style="margin-top:8px">Back to Sign In</button>
       </div>
@@ -5545,9 +5548,9 @@ html .notif-drop .notif-drop-actions{ background:none !important; border:0 !impo
           <div id="profPassSection" style="display:none;margin-top:12px;">
             <div class="alert alert-err" id="profPassErr" style="margin-bottom:10px;"></div>
             <div class="alert alert-ok" id="profPassOk" style="margin-bottom:10px;"></div>
-            <div class="field"><label class="field-label">Current Password</label><input class="f-input" type="password" id="profPassCurrent" placeholder="Current password"></div>
-            <div class="field"><label class="field-label">New Password</label><input class="f-input" type="password" id="profPassNew" placeholder="Minimum 8 characters"></div>
-            <div class="field" style="margin-bottom:12px;"><label class="field-label">Confirm</label><input class="f-input" type="password" id="profPassConfirm" placeholder="Repeat new password"></div>
+            <div class="field"><label class="field-label">Current Password</label><input class="f-input" type="password" id="profPassCurrent" autocomplete="current-password" placeholder="Current password"></div>
+            <div class="field"><label class="field-label">New Password</label><input class="f-input" type="password" id="profPassNew" autocomplete="new-password" placeholder="Minimum 8 characters"></div>
+            <div class="field" style="margin-bottom:12px;"><label class="field-label">Confirm</label><input class="f-input" type="password" id="profPassConfirm" autocomplete="new-password" placeholder="Repeat new password"></div>
             <div style="display:flex;gap:8px;"><button class="btn btn-green" style="flex:1;" id="profPassBtn" onclick="changePassword()">Update</button><button class="btn btn-outline" style="padding:10px 14px;" onclick="toggleSection('profPassSection')">Cancel</button></div>
           </div>
         </div>
@@ -6081,7 +6084,7 @@ function hideNexusBoot(){
 <button id="dmToggle" style="display:none;"></button>
 </div>
 
-<script src="nexus-core.js?v=23"></script>
+<script src="nexus-core.js?v=24"></script>
 <script src="nexus-ui.js?v=13"></script>
 <script src="nexus-profile.js?v=4"></script>
 <script src="nexus-clock.js?v=8"></script>
