@@ -42,7 +42,7 @@ async function addDocument() {
       const title = $('#ad_t', mm.el).value.trim(), file = ($('#ad_f', mm.el).files || [])[0];
       if (!title) { const e = new Error('Please enter a title.'); e.fieldEl = $('#ad_t', mm.el); throw e; }
       if (!file) { const e = new Error('Please choose a file.'); e.fieldEl = $('#ad_f', mm.el); throw e; }
-      if (file.size > DOC_MAX) throw new Error('That file is over 6 MB. Please shrink it first.');
+      if (file.size > DOC_MAX) throw new Error('That file is over 6 MB. Reduce its size and try again.');
       const tm = $$('.ad_team:checked', mm.el).map(c => c.value);
       const j = await docCall({ action: 'uploadDoc', filename: file.name, mime: file.type || 'application/octet-stream', base64: await readB64(file), uploadedBy: ME.name });
       if (!j.ok) throw new Error(j.error === 'unauthorized' ? 'Drive did not accept your sign-in. Refresh Yatra and try again.' : j.error || 'Drive upload failed');
@@ -50,7 +50,7 @@ async function addDocument() {
       if (!url) throw new Error('Drive gave no link for the file');
       let made = null;
       try { made = await ins('documents', { title, category: 'General', url, teams: tm, uploaded_by: ME.name, is_new: true }); }
-      catch (e) { throw new Error('The file reached Drive but the entry was not saved (' + (e.message || e) + '). Please try again.'); }
+      catch (e) { throw new Error('The file reached Drive, but Yatra did not save the entry (' + (e.message || e) + '). Please try again.'); }
       undoBad();   /* the file is now in Drive, so a toast never offers Undo */
       toast('Document added.', false, false); render();
       if ($('#ad_quiz', mm.el).checked && made && made.id) setTimeout(() => quizModeChoice({ id: made.id, title, url }), 400);
@@ -176,7 +176,7 @@ async function savePhoto(file) {
   const side = Math.min(img.naturalWidth, img.naturalHeight), sx = (img.naturalWidth - side) / 2, sy = (img.naturalHeight - side) / 2;
   c.getContext('2d').drawImage(img, sx, sy, side, side, 0, 0, S, S);
   const blob = await new Promise(res => c.toBlob(res, 'image/jpeg', 0.86));
-  if (!blob) throw new Error('Could not prepare the photo.');
+  if (!blob) throw new Error('Yatra could not prepare the photo.');
   const tok = await bearer(), uid = (tokenPayload(tok) || {}).sub;
   if (!uid) throw new Error('Sign in again from Nexus and retry.');
   const path = uid + '/' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) + '.jpg';
