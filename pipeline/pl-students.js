@@ -51,17 +51,56 @@ route(/^\/$/, async () => {
     '</div>';
 });
 
-const AUD_NAMES = { nex_students: 'student', nex_student_details: 'student details', nex_enrolments: 'enrolment', nex_payments: 'payment', nex_payment_queue: 'payment queue', nex_refunds: 'refund', nex_class_sessions: 'class', nex_placement_profile: 'placement profile', nex_class_bookings: 'booking', nex_placement_requests: 'placement request', nex_placement_doc_mail: 'placement documents email', nex_placements: 'placement', nex_facilities: 'facility', nex_blacklist: 'blacklist entry', nex_followups: 'follow-up', nex_tasks: 'task', nex_enrolment_docs: 'document record', nex_welcome_mail: 'enrolment email' };
+const AUD_NAMES = { nex_students: 'student', nex_student_details: 'student details', nex_enrolments: 'enrolment', nex_payments: 'payment', nex_payment_queue: 'payment queue', nex_refunds: 'refund', nex_class_sessions: 'class', nex_placement_profile: 'placement profile', nex_class_bookings: 'booking', nex_placement_requests: 'placement request', nex_placement_doc_mail: 'placement documents email', nex_placements: 'placement', nex_facilities: 'facility', nex_blacklist: 'blacklist entry', nex_followups: 'follow-up', nex_tasks: 'task', nex_enrolment_docs: 'document record', nex_welcome_mail: 'enrolment email', nex_batches: 'batch', nex_batch_facilities: 'batch facility', nex_trainers: 'trainer', nex_logbook_receipts: 'logbook receipt', nex_mail_attachments: 'email attachment', nex_class_confirm_mail: 'class confirmation email' };
 const SKIP_KEYS = new Set(['updated_at', 'created_at', 'created_by', 'id', 'updated_by']);
-function diffHtml(a) {
+/* The Activity feed is read by staff, so it never shows a column name, an id or a code. Each change reads as "course: Cert III → Cert IV".
+   An id that cannot be turned into a name is not shown; the line just says that the field changed. */
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const AUD_LABEL = { qualification_id: 'course', agent_id: 'agent', doc_type_id: 'document type', session_id: 'class', facility_id: 'facility', want_facility_id: 'wanted facility', batch_id: 'batch', batch_facility_id: 'batch facility', enrolment_id: 'enrolment', student_id: 'student', payment_id: 'payment', booking_id: 'booking', rescheduled_to: 'rescheduled to', rescheduled_from: 'rescheduled from', usi: 'USI', dob: 'date of birth', phone2: 'second phone', student_no: 'student number', outside_sydney: 'outside Sydney', stage: 'stage', queue_status: 'payment status', processing_step: 'processing step', placement_status: 'placement status', verify_status: 'verification', handover_status: 'handover', deleted_at: 'deleted on', archived_at: 'archived on', fee_note: 'fee note', pref_shifts: 'preferred shifts', english_check: 'English check', english_note: 'English note', english_by: 'English checked by', english_on: 'English checked on', is_others: 'others confirmed', geo_exact: 'exact location', form_url: 'form link', form_info: 'form answers', storage_path: 'file', size_bytes: 'file size', content_type: 'file type', to_email: 'email to', last_error: 'last error', quota_am: 'morning places', quota_pm: 'afternoon places', quota_night: 'night places' };
+const AUD_STATUS = { stage: 'enrolment', queue_status: 'payment_queue', processing_step: 'processing', placement_status: 'placement_queue', 'nex_placement_requests.status': 'placement', 'nex_placements.status': 'placement_stage', 'nex_class_bookings.status': 'booking' };
+function audWords(t) { const x = String(t).replace(/_/g, ' ').trim(); return x ? x.charAt(0).toUpperCase() + x.slice(1) : x; }
+function audLabel(k) { return AUD_LABEL[k] || String(k).replace(/_id$/, '').replace(/_/g, ' '); }
+function audRef(k, id, c) {
+  c = c || {};
+  if (k === 'qualification_id') return qualName(id);
+  if (k === 'agent_id') return agentName(id);
+  if (k === 'doc_type_id') { const d = (REF.docTypes || []).find(x => x.id === id); return d ? d.name : ''; }
+  if (k === 'enrolment_id') { const e = (c.enr || []).find(x => x.id === id); return e ? (qualName(e.qualification_id) || 'Enrolment') + (e.year ? ' · ' + e.year : '') : ''; }
+  if (k === 'student_id') return c.s && c.s.id === id ? fullName(c.s) : '';
+  if (k === 'facility_id' || k === 'want_facility_id') { const r = (c.reqs || []).concat(c.plcs || []).find(x => x.facility_id === id && x.nex_facilities); return r ? r.nex_facilities.name : ''; }
+  return '';
+}
+/* one value in plain words; null means "this is a block of details, say it was updated" */
+function audVal(t, k, v, c) {
+  if (v == null || v === '') return 'blank';
+  if (typeof v === 'boolean') return v ? 'Yes' : 'No';
+  if (Array.isArray(v)) return v.length ? v.map(audWords).join(', ') : 'blank';
+  if (typeof v === 'object') return null;
+  const s = String(v);
+  if (UUID_RE.test(s)) return audRef(k, s, c);
+  if (k === 'fee' || k === 'amount') return money(s);
+  if (/^\d{4}-\d{2}-\d{2}T/.test(s)) return fmtDT(s);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return fmtDate(s);
+  if (/^\d{2}:\d{2}(:\d{2})?$/.test(s)) return s.slice(0, 5);
+  const ctx = AUD_STATUS[t + '.' + k] || AUD_STATUS[k];
+  if (ctx) return statusLabel(ctx, s);
+  return /^[a-z0-9]+(_[a-z0-9]+)+$/.test(s) ? audWords(s) : s;
+}
+function diffHtml(a, c) {
   if (a.action !== 'UPDATE' || !a.old_row || !a.new_row) return '';
   const ch = Object.keys(a.new_row).filter(k => !SKIP_KEYS.has(k) && JSON.stringify(a.new_row[k]) !== JSON.stringify(a.old_row[k]));
-  return ch.slice(0, 6).map(k => '<div class="nx-diff">' + esc(k.replace(/_/g, ' ')) + ': <s>' + esc(a.old_row[k] == null ? 'empty' : a.old_row[k]) + '</s> → <ins>' + esc(a.new_row[k] == null ? 'empty' : a.new_row[k]) + '</ins></div>').join('');
+  const rows = ch.slice(0, 6).map(k => {
+    const o = audVal(a.table_name, k, a.old_row[k], c), n = audVal(a.table_name, k, a.new_row[k], c);
+    if (o == null || n == null || o === '' || n === '') return '<div class="nx-diff">' + esc(audLabel(k)) + ' changed</div>';
+    return '<div class="nx-diff">' + esc(audLabel(k)) + ': <s>' + esc(o) + '</s> → <ins>' + esc(n) + '</ins></div>';
+  });
+  if (ch.length > 6) rows.push('<div class="nx-diff">and ' + (ch.length - 6) + ' more changes</div>');
+  return rows.join('');
 }
-function feedItem(a) {
-  const what = AUD_NAMES[a.table_name] || a.table_name;
+function feedItem(a, c) {
+  const what = AUD_NAMES[a.table_name] || String(a.table_name).replace(/^nex_/, '').replace(/_/g, ' ');
   const verb = a.action === 'INSERT' ? 'Added' : a.action === 'DELETE' ? 'Deleted' : 'Updated';
-  return '<li><span class="dot ' + (a.action === 'DELETE' ? 'warn' : a.action === 'INSERT' ? '' : 'info') + '">' + ico(a.action === 'INSERT' ? 'plus' : a.action === 'DELETE' ? 'x' : 'edit') + '</span><div><b>' + esc(a.changed_by || 'System (automatic)') + '</b> ' + verb.toLowerCase() + ' a ' + esc(what) + diffHtml(a) + '<time>' + fmtDT(a.changed_at) + '</time></div></li>';
+  return '<li><span class="dot ' + (a.action === 'DELETE' ? 'warn' : a.action === 'INSERT' ? '' : 'info') + '">' + ico(a.action === 'INSERT' ? 'plus' : a.action === 'DELETE' ? 'x' : 'edit') + '</span><div><b>' + esc(a.changed_by || 'System (automatic)') + '</b> ' + verb.toLowerCase() + (/^[aeiou]/i.test(what) ? ' an ' : ' a ') + esc(what) + diffHtml(a, c) + '<time>' + fmtDT(a.changed_at) + '</time></div></li>';
 }
 
 /* ---------- Leads, Students and Search (one list, three pages) ----------
@@ -651,8 +690,9 @@ function noteItem(n) {
 function tabActivity(c) {
   const items = [];
   (c.notes || []).forEach(n => items.push({ t: n.created_at, html: noteItem(n) }));
-  c.hist.forEach(h => items.push({ t: h.changed_at, html: '<li><span class="dot">' + ico('list') + '</span><div><b>' + esc(h.changed_by || 'System (automatic)') + '</b> moved ' + esc(h.context.replace(/_/g, ' ')) + (h.from_status ? ' from <b>' + esc(statusLabel(h.context, h.from_status)) + '</b>' : '') + ' to <b>' + esc(statusLabel(h.context, h.to_status)) + '</b><time>' + fmtDT(h.changed_at) + '</time></div></li>' }));
-  c.aud.forEach(a => { if (a.action === 'UPDATE' && !diffHtml(a)) return; items.push({ t: a.changed_at, html: feedItem(a) }); });
+  const HIST_WORD = { enrolment: 'the enrolment', placement_queue: 'the placement queue', payment_queue: 'the payment status', processing: 'the processing step', placement: 'the placement request', placement_stage: 'the placement', booking: 'the booking' };
+  c.hist.forEach(h => { const w = HIST_WORD[h.context] || ('the ' + String(h.context).replace(/_/g, ' ')); items.push({ t: h.changed_at, html: '<li><span class="dot">' + ico('list') + '</span><div><b>' + esc(h.changed_by || 'System (automatic)') + '</b> ' + (h.to_status ? 'moved ' + esc(w) + (h.from_status ? ' from <b>' + esc(statusLabel(h.context, h.from_status)) + '</b>' : '') + ' to <b>' + esc(statusLabel(h.context, h.to_status)) + '</b>' : 'cleared ' + esc(w) + (h.from_status ? ' (was <b>' + esc(statusLabel(h.context, h.from_status)) + '</b>)' : '')) + '<time>' + fmtDT(h.changed_at) + '</time></div></li>' }); });
+  c.aud.forEach(a => { if (a.action === 'UPDATE' && !diffHtml(a, c)) return; items.push({ t: a.changed_at, html: feedItem(a, c) }); });
   (c.logs || []).forEach(k => items.push({ t: k.created_at, html: '<li><span class="dot ok">' + ico('notebook') + '</span><div><b>' + esc(k.receiver || 'System (automatic)') + '</b> received their logbook on ' + esc(fmtDate(k.received_on)) + (k.comments ? '<div class="nx-diff">' + esc(k.comments) + '</div>' : '') + '<time>' + fmtDT(k.created_at) + '</time></div></li>' }));
   (c.calls || []).forEach(k => items.push({ t: k.created_at, html: '<li><span class="dot info">' + ico('bell') + '</span><div><b>' + esc(k.logged_by || 'System (automatic)') + '</b> logged a call (' + (k.direction === 'out' ? 'out' : 'in') + '): ' + esc(k.reason) + (k.resolved_at ? '' : ' <span class="nx-pill warn">Waiting for a callback</span>') + (k.note ? '<div class="nx-diff">' + esc(k.note) + '</div>' : '') + '<time>' + fmtDT(k.created_at) + '</time></div></li>' }));
   (c.books || []).forEach(b => { if (!b.attendance_at || !BK_WORD[b.status]) return; const cd = (b.nex_class_sessions || {}).class_date; items.push({ t: b.attendance_at, html: '<li><span class="dot ' + (b.status === 'attended' ? 'ok' : 'warn') + '">' + ico('aid') + '</span><div><b>' + esc(b.attendance_by || 'System (automatic)') + '</b> marked <b>' + BK_WORD[b.status] + '</b> for First Aid and CPR' + (cd ? ' on ' + esc(fmtDate(cd)) : '') + '<time>' + fmtDT(b.attendance_at) + '</time></div></li>' }); });
