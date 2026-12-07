@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#1d3a78">
 <meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-qSYMBbHQTRFe0KlfblHWg+kQLLx7plp873AQZZlOvRA=' 'sha256-KrrBx+6fD0fuIrQ+VIqu9KqWjo92Cu9GHYJR+oEnsns='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data: https://jcfgldqrdbfkgbixszds.supabase.co https://oscarstaff.github.io https://tile.openstreetmap.org; connect-src https://jcfgldqrdbfkgbixszds.supabase.co wss://jcfgldqrdbfkgbixszds.supabase.co https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-qSYMBbHQTRFe0KlfblHWg+kQLLx7plp873AQZZlOvRA=' 'sha256-Rzn5tJCy+lg7JHtV9wDqb/kKt4LQajmOtpVjNwR5auo='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data: https://jcfgldqrdbfkgbixszds.supabase.co https://oscarstaff.github.io https://tile.openstreetmap.org; connect-src https://jcfgldqrdbfkgbixszds.supabase.co wss://jcfgldqrdbfkgbixszds.supabase.co https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>Yatra · Student management</title>
 <script src="pipeline/theme.js?v=4"></script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%20512%20512%27%3E%3Cdefs%3E%3ClinearGradient%20id%3D%27a%27%20x1%3D%270%27%20y1%3D%270%27%20x2%3D%271%27%20y2%3D%271%27%3E%3Cstop%20offset%3D%270%27%20stop-color%3D%27%232F86FF%27%2F%3E%3Cstop%20offset%3D%271%27%20stop-color%3D%27%230A2A7A%27%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D%27512%27%20height%3D%27512%27%20rx%3D%27116%27%20fill%3D%27url%28%23a%29%27%2F%3E%3Crect%20x%3D%27112%27%20y%3D%27188%27%20width%3D%27288%27%20height%3D%27136%27%20fill%3D%27%23E6F1FF%27%2F%3E%3Crect%20x%3D%2776%27%20y%3D%27156%27%20width%3D%2748%27%20height%3D%27200%27%20rx%3D%2718%27%20fill%3D%27%23fff%27%2F%3E%3Crect%20x%3D%27388%27%20y%3D%27156%27%20width%3D%2748%27%20height%3D%27200%27%20rx%3D%2718%27%20fill%3D%27%23fff%27%2F%3E%3Cpath%20d%3D%27M206%20216l40%2040-40%2040%27%20fill%3D%27none%27%20stroke%3D%27%237CC4FF%27%20stroke-width%3D%2732%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%2F%3E%3Cpath%20d%3D%27M266%20216l40%2040-40%2040%27%20fill%3D%27none%27%20stroke%3D%27%231D6BF0%27%20stroke-width%3D%2732%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%2F%3E%3C%2Fsvg%3E">
@@ -1470,6 +1470,71 @@ html[data-theme^="glass"] .nx-rf-t{color:rgba(232,239,252,.78)}
 @media (max-width:760px),(pointer:coarse){.nx-rf-b{width:40px;height:40px}}
 @media (max-width:760px){.nx-rf-t{display:none}}
 @media print{.nx-rf{display:none}}
+/* ---------- opening-hours lock (pipeline/pl-lock.js) ----------
+   The lock screen sits over the frozen page: the page goes soft behind it and the card is the page's own card (surface, ink and button tokens),
+   so it follows the theme. It is opaque, like the other lock screens, when blur is off (reduced transparency, Lite effects, no support).
+   Its motion is in pl-lock.js (Web Animations through pl-motion.js), so nothing here animates. */
+#hrsLock.lockov{align-items:flex-start;overflow-y:auto;overscroll-behavior:contain;animation:none;padding:max(20px,env(safe-area-inset-top)) max(20px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left))}
+@supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  html:not([data-fx="lite"]) #hrsLock.lockov{background:rgba(8,20,52,.7);-webkit-backdrop-filter:blur(22px) saturate(1.2);backdrop-filter:blur(22px) saturate(1.2)}
+  html[data-theme^="glass"]:not([data-fx="lite"]) #hrsLock.lockov{background:var(--gl-scrim)}
+}
+@media (prefers-reduced-transparency:reduce){
+  html #hrsLock.lockov{background:radial-gradient(800px 500px at 80% -10%,rgba(90,169,255,.25),transparent 60%),linear-gradient(160deg,#0b1f4b,#0a1413)!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+  html[data-theme^="glass"] .hrs-card{background-image:none!important}
+}
+html[data-fx="lite"] .hrs-card{background-image:none!important}
+.hrs-card{margin:auto;width:min(440px,100%);padding:28px 28px 22px;border:1px solid var(--nx-line);border-radius:16px;background:var(--nx-surface);color:var(--nx-ink);box-shadow:var(--nx-shadow-pop);text-align:left}
+html[data-theme^="glass"] .hrs-card{background-color:var(--gl-menu);background-image:var(--gl-sheen-modal);border-color:var(--gl-edge-strong);box-shadow:var(--nx-spec),var(--nx-shadow-pop)}
+.hrs-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+.hrs-ic{display:grid;place-items:center;flex:none;width:44px;height:44px;border-radius:12px;background:var(--nx-accent-weak);color:var(--nx-accent)}
+.hrs-ic.is-ok{background:var(--nx-ok-weak);color:var(--nx-ok)}
+.hrs-ic .nx-ico{width:22px;height:22px}
+.hrs-card .hrs-t{margin:0 0 10px;font-family:var(--nx-display);font-size:20px;font-weight:600;line-height:1.25;color:var(--nx-ink);text-wrap:balance}
+.hrs-card .hrs-t:focus{outline:none}
+.hrs-m{margin:0;font-size:15px;line-height:1.55;color:var(--nx-ink-2);text-wrap:pretty}
+.hrs-hours{display:flex;align-items:center;gap:8px;margin:14px 0 0;padding:10px 12px;border-radius:var(--nx-r);background:var(--nx-sunken);color:var(--nx-ink-2);font-size:13.5px;line-height:1.4}
+.hrs-hours .nx-ico{flex:none;width:16px;height:16px}
+.hrs-btns{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+.hrs-btns .nx-btn{flex:1 1 150px;min-height:44px;font-size:15px;text-decoration:none}
+.hrs-note{margin:12px 0 0;min-height:18px;font-size:13px;line-height:1.4;color:var(--nx-ink-3)}
+.hrs-adm{margin-top:18px;padding:12px 14px;border:1px dashed var(--nx-line-strong);border-radius:var(--nx-r);background:var(--nx-sunken)}
+.hrs-adm-t{font-size:13px;font-weight:600;color:var(--nx-ink)}
+.hrs-adm-h{margin:2px 0 10px;font-size:12.5px;line-height:1.4;color:var(--nx-ink-3)}
+.hrs-adm-b{display:flex;flex-wrap:wrap;gap:8px}
+.hrs-adm .hrs-lk{min-height:40px;padding:0 12px;font-size:13px}
+html .hrs-adm .hrs-lk.is-armed,html[data-theme^="glass"] .hrs-adm .hrs-lk.is-armed{background:var(--nx-warn-weak);border-color:var(--nx-warn);color:var(--nx-warn);font-weight:600}
+@media (max-width:480px){
+  .hrs-card{padding:22px 18px 18px}
+  .hrs-card .hrs-t{font-size:19px}
+  .hrs-btns .nx-btn{flex-basis:100%}
+  .hrs-adm .hrs-lk{flex:1 1 100%;min-height:44px}
+}
+@media (pointer:coarse){.hrs-adm .hrs-lk{min-height:44px}}
+@media (prefers-contrast:more){
+  #hrsLock.lockov{background:#07142f!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+  .hrs-card{border-color:var(--nx-line-strong);background-image:none!important}
+  .hrs-m,.hrs-hours{color:var(--nx-ink)}
+  .hrs-note,.hrs-adm-h{color:var(--nx-ink-2)}
+}
+/* the small bar under the tabs: the "View only" bar, in three tones. Amber = closing time, blue = test mode, grey = could not check. */
+.hrs-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;line-height:1.45}
+.hrs-bar-t{min-width:0}
+.hrs-bar.is-urgent{font-weight:600}
+.hrs-bar.is-info{background:var(--nx-info-weak);color:var(--nx-info);border-color:var(--nx-info)}
+.hrs-bar.is-quiet{background:var(--nx-sunken);color:var(--nx-ink-2);border-color:var(--nx-line-strong)}
+.hrs-bar-x{flex:none;color:inherit}
+@media (max-width:760px){.hrs-bar{margin:8px 12px 0;font-size:13.5px}.hrs-bar-x{min-height:40px}}
+/* Admin page: the lock card */
+#adLock .nx-row-s{flex-wrap:wrap}
+#adLock.is-busy{opacity:.55;pointer-events:none;transition:opacity .16s var(--nx-move)}
+.hrs-warnbar{margin:12px 0 0}
+.hrs-modes{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:8px}
+.hrs-modes li{display:grid;grid-template-columns:84px minmax(0,1fr);gap:2px 10px;font-size:13px;line-height:1.45;color:var(--nx-ink-3)}
+.hrs-modes li b{display:flex;align-items:center;gap:6px;flex-wrap:wrap;color:var(--nx-ink-2)}
+.hrs-modes li.is-now,.hrs-modes li.is-now b{color:var(--nx-ink)}
+.hrs-teams{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:8px}
+@media (max-width:480px){.hrs-modes li{grid-template-columns:minmax(0,1fr)}}
 </style>
 </head>
 <body class="nx">
@@ -1559,7 +1624,7 @@ html[data-theme^="glass"] .nx-rf-t{color:rgba(232,239,252,.78)}
    The cache-busting number is this page's own ?v= (the Nexus Nodes card opens nex.html?v=N), so bumping that one number in index.html
    refreshes every file. */
 (function(){
-  var PL_FILES=['pl-core','pl-ui','pl-router','pl-students','pl-payments','pl-firstaid','pl-placement','pl-map','pl-batches','pl-readyq','pl-tasks','pl-admin','pl-staff','pl-quizzes','pl-profile','pl-teamreport','pl-faq','pl-convreport','pl-calls','pl-logbooks','pl-classes','pl-pip','pl-motion','pl-security','pl-live','pl-start'];
+  var PL_FILES=['pl-core','pl-ui','pl-router','pl-students','pl-payments','pl-firstaid','pl-placement','pl-map','pl-batches','pl-readyq','pl-tasks','pl-admin','pl-staff','pl-quizzes','pl-profile','pl-teamreport','pl-faq','pl-convreport','pl-calls','pl-logbooks','pl-classes','pl-pip','pl-motion','pl-security','pl-lock','pl-live','pl-start'];
   var m=(location.search||'').match(/[?&]v=([^&]*)/), v=m?m[1]:'0';
   function broke(n){
     try{console.error('Yatra: could not load pipeline/'+n+'.js');}catch(e){}

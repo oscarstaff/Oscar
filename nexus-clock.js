@@ -45,12 +45,37 @@ document.addEventListener('visibilitychange', function(){
   }
 });
 
+/* Remote shifts (Dec 2026). An admin can tick "Remote" on a rostered shift in Oprs EMS (roster_shifts.is_remote). On a day the person has
+   a remote shift, clocking in and out does not ask for GPS and does not check the distance to the office. They are still rostered and
+   still have to clock in, and Yatra's opening-hours lock still applies. This is a policy control, not a security one: the GPS test only
+   ever ran in this browser. The database refuses a punch saved as origin 'remote' unless a remote shift exists today (trg_clock_log_zzremote).
+   Coordinates are never stored. force=true re-reads the roster; otherwise the answer is kept for 5 minutes. */
+var _ccRemoteCache = { key:'', at:0, v:false };
+async function ccIsRemoteToday(force){
+  try{
+    if(typeof me === 'undefined' || !me) return false;
+    const day = new Date().toLocaleDateString('en-CA',{timeZone:'Australia/Sydney'});
+    const key = me + '|' + day;
+    if(!force && _ccRemoteCache.key === key && Date.now() - _ccRemoteCache.at < 5*60*1000) return _ccRemoteCache.v;
+    const rows = await sbGet('roster_shifts','?staff_name=eq.'+encodeURIComponent(me)+'&shift_date=eq.'+day+'&status=in.(assigned,pending_release)&select=is_remote&limit=20');
+    const v = Array.isArray(rows) && rows.some(function(r){ return r && r.is_remote === true; });
+    _ccRemoteCache = { key:key, at:Date.now(), v:v };
+    return v;
+  }catch(e){ return false; }
+}
+
+/* The roster read can stall on a bad connection. It must never hold up clocking in: after 3 seconds the answer is "not remote" and the normal GPS path runs. */
+function ccIsRemoteQuick(force){
+  return Promise.race([ccIsRemoteToday(force), new Promise(function(res){ setTimeout(function(){ res(false); }, 3000); })]);
+}
+
 async function applyGpsLock(){
   const btn = document.getElementById('clockBtn');
   if(!btn) return;
   localStorage.removeItem('oscars_gps_bypass');
   const state = await checkGpsPermission();
-  if(state === 'denied' && _clockState !== 'in'){
+  const _remoteDay = (state === 'denied' && _clockState !== 'in') ? await ccIsRemoteQuick() : false;   /* a remote shift does not need location */
+  if(state === 'denied' && _clockState !== 'in' && !_remoteDay){
     btn.disabled = true;
     btn.style.opacity = '.45';
     btn.style.cursor = 'not-allowed';
@@ -975,6 +1000,13 @@ function startBackgroundLocation(){
   if(!navigator.geolocation) return;
   if(_bgWatchId !== null) return;
   if(!me) return;
+  /* no location watching on a remote shift (see ccIsRemoteToday); if the roster cannot be read, behave as before */
+  ccIsRemoteQuick().then(function(remote){ if(!remote) _ccWatchLocation(); }, function(){ _ccWatchLocation(); });
+}
+function _ccWatchLocation(){
+  if(!navigator.geolocation) return;
+  if(_bgWatchId !== null) return;
+  if(!me) return;
   _bgWatchId = navigator.geolocation.watchPosition(
     function(pos){
       const hadPrior = !!_bgPosition;
@@ -1292,8 +1324,9 @@ async function toggleClock(opts){
   btn.disabled = true;
   btn.classList.add('cc-btn--working');
   const prevText = btn.textContent;
-  btn.textContent = _bgPosition ? 'Verifying...' : 'Locating GPS...';
-  try{ ccSync.set('locating', next); }catch(_){}
+  const _remote = await ccIsRemoteQuick(true);   /* a remote shift today: no GPS and no distance test */
+  btn.textContent = _remote ? 'Saving...' : (_bgPosition ? 'Verifying...' : 'Locating GPS...');
+  if(!_remote){ try{ ccSync.set('locating', next); }catch(_){} }
   const _geoCtx = { action: next, breakNote: _breakNote, early: _earlyNotice, at: Date.now() };
   const _geoFail = function(err, extra){
     btn.disabled = false; btn.classList.remove('cc-btn--working'); btn.textContent = prevText;
@@ -1303,7 +1336,9 @@ async function toggleClock(opts){
   };
 
   let lat = null, lng = null;
-  if(next === 'out'){
+  if(_remote){
+    /* remote shift: skip the location read and the distance tests; nothing about location is saved */
+  } else if(next === 'out'){
     if(GEOFENCE_DISABLED){
       try{ const pos = await getCurrentPosition(); lat = pos.coords.latitude; lng = pos.coords.longitude; }catch(e){}
     } else {
@@ -1379,6 +1414,7 @@ async function toggleClock(opts){
     applyGpsLock();
 
     const _punchRow = { staff_name: me, action: next, ts: realTs };
+    if(_remote) _punchRow.origin = 'remote';   /* the database only accepts this when roster_shifts says remote today */
     if(next === 'out' && _breakNote) _punchRow.notes = _breakNote;
     if(_earlyNotice && next === 'in' && typeof nxEarlyFileNotice === 'function'){
       try{ nxEarlyFileNotice(Object.assign({}, _earlyNotice, { clock_ts: realTs })); }catch(_){}

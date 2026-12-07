@@ -362,7 +362,8 @@ function renderRoster(){
           const stCls = sh._status==='open' ? ' shift-openpick' : (sh._status==='pending_release' ? ' shift-pendrel' : '');
           const stTag = sh._status==='open' ? '<br><span class="sb-tag">OPEN FOR PICKUP</span>'
                       : (sh._status==='pending_release' ? '<br><span class="sb-tag">RELEASE ASKED</span>' : '');
-          html+=`<div class="shift-badge ${il?'shift-leave':'shift-slot'}${stCls}" ${il?'':`style="${sh._team?'background:rgba(245,158,11,.28);border-left:3px solid #f59e0b;box-shadow:0 0 0 1px rgba(245,158,11,.55) inset;':`background:${s.color}1a;border-left:3px solid ${s.color};`}" draggable="true" onmousedown="shiftBadgeDown(${s.id},${d},${i})" ondragstart="shiftDragStart(event,${s.id},${d},${i})" ondragend="shiftDragEnd(event)"`} onclick="event.stopPropagation();${il?'editShift':'shiftBadgeClick'}(${s.id},${d},${i})">${il?'LEAVE':`<b class="sb-time">${sh.start}–${sh.end}</b>`}${(!il&&sh._team)?`<span class="sb-xteam" title="Works for the ${sh._team} team">FOR ${String(sh._team).toUpperCase()}</span>`:''}${stTag}${(!il&&sh._dbId&&_rcnPending[sh._dbId])?'<span title="Change not yet seen by '+s.first+'" style="display:inline-block;width:7px;height:7px;border-radius:50%;background:#f59e0b;margin-left:4px;vertical-align:middle"></span>':''}${dev?`<br><span style="font-size:8px;opacity:.85;color:${devConflict?'#ff6432':'inherit'}"> ${dev.name}${sh.deviceStart?` ${sh.deviceStart}–${sh.deviceEnd}`:''}${devConflict?' ':''}</span>`:`${staffRoleLabel(s)?`<br><span style="font-size:8px;opacity:.7">${staffRoleLabel(s)}</span>`:''}`}</div>`;
+          const rmTag = (!il&&sh._remote) ? '<span class="sb-tag" title="Remote shift: clocking in skips the location check">REMOTE</span>' : '';
+          html+=`<div class="shift-badge ${il?'shift-leave':'shift-slot'}${stCls}" ${il?'':`style="${sh._team?'background:rgba(245,158,11,.28);border-left:3px solid #f59e0b;box-shadow:0 0 0 1px rgba(245,158,11,.55) inset;':`background:${s.color}1a;border-left:3px solid ${s.color};`}" draggable="true" onmousedown="shiftBadgeDown(${s.id},${d},${i})" ondragstart="shiftDragStart(event,${s.id},${d},${i})" ondragend="shiftDragEnd(event)"`} onclick="event.stopPropagation();${il?'editShift':'shiftBadgeClick'}(${s.id},${d},${i})">${il?'LEAVE':`<b class="sb-time">${sh.start}–${sh.end}</b>`}${(!il&&sh._team)?`<span class="sb-xteam" title="Works for the ${sh._team} team">FOR ${String(sh._team).toUpperCase()}</span>`:''}${stTag}${rmTag}${(!il&&sh._dbId&&_rcnPending[sh._dbId])?'<span title="Change not yet seen by '+s.first+'" style="display:inline-block;width:7px;height:7px;border-radius:50%;background:#f59e0b;margin-left:4px;vertical-align:middle"></span>':''}${dev?`<br><span style="font-size:8px;opacity:.85;color:${devConflict?'#ff6432':'inherit'}"> ${dev.name}${sh.deviceStart?` ${sh.deviceStart}–${sh.deviceEnd}`:''}${devConflict?' ':''}</span>`:`${staffRoleLabel(s)?`<br><span style="font-size:8px;opacity:.7">${staffRoleLabel(s)}</span>`:''}`}</div>`;
         });
         html+='</div>';
       }
@@ -398,6 +399,33 @@ function _shiftTeamFill(staffId, value){
     list.filter(function(t){return t!==own;}).sort().map(function(t){return '<option value="'+t+'"'+(t===value?' selected':'')+'>'+t+'</option>';}).join('');
   sel.value=value||'';
 }
+/* Remote shifts. The tick is for hub admins and Yatra admins only; the database trigger roster_remote_guard is the real control.
+   A remote shift skips only the location check when the person clocks in (Nexus). They are still rostered and must clock in. */
+let _remoteAdmin=null;
+function _soCanSetRemote(){
+  if(_remoteAdmin!==null) return _remoteAdmin===true;
+  try{ return sessionStorage.getItem('so_is_admin')==='1'; }catch(e){ return false; }
+}
+async function _soLoadRemoteAdmin(){
+  try{
+    const tk=_soTok(); if(!tk||!_soTokAlive()) return;
+    const r=await fetch(SUPABASE_URL+'/rest/v1/rpc/nex_admin_ok',{method:'POST',headers:{apikey:SUPABASE_KEY,Authorization:'Bearer '+tk,'Content-Type':'application/json'},body:'{}'});
+    if(r.ok) _remoteAdmin=((await r.json())===true);
+  }catch(e){}
+}
+function _shiftRemoteFill(on){
+  const g=document.getElementById('shiftRemoteGroup'), c=document.getElementById('shiftRemote');
+  if(!g||!c) return;
+  const can=_soCanSetRemote();
+  g.style.display=can?'':'none';
+  c.checked=!!on&&can;
+}
+/* the is_remote part of a create / update body: only an admin sends it, and only when the shift is remote or was remote */
+function _remoteBody(sh){
+  if(!sh||!_soCanSetRemote()) return {};
+  if(sh._remote===true||sh._remoteDb===true) return {is_remote:sh._remote===true};
+  return {};
+}
 function clickCell(staffId,day){
   editingShift=null;
   document.getElementById('shiftModalTitle').textContent='Assign Shift';
@@ -409,6 +437,7 @@ function clickCell(staffId,day){
   document.getElementById('shiftType').value='shift';
   document.getElementById('shiftRole').value='';
   _shiftTeamFill(staffId,'');
+  _shiftRemoteFill(false);
   document.getElementById('shiftWeek').value='w1';
   populateShiftDeviceSelect(null);
   onShiftTypeChange(document.getElementById('shiftType'));
@@ -428,6 +457,7 @@ function editShift(staffId,dayIdx,shiftIdx){
   document.getElementById('shiftType').value=sh.type==='leave'?'leave':'shift';
   document.getElementById('shiftRole').value=sh.role||'';
   _shiftTeamFill(staffId,sh._team||'');
+  _shiftRemoteFill(sh._remote===true);
   document.getElementById('shiftWeek').value='w1';
   populateShiftDeviceSelect(sh.deviceId||null);
   onShiftTypeChange(document.getElementById('shiftType'));
@@ -623,11 +653,20 @@ async function loadWeekShiftsFromDB(weekStart){
     let tok=null; try{ tok=await _soFreshTok(); }catch(e){}
     if(!tok || !_soTokAlive()) throw new Error('no live session');
     const from=wk, to=_isoDate(addDays(new Date(weekStart),6));
-    const r=await fetch(SUPABASE_URL+'/rest/v1/roster_shifts'+
-      '?select=id,staff_name,shift_date,start_time,end_time,role,works_for_team,status,open_to_team,release_requested_by'+
+    let r=await fetch(SUPABASE_URL+'/rest/v1/roster_shifts'+
+      '?select=id,staff_name,shift_date,start_time,end_time,role,works_for_team,status,open_to_team,release_requested_by,is_remote'+
       '&shift_date=gte.'+from+'&shift_date=lte.'+to+'&order=shift_date.asc,start_time.asc',
       {headers:{apikey:SUPABASE_KEY,Authorization:'Bearer '+tok}});
+    // is_remote arrives with scripts/sql/yatra-lock-1-schema.sql. Until that is applied the column does not exist and the
+    // read fails with 400: read again without it so the roster still loads.
+    if(r.status===400){
+      r=await fetch(SUPABASE_URL+'/rest/v1/roster_shifts'+
+        '?select=id,staff_name,shift_date,start_time,end_time,role,works_for_team,status,open_to_team,release_requested_by'+
+        '&shift_date=gte.'+from+'&shift_date=lte.'+to+'&order=shift_date.asc,start_time.asc',
+        {headers:{apikey:SUPABASE_KEY,Authorization:'Bearer '+tok}});
+    }
     if(!r.ok) throw new Error('HTTP '+r.status);
+    if(_remoteAdmin===null) _soLoadRemoteAdmin();
     const rows=await r.json();
     if(!Array.isArray(rows)) throw new Error('bad response');
     // The user moved to another week while this was in flight: drop the result.
@@ -659,7 +698,9 @@ async function loadWeekShiftsFromDB(weekStart){
         _dbId:row.id,
         _status:row.status||'assigned',
         _openTeam:row.open_to_team||null,
-        _releaseBy:row.release_requested_by||null
+        _releaseBy:row.release_requested_by||null,
+        _remote:row.is_remote===true,
+        _remoteDb:row.is_remote===true
       });
     });
 
@@ -843,14 +884,19 @@ async function fillFromPreviousWeek(){
   const fmt=function(d){ return new Date(d+'T00:00:00').toLocaleDateString('en-AU',{day:'numeric',month:'short'}); };
 
   try{
-    const [srcRes,tgtRes]=await Promise.all([
-      fetch(SUPABASE_URL+'/rest/v1/roster_shifts?select=staff_name,shift_date,start_time,end_time,role,works_for_team'+
+    let [srcRes,tgtRes]=await Promise.all([
+      fetch(SUPABASE_URL+'/rest/v1/roster_shifts?select=staff_name,shift_date,start_time,end_time,role,works_for_team,is_remote'+
         '&shift_date=gte.'+srcFrom+'&shift_date=lte.'+srcTo,
         {headers:{apikey:SUPABASE_KEY,Authorization:'Bearer '+SUPABASE_KEY}}),
       fetch(SUPABASE_URL+'/rest/v1/roster_shifts?select=id'+
         '&shift_date=gte.'+tgtFrom+'&shift_date=lte.'+tgtTo,
         {headers:{apikey:SUPABASE_KEY,Authorization:'Bearer '+SUPABASE_KEY}})
     ]);
+    if(srcRes.status===400){   // is_remote not in the database yet (scripts/sql/yatra-lock-1-schema.sql): copy without it
+      srcRes=await fetch(SUPABASE_URL+'/rest/v1/roster_shifts?select=staff_name,shift_date,start_time,end_time,role,works_for_team'+
+        '&shift_date=gte.'+srcFrom+'&shift_date=lte.'+srcTo,
+        {headers:{apikey:SUPABASE_KEY,Authorization:'Bearer '+SUPABASE_KEY}});
+    }
     if(!srcRes.ok) throw new Error('HTTP '+srcRes.status);
     const srcRows=await srcRes.json();
     const tgtRows=tgtRes.ok?await tgtRes.json():[];
@@ -882,6 +928,18 @@ async function fillFromPreviousWeek(){
         updated_by:(typeof currentUser!=='undefined'&&currentUser)?currentUser:'copy-week'
       };
     });
+    // Remote shifts copy as remote, but only an admin can send that (the database refuses it from anyone else).
+    // is_remote is only ever sent as true, and in its own request: a column that is in the batch is written for EVERY row in it, so
+    // mixing it in would reset the remote tick of identical shifts that already exist in this week. A lead's copy leaves remote ticks off.
+    const canRemote=_soCanSetRemote();
+    const plain=[], remote=[]; let leftOut=0;
+    payload.forEach(function(p,i){
+      if(srcRows[i].is_remote===true){
+        if(canRemote){ p.is_remote=true; remote.push(p); return; }
+        leftOut++;
+      }
+      plain.push(p);
+    });
 
     // merge-duplicates lets the unique constraint absorb exact repeats
     // instead of failing the whole batch.
@@ -889,20 +947,27 @@ async function fillFromPreviousWeek(){
     // merge-duplicates against the PK unless told otherwise. Without it the
     // upsert tried a plain INSERT, hit roster_shifts_no_exact_dupe, and came
     // back 409 — so nothing copied.
-    const r=await fetch(SUPABASE_URL+'/rest/v1/roster_shifts'+
-      '?on_conflict=staff_name,shift_date,start_time,end_time',{
-      method:'POST',
-      headers:Object.assign({Prefer:'resolution=merge-duplicates,return=representation'},_DB_H),
-      body:JSON.stringify(payload)
-    });
-    if(!r.ok){
-      const d=await r.text().catch(function(){return '';});
-      console.error('[FILL-WEEK] HTTP '+r.status, d);
-      showToast('Copy failed ('+r.status+')');
-      return;
+    let copied=0;
+    for(const rows of [plain,remote]){
+      if(!rows.length) continue;
+      const r=await fetch(SUPABASE_URL+'/rest/v1/roster_shifts'+
+        '?on_conflict=staff_name,shift_date,start_time,end_time',{
+        method:'POST',
+        headers:Object.assign({Prefer:'resolution=merge-duplicates,return=representation'},_DB_H),
+        body:JSON.stringify(rows)
+      });
+      if(!r.ok){
+        const d=await r.text().catch(function(){return '';});
+        console.error('[FILL-WEEK] HTTP '+r.status, d);
+        showToast('Copy failed ('+r.status+')');
+        if(copied) loadWeekShiftsFromDB(currentWeekStart);
+        return;
+      }
+      const made=await r.json().catch(function(){return [];});
+      copied+=(made.length||rows.length);
     }
-    const made=await r.json().catch(function(){return [];});
-    showToast('Copied '+(made.length||payload.length)+' shifts into week of '+fmt(tgtFrom));
+    showToast('Copied '+copied+' shifts into week of '+fmt(tgtFrom));
+    if(leftOut) setTimeout(function(){ showToast('Remote ticks were not copied. Ask an admin to tick them.'); },1800);
     loadWeekShiftsFromDB(currentWeekStart);
   }catch(e){
     console.warn('fillFromPreviousWeek',e);

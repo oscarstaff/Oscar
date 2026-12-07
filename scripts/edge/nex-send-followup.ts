@@ -48,6 +48,25 @@ async function rest(path: string, jwt: string, init: RequestInit = {}, service =
   return data;
 }
 
+// Yatra lock check (yatra_lock_ok). True = go on. Only a missing function lets the call through; everything else fails closed.
+async function yatraLockOk(jwt: string): Promise<boolean> {
+  try {
+    const r = await fetch(`${SB}/rest/v1/rpc/yatra_lock_ok`, {
+      method: "POST",
+      headers: { apikey: ANON, Authorization: `Bearer ${jwt}`, "Content-Type": "application/json" },
+      body: "{}",
+    });
+    const txt = await r.text();
+    let data: any = null;
+    try { data = txt ? JSON.parse(txt) : null; } catch { data = null; }
+    if (r.status === 404 || (data && data.code === "42883")) return true;   // not installed yet
+    if (!r.ok) return false;
+    return data === true;
+  } catch {
+    return false;
+  }
+}
+
 function clean(s: unknown, max: number) {
   return String(s ?? "").replace(/\r\n/g, "\n").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").slice(0, max);
 }
@@ -163,6 +182,11 @@ serve(async (req) => {
       if (!MAIL_URL || !MAIL_KEY) return json({ error: "not_configured", message: "Email sending isn't set up yet. The mail script URL and key still need to be added." }, 503);
       return json({ ok: true, remaining: await remainingToday() });
     }
+    // Yatra opening-hours lock (Dec 2026): refuse when the lock is On and this person is outside Yatra's hours, off the published roster, or not clocked in.
+    // yatra_lock_ok() is true in Off and Warn mode. The call is let through ONLY when the function is not installed yet (HTTP 404, or Postgres error 42883);
+    // any other error, or an answer other than true, counts as closed. Redeploy this function by hand after the SQL is applied (Sanny does this in the Supabase dashboard).
+    if (!(await yatraLockOk(jwt))) return json({ error: "yatra_closed", message: "Yatra is closed or locked for you right now, so nothing was sent. Open Yatra again once you are rostered and clocked in." }, 403);
+
     const studentId = String(b.student_id || "");
     const step = Number(b.step);
     if (!UUID_RE.test(studentId)) return json({ error: "Missing person." }, 400);
