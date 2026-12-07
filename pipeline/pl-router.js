@@ -87,12 +87,18 @@ function skeleton(h) {
 }
 /* a page registers the data it is still fetching; the page is only shown once that has arrived, so it appears whole instead of piece by piece */
 function viewWait(p) { if (p && p.then) viewWaits.push(Promise.resolve(p).catch(() => {})); return p; }
-/* while a list reloads (filter, next page) keep the old rows dimmed in place instead of collapsing the table */
+/* while a list reloads (filter, next page) keep the old rows in place instead of collapsing the table. They only dim if the reload
+   takes longer than 150ms, and the body keeps its old height until the new rows arrive so the footer does not jump. */
 function holdBody(el) {
   if (!el) return;
   if (el.children.length && !el.querySelector('.nx-skrow')) {
-    el.classList.add('nx-reloading');
-    if (window.MutationObserver) { const mo = new MutationObserver(() => { el.classList.remove('nx-reloading'); mo.disconnect(); }); mo.observe(el, { childList: true }); }
+    if (!window.MutationObserver) return;
+    el.style.minHeight = el.offsetHeight + 'px';
+    const t = setTimeout(() => el.classList.add('nx-reloading'), 150);
+    const release = () => { clearTimeout(t); clearTimeout(guard); el.classList.remove('nx-reloading'); el.style.minHeight = ''; mo.disconnect(); };
+    const mo = new MutationObserver(release);
+    const guard = setTimeout(release, 10000);   /* if the caller never writes to the body, do not leave it dimmed and pinned */
+    mo.observe(el, { childList: true });
   } else el.innerHTML = skelRows(6);
 }
 let firstPaint = true;
@@ -114,7 +120,7 @@ async function renderNow() {
     if (tok !== navToken) return;
     const cur = $$('main.nx-main').filter(el => el !== sk && !el.hidden);
     const show = () => { if (tok !== navToken || fin) { cur.forEach(el => el.classList.remove('nx-leaving')); return; } skShown = true; sk.innerHTML = skeleton(h); sk.hidden = false; cur.forEach(el => { el.hidden = true; el.classList.remove('nx-leaving'); }); window.scrollTo(0, 0); };
-    if (cur.length && !firstPaint) { cur.forEach(el => el.classList.add('nx-leaving')); setTimeout(show, 110); } else show();
+    if (cur.length && !firstPaint) { cur.forEach(el => el.classList.add('nx-leaving')); setTimeout(show, 70); } else show();
   }, firstPaint ? 0 : 450);
   const done = () => { fin = true; clearTimeout(skT); sk.hidden = true; sk.innerHTML = ''; document.body.classList.remove('nx-busy'); firstPaint = false; };
   try {
@@ -132,7 +138,6 @@ async function renderNow() {
     fs.forEach(f => { try { f(); } catch (e) { console.warn('after', e); } });
     const ws = viewWaits; viewWaits = [];
     if (ws.length) await Promise.race([Promise.all(ws), new Promise(res => setTimeout(res, 4000))]);
-    if (!same && !firstPaint && !skShown && old && !old.hidden) { old.classList.add('nx-leaving'); await new Promise(res => setTimeout(res, 110)); }
     if (tok !== navToken) { old.classList.remove('nx-leaving'); nv.remove(); if (!$('#view')) { const o = $('#viewOld'); if (o) o.id = 'view'; } return; }
     const y = same ? window.scrollY : 0;
     done();
