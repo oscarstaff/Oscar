@@ -2581,9 +2581,14 @@ window.FC_SEED_FORMS=[{"name":"Arcare Vocational Placement - Schedule 1","finger
       // enrolment form answers (the row the Google form sent in). Once per form, so nothing you change is overwritten.
       const stuRow = useRef(undefined);   // undefined = not fetched yet, null = the student has no form row
       const stuDone = useRef('');
+      const stuHint = useRef(false);
       useEffect(() => {
         const sid = new URLSearchParams(location.search).get('student') || '';
-        if (!/^[0-9a-f-]{36}$/i.test(sid) || !fields.length) return;
+        if (!/^[0-9a-f-]{36}$/i.test(sid)) return;
+        if (!fields.length) {   // nothing is loaded yet: say what happens next instead of sitting there silently
+          if (!stuHint.current) { stuHint.current = true; setTimeout(() => showToast('Student ready. Choose a form and it fills in from their enrolment form.', 'ok'), 600); }
+          return;
+        }
         const sig = fields.map(f => f.name).join('|');
         if (stuDone.current === sig) return;
         let live = true;
