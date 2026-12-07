@@ -146,10 +146,13 @@ begin
   v_why  := r->>'reason';
   if auth.uid() is not null and v_name is not null and v_mode <> 'off' then
     if (r->>'ok')::boolean is false then
+      -- one at a time per person and reason, so two calls at once cannot both pass the "not logged yet" test and write twice
+      perform pg_advisory_xact_lock(hashtextextended(v_name || ':' || v_why, 0));
       if not exists (select 1 from public.yatra_lock_log l where l.staff_name = v_name and l.reason = v_why and l.at > now() - interval '30 minutes') then
         insert into public.yatra_lock_log (staff_name, reason, mode, detail) values (v_name, v_why, v_mode, r - 'mode');
       end if;
     elsif v_why = 'overseas_exempt' then
+      perform pg_advisory_xact_lock(hashtextextended(v_name || ':overseas_exempt', 0));
       if not exists (select 1 from public.yatra_lock_log l where l.staff_name = v_name and l.reason = 'overseas_exempt' and (l.at at time zone 'Australia/Sydney')::date = v_today) then
         insert into public.yatra_lock_log (staff_name, reason, mode, detail) values (v_name, 'overseas_exempt', v_mode, null);
       end if;
@@ -182,14 +185,10 @@ create or replace function public.yatra_lock_set_mode(p_mode text)
 returns jsonb
 language plpgsql volatile security definer set search_path = public, pg_temp
 as $$
-declare v_old text;
 begin
   if not coalesce(public.nex_admin_ok(), false) then raise exception 'Only admins can change the Yatra lock.' using errcode = '42501'; end if;
   if p_mode is null or p_mode not in ('off', 'warn', 'on') then raise exception 'Mode must be off, warn or on.' using errcode = '22023'; end if;
-  select mode into v_old from public.yatra_lock_config where id = 1;
-  update public.yatra_lock_config set mode = p_mode where id = 1;
-  insert into public.yatra_lock_log (staff_name, reason, mode, detail)
-    values (public.current_staff_name(), 'mode_changed', p_mode, jsonb_build_object('from', v_old, 'to', p_mode));
+  update public.yatra_lock_config set mode = p_mode where id = 1;   -- the audit trigger from step 1 writes the 'mode_changed' log row
   return jsonb_build_object('mode', p_mode);
 end $$;
 

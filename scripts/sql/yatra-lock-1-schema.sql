@@ -41,6 +41,11 @@ create table if not exists public.yatra_lock_config (
   updated_at       timestamptz not null default now()
 );
 insert into public.yatra_lock_config (id) values (1) on conflict (id) do nothing;
+do $$ begin
+  if not exists (select 1 from pg_constraint where conrelid = 'public.yatra_lock_config'::regclass and conname = 'yatra_lock_config_hours_check') then
+    alter table public.yatra_lock_config add constraint yatra_lock_config_hours_check check (opens < closes);
+  end if;
+end $$;
 
 -- 4. one-day passes (an admin says "this person may use Yatra today even if the roster does not show them")
 create table if not exists public.yatra_lock_passes (
@@ -144,6 +149,12 @@ begin
   end if;
   -- UPDATE
   new.is_remote := coalesce(new.is_remote, old.is_remote);
+  -- a non-admin who moves a remote shift to another person or day (the roster write policy lets leads do that) must not carry the
+  -- remote tag with it: it is cleared, and an admin ticks it again if it should stay remote.
+  if not ok and old.is_remote and (new.staff_name is distinct from old.staff_name or new.shift_date is distinct from old.shift_date) then
+    new.is_remote := false; new.remote_set_by := null; new.remote_set_at := null;
+    return new;
+  end if;
   if new.is_remote is distinct from old.is_remote then
     if not ok then raise exception 'Only admins can mark a shift as remote.' using errcode = '42501'; end if;
     if auth.uid() is not null then new.remote_set_by := public.current_staff_name(); new.remote_set_at := now(); end if;
@@ -182,10 +193,78 @@ drop trigger if exists trg_clock_log_zzremote on public.clock_log;
 create trigger trg_clock_log_zzremote before insert on public.clock_log
   for each row execute function public.clock_log_remote_guard();
 
+-- 11. who granted a pass / listed an overseas person is stamped by the database, not taken from the browser.
+--     (With no login, e.g. the SQL editor, the value you give is kept.)
+create or replace function public.yatra_lock_stamp_actor() returns trigger
+language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if auth.uid() is not null then
+    if tg_table_name = 'yatra_lock_passes' then new.created_by := public.current_staff_name();
+    else new.set_by := public.current_staff_name(); end if;
+  end if;
+  return new;
+end $$;
+revoke all on function public.yatra_lock_stamp_actor() from public, anon, authenticated;
+drop trigger if exists yatra_lock_passes_actor on public.yatra_lock_passes;
+create trigger yatra_lock_passes_actor before insert on public.yatra_lock_passes
+  for each row execute function public.yatra_lock_stamp_actor();
+drop trigger if exists yatra_lock_exempt_actor on public.yatra_lock_exempt;
+create trigger yatra_lock_exempt_actor before insert on public.yatra_lock_exempt
+  for each row execute function public.yatra_lock_stamp_actor();
+
+-- 12. every change to passes, the overseas list and the settings leaves a row in yatra_lock_log, naming who did it
+--     (log.staff_name = the person who made the change; detail says who or what it was about).
+--     Reasons: pass_added, pass_changed, pass_removed, exempt_added, exempt_changed, exempt_removed, mode_changed, config_changed.
+--     The log has no triggers of its own and these are security definer (owner), so nothing here can loop or be blocked by the lock policy.
+--     Mode changes are logged here (also when an admin edits the row directly), so yatra_lock_set_mode in step 2 does not log them itself.
+create or replace function public.yatra_lock_audit() returns trigger
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare who text := coalesce(case when auth.uid() is not null then public.current_staff_name() end, '(no login)');
+begin
+  if tg_table_name = 'yatra_lock_passes' then
+    insert into public.yatra_lock_log (staff_name, reason, mode, detail) values (who,
+      case tg_op when 'INSERT' then 'pass_added' when 'UPDATE' then 'pass_changed' else 'pass_removed' end, null,
+      jsonb_build_object('person', coalesce(new.staff_name, old.staff_name), 'date', coalesce(new.pass_date, old.pass_date), 'note', coalesce(new.reason, old.reason)));
+  elsif tg_table_name = 'yatra_lock_exempt' then
+    insert into public.yatra_lock_log (staff_name, reason, mode, detail) values (who,
+      case tg_op when 'INSERT' then 'exempt_added' when 'UPDATE' then 'exempt_changed' else 'exempt_removed' end, null,
+      jsonb_build_object('person', coalesce(new.staff_name, old.staff_name), 'note', coalesce(new.reason, old.reason)));
+  else
+    if new.mode is distinct from old.mode then
+      insert into public.yatra_lock_log (staff_name, reason, mode, detail) values (who, 'mode_changed', new.mode, jsonb_build_object('from', old.mode, 'to', new.mode));
+    end if;
+    if (new.opens, new.closes, new.grace_seconds, new.require_published, new.require_clock_in, new.only_teams)
+       is distinct from (old.opens, old.closes, old.grace_seconds, old.require_published, old.require_clock_in, old.only_teams) then
+      insert into public.yatra_lock_log (staff_name, reason, mode, detail) values (who, 'config_changed', new.mode,
+        jsonb_build_object('opens', new.opens, 'closes', new.closes, 'grace_seconds', new.grace_seconds, 'require_published', new.require_published,
+                           'require_clock_in', new.require_clock_in, 'only_teams', new.only_teams));
+    end if;
+  end if;
+  return null;
+end $$;
+revoke all on function public.yatra_lock_audit() from public, anon, authenticated;
+drop trigger if exists yatra_lock_passes_audit on public.yatra_lock_passes;
+create trigger yatra_lock_passes_audit after insert or update or delete on public.yatra_lock_passes
+  for each row execute function public.yatra_lock_audit();
+drop trigger if exists yatra_lock_exempt_audit on public.yatra_lock_exempt;
+create trigger yatra_lock_exempt_audit after insert or update or delete on public.yatra_lock_exempt
+  for each row execute function public.yatra_lock_audit();
+drop trigger if exists yatra_lock_config_audit on public.yatra_lock_config;
+create trigger yatra_lock_config_audit after update on public.yatra_lock_config
+  for each row execute function public.yatra_lock_audit();
+
 commit;
 
 -- ROLLBACK (run by hand if needed). Safe: none of this is read by anything that existed before.
 -- begin;
+--   drop trigger if exists yatra_lock_config_audit on public.yatra_lock_config;
+--   drop trigger if exists yatra_lock_exempt_audit on public.yatra_lock_exempt;
+--   drop trigger if exists yatra_lock_passes_audit on public.yatra_lock_passes;
+--   drop trigger if exists yatra_lock_exempt_actor on public.yatra_lock_exempt;
+--   drop trigger if exists yatra_lock_passes_actor on public.yatra_lock_passes;
+--   drop function if exists public.yatra_lock_audit();
+--   drop function if exists public.yatra_lock_stamp_actor();
+--   alter table public.yatra_lock_config drop constraint if exists yatra_lock_config_hours_check;
 --   drop trigger if exists trg_clock_log_zzremote on public.clock_log;
 --   drop trigger if exists roster_shifts_remote_guard on public.roster_shifts;
 --   drop trigger if exists yatra_lock_config_stamp on public.yatra_lock_config;

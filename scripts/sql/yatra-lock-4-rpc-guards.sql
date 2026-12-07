@@ -79,7 +79,8 @@ commit;
 -- OTHER callable security-definer functions you may want to guard the same way (review by hand; not in the list above):
 --   select p.proname from pg_proc p join pg_namespace s on s.oid = p.pronamespace
 --    where s.nspname = 'public' and p.prokind = 'f' and p.prosecdef and p.proname like 'nex\_%'
---      and pg_get_functiondef(p.oid) not like '%yatra_lock_ok%' order by 1;
+--      and p.prosrc not like '%yatra_lock_ok%' and p.prosrc not like '%nex_open%' order by 1;
+-- (prosrc is the body text only. A function that calls nex_open() is already covered once yatra-lock-5-nex-open.sql is applied.)
 
 -- ROLLBACK: re-create a function without the line. For each guarded function, read its definition, remove the line
 --   "if not public.yatra_lock_ok() then raise exception 'Yatra is closed.' using errcode = '42501'; end if;"

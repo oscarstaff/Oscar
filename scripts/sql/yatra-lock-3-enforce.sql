@@ -10,8 +10,11 @@
 -- service key are not affected. Anonymous form intake (anon key) is not affected either.
 --
 -- Not covered on purpose: nex_config, nex_live_ping, nex_status_options, nex_doc_types, nex_facilities, nex_intake_keys
--- (reference / boot tables, and the form-sync tables that the anon intake uses), and the three views nex_name_twins,
--- nex_placement_queue, nex_placement_ready (views take the rules of the tables underneath them).
+-- (reference / boot tables, and the form-sync tables that the anon intake uses).
+-- VIEWS cannot have policies. nex_name_twins is security_invoker, so it follows the policies of the tables under it. But
+-- nex_placement_queue and nex_placement_ready are OWNER-RUN (no security_invoker): they bypass the table policies below. They are
+-- protected only through nex_open(), which yatra-lock-5-nex-open.sql changes to include the lock. Apply step 5 as well.
+-- call_log (shared with DialTrac) gets its own, narrower policy at the end: only calls linked to a student are locked.
 -- Also not covered: roster_shifts, roster_published, clock_log, staff_credentials, staff_settings, app_access, yatra_lock_*.
 -- A person must always be able to clock in, read their own roster and see the lock screen.
 --
@@ -34,7 +37,7 @@ declare
     'nex_class_confirm_mail', 'nex_class_sessions', 'nex_email_log', 'nex_enrolment_docs', 'nex_enrolment_form_log',
     'nex_enrolment_merge_log', 'nex_enrolments', 'nex_followups', 'nex_form_responses', 'nex_lead_followup',
     'nex_learnforge_dir', 'nex_learnforge_link', 'nex_learnforge_sync', 'nex_logbook_receipts', 'nex_mail_attachments',
-    'nex_name_keys', 'nex_payment_queue', 'nex_payments', 'nex_placement_doc_mail', 'nex_placement_profile',
+    'nex_name_keys', 'nex_payment_queue', 'nex_payments', 'nex_placement_doc_mail', 'nex_placement_email_log', 'nex_placement_profile',
     'nex_placement_requests', 'nex_placements', 'nex_qualifications', 'nex_refunds', 'nex_status_history',
     'nex_student_details', 'nex_student_notes', 'nex_student_paid', 'nex_students', 'nex_tasks', 'nex_trainers',
     'nex_view_log', 'nex_welcome_mail'
@@ -62,6 +65,13 @@ begin
   end loop;
 end $$;
 
+-- call_log is shared with DialTrac, so only calls that are linked to a student (student_id is set) are locked.
+-- General calls (no student) keep working at any time. Same wrapper rule: (select ...) so the check runs once per statement.
+drop policy if exists yatra_lock_hours_calls on public.call_log;
+create policy yatra_lock_hours_calls on public.call_log as restrictive for all to authenticated
+  using (student_id is null or (select public.yatra_lock_ok()))
+  with check (student_id is null or (select public.yatra_lock_ok()));
+
 commit;
 
 -- CHECK what is covered:
@@ -77,3 +87,4 @@ commit;
 --     execute format('drop policy yatra_lock_hours on %I.%I', r.schemaname, r.tablename);
 --   end loop;
 -- end $$;
+-- drop policy if exists yatra_lock_hours_calls on public.call_log;   -- the student-linked-calls rule
