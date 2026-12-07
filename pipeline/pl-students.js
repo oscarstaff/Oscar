@@ -81,6 +81,7 @@ function audVal(t, k, v, c) {
   const s = String(v);
   if (UUID_RE.test(s)) return audRef(k, s, c, t);
   if (k === 'fee' || k === 'amount') return money(s);
+  if (k === 'sent_source') return s === 'handed_out' ? 'the logbook handed out' : s === 'enrolled' ? 'the enrolled course' : audWords(s);
   if (/^\d{4}-\d{2}-\d{2}T/.test(s)) return fmtDT(s);
   if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return fmtDate(s);
   if (/^\d{2}:\d{2}(:\d{2})?$/.test(s)) return s.slice(0, 5);

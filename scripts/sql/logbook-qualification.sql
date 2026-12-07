@@ -8,7 +8,9 @@
 -- 2. New columns on nex_logbook_receipts: qualification_id (what the receipt is for), sent_qualification_id (what Yatra
 --    expected it to be), sent_source ('handed_out' = from a handout, 'enrolled' = from the enrolment), and qualification_mismatch
 --    (generated: both known and different). Old receipts keep null and are not back-filled.
--- Nothing is dropped or changed on existing columns. Until this runs the app still works: the new reads fall back to empty.
+-- Nothing is dropped or changed on existing columns.
+-- ROLLOUT ORDER: apply this file FIRST, then merge the app change. The old app keeps working with these columns in place.
+-- The new app needs them: until this has run, pages still load, but saving a new receipt or recording a handout fails.
 begin;
 
 create table if not exists public.nex_logbook_handouts (
@@ -90,6 +92,6 @@ alter table public.nex_logbook_receipts
     (qualification_id is not null and sent_qualification_id is not null and qualification_id <> sent_qualification_id) stored;
 
 commit;
--- ROLLBACK: drop table public.nex_logbook_handouts; alter table public.nex_logbook_receipts drop column qualification_mismatch, drop column sent_source, drop column sent_qualification_id, drop column qualification_id;
+-- ROLLBACK (revert the app change first, or saving receipts will fail): drop table public.nex_logbook_handouts; drop function if exists public.nex_logbook_handout_check(); alter table public.nex_logbook_receipts drop column qualification_mismatch, drop column sent_source, drop column sent_qualification_id, drop column qualification_id;
 -- NOTE: sent_qualification_id is set by the browser and is advisory (it only drives a warning pill). If it ever has to be trusted,
 -- a before insert/update trigger can recompute it from nex_logbook_handouts / nex_enrolments.

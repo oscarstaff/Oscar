@@ -50,7 +50,7 @@ function lbQualCell(r) {
   if (!r.qualification_id) return '<span class="nx-muted">–</span>';
   const nm = esc(qualName(r.qualification_id) || 'A logbook');
   if (r.qualification_mismatch) return nm + ' <span class="nx-pill bad" title="Given: ' + esc(qualName(r.sent_qualification_id) || 'a different logbook') + '">Not the logbook given</span>';
-  if (!r.sent_qualification_id) return nm + ' <span class="nx-pill" title="This student was not in Yatra, so it was not checked">Can’t check</span>';
+  if (!r.sent_qualification_id) return nm + ' <span class="nx-pill" title="This receipt was not checked against a logbook that was given">Can’t check</span>';
   return nm;
 }
 /* the Logbook received for list: active qualifications, plus the one already saved if it has since been hidden */
@@ -92,7 +92,11 @@ route(/^\/logbooks$/, async () => {
       let ex; try { ex = await lbExpected(st.id); } catch (e) { if (my === qTok) { exp = null; qHint.textContent = 'Could not check the logbook this student was given. You can still save the receipt.'; qFlagPaint(); } return; }
       if (my !== qTok) return;
       exp = ex; qHintPaint();
-      if (ex.quals.length === 1 && (!qSel.value || qAuto) && REF.quals.some(q => q.id === ex.quals[0])) { qSel.value = ex.quals[0]; qAuto = true; }
+      if (ex.quals.length === 1 && (!qSel.value || qAuto) && REF.quals.some(q => q.id === ex.quals[0])) {
+        /* a course that has since been hidden is not in the list: add it, so the expected logbook can still be chosen */
+        if (![...qSel.options].some(o => o.value === ex.quals[0])) { const o = document.createElement('option'); o.value = ex.quals[0]; o.textContent = qualName(ex.quals[0]); qSel.appendChild(o); }
+        qSel.value = ex.quals[0]; qAuto = true;
+      }
       qFlagPaint();
     } });
     qSel.onchange = () => { qAuto = false; qFlagPaint(); };
