@@ -17,7 +17,7 @@ async function loadRef(force) {
   REF.quals = q; REF.agents = a; REF.staff = s.map(x => x.name); REF.docTypes = dt; REF.trainers = tr; REF.loaded = true;
 }
 function opts(ctx, activeOnly) { return (REF.status[ctx] || []).filter(o => !activeOnly || o.active); }
-function statusLabel(ctx, key) { const o = (REF.status[ctx] || []).find(x => x.key === key); return o ? o.label : (key || ''); }
+function statusLabel(ctx, key) { const o = (REF.status[ctx] || []).find(x => x.key === key); if (o) return o.label; key = key || ''; return /^[a-z0-9]+(_[a-z0-9]+)+$/.test(key) ? key.replace(/_/g, ' ').replace(/^./, m => m.toUpperCase()) : key; }   /* a status that is no longer in the list still reads as words, never as a code */
 function statusObj(ctx, key) { return (REF.status[ctx] || []).find(x => x.key === key || x.label === key); }
 function qualName(id) { const q = REF.quals.find(x => x.id === id); return q ? q.name : ''; }
 function qualShort(id) {
