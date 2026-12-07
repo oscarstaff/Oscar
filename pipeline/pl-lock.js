@@ -26,24 +26,24 @@ const HRS_TEXT = {
   /* one heading per reason: it says what is wrong. The body says what to do next and when it opens again. */
   title: {
     outside_hours: 'Yatra is closed', not_rostered: 'You are not on the roster today', week_not_published: 'This week’s roster is not published',
-    not_clocked_in: 'Clock in to use Yatra', clocked_out: 'You have clocked out', no_staff_record: 'Your login is not set up yet', other: 'Yatra is locked'
+    not_clocked_in: 'Clock in to use Yatra', clocked_out: 'You have clocked out', no_staff_record: 'Your login has no staff profile', other: 'Yatra is locked'
   },
-  refused: 'That was not saved because Yatra is locked right now. The lock screen says what to do.',
-  closed: s => 'It opens again at ' + hrsClock(s.opens) + (s.next_open_day === 'tomorrow' ? ' tomorrow' : s.next_open_day === 'today' ? ' today' : '') + ' if you are rostered and clocked in. This page checks again by itself.',
-  notRostered: s => 'You are not on the roster for ' + hrsDay(s.today) + '. Ask your team lead to add your shift, or an admin for a one-day pass. This page checks again by itself.',
-  notPublished: () => 'Ask your team lead or an admin to publish it. This page checks again by itself.',
-  notClockedIn: s => (s.shift ? 'You are on the roster today (' + hrsClock(s.shift.start) + ' to ' + hrsClock(s.shift.end) + ') but you are not clocked in. ' : 'You are not clocked in. ')
-    + 'Clock in on Nexus, then come back to this tab. Yatra opens by itself.',
-  clockedOut: s => 'You clocked out' + (hrsTime(s.clocked_out_at) ? ' at ' + hrsTime(s.clocked_out_at) : '') + '. To use Yatra again, clock in on Nexus, then come back to this tab.',
-  noStaff: () => 'Ask an admin to link your login to your staff profile. This page checks again by itself.',
-  other: () => 'Ask an admin for help. This page checks again by itself.',
+  refused: 'Yatra is locked, so it did not save your change. Follow the steps on the lock screen.',
+  closed: s => 'Yatra reopens at ' + hrsClock(s.opens) + (s.next_open_day === 'tomorrow' ? ' tomorrow' : s.next_open_day === 'today' ? ' today' : '') + ' if you are on the roster and clocked in.',
+  notRostered: s => 'You are not on the roster for ' + hrsDay(s.today) + '. Ask your team lead to add your shift, or ask an admin for a one-day pass.',
+  notPublished: () => 'Ask your team lead or an admin to publish it.',
+  notClockedIn: s => (s.shift ? 'You are on the roster today (' + hrsClock(s.shift.start) + ' to ' + hrsClock(s.shift.end) + ') but have not clocked in. ' : 'You have not clocked in. ')
+    + 'Clock in on Nexus, then return to this tab. Yatra opens when you clock in.',
+  clockedOut: s => 'You clocked out' + (hrsTime(s.clocked_out_at) ? ' at ' + hrsTime(s.clocked_out_at) : '') + '. To use Yatra again, clock in on Nexus, then return to this tab.',
+  noStaff: () => 'Ask an admin to link your login to your staff profile.',
+  other: () => 'Ask an admin for help.',
   hours: s => s && s.opens && s.closes ? 'Open ' + hrsClock(s.opens) + ' to ' + hrsClock(s.closes) + ' every day (Sydney time)' : '',
   remoteTag: 'Remote shift',
   remoteHint: ' Your shift is remote, so Nexus will not check your location.',
   openNexus: 'Open Nexus',
   again: 'Check again',
   checking: 'Checking…',
-  note: 'This page checks again by itself every 15 seconds.',
+  note: 'This page rechecks every 15 seconds.',
   stillLocked: t => 'Checked at ' + t + '. Still locked.',
   welcome: 'Welcome back',
   welcomeBody: 'Yatra is open again.',
@@ -52,19 +52,24 @@ const HRS_TEXT = {
   adminWarn: 'Set to warn',
   adminOff: 'Switch lock off',
   armed: 'Press again to confirm',
-  adminFail: 'The lock was not changed. ',
-  /* the one-line reasons for the Warn banner and the admin list */
+  adminFail: 'The lock did not change. ',
+  /* the one-line reasons for the Warn banner ("Yatra would lock you now because ...") */
   short: {
     outside_hours: 'it is outside opening hours', not_rostered: 'you are not on the roster today', week_not_published: 'this week’s roster is not published',
-    not_clocked_in: 'you are not clocked in', clocked_out: 'you have clocked out', no_staff_record: 'your login is not linked to a staff profile',
-    overseas_exempt: 'overseas (no rules apply)', mode_changed: 'the lock was switched'
+    not_clocked_in: 'you have not clocked in', clocked_out: 'you have clocked out', no_staff_record: 'your login has no staff profile',
+    overseas_exempt: 'overseas (no rules apply)', mode_changed: 'an admin changed the lock'
   },
-  warnBar: why => 'Yatra would be locked right now: ' + why + '. The lock is in test mode, so nothing is blocked.',
+  /* the same reasons in the third person, for the admin list of who was (or would have been) locked */
+  logWhy: {
+    outside_hours: 'Outside opening hours', not_rostered: 'Not on the roster', week_not_published: 'Week not published',
+    not_clocked_in: 'Not clocked in', clocked_out: 'Clocked out', no_staff_record: 'Login has no staff profile'
+  },
+  warnBar: why => 'Test mode: Yatra would lock you now because ' + why + '. Nothing is blocked.',
   /* the visible words carry the real minutes left and change quietly; only the first one (15 minutes) and the urgent one (5) are read out */
-  soonBar: (t, n) => 'Yatra closes at ' + t + ', in ' + n + (n === 1 ? ' minute' : ' minutes') + '. Finish what you are saving.',
-  soonBar5: (t, n) => 'Yatra closes at ' + t + ', in ' + n + (n === 1 ? ' minute' : ' minutes') + '. Save what you are doing now.',
-  maybeLocked: 'Yatra may be locked. Checking now.',
-  verifyBar: 'Yatra could not check the opening hours (no connection?). You can keep working. It will try again by itself.',
+  soonBar: (t, n) => 'Yatra closes at ' + t + ', in ' + n + (n === 1 ? ' minute' : ' minutes') + '. Finish and save your work.',
+  soonBar5: (t, n) => 'Yatra closes at ' + t + ', in ' + n + (n === 1 ? ' minute' : ' minutes') + '. Save your work before it closes.',
+  maybeLocked: 'The request failed. Checking whether Yatra is locked.',
+  verifyBar: 'Yatra cannot check the opening hours. Check your connection. You can keep working while Yatra retries.',
   hide: 'Hide',
   openAgain: 'Yatra is open again'
 };
@@ -388,18 +393,18 @@ function lockStart() {
 
 /* ---------- Admin page card ---------- */
 function lockCard() {
-  return '<div class="nx-card"><div class="nx-card-h"><div><h3>Opening hours lock</h3><div class="nx-muted">Yatra opens only for people who are inside the opening hours, on the published roster (or have a one-day pass) and clocked in. Admins are not exempt. Overseas people skip all of it.</div></div></div>' +
+  return '<div class="nx-card"><div class="nx-card-h"><div><h3>Opening hours lock</h3><div class="nx-muted">Yatra opens only during opening hours, and only for people who are on the published roster (or hold a one-day pass) and clocked in. Admins follow the same rules. Overseas people skip them.</div></div></div>' +
     '<div id="adLock" class="nx-card-b" aria-busy="true"><div class="nx-skel" style="width:60%"></div><div class="nx-skel" style="width:85%;margin-top:10px"></div><div class="nx-skel" style="width:45%;margin-top:10px"></div></div></div>';
 }
 function lockMonday(iso) { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10); }
 function lockAddDays(iso, n) { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
-const LK_MODES = [['off', 'Off', 'Nothing is locked. Yatra opens for everyone, any time of day.'], ['warn', 'Warn', 'Test mode. Nobody is blocked. People see a small note, and the list below shows who would have been locked.'], ['on', 'On', 'Locked for real. Anyone who fails a rule sees the lock screen, and the database refuses their changes.']];
+const LK_MODES = [['off', 'Off', 'Nothing is locked. Everyone can use Yatra at any time.'], ['warn', 'Warn', 'Test mode. Nobody is blocked. People see a notice, and the list below shows who would have been locked.'], ['on', 'On', 'Enforced. Anyone who breaks a rule sees the lock screen, and the database rejects their changes.']];
 async function bindLock() {
   const box = $('#adLock'); if (!box) return;
   box.setAttribute('aria-busy', 'true'); if (box.querySelector('.nx-row-s')) box.classList.add('is-busy');   /* a reload after a change: the old content dims until the new one is ready */
   let cfg;
   try { cfg = (await sel('yatra_lock_config', 'select=*&id=eq.1'))[0]; }
-  catch (e) { box.classList.remove('is-busy'); box.removeAttribute('aria-busy'); if (e.message === 'session') return; box.innerHTML = e.status === 404 ? empty('Not installed yet', 'The lock is not in the database yet. Its SQL files are scripts/sql/yatra-lock-1-schema.sql and yatra-lock-2-functions.sql.') : empty('Could not load the lock settings', 'Check your connection, then open this page again. (' + e.message + ')'); return; }
+  catch (e) { box.classList.remove('is-busy'); box.removeAttribute('aria-busy'); if (e.message === 'session') return; box.innerHTML = e.status === 404 ? empty('Not installed yet', 'Run scripts/sql/yatra-lock-1-schema.sql and yatra-lock-2-functions.sql in Supabase first.') : empty('Could not load the lock settings', 'Check your connection, then open this page again. (' + e.message + ')'); return; }
   if (!cfg) { box.classList.remove('is-busy'); box.removeAttribute('aria-busy'); box.innerHTML = empty('No settings found', 'The settings row is missing. Run scripts/sql/yatra-lock-1-schema.sql again.'); return; }
   const today = sydToday(), wk = [lockMonday(today), lockAddDays(lockMonday(today), 7)];
   const [log, passes, exempt, seen, people, pubs, counts] = await Promise.all([
@@ -421,29 +426,29 @@ async function bindLock() {
     '<ul class="hrs-modes">' + LK_MODES.map(m => '<li' + (cfg.mode === m[0] ? ' class="is-now"' : '') + '><b>' + m[1] + (cfg.mode === m[0] ? '<span class="nx-pill info">Now</span>' : '') + '</b><span>' + esc(m[2]) + '</span></li>').join('') + '</ul>';
   /* a week with shifts that is not published locks everyone rostered in it */
   const warn = [];
-  if (pubs) wk.forEach((w, i) => { if (counts[i] > 0 && !pubs.some(p => p.week_start === w)) warn.push('The roster for the week of ' + fmtDate(w) + ' is not published. ' + (cfg.mode === 'on' ? 'Everyone rostered that week is locked out until it is published.' : 'When the lock is On, everyone rostered that week is locked out until it is published.') + ' Publish it in Oprs EMS.'); });
+  if (pubs) wk.forEach((w, i) => { if (counts[i] > 0 && !pubs.some(p => p.week_start === w)) warn.push('The roster for the week of ' + fmtDate(w) + ' is not published. ' + (cfg.mode === 'on' ? 'The lock is blocking everyone rostered that week.' : 'When the lock is On, it will block everyone rostered that week.') + ' Publish it in Oprs EMS.'); });
   if (warn.length) h += '<div class="nx-vobar hrs-warnbar" role="alert">' + warn.map(esc).join('<br>') + '</div>';
   /* teams */
-  h += '<hr class="nx-hr"><div class="nx-row-s"><div><b>Which teams</b><div class="nx-muted">' + (picked.size ? 'Only the ticked teams are locked. Everyone else is left alone.' : 'Nothing ticked means every team is locked.') + '</div></div><div class="nx-btnrow"><button type="button" class="nx-btn sm" id="lkTeamsSave">Save teams</button></div></div>' +
+  h += '<hr class="nx-hr"><div class="nx-row-s"><div><b>Which teams</b><div class="nx-muted">' + (picked.size ? 'The lock applies only to the ticked teams. Everyone else is unaffected.' : 'With no team ticked, the lock applies to every team.') + '</div></div><div class="nx-btnrow"><button type="button" class="nx-btn sm" id="lkTeamsSave">Save teams</button></div></div>' +
     '<div class="hrs-teams">' + (teams.length ? '' : '<div class="nx-empty-s">No teams found.</div>') + teams.map(t => '<label class="nx-check"><input type="checkbox" data-lkteam="' + esc(t) + '"' + (picked.has(t.toLowerCase()) ? ' checked' : '') + '> ' + esc(t) + '</label>').join('') + '</div>';
   /* passes */
-  h += '<hr class="nx-hr"><div class="nx-row-s"><div><b>One-day passes</b><div class="nx-muted">Lets a person in for one day even if the roster does not show them. They still have to clock in.</div></div><div class="nx-btnrow"><button type="button" class="nx-btn sm" id="lkAddPass">' + ico('plus') + 'Add pass</button></div></div>' +
-    (passes.length ? '<ul class="nx-list">' + passes.map(p => '<li><span><b>' + esc(p.staff_name) + (p.pass_date === today ? ' <span class="nx-pill info">Today</span>' : '') + '</b><small>' + esc(fmtDate(p.pass_date)) + (p.reason ? ' · ' + esc(p.reason) : '') + (p.created_by ? ' · by ' + esc(p.created_by) : '') + '</small></span><button type="button" class="nx-btn sm quiet" data-lkpass="' + esc(p.id) + '" aria-label="Remove pass for ' + esc(p.staff_name) + '">Remove</button></li>').join('') + '</ul>' : '<div class="nx-empty-s">No passes for today or later. Add one when someone needs Yatra on a day they are not on the roster.</div>');
+  h += '<hr class="nx-hr"><div class="nx-row-s"><div><b>One-day passes</b><div class="nx-muted">Lets one person use Yatra for one day without a rostered shift. They must still clock in.</div></div><div class="nx-btnrow"><button type="button" class="nx-btn sm" id="lkAddPass">' + ico('plus') + 'Add pass</button></div></div>' +
+    (passes.length ? '<ul class="nx-list">' + passes.map(p => '<li><span><b>' + esc(p.staff_name) + (p.pass_date === today ? ' <span class="nx-pill info">Today</span>' : '') + '</b><small>' + esc(fmtDate(p.pass_date)) + (p.reason ? ' · ' + esc(p.reason) : '') + (p.created_by ? ' · by ' + esc(p.created_by) : '') + '</small></span><button type="button" class="nx-btn sm quiet" data-lkpass="' + esc(p.id) + '" aria-label="Remove pass for ' + esc(p.staff_name) + '">Remove</button></li>').join('') + '</ul>' : '<div class="nx-empty-s">No passes for today or later. Add one when someone covers a shift and is not on the roster.</div>');
   /* overseas */
-  h += '<hr class="nx-hr"><div class="nx-row-s"><div><b>Overseas people</b><div class="nx-muted">They have no shifts and no clock-in, so none of the rules apply to them. Each day they use Yatra is logged below.</div></div><div class="nx-btnrow"><button type="button" class="nx-btn sm" id="lkAddOv">' + ico('plus') + 'Add person</button></div></div>' +
+  h += '<hr class="nx-hr"><div class="nx-row-s"><div><b>Overseas people</b><div class="nx-muted">They have no shifts or clock-in, so no rules apply to them. Yatra logs each day they use it.</div></div><div class="nx-btnrow"><button type="button" class="nx-btn sm" id="lkAddOv">' + ico('plus') + 'Add person</button></div></div>' +
     (exempt.length ? '<ul class="nx-list">' + exempt.map(x => '<li><span><b>' + esc(x.staff_name) + '</b>' + (x.reason || x.set_by ? '<small>' + esc([x.reason, x.set_by ? 'added by ' + x.set_by : ''].filter(Boolean).join(' · ')) + '</small>' : '') + '</span><button type="button" class="nx-btn sm quiet" data-lkov="' + esc(x.staff_name) + '" aria-label="Remove ' + esc(x.staff_name) + ' from the overseas list">Remove</button></li>').join('') + '</ul>' : '<div class="nx-empty-s">Nobody is listed. Add a person who works from overseas and has no shifts or clock-in.</div>') +
     (seen.length ? '<div class="nx-help" style="margin-top:8px">Recent overseas use: ' + esc(seen.map(x => x.staff_name + ' ' + fmtDate(x.at)).join(', ')) + '</div>' : '');
   /* who was (or would have been) locked */
-  h += '<hr class="nx-hr"><div><b>' + (cfg.mode === 'on' ? 'Who was locked' : 'Who would have been locked') + '</b><div class="nx-muted">The latest 40. The same person and reason is listed once every 30 minutes.</div></div>' +
-    (log.length ? '<div class="nx-tablewrap" style="margin-top:8px"><table class="nx-table auto tight"><thead><tr><th>When</th><th>Staff member</th><th>Why</th><th>Mode</th></tr></thead><tbody>' + log.map(r => '<tr><td>' + esc(fmtDT(r.at)) + '</td><td>' + esc(r.staff_name || '') + '</td><td>' + esc((HRS_TEXT.short[r.reason] || r.reason || '').replace(/^./, c => c.toUpperCase())) + '</td><td>' + esc(r.mode === 'on' ? 'On' : r.mode === 'warn' ? 'Warn' : r.mode || '') + '</td></tr>').join('') + '</tbody></table></div>' : '<div class="nx-empty-s">Nothing yet. People show here when they hit a rule while the lock is on Warn or On.</div>');
+  h += '<hr class="nx-hr"><div><b>' + (cfg.mode === 'on' ? 'Who was locked' : 'Who would have been locked') + '</b><div class="nx-muted">Shows the latest 40. Yatra lists the same person and reason once every 30 minutes.</div></div>' +
+    (log.length ? '<div class="nx-tablewrap" style="margin-top:8px"><table class="nx-table auto tight"><thead><tr><th>When</th><th>Staff member</th><th>Why</th><th>Mode</th></tr></thead><tbody>' + log.map(r => '<tr><td>' + esc(fmtDT(r.at)) + '</td><td>' + esc(r.staff_name || '') + '</td><td>' + esc(HRS_TEXT.logWhy[r.reason] || (HRS_TEXT.short[r.reason] || r.reason || '').replace(/^./, c => c.toUpperCase())) + '</td><td>' + esc(r.mode === 'on' ? 'On' : r.mode === 'warn' ? 'Warn' : r.mode || '') + '</td></tr>').join('') + '</tbody></table></div>' : '<div class="nx-empty-s">No entries yet. Anyone who breaks a rule while the lock is on Warn or On appears here.</div>');
   box.innerHTML = h; box.classList.remove('is-busy'); box.removeAttribute('aria-busy');
   const again = () => bindLock();
   $$('#lkMode button', box).forEach(b => b.onclick = async () => {
     const m = b.dataset.m; if (m === cfg.mode) return;
     const T = {
-      on: ['Switch the lock on?', 'From the next check, anyone outside ' + hours + ', not on the published roster, or not clocked in sees the lock screen and cannot save anything. Admins are not exempt, so if you are not rostered and clocked in yourself you will see it too (it has a Switch lock off button for admins). You can also set it back from here.', 'Switch on', true],
-      warn: ['Switch to test mode?', 'Nobody is blocked. People who would be locked see a small note, and the list on this card fills in so you can check the rules first.', 'Switch to Warn', false],
-      off: ['Switch the lock off?', 'Yatra opens for everyone again, any time of day.', 'Switch off', false]
+      on: ['Switch the lock on?', 'From the next check, anyone outside ' + hours + ', off the published roster, or not clocked in sees the lock screen and cannot save. Admins follow the same rules. If you are not rostered and clocked in, you will see the lock screen too, and it has a Switch lock off button for admins.', 'Switch on', true],
+      warn: ['Switch to test mode?', 'Nobody is blocked. People who would be locked see a notice, and the list on this card shows who, so you can check the rules first.', 'Switch to Warn', false],
+      off: ['Switch the lock off?', 'Everyone can use Yatra at any time.', 'Switch off', false]
     }[m];
     if (!await confirmBox(T[0], T[1], T[2], T[3])) return;
     const segs = $$('#lkMode button', box); segs.forEach(x => { x.disabled = true; });   /* one change at a time */
@@ -453,7 +458,7 @@ async function bindLock() {
   $('#lkTeamsSave', box).onclick = async () => {
     const chosen = $$('[data-lkteam]', box).filter(c => c.checked).map(c => c.dataset.lkteam), sv = $('#lkTeamsSave', box);
     sv.disabled = true; sv.textContent = 'Saving…';
-    try { await api('yatra_lock_config?id=eq.1', { method: 'PATCH', body: { only_teams: chosen.length ? chosen : null }, headers: { Prefer: 'return=minimal' } }); toast(chosen.length ? 'Only ' + chosen.join(', ') + ' will be locked' : 'Every team will be locked', false, false); } catch (e) { toast(e.message, true); }
+    try { await api('yatra_lock_config?id=eq.1', { method: 'PATCH', body: { only_teams: chosen.length ? chosen : null }, headers: { Prefer: 'return=minimal' } }); toast(chosen.length ? 'The lock applies to ' + chosen.join(', ') + ' only' : 'The lock applies to every team', false, false); } catch (e) { toast(e.message, true); }
     again();
   };
   $('#lkAddPass', box).onclick = () => formModal('Add a one-day pass', [
@@ -467,7 +472,7 @@ async function bindLock() {
   }, 'Add pass');
   $$('[data-lkpass]', box).forEach(b => b.onclick = async () => {
     const p = passes.find(x => x.id === b.dataset.lkpass); if (!p) return;
-    if (!await confirmBox('Remove this pass?', p.staff_name + ' will need to be on the roster on ' + fmtDate(p.pass_date) + '.', 'Remove', true)) return;
+    if (!await confirmBox('Remove this pass?', p.staff_name + ' must be on the roster on ' + fmtDate(p.pass_date) + '.', 'Remove', true)) return;
     try { await del('yatra_lock_passes', 'id=eq.' + encodeURIComponent(p.id)); toast('Removed'); } catch (e) { toast(e.message, true); }
     again();
   });
@@ -481,7 +486,7 @@ async function bindLock() {
   }, 'Add');
   $$('[data-lkov]', box).forEach(b => b.onclick = async () => {
     const who = b.dataset.lkov;
-    if (!await confirmBox('Remove ' + who + '?', 'The opening hours, roster and clock-in rules will apply to them again.', 'Remove', true)) return;
+    if (!await confirmBox('Remove ' + who + '?', 'The opening hours, roster and clock-in rules apply to them again.', 'Remove', true)) return;
     try { await del('yatra_lock_exempt', 'staff_name=eq.' + encodeURIComponent(who)); toast('Removed'); } catch (e) { toast(e.message, true); }
     again();
   });
