@@ -104,7 +104,7 @@ function feedItem(a, c) {
 }
 
 /* ---------- FormCraft and Slip, opened from the student record ----------
-   Whoever has FormCraft or Slip access in the Nexus hub (app_access) sees the button. The app opens in a new tab with this student already chosen:
+   Whoever has FormCraft or Slip access in the Nexus hub (app_access) sees the button. The app opens on top of the record with this student already chosen:
    FormCraft autofills from the student's enrolment form row, Slip starts an invoice for the enrolment. Nothing about the student is put in the address. */
 const TOOL_URL = { formcraft: 'https://oscarstaff.github.io/Oscar/formcraft.html', slip: 'https://oscarstaff.github.io/Oscar/slip.html' };
 const TOOL_GATE = 'oscars_nexus_gate_v1_8f3a2c91';   /* the same launch-token key the Nexus hub uses; the apps still check access on the server with the person's own sign-in */
@@ -123,11 +123,27 @@ async function toolToken(app) {
   const sig = Array.from(new Uint8Array(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(b64)))).map(x => x.toString(16).padStart(2, '0')).join('');
   return b64 + '.' + sig;
 }
+/* FormCraft and Slip open on top of the record, inside Yatra: a full-screen panel with the app in a frame. Close it (button or Esc) to be back on the record exactly where you were. */
 async function openTool(app, params) {
   if (!(await hasTool(app))) throw new Error('You do not have access to ' + (app === 'slip' ? 'Slip' : 'FormCraft') + '.');
   const qs = Object.keys(params || {}).filter(k => /^[0-9a-f-]{36}$/i.test(params[k])).map(k => k + '=' + params[k]).join('&');
-  const w = window.open(TOOL_URL[app] + (qs ? '?' + qs : '') + '#t=' + encodeURIComponent(await toolToken(app)), '_blank', 'noopener,noreferrer');
-  if (!w) throw new Error('Your browser blocked the new tab. Allow pop-ups for this site and try again.');
+  const url = TOOL_URL[app] + (qs ? '?' + qs : '') + '#t=' + encodeURIComponent(await toolToken(app));
+  const old = document.getElementById('nx-tool-panel'); if (old) old.remove();
+  const name = app === 'slip' ? 'Invoice' : 'Fill form';
+  const box = document.createElement('div');
+  box.id = 'nx-tool-panel'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-label', name);
+  box.style.cssText = 'position:fixed;inset:0;z-index:2000;display:flex;flex-direction:column;background:var(--nx-bg,#fff);color:var(--nx-ink,#111)';
+  box.innerHTML = '<div style="display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--nx-field-line,#ddd);background:var(--nx-card,#fff)"><b style="flex:1">' + esc(name) + '</b><a class="nx-btn sm" data-new target="_blank" rel="noopener noreferrer" style="text-decoration:none">Open in new tab</a><button class="nx-btn sm primary" data-close>Close</button></div>' +
+    '<iframe title="' + esc(name) + '" style="flex:1;border:0;width:100%" allow="clipboard-write"></iframe>';
+  const fr = box.querySelector('iframe'), prevFocus = document.activeElement;
+  const close = () => { document.removeEventListener('keydown', onKey, true); box.remove(); try { prevFocus && prevFocus.focus(); } catch (e) {} };
+  const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+  box.querySelector('[data-close]').onclick = close;
+  box.querySelector('[data-new]').onclick = e => { e.preventDefault(); window.open(url, '_blank', 'noopener,noreferrer'); close(); };
+  document.addEventListener('keydown', onKey, true);
+  document.body.appendChild(box);
+  fr.src = url;
+  box.querySelector('[data-close]').focus();
 }
 /* Did the student pick the course we have set? Compared by level (III or IV) and the main words, so small wording differences do not flag. */
 const QUAL_STOP = new Set(['certificate', 'cert', 'the', 'and', 'with', 'for', 'course', 'qualification', 'chc33021', 'chc43015', 'chc43115', 'chc50121']);
