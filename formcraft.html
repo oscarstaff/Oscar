@@ -2577,6 +2577,41 @@ window.FC_SEED_FORMS=[{"name":"Arcare Vocational Placement - Schedule 1","finger
         setAutofillBusy(false);
       }, [autofillText, fields, applyParsedValues]);
 
+      // Opened from a student's record in YatraLine (?student=<id>): fill each form that is loaded from that student's
+      // enrolment form answers (the row the Google form sent in). Once per form, so nothing you change is overwritten.
+      const stuRow = useRef(undefined);   // undefined = not fetched yet, null = the student has no form row
+      const stuDone = useRef('');
+      useEffect(() => {
+        const sid = new URLSearchParams(location.search).get('student') || '';
+        if (!/^[0-9a-f-]{36}$/i.test(sid) || !fields.length) return;
+        const sig = fields.map(f => f.name).join('|');
+        if (stuDone.current === sig) return;
+        let live = true;
+        const run = async () => {
+          if (stuDone.current === sig || !fcAccessToken()) return;
+          stuDone.current = sig;
+          setAutofillBusy(true);
+          try {
+            if (stuRow.current === undefined) {
+              const r = await fetch(SB_URL + '/rest/v1/nex_enrolment_form_rows?select=row_text,created_at&student_id=eq.' + sid + '&order=created_at.desc&limit=1', { headers: sbHeaders });
+              const j = r.ok ? await r.json() : [];
+              stuRow.current = (Array.isArray(j) && j[0] && j[0].row_text) || null;
+            }
+            if (!live) return;
+            if (!stuRow.current) { showToast('No enrolment form answers found for this student yet. Paste the sheet row instead.', 'err'); }
+            else {
+              const parsed = await parseEnrolment({ fields, text: stuRow.current });
+              const n = applyParsedValues(parsed);
+              showToast(n ? ('Filled ' + n + ' field' + (n === 1 ? '' : 's') + ' from the student\u2019s enrolment form. Please review.') : 'No matching fields found', n ? 'ok' : 'err');
+            }
+          } catch (e) { console.error(e); stuDone.current = ''; showToast('Autofill failed: ' + e.message, 'err'); }
+          setAutofillBusy(false);
+        };
+        run();
+        window.addEventListener('fc-unlocked', run);
+        return () => { live = false; window.removeEventListener('fc-unlocked', run); };
+      }, [fields, applyParsedValues]);
+
       const runAutofillFile = useCallback(async (file) => {
         if (!file) return;
         setAutofillBusy(true);
