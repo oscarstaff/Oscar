@@ -2934,11 +2934,16 @@ window.FC_SEED_FORMS=[{"name":"Arcare Vocational Placement - Schedule 1","finger
 
       const load = useCallback(async () => {
         setRows(null);
+        if (!fcAccessToken()) return;   // sign-in not handed over yet: stay on loading; the unlock event below loads the list (asking now would get an empty list and look like "no forms")
         const r = await fetchTemplates(null);
         setRows(r);
       }, []);
 
-      useEffect(() => { load(); }, [load]);
+      useEffect(() => {
+        load();
+        window.addEventListener('fc-unlocked', load);
+        return () => window.removeEventListener('fc-unlocked', load);
+      }, [load]);
 
       return (
         <div className="landing">
