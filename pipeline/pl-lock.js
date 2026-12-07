@@ -23,38 +23,47 @@ const HRS_FREE = ['service', 'overseas_exempt', 'team_not_locked', 'no_config'];
 
 /* ---------- every word the lock shows, in one place ---------- */
 const HRS_TEXT = {
-  titleClosed: 'Yatra is closed',
-  titleLocked: 'Yatra is locked',
-  refused: 'Yatra is locked right now, so that was not done. Read the lock screen, fix what it says, then try again.',
-  closed: s => 'Yatra is open ' + hrsClock(s.opens) + ' to ' + hrsClock(s.closes) + ' every day (Sydney time). It opens again at ' + hrsClock(s.opens) + (s.next_open_day === 'tomorrow' ? ' tomorrow' : '') + '.',
-  notRostered: s => 'You are not on the roster for ' + hrsDay(s.today) + '. Ask an admin to add your shift or give you a one-day pass.',
-  notPublished: () => 'Your roster for this week has not been published yet. Ask an admin to publish it.',
-  notClockedIn: s => s.shift ? 'You are rostered today (' + hrsClock(s.shift.start) + ' to ' + hrsClock(s.shift.end) + ') but not clocked in. Clock in on Nexus, then come back to this tab.'
-    : 'You are not clocked in. Clock in on Nexus, then come back to this tab.',
-  clockedOut: s => 'You clocked out at ' + hrsTime(s.clocked_out_at) + '. Yatra is locked until you clock in again.',
-  noStaff: () => 'Your login is not linked to a staff record. Ask an admin.',
-  other: () => 'Yatra cannot be used right now. Ask an admin.',
+  /* one heading per reason: it says what is wrong. The body says what to do next and when it opens again. */
+  title: {
+    outside_hours: 'Yatra is closed', not_rostered: 'You are not on the roster today', week_not_published: 'This week’s roster is not published',
+    not_clocked_in: 'Clock in to use Yatra', clocked_out: 'You have clocked out', no_staff_record: 'Your login is not set up yet', other: 'Yatra is locked'
+  },
+  refused: 'That was not saved because Yatra is locked right now. The lock screen says what to do.',
+  closed: s => 'It opens again at ' + hrsClock(s.opens) + (s.next_open_day === 'tomorrow' ? ' tomorrow' : s.next_open_day === 'today' ? ' today' : '') + '. You do not need to do anything: this page opens by itself.',
+  notRostered: s => 'You are not on the roster for ' + hrsDay(s.today) + '. Ask an admin to add your shift or give you a one-day pass. Yatra opens by itself once they do.',
+  notPublished: () => 'Ask an admin to publish it. Yatra opens by itself once they do.',
+  notClockedIn: s => (s.shift ? 'You are on the roster today (' + hrsClock(s.shift.start) + ' to ' + hrsClock(s.shift.end) + ') but you are not clocked in. ' : 'You are not clocked in. ')
+    + 'Clock in on Nexus, then come back to this tab. Yatra opens by itself.',
+  clockedOut: s => 'You clocked out' + (hrsTime(s.clocked_out_at) ? ' at ' + hrsTime(s.clocked_out_at) : '') + '. To use Yatra again, clock in on Nexus, then come back to this tab.',
+  noStaff: () => 'Ask an admin to link your login to your staff profile. Yatra opens by itself once they do.',
+  other: () => 'Ask an admin for help. Yatra opens by itself once it can.',
+  hours: s => s && s.opens && s.closes ? 'Open ' + hrsClock(s.opens) + ' to ' + hrsClock(s.closes) + ' every day (Sydney time)' : '',
   remoteTag: 'Remote shift',
   remoteHint: ' Your shift is remote, so Nexus will not check your location.',
   openNexus: 'Open Nexus',
   again: 'Check again',
   checking: 'Checking…',
-  note: 'Yatra checks again by itself every 15 seconds.',
-  stillLocked: 'Checked just now. Still locked.',
-  adminLabel: 'Admin',
+  note: 'This page checks again by itself every 15 seconds.',
+  stillLocked: t => 'Checked at ' + t + '. Still locked.',
+  welcome: 'Welcome back',
+  welcomeBody: 'Yatra is open again.',
+  adminLabel: 'Admin only',
+  adminHelp: 'These change the lock for everyone.',
   adminWarn: 'Set to warn',
   adminOff: 'Switch lock off',
   armed: 'Press again to confirm',
+  adminFail: 'The lock was not changed. ',
   /* the one-line reasons for the Warn banner and the admin list */
   short: {
     outside_hours: 'it is outside opening hours', not_rostered: 'you are not on the roster today', week_not_published: 'this week’s roster is not published',
-    not_clocked_in: 'you are not clocked in', clocked_out: 'you have clocked out', no_staff_record: 'your login is not linked to a staff record',
+    not_clocked_in: 'you are not clocked in', clocked_out: 'you have clocked out', no_staff_record: 'your login is not linked to a staff profile',
     overseas_exempt: 'overseas (no rules apply)', mode_changed: 'the lock was switched'
   },
   warnBar: why => 'Yatra would be locked right now: ' + why + '. The lock is in test mode, so nothing is blocked.',
   soonBar: 'Yatra closes at {t} in about 15 minutes. Finish what you are saving.',
   soonBar5: 'Yatra closes at {t} in about 5 minutes. Save what you are doing now.',
-  verifyBar: 'Could not check the opening-hours lock (no connection?). You can keep working. Yatra tries again by itself.',
+  verifyBar: 'Yatra could not check the opening hours (no connection?). You can keep working. It will try again by itself.',
+  hide: 'Hide',
   openAgain: 'Yatra is open again'
 };
 /* ---------- small helpers ---------- */
@@ -79,13 +88,13 @@ function lockMsgFor(reason, s) {
   s = s || HRS.st || {};
   const T = HRS_TEXT;
   switch (reason) {
-    case 'outside_hours': return { title: T.titleClosed, body: T.closed(s) };
-    case 'not_rostered': return { title: T.titleLocked, body: T.notRostered(s) };
-    case 'week_not_published': return { title: T.titleLocked, body: T.notPublished(s) };
-    case 'not_clocked_in': return { title: T.titleLocked, body: T.notClockedIn(s) + (s.shift && s.shift.remote ? T.remoteHint : '') };
-    case 'clocked_out': return { title: T.titleLocked, body: T.clockedOut(s) };
-    case 'no_staff_record': return { title: T.titleLocked, body: T.noStaff(s) };
-    default: return { title: T.titleLocked, body: T.other(s) };
+    case 'outside_hours': return { title: T.title.outside_hours, body: T.closed(s) };
+    case 'not_rostered': return { title: T.title.not_rostered, body: T.notRostered(s) };
+    case 'week_not_published': return { title: T.title.week_not_published, body: T.notPublished(s) };
+    case 'not_clocked_in': return { title: T.title.not_clocked_in, body: T.notClockedIn(s) + (s.shift && s.shift.remote ? T.remoteHint : '') };
+    case 'clocked_out': return { title: T.title.clocked_out, body: T.clockedOut(s) };
+    case 'no_staff_record': return { title: T.title.no_staff_record, body: T.noStaff(s) };
+    default: return { title: T.title.other, body: T.other(s) };
   }
 }
 
@@ -127,6 +136,86 @@ function lockPaint(s) {
   if (s && s.enforced && s.ok === false) lockEngage(s); else lockLift();
   lockBar(s);
 }
+
+/* ---------- how the lock screen arrives and leaves ----------
+   Same motion family as the rest of Yatra (pl-motion.js): a spring from wherever the screen is right now, so a lock that arrives while the
+   "Welcome back" is leaving (or the other way round) carries on from that point instead of jumping. In: the page behind goes soft while the
+   card materialises (opacity, scale and blur together, from its own centre). Out: the same properties back the way they came, quickly.
+   Reduced motion: a short crossfade only. No motion support: it simply shows and hides. */
+const HRS_V = { seq: 0, timer: 0, welcome: false, wired: false, said: '' };
+const HRS_BLUR = 'blur(8px)';
+function hrsTween(node, to, o) {
+  if (!node) return null;
+  const from = liveFrom(node);   /* where it really is right now, mid-animation included */
+  if (!('transform' in to)) delete from.transform;
+  if ('filter' in to) { const f = getComputedStyle(node).filter; from.filter = f && f !== 'none' ? f : 'blur(0px)'; }
+  if (o.from) Object.assign(from, o.from);
+  node.getAnimations().forEach(a => { try { a.cancel(); } catch (e) {} });
+  return node.animate([from, to], { duration: o.duration, easing: o.easing, fill: 'forwards' });
+}
+function hrsMotion(el, card, on, fresh) {
+  const full = motionOk(el), fade = !full && motionFadeOk(el);
+  if (!full && !fade) return null;
+  const sp = nxSpring(0.34);
+  const o = on ? { duration: fade ? 150 : sp.duration, easing: fade ? 'linear' : sp.easing } : { duration: fade ? 150 : 170, easing: fade ? 'linear' : NX_IN };
+  const gone = { opacity: 0, transform: 'scale(.94)', filter: HRS_BLUR }, rest = { opacity: 1, transform: 'none', filter: 'blur(0px)' };
+  const a = hrsTween(el, { opacity: on ? 1 : 0 }, fresh ? Object.assign({ from: { opacity: 0 } }, o) : o);
+  if (full) hrsTween(card, on ? rest : gone, fresh ? Object.assign({ from: { opacity: 0, transform: 'scale(.94)', filter: HRS_BLUR } }, o) : o);
+  return a;
+}
+function hrsRest(el, card) { [el, card].forEach(n => { if (n) n.getAnimations().forEach(a => { try { a.cancel(); } catch (e) {} }); }); }
+function hrsIn(el, card, fresh) {
+  HRS_V.seq++; clearTimeout(HRS_V.timer); HRS_V.welcome = false; el.classList.remove('is-welcome');
+  const busy = el.getAnimations().length > 0;
+  if (!fresh && !busy) return;
+  const a = hrsMotion(el, card, true, fresh), my = HRS_V.seq;
+  if (!a) { hrsRest(el, card); return; }
+  a.finished.then(() => { if (HRS_V.seq === my) hrsRest(el, card); }, () => {});   /* at rest: nothing left in the animation list */
+}
+function hrsOut(el, card) {
+  const my = ++HRS_V.seq; clearTimeout(HRS_V.timer);
+  const end = () => { if (HRS_V.seq !== my) return; el.hidden = true; el.classList.remove('is-welcome'); HRS_V.welcome = false; hrsRest(el, card); };
+  const a = hrsMotion(el, card, false, false);
+  if (!a) return end();
+  a.finished.then(end, () => {});
+  setTimeout(end, 400);   /* never stays up because an animation did not report back */
+}
+/* the "Welcome back" beat: the card says so for a moment, then leaves. A press on it, or Escape, skips the wait. */
+function hrsWelcome(el, card) {
+  const T = HRS_TEXT, body = $('#hrsBody');
+  HRS.sig = ''; HRS_V.welcome = true; el.classList.add('is-welcome');
+  if (body) { body.innerHTML = '<div class="hrs-head"><div class="hrs-ic is-ok">' + ico('check') + '</div></div><h2 class="hrs-t" id="hrsT">' + esc(T.welcome) + '</h2><p class="hrs-m" id="hrsM">' + esc(T.welcomeBody) + '</p>'; if (typeof swapIn === 'function') swapIn(body); }
+  clearTimeout(HRS_V.timer);
+  HRS_V.timer = setTimeout(() => { if (HRS_V.welcome && !HRS.locked) hrsOut(el, card); }, motionReduced() ? 450 : 650);
+}
+function hrsSkipWelcome() { const el = $('#hrsLock'); if (el && HRS_V.welcome && !HRS.locked) hrsOut(el, $('#hrsCard')); }
+/* a quiet announcement for screen readers (the heads-up banners, the unlock). It is one element that stays in the page, so every change is read. */
+function hrsSay(msg, urgent) {
+  let r = $('#hrsLive');
+  if (!r) { r = document.createElement('div'); r.id = 'hrsLive'; r.className = 'nx-sr'; r.setAttribute('role', 'status'); r.setAttribute('aria-atomic', 'true'); document.body.appendChild(r); }
+  r.setAttribute('aria-live', urgent ? 'assertive' : 'polite');
+  r.textContent = '';
+  setTimeout(() => { r.textContent = msg; }, 60);
+}
+/* keep the keyboard inside the lock screen: Tab goes round its own controls, and nothing behind it can take focus */
+function hrsTab(e) {
+  const el = $('#hrsLock');
+  if (!el || el.hidden) return;
+  if (e.key === 'Escape') { hrsSkipWelcome(); return; }
+  if (e.key !== 'Tab' || !HRS.locked) return;
+  const f = $$('a[href], button', el).filter(n => !n.disabled && n.getClientRects().length), t = $('#hrsT'), a = document.activeElement;
+  if (!f.length) { e.preventDefault(); if (t) t.focus({ preventScroll: true }); return; }
+  const first = f[0], last = f[f.length - 1];
+  if (!el.contains(a)) { e.preventDefault(); (e.shiftKey ? last : first).focus({ preventScroll: true }); }
+  else if (e.shiftKey && (a === first || a === t)) { e.preventDefault(); last.focus({ preventScroll: true }); }
+  else if (!e.shiftKey && a === last) { e.preventDefault(); first.focus({ preventScroll: true }); }
+}
+function hrsFocusIn(e) {
+  const el = $('#hrsLock');
+  if (!HRS.locked || !el || el.hidden || el.contains(e.target)) return;
+  const t = $('#hrsT'); if (t) t.focus({ preventScroll: true });
+}
+
 function lockEngage(s) {
   const m = lockMsgFor(s.reason, s), admin = hrsAdmin(s), T = HRS_TEXT;
   const sig = [s.reason, s.today, s.opens, s.closes, s.next_open_day, s.shift && s.shift.start, s.shift && s.shift.end, s.shift && s.shift.remote, s.clocked_out_at, admin].join('|');
@@ -134,54 +223,67 @@ function lockEngage(s) {
   if (first) { HRS.prevFocus = document.activeElement; if (typeof miscClose === 'function') miscClose(); if (typeof lockTipClose === 'function') lockTipClose(); }
   HRS.locked = true;
   ['#app', '#modalRoot', '#drawerRoot'].forEach(q => { const n = $(q); if (n) n.inert = true; });
-  let el = $('#hrsLock');
+  let el = $('#hrsLock'), card, made = false;
   if (!el) {
-    el = document.createElement('div'); el.id = 'hrsLock'; el.className = 'lockov'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true');
-    el.setAttribute('aria-labelledby', 'hrsT'); el.setAttribute('aria-describedby', 'hrsM'); document.body.appendChild(el);
+    made = true; el = document.createElement('div'); el.id = 'hrsLock'; el.className = 'lockov hrs-ov'; el.setAttribute('role', 'alertdialog'); el.setAttribute('aria-modal', 'true');
+    el.setAttribute('aria-labelledby', 'hrsT'); el.setAttribute('aria-describedby', 'hrsM');
+    el.innerHTML = '<div class="hrs-card" id="hrsCard"><div id="hrsBody"></div></div>';
+    el.addEventListener('click', () => hrsSkipWelcome());
+    document.body.appendChild(el);
   }
-  if (sig !== HRS.sig || !el.firstChild) {
+  card = $('#hrsCard');
+  if (!HRS_V.wired) { HRS_V.wired = true; document.addEventListener('keydown', hrsTab); document.addEventListener('focusin', hrsFocusIn); }
+  const body = $('#hrsBody'), fresh = made || el.hidden, hadFocus = !fresh && el.contains(document.activeElement);
+  if (sig !== HRS.sig || !body.firstChild) {
     HRS.sig = sig;
-    el.innerHTML = '<div class="gate-card hrs-card" id="hrsCard" tabindex="-1"><div class="gate-ic">' + ico('lock') + '</div><div class="gate-t" id="hrsT">' + esc(m.title) + '</div>' +
-      (s.shift && s.shift.remote ? '<div class="hrs-tag">' + esc(T.remoteTag) + '</div>' : '') +
-      '<div class="gate-m" id="hrsM">' + esc(m.body) + '</div>' +
-      '<div class="hrs-btns"><a class="gate-go" href="./" target="_blank" rel="noopener">' + esc(T.openNexus) + '</a><button type="button" class="gate-go hrs-sec" id="hrsAgain">' + esc(T.again) + '</button></div>' +
-      '<div class="hrs-note" id="hrsNote" role="status" aria-live="polite">' + esc(T.note) + '</div>' +
-      (admin ? '<div class="hrs-adm"><span>' + esc(T.adminLabel) + '</span><button type="button" class="hrs-lk" data-m="warn">' + esc(T.adminWarn) + '</button><button type="button" class="hrs-lk" data-m="off">' + esc(T.adminOff) + '</button></div>' : '') + '</div>';
+    const hours = T.hours(s);
+    body.innerHTML = '<div class="hrs-head"><div class="hrs-ic">' + ico('lock') + '</div>' + (s.shift && s.shift.remote ? '<span class="nx-pill info">' + esc(T.remoteTag) + '</span>' : '') + '</div>' +
+      '<h2 class="hrs-t" id="hrsT" tabindex="-1">' + esc(m.title) + '</h2>' +
+      '<p class="hrs-m" id="hrsM">' + esc(m.body) + '</p>' +
+      (hours ? '<p class="hrs-hours">' + ico('clock') + '<span>' + esc(hours) + '</span></p>' : '') +
+      '<div class="hrs-btns"><a class="nx-btn primary" href="./" target="_blank" rel="noopener">' + esc(T.openNexus) + '</a><button type="button" class="nx-btn" id="hrsAgain">' + esc(T.again) + '</button></div>' +
+      '<p class="hrs-note" id="hrsNote" role="status" aria-live="polite">' + esc(T.note) + '</p>' +
+      (admin ? '<div class="hrs-adm" role="group" aria-labelledby="hrsAdmT"><div class="hrs-adm-t" id="hrsAdmT">' + esc(T.adminLabel) + '</div><div class="hrs-adm-h">' + esc(T.adminHelp) + '</div><div class="hrs-adm-b"><button type="button" class="nx-btn sm hrs-lk" data-m="warn">' + esc(T.adminWarn) + '</button><button type="button" class="nx-btn sm hrs-lk" data-m="off">' + esc(T.adminOff) + '</button></div></div>' : '');
     $('#hrsAgain', el).onclick = async () => {
       const b = $('#hrsAgain'); if (b) { b.disabled = true; b.textContent = T.checking; }
       await lockCheck('manual');
-      const b2 = $('#hrsAgain'); if (b2) { b2.disabled = false; b2.textContent = T.again; }
-      if (HRS.locked) lockNote(T.stillLocked);
+      const b2 = $('#hrsAgain'); if (b2) { const had = !document.activeElement || document.activeElement === document.body; b2.disabled = false; b2.textContent = T.again; if (had && HRS.locked) b2.focus({ preventScroll: true }); }
+      if (HRS.locked) lockNote(T.stillLocked(hrsTime(Date.now())));
     };
     $$('.hrs-lk', el).forEach(b => b.onclick = () => lockAdminMode(b));
+    if (!fresh && typeof swapIn === 'function') swapIn(body);   /* the reason changed while it is up: the new words rise in */
   }
   el.hidden = false;
-  if (first) { const c = $('#hrsCard'); if (c) { try { c.focus({ preventScroll: true }); } catch (e) {} } }
+  hrsIn(el, card, fresh);
+  if (first || hadFocus) { const h = $('#hrsT'); if (h) { try { h.focus({ preventScroll: true }); } catch (e) {} } }
 }
 function lockNote(t) { const n = $('#hrsNote'); if (n) n.textContent = t; }
 /* the admin's way out from the lock screen: two presses (the dialogs of the page are frozen, so there is no confirm box here) */
 function lockAdminMode(b) {
   const T = HRS_TEXT, mode = b.dataset.m;
+  const rearm = x => { x.textContent = x.dataset.t; x.removeAttribute('aria-label'); x.classList.remove('is-armed'); };
   if (HRS.armed !== b) {
-    if (HRS.armed) { HRS.armed.textContent = HRS.armed.dataset.t; HRS.armed.classList.remove('is-armed'); }
-    HRS.armed = b; b.dataset.t = b.textContent; b.textContent = T.armed; b.classList.add('is-armed');
-    setTimeout(() => { if (HRS.armed === b && b.isConnected) { b.textContent = b.dataset.t; b.classList.remove('is-armed'); HRS.armed = null; } }, 4000);
+    if (HRS.armed) rearm(HRS.armed);
+    HRS.armed = b; b.dataset.t = b.textContent; b.textContent = T.armed; b.classList.add('is-armed'); b.setAttribute('aria-label', b.dataset.t + '. ' + T.armed);
+    hrsSay(b.dataset.t + '. ' + T.armed);
+    setTimeout(() => { if (HRS.armed === b && b.isConnected) { rearm(b); HRS.armed = null; } }, 4000);
     return;
   }
   HRS.armed = null; b.disabled = true;
   api('rpc/yatra_lock_set_mode', { method: 'POST', body: { p_mode: mode } })
     .then(() => lockCheck('manual'))
-    .catch(e => { b.disabled = false; b.textContent = b.dataset.t || b.textContent; b.classList.remove('is-armed'); lockNote(e.message === 'session' ? '' : e.message); });
+    .catch(e => { b.disabled = false; rearm(b); lockNote(e.message === 'session' ? '' : T.adminFail + e.message); });
 }
 function lockLift() {
-  const el = $('#hrsLock'); if (el) el.hidden = true;
-  if (!HRS.locked) return;
+  const el = $('#hrsLock');
+  if (!HRS.locked) { if (el && !el.hidden && !HRS_V.welcome) el.hidden = true; return; }
   HRS.locked = false; HRS.sig = ''; HRS.armed = null;
   const a = $('#app'); if (a) a.inert = (typeof modalStack !== 'undefined' && modalStack.length > 0);   /* an open dialog keeps the page inert by itself */
   ['#modalRoot', '#drawerRoot'].forEach(q => { const n = $(q); if (n) n.inert = false; });
   const f = HRS.prevFocus; HRS.prevFocus = null;
   if (f && f.isConnected && typeof f.focus === 'function') { try { f.focus({ preventScroll: true }); } catch (e) {} }
-  if (a && !a.hidden) toast(HRS_TEXT.openAgain, false, false);
+  if (el && !el.hidden) hrsWelcome(el, $('#hrsCard'));   /* "Welcome back", then the screen leaves the way it came */
+  if (a && !a.hidden) hrsSay(HRS_TEXT.openAgain);
   /* things that could not run while locked */
   if (!STAFF.loaded) loadMe(true).then(() => { ME.team = STAFF.team || ''; }).catch(() => {});
   if (HRS.stale) { HRS.stale = false; render(); }
@@ -189,30 +291,61 @@ function lockLift() {
 }
 /* the sign-in ended (endSession): take the overlay away so the "session ended" screen is the one on top */
 function lockClear() {
+  clearTimeout(HRS_V.timer); HRS_V.seq++; HRS_V.welcome = false;
   const el = $('#hrsLock'); if (el) el.remove();
   const b = $('#hrsBar'); if (b) b.remove();
   HRS.locked = false;
   ['#app', '#modalRoot', '#drawerRoot'].forEach(q => { const n = $(q); if (n) n.inert = false; });
 }
-/* the small bar under the tabs: "could not check", "would be locked" (Warn), or the closing-time heads-up */
+/* the small bar under the tabs. Three kinds, one look (the same bar as "View only"):
+   closing time (amber, no Hide: it goes by itself and sits in the page, so it never covers a Save button), "would be locked" in Warn (blue, can be
+   hidden for this visit), "could not check" (grey). It slides in from the top and out the same way; a change of words rises in. */
+const HRS_BAR_KEY = 'nex_hrs_hide';
 function lockBar(s) {
-  let msg = '';
-  if (HRS.soft === 'verify') msg = HRS_TEXT.verifyBar;
+  let msg = '', kind = '';
+  if (HRS.soft === 'verify') { msg = HRS_TEXT.verifyBar; kind = 'verify'; }
   else if (s && !HRS.locked) {
-    if (s.mode === 'warn' && s.ok === false) msg = HRS_TEXT.warnBar(HRS_TEXT.short[s.reason] || 'a rule is not met');
+    if (s.mode === 'warn' && s.ok === false) { msg = HRS_TEXT.warnBar(HRS_TEXT.short[s.reason] || 'a rule is not met'); kind = 'warn'; if (ss.get(HRS_BAR_KEY) === msg) msg = ''; }
     else if (s.enforced && s.ok && HRS_FREE.indexOf(s.reason) < 0) {
       const left = hrsSecs(s.closes) - hrsSod();
-      if (left > 0 && left <= 300) msg = HRS_TEXT.soonBar5.replace('{t}', hrsClock(s.closes));
-      else if (left > 300 && left <= 900) msg = HRS_TEXT.soonBar.replace('{t}', hrsClock(s.closes));
+      if (left > 0 && left <= 300) { msg = HRS_TEXT.soonBar5.replace('{t}', hrsClock(s.closes)); kind = 'soon5'; }
+      else if (left > 300 && left <= 900) { msg = HRS_TEXT.soonBar.replace('{t}', hrsClock(s.closes)); kind = 'soon'; }
     }
   }
   let el = $('#hrsBar');
-  if (!msg) { if (el) el.remove(); return; }
+  if (!msg) {
+    HRS_V.said = '';
+    if (el && !el.dataset.out) {
+      el.dataset.out = '1'; boxToggle(el, false); hrsBarSlide(el, false);
+      setTimeout(() => { if (el.dataset.out) el.remove(); }, motionReduced() ? 40 : 420);
+    }
+    return;
+  }
+  const cls = 'nx-vobar hrs-bar ' + (kind === 'warn' ? 'is-info' : kind === 'verify' ? 'is-quiet' : kind === 'soon5' ? 'is-urgent' : '');
+  const fill = () => {
+    el.className = cls;
+    el.innerHTML = '<span class="hrs-bar-t"></span>' + (kind === 'warn' ? '<button type="button" class="nx-btn sm quiet hrs-bar-x">' + esc(HRS_TEXT.hide) + '</button>' : '');
+    $('.hrs-bar-t', el).textContent = msg; el.dataset.msg = msg;
+    const x = $('.hrs-bar-x', el); if (x) x.onclick = () => { ss.set(HRS_BAR_KEY, msg); lockBar(HRS.st); };
+  };
   if (!el) {
     const n = $('#nav'); if (!n) return;
-    n.insertAdjacentHTML('afterend', '<div class="nx-vobar" id="hrsBar" role="status"></div>'); el = $('#hrsBar');
-  }
-  if (el.textContent !== msg) el.textContent = msg;
+    n.insertAdjacentHTML('afterend', '<div id="hrsBar" style="display:none"></div>'); el = $('#hrsBar'); fill();
+    boxToggle(el, true); hrsBarSlide(el, true);
+  } else if (el.dataset.out) {   /* it was on its way out and the words came back: carry on from where it is */
+    delete el.dataset.out; if (el.dataset.msg !== msg) fill(); boxToggle(el, true); hrsBarSlide(el, true);
+  } else if (el.dataset.msg !== msg) { fill(); if (typeof swapIn === 'function') swapIn(el); }
+  if (HRS_V.said !== msg) { HRS_V.said = msg; hrsSay(msg, kind === 'soon5'); }
+}
+/* the sideways half of the bar's arrival: it comes down from the top edge and goes back up the same way */
+function hrsBarSlide(el, on) {
+  if (!motionOk(el)) return;
+  const now = liveFrom(el).transform, up = 'translateY(-12px)', sp = nxSpring(on ? 0.3 : 0.2);
+  el.getAnimations().forEach(a => { if (a.id === 'hrs-slide') a.cancel(); });
+  try {
+    const a = el.animate([{ transform: now === 'none' && on ? up : now }, { transform: on ? 'none' : up }], { duration: on ? sp.duration : 140, easing: on ? sp.easing : NX_IN, fill: on ? 'none' : 'forwards' });
+    a.id = 'hrs-slide';
+  } catch (e) {}
 }
 
 /* ---------- keep checking ---------- */
@@ -238,17 +371,19 @@ function lockStart() {
 
 /* ---------- Admin page card ---------- */
 function lockCard() {
-  return '<div class="nx-card"><div class="nx-card-h"><div><h3>Opening hours lock</h3><div class="nx-muted">Yatra opens only for people who are on the published roster today (or have a one-day pass), are clocked in, and are inside the opening hours. Admins are not exempt. Overseas people skip all of it.</div></div></div><div id="adLock" class="nx-card-b"><div class="nx-skel" style="width:60%"></div></div></div>';
+  return '<div class="nx-card"><div class="nx-card-h"><div><h3>Opening hours lock</h3><div class="nx-muted">Yatra opens only for people who are inside the opening hours, on the published roster (or have a one-day pass) and clocked in. Admins are not exempt. Overseas people skip all of it.</div></div></div>' +
+    '<div id="adLock" class="nx-card-b" aria-busy="true"><div class="nx-skel" style="width:60%"></div><div class="nx-skel" style="width:85%;margin-top:10px"></div><div class="nx-skel" style="width:45%;margin-top:10px"></div></div></div>';
 }
 function lockMonday(iso) { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10); }
 function lockAddDays(iso, n) { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
-const LK_MODES = [['off', 'Off', 'Nothing is locked.'], ['warn', 'Warn', 'Test mode. Nobody is blocked. People see a small note, and the list below shows who would have been locked.'], ['on', 'On', 'Locked for real. Anyone who fails a rule sees the lock screen, and the database refuses their changes.']];
+const LK_MODES = [['off', 'Off', 'Nothing is locked. Yatra opens for everyone, any time of day.'], ['warn', 'Warn', 'Test mode. Nobody is blocked. People see a small note, and the list below shows who would have been locked.'], ['on', 'On', 'Locked for real. Anyone who fails a rule sees the lock screen, and the database refuses their changes.']];
 async function bindLock() {
   const box = $('#adLock'); if (!box) return;
+  box.setAttribute('aria-busy', 'true'); if (box.querySelector('.nx-row-s')) box.classList.add('is-busy');   /* a reload after a change: the old content dims until the new one is ready */
   let cfg;
   try { cfg = (await sel('yatra_lock_config', 'select=*&id=eq.1'))[0]; }
-  catch (e) { if (e.message === 'session') return; box.innerHTML = e.status === 404 ? empty('Not installed yet', 'The lock is not in the database yet. Its SQL files are scripts/sql/yatra-lock-1-schema.sql to 4.') : empty('Could not load', e.message); return; }
-  if (!cfg) { box.innerHTML = empty('No settings found', 'The settings row is missing. Run scripts/sql/yatra-lock-1-schema.sql again.'); return; }
+  catch (e) { box.classList.remove('is-busy'); box.removeAttribute('aria-busy'); if (e.message === 'session') return; box.innerHTML = e.status === 404 ? empty('Not installed yet', 'The lock is not in the database yet. Its SQL files are scripts/sql/yatra-lock-1-schema.sql to 4.') : empty('Could not load the lock settings', 'Check your connection, then open this page again. (' + e.message + ')'); return; }
+  if (!cfg) { box.classList.remove('is-busy'); box.removeAttribute('aria-busy'); box.innerHTML = empty('No settings found', 'The settings row is missing. Run scripts/sql/yatra-lock-1-schema.sql again.'); return; }
   const today = sydToday(), wk = [lockMonday(today), lockAddDays(lockMonday(today), 7)];
   const [log, passes, exempt, seen, people, pubs, counts] = await Promise.all([
     sel('yatra_lock_log', 'select=at,staff_name,reason,mode&reason=not.in.(overseas_exempt,mode_changed)&order=at.desc&limit=40').catch(() => []),
@@ -264,26 +399,27 @@ async function bindLock() {
   const picked = new Set((cfg.only_teams || []).map(t => String(t).trim().toLowerCase()));
   const hours = hrsClock(String(cfg.opens).slice(0, 5)) + ' to ' + hrsClock(String(cfg.closes).slice(0, 5));
   const cur = LK_MODES.find(m => m[0] === cfg.mode) || LK_MODES[0];
-  let h = '<div class="nx-row-s"><div><b>Lock: ' + esc(cur[1]) + '</b><div class="nx-muted">' + esc(cur[2]) + ' Hours: ' + esc(hours) + ', every day, Sydney time.</div></div>' +
-    '<div class="nx-seg" id="lkMode" role="group" aria-label="Lock mode">' + LK_MODES.map(m => '<button type="button" data-m="' + m[0] + '" aria-pressed="' + (cfg.mode === m[0]) + '">' + m[1] + '</button>').join('') + '</div></div>';
+  let h = '<div class="nx-row-s"><div><b>Lock: ' + esc(cur[1]) + '</b><div class="nx-muted">Hours: ' + esc(hours) + ', every day, Sydney time.</div></div>' +
+    '<div class="nx-seg" id="lkMode" role="group" aria-label="Lock mode">' + LK_MODES.map(m => '<button type="button" data-m="' + m[0] + '" aria-pressed="' + (cfg.mode === m[0]) + '">' + m[1] + '</button>').join('') + '</div></div>' +
+    '<ul class="hrs-modes">' + LK_MODES.map(m => '<li' + (cfg.mode === m[0] ? ' class="is-now"' : '') + '><b>' + m[1] + (cfg.mode === m[0] ? '<span class="nx-pill info">Now</span>' : '') + '</b><span>' + esc(m[2]) + '</span></li>').join('') + '</ul>';
   /* a week with shifts that is not published locks everyone rostered in it */
   const warn = [];
-  if (pubs) wk.forEach((w, i) => { if (counts[i] > 0 && !pubs.some(p => p.week_start === w)) warn.push('The roster for the week of ' + fmtDate(w) + ' is not published. Everyone rostered that week is locked out until it is. Publish it in Oprs EMS.'); });
-  if (warn.length) h += '<div class="nx-vobar" role="alert" style="margin:12px 0 0">' + warn.map(esc).join('<br>') + '</div>';
+  if (pubs) wk.forEach((w, i) => { if (counts[i] > 0 && !pubs.some(p => p.week_start === w)) warn.push('The roster for the week of ' + fmtDate(w) + ' is not published. ' + (cfg.mode === 'on' ? 'Everyone rostered that week is locked out until it is published.' : 'When the lock is On, everyone rostered that week is locked out until it is published.') + ' Publish it in Oprs EMS.'); });
+  if (warn.length) h += '<div class="nx-vobar hrs-warnbar" role="alert">' + warn.map(esc).join('<br>') + '</div>';
   /* teams */
   h += '<hr class="nx-hr"><div class="nx-row-s"><div><b>Which teams</b><div class="nx-muted">' + (picked.size ? 'Only the ticked teams are locked. Everyone else is left alone.' : 'Nothing ticked means every team is locked.') + '</div></div><div class="nx-btnrow"><button type="button" class="nx-btn sm" id="lkTeamsSave">Save teams</button></div></div>' +
-    '<div style="display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:8px">' + teams.map(t => '<label class="nx-check"><input type="checkbox" data-lkteam="' + esc(t) + '"' + (picked.has(t.toLowerCase()) ? ' checked' : '') + '> ' + esc(t) + '</label>').join('') + '</div>';
+    '<div class="hrs-teams">' + (teams.length ? '' : '<div class="nx-empty-s">No teams found.</div>') + teams.map(t => '<label class="nx-check"><input type="checkbox" data-lkteam="' + esc(t) + '"' + (picked.has(t.toLowerCase()) ? ' checked' : '') + '> ' + esc(t) + '</label>').join('') + '</div>';
   /* passes */
-  h += '<hr class="nx-hr"><div class="nx-row-s"><div><b>One-day passes</b><div class="nx-muted">Lets a person in for one day even if the roster does not show them. They still have to clock in.</div></div><div class="nx-btnrow"><button type="button" class="nx-btn primary sm" id="lkAddPass">' + ico('plus') + 'Add pass</button></div></div>' +
-    (passes.length ? '<ul class="nx-list">' + passes.map(p => '<li><span><b>' + esc(p.staff_name) + '</b><small>' + esc(fmtDate(p.pass_date)) + (p.reason ? ' · ' + esc(p.reason) : '') + (p.created_by ? ' · by ' + esc(p.created_by) : '') + '</small></span><button type="button" class="nx-btn sm quiet" data-lkpass="' + esc(p.id) + '">Remove</button></li>').join('') + '</ul>' : '<div class="nx-muted" style="margin-top:6px">No passes for today or later.</div>');
+  h += '<hr class="nx-hr"><div class="nx-row-s"><div><b>One-day passes</b><div class="nx-muted">Lets a person in for one day even if the roster does not show them. They still have to clock in.</div></div><div class="nx-btnrow"><button type="button" class="nx-btn sm" id="lkAddPass">' + ico('plus') + 'Add pass</button></div></div>' +
+    (passes.length ? '<ul class="nx-list">' + passes.map(p => '<li><span><b>' + esc(p.staff_name) + (p.pass_date === today ? ' <span class="nx-pill info">Today</span>' : '') + '</b><small>' + esc(fmtDate(p.pass_date)) + (p.reason ? ' · ' + esc(p.reason) : '') + (p.created_by ? ' · by ' + esc(p.created_by) : '') + '</small></span><button type="button" class="nx-btn sm quiet" data-lkpass="' + esc(p.id) + '" aria-label="Remove pass for ' + esc(p.staff_name) + '">Remove</button></li>').join('') + '</ul>' : '<div class="nx-empty-s">No passes for today or later. Add one when someone needs Yatra on a day they are not on the roster.</div>');
   /* overseas */
-  h += '<hr class="nx-hr"><div class="nx-row-s"><div><b>Overseas people</b><div class="nx-muted">They have no shifts and no clock-in, so none of the rules apply to them. Each day they use Yatra is logged below.</div></div><div class="nx-btnrow"><button type="button" class="nx-btn primary sm" id="lkAddOv">' + ico('plus') + 'Add</button></div></div>' +
-    (exempt.length ? '<ul class="nx-list">' + exempt.map(x => '<li><span><b>' + esc(x.staff_name) + '</b>' + (x.reason || x.set_by ? '<small>' + esc([x.reason, x.set_by ? 'added by ' + x.set_by : ''].filter(Boolean).join(' · ')) + '</small>' : '') + '</span><button type="button" class="nx-btn sm quiet" data-lkov="' + esc(x.staff_name) + '">Remove</button></li>').join('') + '</ul>' : '<div class="nx-muted" style="margin-top:6px">Nobody is listed.</div>') +
-    (seen.length ? '<div class="nx-muted" style="margin-top:8px">Recent overseas use: ' + esc(seen.map(x => x.staff_name + ' ' + fmtDate(x.at)).join(', ')) + '</div>' : '');
+  h += '<hr class="nx-hr"><div class="nx-row-s"><div><b>Overseas people</b><div class="nx-muted">They have no shifts and no clock-in, so none of the rules apply to them. Each day they use Yatra is logged below.</div></div><div class="nx-btnrow"><button type="button" class="nx-btn sm" id="lkAddOv">' + ico('plus') + 'Add person</button></div></div>' +
+    (exempt.length ? '<ul class="nx-list">' + exempt.map(x => '<li><span><b>' + esc(x.staff_name) + '</b>' + (x.reason || x.set_by ? '<small>' + esc([x.reason, x.set_by ? 'added by ' + x.set_by : ''].filter(Boolean).join(' · ')) + '</small>' : '') + '</span><button type="button" class="nx-btn sm quiet" data-lkov="' + esc(x.staff_name) + '" aria-label="Remove ' + esc(x.staff_name) + ' from the overseas list">Remove</button></li>').join('') + '</ul>' : '<div class="nx-empty-s">Nobody is listed. Add a person who works from overseas and has no shifts or clock-in.</div>') +
+    (seen.length ? '<div class="nx-help" style="margin-top:8px">Recent overseas use: ' + esc(seen.map(x => x.staff_name + ' ' + fmtDate(x.at)).join(', ')) + '</div>' : '');
   /* who was (or would have been) locked */
-  h += '<hr class="nx-hr"><div><b>' + (cfg.mode === 'on' ? 'Locked' : 'Would have been locked') + '</b><div class="nx-muted">The latest 40. The same person and reason is listed once every 30 minutes.</div></div>' +
-    (log.length ? '<div class="nx-tablewrap" style="margin-top:8px"><table class="nx-table auto tight"><thead><tr><th>When</th><th>Staff member</th><th>Why</th><th>Mode</th></tr></thead><tbody>' + log.map(r => '<tr><td>' + esc(fmtDT(r.at)) + '</td><td>' + esc(r.staff_name || '') + '</td><td>' + esc((HRS_TEXT.short[r.reason] || r.reason || '').replace(/^./, c => c.toUpperCase())) + '</td><td>' + esc(r.mode === 'on' ? 'On' : r.mode === 'warn' ? 'Warn' : r.mode || '') + '</td></tr>').join('') + '</tbody></table></div>' : '<div class="nx-muted" style="margin-top:6px">Nothing yet.</div>');
-  box.innerHTML = h;
+  h += '<hr class="nx-hr"><div><b>' + (cfg.mode === 'on' ? 'Who was locked' : 'Who would have been locked') + '</b><div class="nx-muted">The latest 40. The same person and reason is listed once every 30 minutes.</div></div>' +
+    (log.length ? '<div class="nx-tablewrap" style="margin-top:8px"><table class="nx-table auto tight"><thead><tr><th>When</th><th>Staff member</th><th>Why</th><th>Mode</th></tr></thead><tbody>' + log.map(r => '<tr><td>' + esc(fmtDT(r.at)) + '</td><td>' + esc(r.staff_name || '') + '</td><td>' + esc((HRS_TEXT.short[r.reason] || r.reason || '').replace(/^./, c => c.toUpperCase())) + '</td><td>' + esc(r.mode === 'on' ? 'On' : r.mode === 'warn' ? 'Warn' : r.mode || '') + '</td></tr>').join('') + '</tbody></table></div>' : '<div class="nx-empty-s">Nothing yet. People show here when they hit a rule while the lock is on Warn or On.</div>');
+  box.innerHTML = h; box.classList.remove('is-busy'); box.removeAttribute('aria-busy');
   const again = () => bindLock();
   $$('#lkMode button', box).forEach(b => b.onclick = async () => {
     const m = b.dataset.m; if (m === cfg.mode) return;
@@ -293,11 +429,13 @@ async function bindLock() {
       off: ['Switch the lock off?', 'Yatra opens for everyone again, any time of day.', 'Switch off', false]
     }[m];
     if (!await confirmBox(T[0], T[1], T[2], T[3])) return;
-    try { await api('rpc/yatra_lock_set_mode', { method: 'POST', body: { p_mode: m } }); toast('Lock: ' + (LK_MODES.find(x => x[0] === m) || [m, m])[1], false, false); lockCheck('manual'); } catch (e) { toast(e.message, true); }
+    const segs = $$('#lkMode button', box); segs.forEach(x => { x.disabled = true; });   /* one change at a time */
+    try { await api('rpc/yatra_lock_set_mode', { method: 'POST', body: { p_mode: m } }); toast('Lock: ' + (LK_MODES.find(x => x[0] === m) || [m, m])[1], false, false); lockCheck('manual'); } catch (e) { segs.forEach(x => { x.disabled = false; }); toast(e.message, true); }
     again();
   });
   $('#lkTeamsSave', box).onclick = async () => {
-    const chosen = $$('[data-lkteam]', box).filter(c => c.checked).map(c => c.dataset.lkteam);
+    const chosen = $$('[data-lkteam]', box).filter(c => c.checked).map(c => c.dataset.lkteam), sv = $('#lkTeamsSave', box);
+    sv.disabled = true; sv.textContent = 'Saving…';
     try { await api('yatra_lock_config?id=eq.1', { method: 'PATCH', body: { only_teams: chosen.length ? chosen : null }, headers: { Prefer: 'return=minimal' } }); toast(chosen.length ? 'Only ' + chosen.join(', ') + ' will be locked' : 'Every team will be locked', false, false); } catch (e) { toast(e.message, true); }
     again();
   };
