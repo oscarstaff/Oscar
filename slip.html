@@ -984,6 +984,29 @@ async function renderAudit(reset){
 
 renderWho();slipEnforce();setTimeout(loadMe,300);
 window.addEventListener('slip-unlocked',function(){ renderWho(); slipEnforce(); setTimeout(loadMe,100); try{ if(!window._viewingSaved) paintNextNum(0); }catch(e){} });
+/* Opened from a student's record in YatraLine (?student=<id>&enrolment=<id>): start an invoice for that enrolment with the name, contact and course fee filled in.
+   Yatra only shows the button once the enrolment is fully paid. Runs once, and only on a fresh invoice. */
+var _slipPre=false;
+async function slipPrefill(){
+  if(_slipPre) return;
+  const q=new URLSearchParams(location.search), sid=q.get('student')||'', eid=q.get('enrolment')||'', ok=/^[0-9a-f-]{36}$/i;
+  if(!ok.test(sid)||!ok.test(eid)||!slipTokAlive()) return;
+  _slipPre=true;
+  try{
+    const get=async p=>{ const r=await fetch(SLIP_SB+'/rest/v1/'+p,{headers:slipHdr()}); if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); };
+    const [st,en]=await Promise.all([get('nex_students?id=eq.'+sid+'&select=first_name,last_name,email,phone'),get('nex_enrolments?id=eq.'+eid+'&student_id=eq.'+sid+'&select=fee,qualification_id,year')]);
+    if(!st[0]||!en[0]) throw new Error('Student or enrolment not found');
+    const ql=await get('nex_qualifications?id=eq.'+en[0].qualification_id+'&select=name').catch(()=>[]);
+    const set=(id,v)=>{ const e=document.getElementById(id); if(e) e.value=v||''; };
+    const course=(ql[0]&&ql[0].name)||'Course';
+    set('f-name',[st[0].first_name,st[0].last_name].filter(Boolean).join(' '));
+    set('f-email',st[0].email); set('f-phone',st[0].phone); set('f-ref',course+' enrolment');
+    lineData=[{desc:course,qty:'1',price:String(en[0].fee||''),disc:''}];
+    renderLines(); renderReceipt();
+  }catch(e){ _slipPre=false; try{ console.error(e); }catch(_){} }
+}
+window.addEventListener('slip-unlocked',function(){ setTimeout(slipPrefill,400); });
+setTimeout(slipPrefill,800);
 </script>
 </body>
 </html>

@@ -5,8 +5,8 @@
       (open the form to edit it; the id is between /d/ and /edit). A sheet id (SHEET_ID) works too.
    2. Run setup() once and allow access. It installs the "on form submit" trigger.
    3. (Optional) Run sendAllRows() to tick the form for everyone who submitted it in the last 90 days. Safe to run again: it carries on where it stopped and repeats are ignored.
-   What happens: when the student submits the form, only their name, primary email, sign-in email and mobile number are sent to YatraLine
-   (nothing else on the form leaves the sheet). They are matched by email, then mobile number, then exact full name (only when one student has that name).
+   What happens: when the student submits the form, their name, primary email, sign-in email, mobile number, the qualification they chose and the answers on the form
+   (the same lines FormCraft reads when it autofills) are sent to YatraLine. The answers are kept in a table only people with FormCraft access can read. They are matched by email, then mobile number, then exact full name (only when one student has that name).
    Their "Enrolment form" box is ticked on every enrolment they have. If they have no enrolment yet, it ticks the moment one is added.
    If nobody matches, nothing is ticked and the submission is kept in nex_enrolment_form_log with the reason. */
 
@@ -18,8 +18,24 @@ const MAP = {
   name:   /^full name$/i,
   email:  /^email \(please provide primary email/i,
   email2: /^email address$/i,
-  phone:  /^(column 8|mobile( no\.?| number)?)$/i
+  phone:  /^(column 8|mobile( no\.?| number)?)$/i,
+  qualification: /^(?!.*(prior|previous|highest|achievement|completed)).*qualification/i   /* the course the student picked, so YatraLine can flag a different one */
 };
+
+/* The form's answers as "Heading: value" lines, the way FormCraft's autofill reads a pasted sheet row. Uploads and internal tracking columns are left out. */
+function rowText_(head, row) {
+  const out = [];
+  for (let i = 0; i < head.length; i++) {
+    let h = String(head[i] || '').replace(/\s*\*\s*$/, '').trim();
+    const v = String(row[i] == null ? '' : row[i]).replace(/\s+/g, ' ').trim();
+    if (!h || !v) continue;
+    if (/^(timestamp|please attach|old field usi|booking status|document status)/i.test(h)) continue;
+    if (/^column 8$/i.test(h)) h = 'Mobile No';
+    else if (/^column \d+$/i.test(h)) continue;
+    out.push(h + ': ' + v);
+  }
+  return out.join('\n');
+}
 
 function target_() {
   const p = PropertiesService.getScriptProperties(), sid = (p.getProperty('SHEET_ID') || '').trim(), fid = (p.getProperty('FORM_ID') || '').trim();
@@ -125,6 +141,7 @@ function sendRow_(head, row) {
   const f = {};
   Object.keys(MAP).forEach(k => f[k] = pick_(head, row, MAP[k]));
   if (!f.name && !f.email && !f.email2 && !f.phone) return { result: 'empty' };
+  f.row = rowText_(head, row);
   const dedupe = Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, 'enrol|' + String(row[0] || '') + '|' + (f.email || f.email2 || f.name)));
   const res = retry_(() => {
     const r = UrlFetchApp.fetch(SB_URL + '/rest/v1/rpc/nex_enrolment_form_intake', {
