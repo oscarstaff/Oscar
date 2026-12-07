@@ -95,7 +95,9 @@ function holdBody(el) {
     if (!window.MutationObserver) return;
     el.style.minHeight = el.offsetHeight + 'px';
     const t = setTimeout(() => el.classList.add('nx-reloading'), 150);
-    const mo = new MutationObserver(() => { clearTimeout(t); el.classList.remove('nx-reloading'); el.style.minHeight = ''; mo.disconnect(); });
+    const release = () => { clearTimeout(t); clearTimeout(guard); el.classList.remove('nx-reloading'); el.style.minHeight = ''; mo.disconnect(); };
+    const mo = new MutationObserver(release);
+    const guard = setTimeout(release, 10000);   /* if the caller never writes to the body, do not leave it dimmed and pinned */
     mo.observe(el, { childList: true });
   } else el.innerHTML = skelRows(6);
 }

@@ -1623,6 +1623,8 @@ html[data-theme^="pro"] #slBody .nx-c-qual .nx-sub{font-size:var(--nx-fs-sm)}
 /* Leads toolbar: segmented control and search first, then the filters, then the follow-up chips as the second row */
 html[data-theme^="pro"] .nx-toolbar:has(#slQ){gap:8px 12px;padding-bottom:8px}
 html[data-theme^="pro"] .nx-toolbar #slQ{flex:1 1 260px;max-width:420px}
+@media (min-width:1024px) and (max-width:1279px){html[data-theme^="pro"] .nx-toolbar #slQ{max-width:320px}}   /* keeps Clear on the same row */
+html[data-theme^="pro"] .nx-field dd,html[data-theme^="pro"] .nx-facts dd{overflow-wrap:anywhere;min-width:0}
 html[data-theme^="pro"] #slChips{padding:0 var(--nx-pad) 12px!important;gap:8px}
 
 /* ---------- student record ---------- */
@@ -1674,7 +1676,7 @@ html[data-theme="pro-dark"] .nx-bcard:not([data-brand]) .nx-ac-date{color:var(--
 }
 
 /* ---------- motion (Pro): fades, colour changes and short presses; nothing lifts, scales on hover or overshoots ---------- */
-html[data-theme^="pro"] .nx-leaving{transform:none}                                    /* a page leaves by fading (110ms), it no longer drifts up */
+html[data-theme^="pro"] .nx-leaving{transform:none}                                    /* a page leaves by fading, it no longer drifts up */
 html[data-theme^="pro"] .nx-main.nx-enter>*{animation:nxfade .14s var(--nx-move) both;animation-delay:0s}   /* a page arrives by fading: no rise, no stagger */
 html[data-theme^="pro"] .nx-main.nx-enter-sk>.nx-pagehead{animation:none}              /* after a placeholder the heading is already there */
 html[data-theme^="pro"] .nx-main.nx-enter .nx-att.zero .nx-big svg{animation:none}
@@ -1689,11 +1691,12 @@ html[data-theme^="pro"] .nx-att:hover{transform:none}
 html[data-theme^="pro"] .nx-att:hover>svg:last-child{transform:none}
 html[data-theme^="pro"] .nx-btn:hover:not(:disabled):where(:not([aria-disabled="true"])) svg{transform:none}
 html[data-theme^="pro"] .nx-bcard:hover{transform:none;box-shadow:none}
-html[data-theme^="pro"] .nx-bcard:active{transform:scale(.99);box-shadow:none}
+html[data-theme^="pro"] .nx-bcard:active{box-shadow:none}
 html[data-theme^="pro"] .nx-bcard{transition:border-color .12s var(--nx-move),transform .08s var(--nx-move)}
 @media (prefers-reduced-motion:no-preference){
   html[data-theme^="pro"] .nx-meter-bar i,html[data-theme^="pro"] .nx-cap i{transition:width .2s var(--nx-move)}
   html[data-theme^="pro"] .nx-table .nx-meter-bar i{transition:none}
+  html[data-theme^="pro"] .nx-bcard:active{transform:scale(.99)}
   /* press: scale .98 over 80ms, then back */
   html[data-theme^="pro"] body .nx-btn.is-down:not(:disabled):where(:not([aria-disabled="true"])),html[data-theme^="pro"] body .nx-btn:active:not(:disabled):where(:not([aria-disabled="true"])),
   html[data-theme^="pro"] body .nx-chip.is-down,html[data-theme^="pro"] body .nx-chip:active,html[data-theme^="pro"] body .nx-pick.is-down,html[data-theme^="pro"] body .nx-pick:active,html[data-theme^="pro"] body .nx-day.is-down,html[data-theme^="pro"] body .nx-day:active{transform:scale(.98);transition:transform .08s var(--nx-move),background-color .12s var(--nx-move),border-color .12s var(--nx-move),color .12s var(--nx-move)}
@@ -1701,6 +1704,10 @@ html[data-theme^="pro"] .nx-bcard{transition:border-color .12s var(--nx-move),tr
   /* the theme change cross-fade is a little shorter */
   html[data-theme^="pro"]::view-transition-old(root),html[data-theme^="pro"]::view-transition-new(root){animation-duration:.3s}
   html[data-theme^="pro"].yl-fade,html[data-theme^="pro"].yl-fade *,html[data-theme^="pro"].yl-fade *::before,html[data-theme^="pro"].yl-fade *::after{transition-duration:.3s!important}
+}
+
+@media (prefers-reduced-motion:reduce){
+  html[data-theme^="pro"] body .nx-btn.is-down,html[data-theme^="pro"] body .nx-btn:active,html[data-theme^="pro"] body .nx-chip.is-down,html[data-theme^="pro"] body .nx-chip:active,html[data-theme^="pro"] body .nx-pick.is-down,html[data-theme^="pro"] body .nx-day.is-down,html[data-theme^="pro"] body .nx-seg button.is-down{transform:none}
 }
 
 /* ---------- more contrast (the base block above cannot reach Pro: these tokens come after it) ---------- */

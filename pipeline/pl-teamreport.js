@@ -46,7 +46,9 @@ route(/^\/teamreport$/, async () => {
     const myWeek = async () => {
       const box = $('#trWeek'); if (!box) return; holdBody(box);
       const mon = TR.week, sun = trAdd(mon, TR_DAYS - 1);
-      const rows = await sel('processing_reports', 'select=report_date,metrics,tasks&staff_name=eq.' + encodeURIComponent(ME.name) + '&report_date=gte.' + mon + '&report_date=lte.' + sun + '&order=report_date.asc');
+      let rows;
+      try { rows = await sel('processing_reports', 'select=report_date,metrics,tasks&staff_name=eq.' + encodeURIComponent(ME.name) + '&report_date=gte.' + mon + '&report_date=lte.' + sun + '&order=report_date.asc'); }
+      catch (e) { box.innerHTML = empty('Could not load this week', e.message); return; }
       const by = {}; (rows || []).forEach(r => by[r.report_date] = r);
       $('#trWeekL').textContent = trDay(mon) + ' to ' + trDay(sun);
       const tot = {}; M.forEach(m => tot[m.metric_key] = 0);
