@@ -209,6 +209,7 @@ const IDLE_MS = 60 * 60 * 1000, MAX_SESSION_MS = 12 * 60 * 60 * 1000;
 let locked = false, lastActive = Date.now();
 function endSession(why) {
   if (locked) return; locked = true;
+  if (typeof lockClear === 'function') lockClear();   /* the opening-hours lock screen gives way to this one */
   ['nex_sb_at', 'nex_sb_rt', 'ngate_nex', 'nex_user', 'nex_is_admin', 'nex_is_hub', 'nex_t0'].forEach(k => { try { sessionStorage.removeItem(k); } catch (e) {} });
   const v = $('#view'); if (v) v.innerHTML = '';
   const m = $('#modalRoot'); if (m) m.innerHTML = '';
@@ -246,6 +247,7 @@ const VIEW_ONLY_MSG = 'Yatra is view-only right now. You can look around, but ch
 const VO_OPEN = /^(rpc\/(nex_can_act|nex_view_allowed|nex_get_details|nex_placement_min_paid|nex_mfa_[a-z_]+)|nex_view_log|nex_live_ping|staff_credentials|staff_avatars|training_quiz_results|custom_quiz_results)(\?|$)/;
 async function api(path, opt) {
   opt = opt || {};
+  if (typeof HRS !== 'undefined' && HRS.locked && !HRS_OPEN.test(path)) throw hrsRefusal();   /* the opening-hours lock screen is up (pl-lock.js): only its own few calls go through */
   if (ME.viewOnly && opt.method && !/^(GET|HEAD)$/.test(opt.method) && !VO_OPEN.test(path)) throw new Error(VIEW_ONLY_MSG);
   const doFetch = async () => fetch(SB + '/rest/v1/' + path, {
     method: opt.method || 'GET',
@@ -267,6 +269,7 @@ async function api(path, opt) {
 }
 /* call a Yatra edge function as the signed-in person; failures keep the function's own message and code */
 async function fn(name, body) {
+  if (typeof HRS !== 'undefined' && HRS.locked) throw hrsRefusal();   /* opening-hours lock screen is up */
   if (ME.viewOnly && !(body && (body.preview || body.quota))) throw new Error(VIEW_ONLY_MSG);
   undoBad();   /* an edge function sends emails and the like: that cannot be undone */
   const doFetch = async () => fetch(SB + '/functions/v1/' + name, { method: 'POST', headers: { apikey: KEY, Authorization: 'Bearer ' + await bearer(), 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });

@@ -130,6 +130,7 @@ function openAddShift(staffId,dayIdx){
   document.getElementById('shiftType').value='shift';
   document.getElementById('shiftRole').value='';
   _shiftTeamFill(staffId,'');
+  _shiftRemoteFill(false);
   onShiftTypeChange(document.getElementById('shiftType'));
   renderShiftPickupBox(null);   // new shift: nothing to open for pickup yet
   openModal('shiftModal');
@@ -352,6 +353,7 @@ function onShiftTypeChange(sel){
   document.getElementById('shiftRole').closest('.form-group').style.opacity=isLeave?'0.35':'1';
   document.getElementById('shiftRole').disabled=isLeave;
   var _tg=document.getElementById('shiftTeamGroup'); if(_tg) _tg.style.display=isLeave?'none':'';
+  var _rg=document.getElementById('shiftRemoteGroup'); if(_rg) _rg.style.display=(isLeave||!_soCanSetRemote())?'none':'';
 }
 function deleteCurrentShift(){
   if(!editingShift)return;
@@ -435,6 +437,7 @@ function queueShift(staffId, dayIdx, sh){
     created_by:(typeof currentUser!=='undefined'&&currentUser)?currentUser:null,
     updated_by:(typeof currentUser!=='undefined'&&currentUser)?currentUser:null };
   if(sh._team) row.works_for_team=sh._team;   // only when set, so other callers behave as before
+  Object.assign(row,_remoteBody(sh));          // is_remote only when an admin set it
   _shiftQueue.push(row);
 }
 async function flushShiftQueue(){
@@ -483,13 +486,13 @@ async function dbCreateShift(staffId, dayIdx, sh){
     const r=await fetch(SUPABASE_URL+'/rest/v1/roster_shifts',{
       method:'POST',
       headers:Object.assign({Prefer:'return=representation'},_DB_H),
-      body:JSON.stringify({
+      body:JSON.stringify(Object.assign({
         staff_name:name, shift_date:_shiftDateFor(dayIdx),
         start_time:sh.start, end_time:sh.end,
         role:sh.role||null, works_for_team:sh._team||null,
         created_by:(typeof currentUser!=='undefined'&&currentUser)?currentUser:null,
         updated_by:(typeof currentUser!=='undefined'&&currentUser)?currentUser:null
-      })
+      },_remoteBody(sh)))
     });
     if(!r.ok){
       // 409 = the uniqueness constraint caught an exact duplicate.
@@ -497,7 +500,7 @@ async function dbCreateShift(staffId, dayIdx, sh){
       throw new Error('HTTP '+r.status);
     }
     const rows=await r.json();
-    if(rows&&rows[0]){ sh._dbId=rows[0].id; sh._status=rows[0].status; _rcnWarn(name); return rows[0].id; }
+    if(rows&&rows[0]){ sh._dbId=rows[0].id; sh._status=rows[0].status; sh._remoteDb=(rows[0].is_remote===true); _rcnWarn(name); return rows[0].id; }
   }catch(e){
     console.warn('dbCreateShift',e);
     showToast('Shift not saved to server — check connection');
@@ -513,9 +516,11 @@ async function dbUpdateShift(sh, staffId, dayIdx){
                 updated_by:(typeof currentUser!=='undefined'&&currentUser)?currentUser:null};
     if(name) body.staff_name=name;
     if(dayIdx!==undefined && dayIdx!==null) body.shift_date=_shiftDateFor(dayIdx);
+    Object.assign(body,_remoteBody(sh));   // is_remote only when an admin set it (or cleared it)
     const r=await fetch(SUPABASE_URL+'/rest/v1/roster_shifts?id=eq.'+encodeURIComponent(sh._dbId),
       {method:'PATCH',headers:_DB_H,body:JSON.stringify(body)});
     if(!r.ok) throw new Error('HTTP '+r.status);
+    sh._remoteDb=(sh._remote===true);
     _rcnWarn(name);
     return true;
   }catch(e){
@@ -559,13 +564,16 @@ function saveShift(){
     var _st=(staff||[]).find(function(x){return x.id===staffId;});
     if(_tv && _st && _st.team===_tv) _tv='';
     if(_tv) sh._team=_tv;
+    // Remote tick: admins only (the database refuses it from anyone else). Others keep whatever the shift already had.
+    var _rcb=document.getElementById('shiftRemote');
+    if(_soCanSetRemote()&&_rcb) sh._remote=!!_rcb.checked;
   }
   if(deviceId)sh.deviceId=deviceId;
   let _wasEdit=false, _prev=null;
   if(editingShift&&editingShift.staffId===staffId&&editingShift.dayIdx===day){
     _prev=shifts[staffId][day][editingShift.shiftIdx];
     // Carry the DB identity across an edit, or the update would orphan the row.
-    if(_prev&&_prev._dbId){ sh._dbId=_prev._dbId; sh._status=_prev._status; sh._openTeam=_prev._openTeam; sh._releaseBy=_prev._releaseBy; _wasEdit=true; }
+    if(_prev&&_prev._dbId){ sh._dbId=_prev._dbId; sh._status=_prev._status; sh._openTeam=_prev._openTeam; sh._releaseBy=_prev._releaseBy; sh._remoteDb=_prev._remoteDb; if(sh._remote===undefined) sh._remote=_prev._remote; _wasEdit=true; }
     shifts[staffId][day][editingShift.shiftIdx]=sh;
   }
   else shifts[staffId][day].push(sh);

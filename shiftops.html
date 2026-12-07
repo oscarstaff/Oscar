@@ -421,6 +421,9 @@ function _sydToday(){ return new Date().toLocaleDateString('en-CA',{timeZone:'Au
       <select class="form-input" id="shiftTeam"></select>
       <div style="font-size:11px;opacity:.65;margin-top:4px">Pick another team to rostered someone onto that team's work for this shift. The shift stays on their own roster row.</div>
     </div>
+    <div class="form-group" id="shiftRemoteGroup" style="display:none"><label class="form-label" style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="shiftRemote"> Remote shift</label>
+      <div style="font-size:11px;opacity:.65;margin-top:4px">Works from outside the office. Clocking in skips the location check. They are still rostered and must clock in. Only admins can set this.</div>
+    </div>
     <div class="form-group"><label class="form-label">Device</label>
       <select class="form-input" id="shiftDevice">
         <option value="">— No device —</option>
@@ -791,11 +794,11 @@ function _sydToday(){ return new Date().toLocaleDateString('en-CA',{timeZone:'Au
 
 <script src="shiftops/js/01-shim-config.js?v=2"></script>
 <script src="shiftops/js/02-state-helpers.js?v=1"></script>
-<script src="shiftops/js/03-roster.js?v=1"></script>
+<script src="shiftops/js/03-roster.js?v=2"></script>
 <script src="shiftops/js/04-availability.js?v=1"></script>
 <script src="shiftops/js/05-class-days.js?v=1"></script>
 <script src="shiftops/js/06-availability-pdf-edit.js?v=1"></script>
-<script src="shiftops/js/07-staff-list-role-view-modals.js?v=2"></script>
+<script src="shiftops/js/07-staff-list-role-view-modals.js?v=3"></script>
 <script src="shiftops/js/08-employee-profile-staff-form.js?v=2"></script>
 <script src="shiftops/js/09-auto-allocate-export.js?v=8"></script>
 <script src="shiftops/js/10-nav-wellbeing-health.js?v=2"></script>

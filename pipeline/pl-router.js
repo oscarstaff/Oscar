@@ -101,6 +101,7 @@ let firstPaint = true;
 let RENDER_P = Promise.resolve();
 function render() { const p = renderNow(), tok = navToken; RENDER_P = p.catch(() => {}); p.then(() => { if (tok === navToken) rfStamp(); }, () => {}); return p; }
 async function renderNow() {
+  if (HRS.locked) { HRS.stale = true; return; }   /* the opening-hours lock screen is up: the page stays frozen and is drawn again when it lifts (pl-lock.js) */
   const h = location.hash.replace(/^#/, '') || '/';
   const tok = ++navToken;
   const r = ROUTES.find(x => x.re.test(h));
@@ -234,6 +235,8 @@ async function boot() {
   const mfa = mfaGate();
   const meP = loadMe().then(() => { ME.team = STAFF.team || ''; }, () => { ME.team = ''; });
   /* is Yatra view-only for this person? (admins never are) */
+  /* the opening-hours lock (pl-lock.js) is asked at the same time; the page is not shown until it has answered, and the answer never throws */
+  const hrsP = lockCheck('boot');
   const voP = ME.admin ? Promise.resolve() : api('rpc/nex_can_act', { method: 'POST', body: {} }).then(x => x.json()).then(v => { ME.viewOnly = v === false; }, () => {});   /* the team decides who may mark attendance and handle payments */
   await sessionAlive();
   if (locked) return;
@@ -243,6 +246,8 @@ async function boot() {
   if (locked) return;
   $('#whoName').textContent = ME.name || 'Signed in'; $('#whoAva').textContent = initials(ME.name);
   await voP;
+  await hrsP;
+  if (locked) return;
   if (ME.viewOnly) { const n = $('#nav'); if (n && !$('#voBar')) n.insertAdjacentHTML('afterend', '<div class="nx-vobar" id="voBar" role="status"><b>View only for now.</b> You can look around, but changes are switched off.</div>'); }
   $('#app').hidden = false;
   { const sk = $('#skipLink'); if (sk) sk.addEventListener('click', () => { const v = $('#view'); if (v) v.focus(); }); }
@@ -253,6 +258,7 @@ async function boot() {
   rfInit();
   nexiInit();
   await meP;
+  lockStart();
   staffDir().then(d => { paintGlowWho(d); glowStart(); }).catch(() => {});   /* top-bar name shimmers once Glow is known; not worth holding the page for */
   render();
   try { liveStart(); } catch (e) { console.warn('[live] not started', e); }

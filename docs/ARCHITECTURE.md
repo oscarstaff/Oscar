@@ -1,6 +1,6 @@
 # Yatra architecture
 
-Last updated: 25 Nov 2026. Yatra is the student tracker for Oscars Training Centre (leads, students, enrolments, payments, classes, placement). It is one web page, `nex.html`, plus plain JavaScript files in `pipeline/`, talking straight to Supabase (project `jcfgldqrdbfkgbixszds`). There is no build step and no server of our own.
+Last updated: 7 Dec 2026. Yatra is the student tracker for Oscars Training Centre (leads, students, enrolments, payments, classes, placement). It is one web page, `nex.html`, plus plain JavaScript files in `pipeline/`, talking straight to Supabase (project `jcfgldqrdbfkgbixszds`). There is no build step and no server of our own.
 
 **Keep this file current.** If a change adds a file, a table or a column, or changes a rule below, update this file in the same PR.
 
@@ -42,6 +42,7 @@ In load order.
 | `pl-pip` | Pip, the pixel Tibetan mastiff |
 | `pl-motion` | Sliding tabs and page arrivals |
 | `pl-security` | Two-step login check and the Admin security card |
+| `pl-lock` | Opening-hours lock: the lock screen overlay, the checks that decide it (`lockCheck`, `lockPaint`, `lockStart`, `lockMsgFor`), all its wording (`HRS_TEXT`), and the Admin card (`lockCard`, `bindLock`) |
 | `pl-live` | Live updates (listens to `nex_live_ping`) |
 | `pl-start` | Starts the app once every route is registered. Always last |
 
@@ -80,6 +81,7 @@ A student can have several enrolments. A payment belongs to an enrolment (and al
 ### Other tables worth knowing
 
 - History and logs: `nex_audit` (every change, written by trigger), `nex_status_history`, `nex_email_log`, `nex_view_log`, `nex_enrolment_form_log`, `nex_enrolment_merge_log` (rows hidden by the 19 Nov 2026 duplicate-enrolment merge, kept so it can be undone).
+- Opening-hours lock (Dec 2026, see section 5): `yatra_lock_config` (one row: mode off / warn / on, hours, grace seconds, require published, only teams), `yatra_lock_passes` (one-day passes), `yatra_lock_exempt` (overseas people), `yatra_lock_log` (who was or would have been locked). Plus `roster_shifts.is_remote` / `remote_set_by` / `remote_set_at`.
 - Settings and lists: `nex_config` (includes the `view_only` switch), `nex_status_options`, `nex_qualifications`, `nex_agents`, `nex_trainers`, `nex_doc_types`, `app_access`, `staff_settings`.
 - Placement: `nex_facilities` (37 rows, `brand_color` is the operator's colour as `#rrggbb`, NULL = default colour), `nex_batches`, `nex_batch_facilities`, `nex_placements`, `nex_placement_requests`, `nex_placement_profile`, `nex_blacklist`.
 - Email queues: `nex_welcome_mail`, `nex_class_confirm_mail`, `nex_placement_doc_mail`, `nex_mail_attachments`.
@@ -133,6 +135,16 @@ Status: the template exists. The importer that reads it (preview, then confirm, 
 - Undo: writes made through `ins / upd / del` are journaled and the toast offers Undo. **Emails are the one thing Undo cannot take back.**
 - View-only: when `nex_config.view_only` is on, everyone except admins can look but not change anything.
 - Two-step login is in `pl-security`.
+- **Opening-hours lock** (`pl-lock`, SQL in `scripts/sql/yatra-lock-1-schema.sql` to `-4-rpc-guards.sql`, read-only checks in `yatra-lock-preflight.sql`). Switch: `yatra_lock_config.mode` = off, warn or on (Admin > Opening hours lock). Warn never blocks; it shows a note and logs who would have been locked. All of it is judged on **server time, Australia/Sydney**, never the browser clock. Yatra is usable only when ALL are true:
+  1. **Window:** 8:00 am up to 7:30 pm, every day Monday to Sunday (`opens` / `closes` in the config row).
+  2. **Rostered:** a `roster_shifts` row for the person's Sydney date with status `assigned` or `pending_release` (`open` never counts), names matched by trim + lower case + collapsed spaces, and that shift's week is **published** (`roster_published.week_start` = the Monday; `require_published`, default on). A shift dated yesterday whose end time is not after its start still counts until its end time. A one-day admin pass (`yatra_lock_passes`) counts as rostered.
+  3. **Clocked in:** the person's newest `clock_log` row (exact `staff_name`) is an `in` from today (a forgotten `in` from yesterday fails, except for that overnight shift). Clock-out locks Yatra on the next check. The shift end time does not lock it (overtime is fine); only a clock-out or 7:30 pm does.
+  - **Exemptions:** admins are NOT exempt. The only database bypass is no login at all (auth.uid() is null: SQL editor, cron, service key), like the `clock_log` triggers. People in `yatra_lock_exempt` (overseas) skip all three rules; their first use each day is logged as `overseas_exempt`. `only_teams` limits the lock to the listed teams.
+  - **Remote shifts:** `roster_shifts.is_remote` (set by admins only, trigger `roster_remote_guard`) skips only the GPS test when clocking in (`nexus-clock.js`, `ccIsRemoteToday`). The person must still be rostered and clocked in. The GPS test is browser-only, so it is a policy control, not a security one. A remote punch is saved with `origin = 'remote'`, and trigger `trg_clock_log_zzremote` refuses that unless a remote shift exists today. The lock itself never trusts `clock_log.origin`.
+  - **How it is enforced:** `yatra_lock_eval()` gives the full answer, `yatra_session_state()` is what the page asks (also logs), `yatra_lock_ok()` is the yes/no used by one RESTRICTIVE policy `yatra_lock_hours` on each `nex_*` base table (step 3) and by a first-line guard in the security-definer RPCs the page calls (step 4). It is true unless mode is On, honours `grace_seconds` for in-flight saves, and fails closed in On mode. `nex_config`, `nex_live_ping`, `nex_status_options`, `nex_doc_types`, `nex_facilities`, `nex_intake_keys`, the roster, `clock_log` and the `yatra_lock_*` tables are not covered.
+  - **On screen:** an overlay over a frozen page (`#app` and `#modalRoot` inert, so unsaved typing survives; it lifts without a reload). `api()` and `fn()` refuse everything except `HRS_OPEN` while it is up; live updates wait. It is not `endSession()`. Banners: closing-time heads-up at 15 and 5 minutes before, "would be locked" in Warn, "could not check" after 5 minutes without an answer (the database still decides in On).
+  - **Break-glass:** `update public.yatra_lock_config set mode = 'off';` in the SQL editor, or an admin presses Switch lock off / Set to warn on the lock screen (`yatra_lock_set_mode`, admins only, not blocked by the lock).
+  - Edge functions that take user calls should check `yatra_lock_ok()` too (done in `scripts/edge/nex-send-followup.ts`; the other `nex-send-*` functions still read through the user's login, so the table policies cover their reads).
 
 ## 6. How we work on it
 

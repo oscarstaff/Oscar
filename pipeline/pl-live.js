@@ -57,6 +57,7 @@ function lvChanged() {
 function lvTry() {
   LV.due = null;
   if (!LV.dirty || locked) return;
+  if (HRS.locked) return;                            /* the opening-hours lock screen is up: refreshed when it lifts */
   if (document.hidden) return;                       /* refreshed when the tab is shown again */
   if (lvBusy()) { LV.due = setTimeout(lvTry, 1500); return; }
   LV.dirty = false; LV.quiet = Date.now();

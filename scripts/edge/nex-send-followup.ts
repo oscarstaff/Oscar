@@ -163,6 +163,12 @@ serve(async (req) => {
       if (!MAIL_URL || !MAIL_KEY) return json({ error: "not_configured", message: "Email sending isn't set up yet. The mail script URL and key still need to be added." }, 503);
       return json({ ok: true, remaining: await remainingToday() });
     }
+    // Yatra opening-hours lock (Dec 2026): refuse when the lock is On and this person is outside Yatra's hours, off the published roster, or not clocked in.
+    // yatra_lock_ok() is true in Off and Warn mode. If the function is not installed yet (or cannot be reached) this lets the call through;
+    // the nex_* tables are protected by the same check in the database anyway. Redeploy this function by hand after the SQL is applied.
+    const lockOpen = await rest("rpc/yatra_lock_ok", jwt, { method: "POST", body: "{}" }).then((v) => v !== false).catch(() => true);
+    if (!lockOpen) return json({ error: "yatra_closed", message: "Yatra is closed or locked for you right now, so nothing was sent. Open Yatra again once you are rostered and clocked in." }, 403);
+
     const studentId = String(b.student_id || "");
     const step = Number(b.step);
     if (!UUID_RE.test(studentId)) return json({ error: "Missing person." }, 400);
