@@ -359,6 +359,7 @@
 .nx-list li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 16px;border-bottom:1px solid var(--nx-line)}
 .nx-list li:last-child{border-bottom:0}
 .nx-list small{display:block;color:var(--nx-ink-3);font-size:12px}
+@media (max-width:760px){#acStu .nx-list li{flex-wrap:wrap}#acStu .nx-list li>div{flex:1 1 100%;min-width:0}}   /* placement rows: the name and course get the full width, the buttons wrap under it */
 .nx-edit{margin-left:auto}
 .nx-row-click{cursor:pointer}
 .nx-tag{display:inline-block;height:20px;padding:0 7px;border-radius:4px;background:var(--nx-mute-weak);color:var(--nx-ink-2);font-size:11px;font-weight:600;line-height:20px}

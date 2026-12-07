@@ -97,7 +97,7 @@ function openModal(opt) {
       btn.onclick = async () => {
         if (b.close) return m.close();
         btn.disabled = true; btn.classList.add('busy');
-        try { const keep = await b.run(m); if (keep !== false) { if (typeof RENDER_P !== 'undefined') await Promise.race([RENDER_P, new Promise(res => setTimeout(res, 2500))]); m.close(); } } catch (e) { showErr(m, e); } finally { btn.disabled = false; btn.classList.remove('busy'); }
+        try { const keep = await b.run(m); if (keep !== false) { if (typeof RENDER_P !== 'undefined') await Promise.race([RENDER_P, new Promise(res => setTimeout(res, 2500))]); m.close(); } } catch (e) { showErr(m, e); } finally { if (!m.gone) { btn.disabled = false; btn.classList.remove('busy'); } }   /* once the dialog has closed, leave the button off: the dialog fades for a moment and a second click must not save again */
       };
       f.appendChild(btn);
     });

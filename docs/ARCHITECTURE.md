@@ -86,7 +86,7 @@ A student can have several enrolments. A payment belongs to an enrolment (and al
 - Placement: `nex_facilities` (37 rows, `brand_color` is the operator's colour as `#rrggbb`, NULL = default colour), `nex_batches`, `nex_batch_facilities`, `nex_placements`, `nex_placement_requests`, `nex_placement_profile`, `nex_blacklist`.
 - Email queues: `nex_welcome_mail`, `nex_class_confirm_mail`, `nex_placement_doc_mail`, `nex_mail_attachments`.
 - Forms: `formcraft_fills`, `nex_form_responses`, `nex_intake_keys`, `nex_name_keys` (used to spot the same person arriving twice).
-- Other: `nex_tasks`, `nex_lead_followup`, `nex_live_ping`, `nex_logbook_receipts`, `nex_learnforge_*` (LearnForge link and sync), `nex_student_paid` (per-student paid total).
+- Other: `nex_tasks`, `nex_lead_followup`, `nex_live_ping`, `nex_logbook_receipts` (with `qualification_id`, `sent_qualification_id`, `sent_source` and the generated `qualification_mismatch`), `nex_logbook_handouts` (one row each time the front desk records which logbook they gave a student from the placement card; newest per placement is current; `scripts/sql/logbook-qualification.sql`), `nex_learnforge_*` (LearnForge link and sync), `nex_student_paid` (per-student paid total).
 
 Row counts on 25 Nov 2026 (approximate): students 13.5k, enrolments 12.5k, payments 14.8k, payment queue 5.5k, class bookings 5.3k, followups 15.8k, audit 39k.
 
