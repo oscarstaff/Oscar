@@ -1,16 +1,23 @@
-/* Yatra appearance: glass look, Bright (default) or Dark.
+/* Yatra appearance: Pro (default) or Liquid Glass, each in Light or Dark.
    Loaded from <head> so the mode is set before first paint. Self-contained: no globals, no app helpers. */
 (function () {
-  var KEY = 'yl_theme', MODES = ['glass', 'glass-dark'], DEFAULT = 'glass';
+  var KEY = 'yl_theme', MODES = ['pro', 'pro-dark', 'glass', 'glass-dark'], DEFAULT = 'pro';
   var LEGACY = { light: 'glass', dark: 'glass-dark' };   /* earlier saved choices carry over to the glass equivalent */
-  var BAR = { 'glass': '#1d3a78', 'glass-dark': '#070d1a' };
+  var BAR = { 'pro': '#ffffff', 'pro-dark': '#151b25', 'glass': '#1d3a78', 'glass-dark': '#070d1a' };
   var root = document.documentElement;
   function saved() { try { var v = localStorage.getItem(KEY); v = LEGACY[v] || v; return MODES.indexOf(v) > -1 ? v : DEFAULT; } catch (e) { return DEFAULT; } }
+  function isDark(mode) { return /-dark$/.test(mode); }
+  function isGlass(mode) { return mode.indexOf('glass') === 0; }
+  function build(glass, dark) { return (glass ? 'glass' : 'pro') + (dark ? '-dark' : ''); }   /* Light/Dark plus the Liquid Glass toggle give one of the four modes */
   function apply(mode) {
     root.setAttribute('data-theme', mode);
     var m = document.querySelector('meta[name="theme-color"]'); if (m) m.setAttribute('content', BAR[mode]);
-    var bs = document.querySelectorAll('[data-theme-set]');
-    for (var i = 0; i < bs.length; i++) bs[i].setAttribute('aria-pressed', bs[i].getAttribute('data-theme-set') === mode ? 'true' : 'false');
+    var dark = isDark(mode), glass = isGlass(mode), bs = document.querySelectorAll('[data-theme-set]'), i;
+    for (i = 0; i < bs.length; i++) bs[i].setAttribute('aria-pressed', bs[i].getAttribute('data-theme-set') === mode ? 'true' : 'false');
+    bs = document.querySelectorAll('[data-theme-tone]');   /* Light and Dark buttons */
+    for (i = 0; i < bs.length; i++) bs[i].setAttribute('aria-pressed', (bs[i].getAttribute('data-theme-tone') === 'dark') === dark ? 'true' : 'false');
+    bs = document.querySelectorAll('[data-theme-glass]');   /* Liquid Glass toggle */
+    for (i = 0; i < bs.length; i++) bs[i].setAttribute('aria-pressed', glass ? 'true' : 'false');
   }
   /* Lite effects (no blur or gradients): the saved choice, otherwise automatic on low-end machines */
   var FXKEY = 'yl_fx';
@@ -29,8 +36,12 @@
     applyFx();
   });
   document.addEventListener('click', function (e) {
-    var b = e.target.closest && e.target.closest('[data-theme-set]'); if (!b) return;
-    var mode = b.getAttribute('data-theme-set'); if (MODES.indexOf(mode) < 0) return;
+    var t = e.target.closest ? e.target : null, b = t && t.closest('[data-theme-set],[data-theme-tone],[data-theme-glass]'); if (!b) return;
+    var cur = root.getAttribute('data-theme') || DEFAULT, mode;
+    if (b.hasAttribute('data-theme-set')) mode = b.getAttribute('data-theme-set');
+    else if (b.hasAttribute('data-theme-tone')) mode = build(isGlass(cur), b.getAttribute('data-theme-tone') === 'dark');
+    else mode = build(!isGlass(cur), isDark(cur));
+    if (MODES.indexOf(mode) < 0) return;
     try { localStorage.setItem(KEY, mode); } catch (er) {}
     if (root.getAttribute('data-theme') === mode) return;
     var calm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;

@@ -221,7 +221,11 @@ route(/^\/(students|leads|search)(?:\?(.*))?$/, async m => {
         $('#slFoot').innerHTML = '<span>' + (total != null ? (total ? from + '–' + to + ' of ' + total.toLocaleString('en-AU') + ' ' + noun : '') : rows.length + ' shown') + '</span>' + (SL.page || more ? '<span class="nx-btnrow"><button class="nx-btn sm" id="slPrev"' + (SL.page ? '' : ' disabled') + '>Previous</button><button class="nx-btn sm" id="slNext"' + (more ? '' : ' disabled') + '>Next</button></span>' : '');
         const pv = $('#slPrev'), nx = $('#slNext');
         if (pv) pv.onclick = () => { SL.page--; load(); }; if (nx) nx.onclick = () => { SL.page++; load(); };
-        $$('.nx-tr', body).forEach(tr => tr.onclick = () => go('#/students/' + tr.dataset.id));
+        $$('.nx-tr', body).forEach(tr => {
+          tr.onclick = () => go('#/students/' + tr.dataset.id);
+          tr.tabIndex = 0; tr.setAttribute('role', 'link');   /* reachable by keyboard: Enter or Space opens it */
+          tr.onkeydown = e => { if (e.target === tr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); go('#/students/' + tr.dataset.id); } };
+        });
         $$('[data-bk]', body).forEach(b => b.onclick = e => { e.stopPropagation(); const p = rows.find(x => x.id === b.dataset.bk); const en = ((p && p.nex_enrolments) || []).slice().sort((a, c) => String(c.enrolled_on || '').localeCompare(String(a.enrolled_on || '')))[0]; if (p) bookClassModal(p, en ? en.id : null, () => { refreshN(); refreshChips(); load(); }); });
         if (kind === 'lead') refreshN();
         if (kind === 'lead') { $$('[data-fu]', $('#slChips')).forEach(x => x.setAttribute('aria-pressed', String(x.dataset.fu === SL.fu))); }

@@ -31,9 +31,11 @@ function inkRefresh() {
     inkPlace(box, box.querySelector(k.item), k.pad);
   }));
 }
-/* a short rise for content that has just changed. Restarting it mid-way is fine. */
-function swapIn(el) {
+/* a short rise for content that has just changed. Restarting it mid-way is fine.
+   fade: a plain 120ms fade-in with no movement (the record tab body uses this). */
+function swapIn(el, fade) {
   if (!el || window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (fade) { if (el.isConnected && typeof el.animate === 'function') { try { el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 120, easing: 'linear' }); } catch (e) {} } return; }
   el.classList.remove('nx-swapin'); void el.offsetWidth; el.classList.add('nx-swapin');
   setTimeout(() => el.classList.remove('nx-swapin'), 360);
 }
@@ -56,11 +58,13 @@ function motionInit() {
     if (swapWatch && Date.now() < swapWatch.until) {
       for (const m of muts) {
         if (m.type !== 'childList' || !m.addedNodes.length) continue;
-        const t = m.target; if (!(t instanceof Element) || !swapWatch.card.contains(t) || t.closest('.nx-toolbar, .nx-tabs, .nx-seg, .nx-card-h')) continue;
-        if (swapWatch.seen.has(t)) continue; swapWatch.seen.add(t); swapIn(t);
+        const t = m.target; if (!(t instanceof Element) || t.id !== 'srTab' || !swapWatch.card.contains(t)) continue;   /* only the record tab body fades; nothing else moves on a tab press */
+        if (swapWatch.seen.has(t)) continue; swapWatch.seen.add(t); swapIn(t, true);
       }
     }
-    queue();
+    /* re-read the layout only when something that can move the sliding indicator changed: class and hidden changes elsewhere are ignored */
+    const INK_BOX = '.nx-nav, .nx-tabs, .nx-seg';
+    if (muts.some(m => m.type !== 'attributes' || m.attributeName.indexOf('aria-') === 0 || (m.target.closest && (m.target.closest(INK_BOX) || m.target.querySelector(INK_BOX))))) queue();
   }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-pressed', 'aria-selected', 'aria-current', 'class', 'hidden'] });
   let rz = 0;
   window.addEventListener('resize', () => { document.documentElement.classList.add('nx-ink-still'); clearTimeout(rz); rz = setTimeout(() => { inkRefresh(); document.documentElement.classList.remove('nx-ink-still'); }, 160); });
@@ -116,7 +120,7 @@ function rowLeave(el, dir, opt) {
     const done = motionWait(slide, 300 + delay).then(() => { if (opt.remove && !undone) el.remove(); });
     return { done, undo() { if (undone) return; undone = true; slide.cancel(); el.style.overflow = ''; el.style.pointerEvents = ''; delete el.dataset.leaving; } };
   }
-  const sp = nxSpring(0.32);
+  const sp = nxSpring(0.24);
   const shut = el.animate([
     { height: h + 'px', paddingTop: cs.paddingTop, paddingBottom: cs.paddingBottom, borderBottomWidth: cs.borderBottomWidth, marginTop: cs.marginTop, marginBottom: cs.marginBottom },
     { height: '0px', paddingTop: '0px', paddingBottom: '0px', borderBottomWidth: '0px', marginTop: '0px', marginBottom: '0px' }
@@ -150,7 +154,7 @@ async function slideSwap(sel, dir, run) {
       const nu = document.querySelector(sel);
       if (out && old.isConnected && (my !== swapSeq || nu === old)) { out.cancel(); old.inert = false; }   /* nothing replaced it: show it again */
       if (my === swapSeq && dir && nu && nu !== old) {
-        if (motionOk(nu)) { const sp = nxSpring(0.36); nu.animate([{ opacity: 0, transform: 'translateX(' + (dir * 16) + 'px)' }, { opacity: 1, transform: 'none' }], { duration: sp.duration, easing: sp.easing, fill: 'backwards' }); }
+        if (motionOk(nu)) { const sp = nxSpring(0.28); nu.animate([{ opacity: 0, transform: 'translateX(' + (dir * 8) + 'px)' }, { opacity: 1, transform: 'none' }], { duration: sp.duration, easing: sp.easing, fill: 'backwards' }); }
         else if (motionFadeOk(nu)) nu.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, easing: 'linear', fill: 'backwards' });
       }
     } catch (e) {}
