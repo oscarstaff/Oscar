@@ -2,11 +2,11 @@
 /* pl-motion.js · Yatra · Motion: sliding tabs and page arrivals.
    One of the Yatra files loaded by nex.html (list and order: PL_FILES in the loader). All of them share one global scope. */
 /* ---------- Motion: tabs slide, pages arrive, nothing snaps ----------
-   Corporate personality: one easing (ease-out, no overshoot), three speeds (quick 110, standard 260-320, slow 400).
-   - The underline under the active tab, and the thumb behind the active pill button, are ONE element that glides to the next one.
+   Corporate personality: one easing (ease-out, no overshoot), short speeds: quick 100-120 (leaving), standard 140-160 (arriving, gliding). Nothing here runs longer than 160ms.
+   - The underline under the active tab, and the thumb behind the active pill button, are ONE element that glides to the next one (160ms).
      It starts moving on press, not on release, and it can be interrupted: a new press just re-targets it from where it is.
-   - A page leaves quickly (110ms, ease-in) and the next one rises into place (280ms, ease-out) top to bottom, 45ms apart.
-   - Content inside a page (record tabs, the pill-button lists) does the same short rise when it changes.
+   - A page leaves quickly (110ms, ease-in) and the next one fades into place (140ms, ease-out), all at once.
+   - Content inside a page (record tabs, the pill-button lists) does the same short fade when it changes.
    Everything here is progressive: without it, tabs and pages still work, they just do not glide. */
 const INK = [
   { box: '.nx-nav', item: 'a[aria-current="page"], #navMisc.on', pad: 10 },
@@ -79,22 +79,9 @@ const NX_MOVE = 'cubic-bezier(.2,0,0,1)', NX_IN = 'cubic-bezier(.4,0,1,1)';
 function motionReduced() { try { return !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; } }
 const motionOk = el => !!(el && el.isConnected && typeof el.animate === 'function' && !motionReduced());
 const motionWait = (a, cap) => new Promise(res => { const t = setTimeout(res, cap); a.finished.then(() => { clearTimeout(t); res(); }, () => { clearTimeout(t); res(); }); });
-/* Apple-style springs (WWDC "Designing Fluid Interfaces"): critically damped, damping 1.0, no overshoot, because none of these moves
-   come from a flick. "response" is how quickly it gets there in seconds, not a duration; the settle time falls out of the physics.
-   Sampled into a CSS linear() curve so it runs on the compositor like any other easing. Browsers without linear() get NX_MOVE. */
-const nxSpring = (() => {
-  const cache = {}; let lin = false;
-  try { lin = !!(window.CSS && CSS.supports && CSS.supports('animation-timing-function', 'linear(0, 1)')); } catch (e) {}
-  return (response) => {
-    response = response || 0.35;
-    if (cache[response]) return cache[response];
-    const w = 2 * Math.PI / response, x = t => 1 - (1 + w * t) * Math.exp(-w * t);
-    let end = 0; while (x(end) < 0.999 && end < 3) end += 0.005;   /* settled to within 0.1% */
-    const n = 32, pts = []; for (let i = 0; i <= n; i++) pts.push(+x(end * i / n).toFixed(4));
-    pts[n] = 1;
-    return (cache[response] = { duration: Math.round(end * 1000), easing: lin ? 'linear(' + pts.join(', ') + ')' : NX_MOVE });
-  };
-})();
+/* One short ease-out, no overshoot, no long tail. This used to sample a critically damped spring, which settled in 300 to 450ms and felt floaty.
+   The name and the "response" argument are kept so every caller still works: response 0.2 to 0.34 now gives 100 to 160ms with the NX_MOVE ease-out. */
+const nxSpring = response => ({ duration: Math.round(Math.min(160, Math.max(100, (response || 0.3) * 500))), easing: NX_MOVE });
 /* Where an element really is on screen right now (mid-animation included), so a new motion starts from there instead of jumping. */
 function liveFrom(el) {
   try { const cs = getComputedStyle(el); return { opacity: cs.opacity, transform: cs.transform === 'none' ? 'none' : cs.transform }; } catch (e) { return { opacity: 1, transform: 'none' }; }
@@ -102,9 +89,9 @@ function liveFrom(el) {
 /* Reduced motion: no sliding, but changes still fade so the eye can follow them (a gentler version, not nothing). */
 const motionFadeOk = el => !!(el && el.isConnected && typeof el.animate === 'function' && motionReduced());
 
-/* A row leaves toward where it goes: a short slide (dir -1 left, 1 right, 0 none) with a fade, then its height closes so the rows below
-   move up into the gap. Returns null when it did nothing, otherwise { done, undo }:
-   done resolves once it has gone (never later than ~0.45s), undo() brings it back (for a failed save). opt.remove: take it out of the page at the end. */
+/* A row leaves toward where it goes: a short slide (12px; dir -1 left, 1 right, 0 none) with a fade over 120ms, and its height closes over 140ms
+   (starting at 40ms) so the rows below move up into the gap. Returns null when it did nothing, otherwise { done, undo }:
+   done resolves once it has gone (about 180ms, never later than ~0.3s), undo() brings it back (for a failed save). opt.remove: take it out of the page at the end. */
 function rowLeave(el, dir, opt) {
   opt = opt || {};
   if (el && el.dataset.leaving) return null;
@@ -113,39 +100,39 @@ function rowLeave(el, dir, opt) {
   const cs = getComputedStyle(el), h = el.getBoundingClientRect().height, delay = opt.delay || 0;
   el.dataset.leaving = '1'; el.style.overflow = 'hidden'; el.style.pointerEvents = 'none';
   /* dir: -1 / 1 slide toward that tab, 'down' sink toward the list below (withdrawn), 0 just fade */
-  const to = fadeOnly ? 'none' : dir === 'down' ? 'translateY(10px) scale(.985)' : 'translateX(' + (Math.sign(dir || 0) * 32) + 'px)';
-  const slide = el.animate([liveFrom(el), { opacity: 0, transform: to }], { duration: fadeOnly ? 140 : 160, delay, easing: NX_IN, fill: 'forwards' });
+  const to = fadeOnly ? 'none' : dir === 'down' ? 'translateY(6px)' : 'translateX(' + (Math.sign(dir || 0) * 12) + 'px)';
+  const slide = el.animate([liveFrom(el), { opacity: 0, transform: to }], { duration: 120, delay, easing: NX_IN, fill: 'forwards' });
   if (fadeOnly) {   /* fade, then let the rows below close up at once: no movement */
     let undone = false;
-    const done = motionWait(slide, 300 + delay).then(() => { if (opt.remove && !undone) el.remove(); });
+    const done = motionWait(slide, 250 + delay).then(() => { if (opt.remove && !undone) el.remove(); });
     return { done, undo() { if (undone) return; undone = true; slide.cancel(); el.style.overflow = ''; el.style.pointerEvents = ''; delete el.dataset.leaving; } };
   }
-  const sp = nxSpring(0.24);
   const shut = el.animate([
     { height: h + 'px', paddingTop: cs.paddingTop, paddingBottom: cs.paddingBottom, borderBottomWidth: cs.borderBottomWidth, marginTop: cs.marginTop, marginBottom: cs.marginBottom },
     { height: '0px', paddingTop: '0px', paddingBottom: '0px', borderBottomWidth: '0px', marginTop: '0px', marginBottom: '0px' }
-  ], { duration: sp.duration, delay: delay + 60, easing: sp.easing, fill: 'forwards' });
+  ], { duration: 140, delay: delay + 40, easing: NX_MOVE, fill: 'forwards' });
   let undone = false;
-  const done = motionWait(shut, sp.duration + 120 + delay).then(() => { if (opt.remove && !undone) el.remove(); });
+  const done = motionWait(shut, 140 + 120 + delay).then(() => { if (opt.remove && !undone) el.remove(); });
   return { done, undo() {
     if (undone) return; undone = true;
     const tidy = () => { slide.cancel(); shut.cancel(); el.style.overflow = ''; el.style.pointerEvents = ''; delete el.dataset.leaving; };
-    try { if (!el.isConnected) return tidy(); slide.reverse(); shut.reverse(); motionWait(shut, sp.duration + 120).then(tidy); } catch (e) { tidy(); }
+    try { if (!el.isConnected) return tidy(); slide.reverse(); shut.reverse(); motionWait(shut, 140 + 120).then(tidy); } catch (e) { tidy(); }
   } };
 }
 
-/* Content swapped by a re-render slides in from the side the person moved toward (dir 1 = from the right). The old content leaves
-   quickly the other way while the page reloads, the new content arrives after run() resolves (Yatra's render() rebuilds the page, so
-   the element is looked up again by selector). A newer swap wins; a render that did not replace the element just shows it again. */
+/* Content swapped by a re-render (a tab change) never goes blank. On press the old content dims to 45% over 100ms and ignores clicks, while
+   Yatra's render() rebuilds the page and reloads its data. The new content then arrives from that same 45% to full over 140ms, moving 6px in from the side
+   the person moved toward (dir 1 = from the right). The element is looked up again by selector. A newer swap wins; a render that did not replace the
+   element just shows it again. Reduced motion: the same dim and fade, with no movement. */
 let swapSeq = 0;
 async function slideSwap(sel, dir, run) {
   const my = ++swapSeq, old = document.querySelector(sel); let out = null;
   const fade = dir && motionFadeOk(old);
   try {
     if (dir && (motionOk(old) || fade)) {
-      const from = liveFrom(old);   /* a second press mid-slide carries on from here, no jump */
+      const from = liveFrom(old);   /* a second press mid-swap carries on from here, no jump */
       old.getAnimations().forEach(a => { try { a.cancel(); } catch (e) {} });
-      out = old.animate([from, { opacity: 0, transform: fade ? 'none' : 'translateX(' + (-dir * 16) + 'px)' }], { duration: 110, easing: NX_IN, fill: 'forwards' });
+      out = old.animate([from, { opacity: 0.45, transform: 'none' }], { duration: 100, easing: NX_MOVE, fill: 'forwards' });
     }
     if (out) old.inert = true;
   } catch (e) { out = null; }
@@ -154,8 +141,8 @@ async function slideSwap(sel, dir, run) {
       const nu = document.querySelector(sel);
       if (out && old.isConnected && (my !== swapSeq || nu === old)) { out.cancel(); old.inert = false; }   /* nothing replaced it: show it again */
       if (my === swapSeq && dir && nu && nu !== old) {
-        if (motionOk(nu)) { const sp = nxSpring(0.28); nu.animate([{ opacity: 0, transform: 'translateX(' + (dir * 8) + 'px)' }, { opacity: 1, transform: 'none' }], { duration: sp.duration, easing: sp.easing, fill: 'backwards' }); }
-        else if (motionFadeOk(nu)) nu.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, easing: 'linear', fill: 'backwards' });
+        if (motionOk(nu)) nu.animate([{ opacity: 0.45, transform: 'translateX(' + (dir * 6) + 'px)' }, { opacity: 1, transform: 'none' }], { duration: 140, easing: NX_MOVE, fill: 'backwards' });
+        else if (motionFadeOk(nu)) nu.animate([{ opacity: 0.45 }, { opacity: 1 }], { duration: 120, easing: 'linear', fill: 'backwards' });
       }
     } catch (e) {}
   }
@@ -164,7 +151,7 @@ async function slideSwap(sel, dir, run) {
 /* A brief tint on a tab, no movement: "this is where it went". */
 function tabFlash(el) {
   if (!motionOk(el) && !motionFadeOk(el)) return;   /* a colour change, not movement: kept with reduced motion */
-  try { el.animate([{ backgroundColor: getComputedStyle(document.documentElement).getPropertyValue('--nx-accent-weak').trim() || '#e4edfc' }, { backgroundColor: getComputedStyle(el).backgroundColor }], { duration: 400, easing: NX_MOVE }); } catch (e) {}
+  try { el.animate([{ backgroundColor: getComputedStyle(document.documentElement).getPropertyValue('--nx-accent-weak').trim() || '#e4edfc' }, { backgroundColor: getComputedStyle(el).backgroundColor }], { duration: 240, easing: NX_MOVE }); } catch (e) {}
 }
 
 /* Show or hide a field box with a height ease instead of a snap. Hidden at rest is display:none, exactly as before (not focusable,
@@ -202,7 +189,7 @@ function easeEnabled(btns) {
 function countTick(el, dir) {
   if (!el || !dir) return;
   try {
-    if (motionOk(el)) { const sp = nxSpring(0.22); el.animate([{ opacity: 0, transform: 'translateY(' + (dir > 0 ? 6 : -6) + 'px)' }, { opacity: 1, transform: 'none' }], { duration: sp.duration, easing: sp.easing }); }
+    if (motionOk(el)) { const sp = nxSpring(0.22); el.animate([{ opacity: 0, transform: 'translateY(' + (dir > 0 ? 4 : -4) + 'px)' }, { opacity: 1, transform: 'none' }], { duration: sp.duration, easing: sp.easing }); }
     else if (motionFadeOk(el)) el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, easing: 'linear' });
   } catch (e) {}
 }

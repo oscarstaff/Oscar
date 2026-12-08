@@ -181,9 +181,9 @@
 .nx-split > .nx-card:first-child{flex:999 1 640px;min-width:0}
 .nx-drawer{flex:1 1 360px;min-width:0;position:sticky;top:12px}
 @media (prefers-reduced-motion:no-preference){
-  .nx-drawer:not([hidden]){animation:nxDrawerIn .26s cubic-bezier(.25,1,.5,1) both;will-change:transform,opacity}
+  .nx-drawer:not([hidden]){animation:nxDrawerIn .16s var(--nx-move,cubic-bezier(.2,0,0,1)) both}
 }
-@keyframes nxDrawerIn{from{opacity:0;transform:translateX(18px)}to{opacity:1;transform:none}}
+@keyframes nxDrawerIn{from{opacity:0;transform:translateX(8px)}to{opacity:1;transform:none}}
 .nx-steps{display:flex;gap:3px;align-items:center}
 .nx-steps i{width:18px;height:6px;border-radius:3px;background:var(--nx-line-strong)}
 .nx-steps i.on{background:var(--nx-accent)}
@@ -359,7 +359,39 @@
 .nx-list li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 16px;border-bottom:1px solid var(--nx-line)}
 .nx-list li:last-child{border-bottom:0}
 .nx-list small{display:block;color:var(--nx-ink-3);font-size:12px}
-@media (max-width:760px){#acStu .nx-list li{flex-wrap:wrap}#acStu .nx-list li>div{flex:1 1 100%;min-width:0}}   /* placement rows: the name and course get the full width, the buttons wrap under it */
+@media (max-width:760px){#acStu .nx-list li{flex-wrap:wrap}#acStu .nx-list li>div{flex:1 1 100%;min-width:0}}   /* the rows that are not .ac-row (asked for this aged care, Others confirmed): the name gets the full width, the buttons wrap under it */
+/* The Students card on an aged care (pl-batches.js). Header, quota line, tabs and names all start at the same left edge (--ac-pad).
+   A row: name, shift and logbook flag on top, course and stage under it, actions on the right. One filled button at most; Withdraw is red, quiet and set apart. */
+#acStu{--ac-pad:var(--nx-pad,16px)}
+#acStu .ac-quota{padding:10px var(--ac-pad) 0;color:var(--nx-ink-3)}
+#acStu .ac-tabs{border-top:0;padding:10px var(--ac-pad) 4px}
+#acStu .ac-body{padding:0 var(--ac-pad) 12px}
+#acStu .ac-body .nx-list li{padding-left:0;padding-right:0}
+#acStu .ac-body .nx-list li:hover{background:transparent}   /* these rows are not clickable, so they do not light up */
+#acStu .ac-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px 16px;padding-top:12px;padding-bottom:12px}
+#acStu .ac-top{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+#acStu .ac-name{font-size:14px;line-height:20px}
+#acStu .ac-name b{font-weight:600}
+#acStu .ac-sub{margin-top:3px;font-size:12px;line-height:18px;color:var(--nx-ink-3)}
+#acStu .ac-course{color:var(--nx-ink-2)}
+#acStu .ac-acts{flex-wrap:wrap;justify-content:flex-end;gap:6px}
+#acStu .ac-sep{flex:none;width:1px;height:18px;margin:0 8px;background:var(--nx-line-strong)}
+#acStu .ac-wd{color:var(--nx-bad);border-color:color-mix(in srgb,var(--nx-bad) 35%,transparent)}
+#acStu .ac-wd:hover:not(:disabled){background:var(--nx-bad-weak);color:var(--nx-bad);border-color:var(--nx-bad)}
+#acStu .ac-wd::before{inset:0}   /* the extra hit area around small buttons (mouse) is off here: Withdraw must be aimed at */
+#acTabs .nx-count{min-width:20px;margin:0;background:color-mix(in srgb,var(--nx-ink) 9%,transparent);color:var(--nx-ink-2)}
+#acTabs [aria-pressed="true"] .nx-count{background:var(--nx-accent-weak);color:var(--nx-accent)}
+@media (max-width:760px){
+  #acStu .ac-row{grid-template-columns:minmax(0,1fr);gap:10px}
+  #acStu .ac-acts{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px}   /* two even columns on a phone; Withdraw is last, bottom right */
+  #acStu .ac-acts .nx-btn{width:100%}
+  #acStu .ac-acts .nx-btn.quiet:not(.ac-wd){border-color:var(--nx-line-strong)}   /* quiet buttons get an outline here so they read as buttons under a thumb */
+  #acStu .ac-sep{display:none}
+  #acTabs{display:flex;flex-wrap:nowrap;width:100%;overflow-x:auto}   /* the three tabs stay on one line; if a very narrow phone cannot fit them they scroll inside their own box */
+  #acTabs button{flex:1 1 auto;justify-content:center;gap:4px;padding:0 6px;font-size:12px}
+  #acTabs .nx-count{min-width:18px;padding:0 5px}
+}
+@media (max-width:760px),(pointer:coarse){#acStu .ac-row .nx-btn.sm{min-height:40px;padding:0 14px;font-size:13px}}
 .nx-edit{margin-left:auto}
 .nx-row-click{cursor:pointer}
 .nx-tag{display:inline-block;height:20px;padding:0 7px;border-radius:4px;background:var(--nx-mute-weak);color:var(--nx-ink-2);font-size:11px;font-weight:600;line-height:20px}
@@ -427,30 +459,30 @@ body.nx-busy::before{opacity:1;animation:nxbar 1s linear infinite}
 .nx-big{font-variant-numeric:tabular-nums}
 
 /* seat map */
-.nx-seat.pick{animation:nxpop .22s var(--nx-ease)}
-@keyframes nxpop{0%{transform:scale(.9)}60%{transform:scale(1.06)}100%{transform:scale(1)}}
+.nx-seat.pick{animation:nxpop .14s var(--nx-ease)}
+@keyframes nxpop{from{opacity:.55}to{opacity:1}}
 
 /* modal: backdrop fades, card rises, both reverse on close */
 .modal-bg{animation:nxbg .16s ease-out both}
-.modal{animation:nxmodal .22s var(--nx-ease) both}
+.modal{animation:nxmodal .16s var(--nx-ease) both}
 .modal-bg.is-closing{animation:nxbgout .14s ease-in both}
 .modal-bg.is-closing .modal{animation:nxmodalout .14s var(--nx-ease-in) both}
 @keyframes nxbg{from{opacity:0}to{opacity:1}}
 @keyframes nxbgout{to{opacity:0}}
-@keyframes nxmodal{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:none}}
-@keyframes nxmodalout{to{opacity:0;transform:translateY(6px) scale(.985)}}
+@keyframes nxmodal{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes nxmodalout{to{opacity:0;transform:translateY(4px)}}
 
 /* toasts slide up and fade out */
-.toast{animation:nxtoast .24s var(--nx-ease) both;display:flex;align-items:center;gap:8px}
+.toast{animation:nxtoast .16s var(--nx-ease) both;display:flex;align-items:center;gap:8px}
 .toast::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:#5fd6a8}
 .toast.bad::before{background:#ffd0c8}
-.toast.out{animation:nxtoastout .2s ease-in both}
-@keyframes nxtoast{from{opacity:0;transform:translateY(12px) scale(.97)}to{opacity:1;transform:none}}
+.toast.out{animation:nxtoastout .14s ease-in both}
+@keyframes nxtoast{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 @keyframes nxtoastout{to{opacity:0;transform:translateY(6px)}}
 
 /* lock and gate screens */
-.lockov:not([hidden]),#__gate{animation:nxbg .25s ease-out both}
-.gate-card{animation:nxmodal .35s var(--nx-ease) both}
+.lockov:not([hidden]),#__gate{animation:nxbg .16s ease-out both}
+.gate-card{animation:nxmodal .18s var(--nx-ease) both}
 
 /* skeleton loading: soft pulse on the whole card */
 @keyframes nxpulse{50%{opacity:.6}}
@@ -595,8 +627,8 @@ body.nx-busy::before{opacity:1;animation:nxbar 1s linear infinite}
 
 /* Loading order. A page is built off screen and shown once its first data is in, top to bottom in one step.
    The heading is already on screen (from the placeholder or the page before), so only the content below it fades. */
-.nx-main.nx-enter>*:not(.nx-pagehead){animation:nxfade .18s var(--nx-ease) both}
-.nx-main.nx-enter .nx-meter-bar i,.nx-main.nx-enter .nx-cap i{transform-origin:left center;animation:nxgrow .4s var(--nx-ease) both}
+.nx-main.nx-enter>*:not(.nx-pagehead){animation:nxfade .14s var(--nx-ease) both}
+.nx-main.nx-enter .nx-meter-bar i,.nx-main.nx-enter .nx-cap i{transform-origin:left center;animation:nxgrow .2s var(--nx-ease) both}
 #viewSkel{animation:nxfade .14s ease-out both}
 #viewSkel .nx-avatar{background:var(--nx-mute-weak);border-color:transparent}
 .nx-skrow{display:flex;align-items:center;height:33px;padding:0 20px;border-bottom:1px solid var(--nx-line)}
@@ -720,13 +752,13 @@ body.nx-busy::before{opacity:1;animation:nxbar 1s linear infinite}
 .nx-report .nx-table td{vertical-align:top;padding-top:8px;padding-bottom:8px;height:auto}
 
 /* Nexi */
-.nx-nexifab{position:fixed;right:20px;bottom:20px;z-index:8000;width:52px;height:52px;padding:0;border:1.5px solid var(--nx-line-strong);border-radius:50%;background:#fff;cursor:pointer;overflow:hidden;transition:transform .3s cubic-bezier(.2,.8,.2,1),border-color .16s var(--nx-ease)}
+.nx-nexifab{position:fixed;right:20px;bottom:20px;z-index:8000;width:52px;height:52px;padding:0;border:1.5px solid var(--nx-line-strong);border-radius:50%;background:#fff;cursor:pointer;overflow:hidden;transition:transform .14s var(--nx-ease),border-color .14s var(--nx-ease)}
 .nx-nexifab:hover{border-color:var(--nx-accent);transform:translateY(-2px)}
 .nx-nexifab:active{transform:scale(.94);transition-duration:.06s}
 .nx-nexifab:focus-visible{outline:2px solid var(--nx-accent);outline-offset:3px}
 .nx-nexifab img{width:100%;height:100%;display:block;image-rendering:pixelated}
-.nx-nexi{position:fixed;right:20px;bottom:84px;z-index:8000;width:min(400px,calc(100vw - 24px));max-height:min(620px,calc(100vh - 120px));display:flex;flex-direction:column;background:var(--nx-surface);border:1px solid var(--nx-line-strong);border-radius:var(--nx-r-lg,0);box-shadow:var(--nx-shadow-pop);transform-origin:bottom right;animation:nxnexi .2s var(--nx-ease) both}
-@keyframes nxnexi{from{opacity:0;transform:scale(.96) translateY(6px)}to{opacity:1;transform:none}}
+.nx-nexi{position:fixed;right:20px;bottom:84px;z-index:8000;width:min(400px,calc(100vw - 24px));max-height:min(620px,calc(100vh - 120px));display:flex;flex-direction:column;background:var(--nx-surface);border:1px solid var(--nx-line-strong);border-radius:var(--nx-r-lg,0);box-shadow:var(--nx-shadow-pop);transform-origin:bottom right;animation:nxnexi .16s var(--nx-ease) both}
+@keyframes nxnexi{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
 .nx-nexi header{display:flex;align-items:center;gap:12px;padding:12px 12px 12px 16px;border-bottom:1px solid var(--nx-line)}
 .nx-nexi header img{width:36px;height:36px;border-radius:50%;border:1px solid var(--nx-line);background:#fff;image-rendering:pixelated}
 .nx-nexi header div{flex:1;min-width:0;display:flex;flex-direction:column}
@@ -952,7 +984,7 @@ body{font-variant-numeric:tabular-nums;text-rendering:optimizeLegibility}
 @keyframes nxtoastout{to{opacity:0}}
 @keyframes nxmenu{from{opacity:0}to{opacity:1}}
 @keyframes nxnexi{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
-.modal{animation-duration:.18s}.gate-card{animation-duration:.24s}
+.modal{animation-duration:.16s}.gate-card{animation-duration:.18s}
 
 /* numbers and counts keep their width as they change */
 .nx-count,.nx-big,.nx-money,.nx-num,.nx-pill,.nx-help{font-variant-numeric:tabular-nums}
@@ -989,7 +1021,7 @@ body{font-variant-numeric:tabular-nums;text-rendering:optimizeLegibility}
 .nx-nav[data-ink]::after,.nx-tabs[data-ink]::after{content:"";position:absolute;left:0;bottom:0;height:3px;width:var(--ink-w,0);transform:translateX(var(--ink-x,0));background:var(--nx-accent);border-radius:3px 3px 0 0;pointer-events:none;will-change:transform,width}
 .nx-tabs[data-ink]::after{bottom:0}
 .nx-seg[data-ink]::before{content:"";position:absolute;left:0;top:0;width:var(--ink-w,0);height:var(--ink-h,0);transform:translate(var(--ink-x,0),var(--ink-y,0));background:var(--nx-surface);border-radius:7px;box-shadow:0 0 0 1px var(--nx-line) inset,0 1px 2px rgba(16,26,46,.07);pointer-events:none;will-change:transform,width}
-.nx-seg[data-ink=on]::before,.nx-nav[data-ink=on]::after,.nx-tabs[data-ink=on]::after{transition:transform .32s var(--nx-move),width .32s var(--nx-move),height .32s var(--nx-move)}
+.nx-seg[data-ink=on]::before,.nx-nav[data-ink=on]::after,.nx-tabs[data-ink=on]::after{transition:transform .16s var(--nx-move),width .16s var(--nx-move),height .16s var(--nx-move)}
 .nx-ink-still [data-ink]::before,.nx-ink-still [data-ink]::after{transition:none!important}
 .nx-seg[data-ink] button{position:relative;z-index:1}
 .nx-seg[data-ink] button[aria-pressed="true"]{background:transparent;box-shadow:none}
@@ -999,17 +1031,17 @@ body{font-variant-numeric:tabular-nums;text-rendering:optimizeLegibility}
 
 /* a page leaves quickly and the next one rises into place, top to bottom, 45ms apart */
 .nx-leaving{opacity:0;transform:translateY(-3px);transition:opacity .11s var(--nx-in),transform .11s var(--nx-in);pointer-events:none}
-@keyframes nxrise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
-.nx-main.nx-enter>*,.nx-main.nx-enter>*:not(.nx-pagehead){animation:nxrise .28s var(--nx-move) both;animation-delay:calc(var(--i,3) * 45ms)}
+@keyframes nxrise{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.nx-main.nx-enter>*,.nx-main.nx-enter>*:not(.nx-pagehead){animation:nxrise .14s var(--nx-move) both;animation-delay:0s}   /* the whole page arrives at once: no stagger */
 .nx-main.nx-enter>:nth-child(1){--i:0}.nx-main.nx-enter>:nth-child(2){--i:1}.nx-main.nx-enter>:nth-child(3){--i:2}
 .nx-main.nx-enter-sk>.nx-pagehead,.nx-main.nx-enter-sk>.nx-pagehead:not(.x){animation:none}
 .nx-main.nx-enter-sk>:nth-child(2){--i:0}.nx-main.nx-enter-sk>:nth-child(3){--i:1}.nx-main.nx-enter-sk>:nth-child(n+4){--i:2}
-#viewSkel{animation-duration:.24s}
+#viewSkel{animation-duration:.14s}
 .nx-reloading{opacity:.55;pointer-events:none;transition:opacity var(--nx-t-fast) linear}   /* one rule (it was defined three times); a list that is reloading dims and ignores clicks */
 
 /* content that changes inside a page (record tabs, pill-button lists) does the same short rise */
-@keyframes nxswapin{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
-.nx-swapin{animation:nxswapin .26s var(--nx-move) both}
+@keyframes nxswapin{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.nx-swapin{animation:nxswapin .14s var(--nx-move) both}
 
 @media (prefers-reduced-motion:reduce){
   .nx-leaving{transform:none}
@@ -1155,63 +1187,40 @@ sub,sup{line-height:0}
 .nx-table th{font-size:12px}
 .nx-table td .nx-muted,.nx-table td small{font-size:12px}
 /* =====================================================================================================
-   v45 MOTION PASS: the 12 principles of animation and the UX laws, applied to a working tool.
-   Everything here is transform / opacity only (no layout shift) and sits inside prefers-reduced-motion:no-preference,
-   so anyone who asks their device for less motion gets none of it.
-   Squash and stretch  buttons, cards and chips flatten on press and spring back past rest (the pointer handler adds .is-down)
-   Anticipation        dialogs and toasts dip a little before they rise
-   Staging             the dialog backdrop blurs the page so the one thing that matters is in focus
-   Pose to pose        the entrances below are keyframed poses (dip, overshoot, settle), not one tween
-   Follow-through      a dialog's header leads, its body and footer follow 50ms apart; list rows settle in turn
-   Slow in, slow out   moves that travel use ease-in-out; entrances ease out; exits ease in
-   Arcs                toasts travel along a curve: x eases out while y springs, on separate properties
-   Secondary action    arrows nudge, icons lean in, the all-clear tick pops, while the main action happens
-   Timing              nothing over .46s; hovers .12 to .3s
-   Exaggeration        invalid fields, errors and failed toasts shake; saved toasts send out a ring
-   Solid drawing       one elevation system: clickable cards lift on hover and sink on press
-   Appeal              the spring is shared, so everything moves like it belongs to the same family
-   UX laws             Fitts: small buttons get a larger invisible hit area. Doherty: the busy bar starts at once and the cursor says so.
+   v45 MOTION PASS, calmed (Dec 2026): short, ease-out, opacity and a few pixels of travel. Nothing bounces, overshoots, lifts or shakes.
+   Presses answer in 80 to 120ms, dialogs and toasts arrive in 160ms and leave in 120 to 140ms, bars fill in 200ms.
+   Everything here sits inside prefers-reduced-motion:no-preference, so anyone who asks their device for less motion gets none of it.
+   The one easing is --nx-move (ease-out). --nx-spring is kept as a name but no longer overshoots.
    ===================================================================================================== */
-:root{--nx-spring:cubic-bezier(.34,1.56,.64,1);--nx-inout:cubic-bezier(.65,0,.35,1);--nx-snap:cubic-bezier(.2,.9,.3,1)}
-@keyframes nxm2{0%{opacity:0;transform:translateY(14px) scale(.95)}22%{opacity:1;transform:translateY(18px) scale(.94)}62%{transform:translateY(-4px) scale(1.012)}82%{transform:translateY(1px) scale(.998)}100%{opacity:1;transform:none}}
+:root{--nx-spring:cubic-bezier(.2,0,0,1);--nx-inout:cubic-bezier(.65,0,.35,1);--nx-snap:cubic-bezier(.2,.9,.3,1)}   /* --nx-spring used to overshoot (1.56); it is now the same calm ease-out as --nx-move, so nothing bounces */
 @keyframes nxmcalm{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 @keyframes nxm2out{to{opacity:0;transform:translateY(8px) scale(.97)}}
 @keyframes nxfollow{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
-@keyframes nxt2{0%{opacity:0;transform:translateY(14px) scale(.96)}22%{opacity:1;transform:translateY(18px) scale(.97,.92)}62%{transform:translateY(-5px) scale(1.02,1.05)}82%{transform:translateY(1px) scale(.995,.99)}100%{opacity:1;transform:none}}
-@keyframes nxarcx{from{translate:-26px 0}to{translate:0 0}}
-@keyframes nxshakex{0%,100%{translate:0 0}18%{translate:-7px 0}38%{translate:6px 0}58%{translate:-4px 0}78%{translate:3px 0}}
-@keyframes nxring{from{box-shadow:0 0 0 0 rgba(90,169,255,.55)}to{box-shadow:0 0 0 12px rgba(90,169,255,0)}}
-@keyframes nxtick{from{opacity:0;transform:scale(0) rotate(-35deg)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:no-preference){
-  /* squash and stretch, with overshoot on release */
-  body .nx-btn,body .nx-chip,body .nx-att,body .nx-pick,body .nx-day{transition:transform .12s var(--nx-out),background-color .12s var(--nx-out),border-color .12s var(--nx-out),color .12s var(--nx-out),box-shadow .2s var(--nx-out),filter .12s;transform-origin:50% 62%}
+  /* press: a small, quick sink, no overshoot on release */
+  body .nx-btn,body .nx-chip,body .nx-att,body .nx-pick,body .nx-day{transition:transform .12s var(--nx-out),background-color .12s var(--nx-out),border-color .12s var(--nx-out),color .12s var(--nx-out),box-shadow .14s var(--nx-out),filter .12s;transform-origin:50% 62%}
   body .nx-btn.is-down:not(:disabled):where(:not([aria-disabled="true"])),body .nx-chip.is-down,body .nx-att.is-down,body .nx-pick.is-down,body .nx-day.is-down,
   body .nx-btn:active:not(:disabled):where(:not([aria-disabled="true"])),body .nx-chip:active,body .nx-att:active,body .nx-pick:active,body .nx-day:active{transform:scale(.97);transition:transform .06s ease-out,background-color .12s var(--nx-out),border-color .12s var(--nx-out),color .12s var(--nx-out),filter .12s}
-  /* anticipation and pose to pose: dialogs, with the backdrop doing the staging */
+  /* dialogs: the backdrop softens the page, the dialog fades in */
   .modal-bg{backdrop-filter:blur(2.5px);-webkit-backdrop-filter:blur(2.5px)}
   .modal{animation:nxmcalm .16s ease-out both}
   .modal-bg.is-closing .modal{animation:nxm2out .12s ease-in both}
-  /* follow-through: header leads, body and footer follow */
-  /* arcs and anticipation: toasts dip, then travel along a curve; failures shake, successes ring */
-  .toast{animation:nxfollow .18s ease-out both}
-  .toast:not(.bad){animation:nxfollow .18s ease-out both}
-  .toast.bad{animation:nxfollow .18s ease-out both}
-  .toast.out{animation:nxtoastout .2s ease-in both}
-  /* exaggerated feedback */
-  .nx-in[aria-invalid="true"],.nx-sel[aria-invalid="true"],.nx-ta[aria-invalid="true"]{animation:nxshakex .4s ease-in-out both;border-color:var(--nx-bad)}
-  .modal .nx-err{animation:nxshakex .4s ease-in-out both}
-  /* solid drawing: one elevation system. clickable cards lift on hover, sink on press */
-  .nx-bcard{transition:transform .3s var(--nx-spring),box-shadow .2s var(--nx-out),border-color .14s var(--nx-out)}
-  .nx-bcard:hover{transform:translateY(-2px);box-shadow:var(--nx-shadow-pop)}
-  .nx-bcard:active{transform:translateY(0) scale(.985,.965);box-shadow:none;transition-duration:.07s}
-  body .nx-att:hover{transform:translateY(-1px)}
-  /* secondary action */
-  .nx-att>svg:last-child,.nx-btn svg{transition:transform .3s var(--nx-spring)}
-  .nx-att:hover>svg:last-child{transform:translateX(4px)}
-  .nx-btn:hover:not(:disabled):where(:not([aria-disabled="true"])) svg{transform:scale(1.12) translateY(-1px)}
-  .nx-main.nx-enter .nx-att.zero .nx-big svg{animation:nxtick .5s var(--nx-spring) .18s both}
-  /* slow in, slow out for things that travel */
-  .nx-meter-bar i,.nx-cap i{transition:width .6s var(--nx-inout)}
+  /* toasts: a short fade up */
+  .toast{animation:nxfollow .16s ease-out both}
+  .toast:not(.bad){animation:nxfollow .16s ease-out both}
+  .toast.bad{animation:nxfollow .16s ease-out both}
+  .toast.out{animation:nxtoastout .14s ease-in both}
+  /* a field with a problem gets a red border and a message under it; it no longer shakes */
+  .nx-in[aria-invalid="true"],.nx-sel[aria-invalid="true"],.nx-ta[aria-invalid="true"]{border-color:var(--nx-bad)}
+  /* clickable cards: the shadow grows on hover and goes on press; they no longer lift or squash */
+  .nx-bcard{transition:box-shadow .14s var(--nx-out),border-color .12s var(--nx-out),transform .08s var(--nx-out)}
+  .nx-bcard:hover{box-shadow:var(--nx-shadow-pop)}
+  .nx-bcard:active{transform:scale(.99);box-shadow:none}
+  /* the arrow on a list row nudges 2px; button icons stay still */
+  .nx-att>svg:last-child{transition:transform .12s var(--nx-out)}
+  .nx-att:hover>svg:last-child{transform:translateX(2px)}
+  /* bars fill quickly and steadily */
+  .nx-meter-bar i,.nx-cap i{transition:width .2s var(--nx-move)}
 }
 /* Fitts's law: a larger invisible target around the small buttons (mouse only; touch already has 36 to 44px minimums) */
 @media (pointer:fine){
@@ -1275,8 +1284,8 @@ body.nx-busy{cursor:progress}
 .nx-chip{box-shadow:var(--nx-shadow-xs)}
 
 /* theme switch: one soft cross-fade of the whole page */
-::view-transition-old(root),::view-transition-new(root){animation-duration:.5s;animation-timing-function:cubic-bezier(.4,0,.2,1);mix-blend-mode:normal}
-.yl-fade,.yl-fade *,.yl-fade *::before,.yl-fade *::after{transition:background-color .45s ease,border-color .45s ease,color .45s ease,box-shadow .45s ease,fill .45s ease,stroke .45s ease!important}
+::view-transition-old(root),::view-transition-new(root){animation-duration:.2s;animation-timing-function:cubic-bezier(.2,0,0,1);mix-blend-mode:normal}
+.yl-fade,.yl-fade *,.yl-fade *::before,.yl-fade *::after{transition:background-color .2s ease-out,border-color .2s ease-out,color .2s ease-out,box-shadow .2s ease-out,fill .2s ease-out,stroke .2s ease-out!important}
 @media (prefers-reduced-motion:reduce){::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important}}
 /* people lists: columns keep a readable width instead of squeezing the name; the table scrolls sideways before text wraps letter by letter */
 #slBody .nx-table th:first-child,#slBody .nx-table td:first-child{min-width:210px}
@@ -1407,7 +1416,7 @@ html[data-theme^="glass"] .nx-pill{box-shadow:inset 0 1px 0 var(--gl-hi2),inset 
 html[data-theme^="glass"] .nx-table th{background:var(--gl-th);font-weight:600}
 html[data-theme^="glass"] .nx-table tr:hover td{background:var(--gl-row)}
 /* sheets: the thickest glass, and they materialise (blur + scale) rather than fade */
-html[data-theme^="glass"] .modal{border-radius:24px;background-color:var(--gl-modal);background-image:var(--gl-sheen-modal);border:1px solid var(--gl-edge-strong);box-shadow:var(--nx-spec),var(--nx-shadow-pop);-webkit-backdrop-filter:var(--gl-blur-thick);backdrop-filter:var(--gl-blur-thick);animation:nxglass .38s var(--nx-ease) both}
+html[data-theme^="glass"] .modal{border-radius:24px;background-color:var(--gl-modal);background-image:var(--gl-sheen-modal);border:1px solid var(--gl-edge-strong);box-shadow:var(--nx-spec),var(--nx-shadow-pop);-webkit-backdrop-filter:var(--gl-blur-thick);backdrop-filter:var(--gl-blur-thick);animation:nxmcalm .16s ease-out both}
 html[data-theme^="glass"] .modal-h{border-bottom-color:var(--gl-edge)}
 html[data-theme^="glass"] .modal-f{background:var(--gl-foot);border-top-color:var(--gl-edge);border-radius:0 0 24px 24px}
 html[data-theme^="glass"] .modal-bg{background:var(--gl-scrim);-webkit-backdrop-filter:blur(6px) saturate(1.2);backdrop-filter:blur(6px) saturate(1.2)}
@@ -1416,7 +1425,6 @@ html[data-theme^="glass"] .nx-locktip{background-color:var(--gl-menu);border-col
 html[data-theme^="glass"] .nx-menu,html[data-theme^="glass"] .nx-nexi{border-radius:16px;border-color:var(--gl-edge-strong);box-shadow:var(--nx-spec),var(--nx-shadow-pop)}
 html[data-theme^="glass"] .nx-nexifab{background:var(--gl-menu);box-shadow:var(--nx-spec),var(--nx-shadow)}
 html[data-theme="glass"] .toast{background:rgba(14,30,72,.72);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);box-shadow:inset 0 1px 0 rgba(255,255,255,.3),var(--nx-shadow-pop)}
-@keyframes nxglass{from{opacity:0;transform:scale(.94) translateY(8px);-webkit-backdrop-filter:blur(0) saturate(1);backdrop-filter:blur(0) saturate(1)}to{opacity:1;transform:none}}
 }
 @media screen and (prefers-reduced-motion:reduce){html[data-theme^="glass"] .modal{animation:nxbg .16s ease-out both}}
 @media screen and (prefers-contrast:more){
@@ -1684,7 +1692,7 @@ html[data-theme^="pro"] .nx-main.nx-enter .nx-att.zero .nx-big svg{animation:non
 html[data-theme^="pro"] .nx-main.nx-enter .nx-meter-bar i,html[data-theme^="pro"] .nx-main.nx-enter .nx-cap i{animation:none}   /* lists: bars are simply there */
 html[data-theme^="pro"] .nx-main.nx-enter:has(.nx-hl) .nx-meter-bar i{transform-origin:left center;animation:nxgrow .2s var(--nx-move) both}   /* the record keeps one 200ms fill */
 html[data-theme^="pro"] .nx-seat.pick{animation:nxfade .14s var(--nx-move) both}
-html[data-theme^="pro"] .nx-seg[data-ink=on]::before,html[data-theme^="pro"] .nx-nav[data-ink=on]::after,html[data-theme^="pro"] .nx-tabs[data-ink=on]::after{transition:transform .2s var(--nx-move),width .2s var(--nx-move),height .2s var(--nx-move)}
+html[data-theme^="pro"] .nx-seg[data-ink=on]::before,html[data-theme^="pro"] .nx-nav[data-ink=on]::after,html[data-theme^="pro"] .nx-tabs[data-ink=on]::after{transition:transform .16s var(--nx-move),width .16s var(--nx-move),height .16s var(--nx-move)}
 html[data-theme^="pro"] .modal-bg{-webkit-backdrop-filter:none;backdrop-filter:none}
 html[data-theme^="pro"] .nx-nexifab:hover{transform:none}
 html[data-theme^="pro"] .nx-btn svg,html[data-theme^="pro"] .nx-att>svg:last-child{transition:none}
@@ -1703,8 +1711,8 @@ html[data-theme^="pro"] .nx-bcard{transition:border-color .12s var(--nx-move),tr
   html[data-theme^="pro"] body .nx-chip.is-down,html[data-theme^="pro"] body .nx-chip:active,html[data-theme^="pro"] body .nx-pick.is-down,html[data-theme^="pro"] body .nx-pick:active,html[data-theme^="pro"] body .nx-day.is-down,html[data-theme^="pro"] body .nx-day:active{transform:scale(.98);transition:transform .08s var(--nx-move),background-color .12s var(--nx-move),border-color .12s var(--nx-move),color .12s var(--nx-move)}
   html[data-theme^="pro"] body .nx-att.is-down,html[data-theme^="pro"] body .nx-att:active{transform:none}
   /* the theme change cross-fade is a little shorter */
-  html[data-theme^="pro"]::view-transition-old(root),html[data-theme^="pro"]::view-transition-new(root){animation-duration:.3s}
-  html[data-theme^="pro"].yl-fade,html[data-theme^="pro"].yl-fade *,html[data-theme^="pro"].yl-fade *::before,html[data-theme^="pro"].yl-fade *::after{transition-duration:.3s!important}
+  html[data-theme^="pro"]::view-transition-old(root),html[data-theme^="pro"]::view-transition-new(root){animation-duration:.2s}
+  html[data-theme^="pro"].yl-fade,html[data-theme^="pro"].yl-fade *,html[data-theme^="pro"].yl-fade *::before,html[data-theme^="pro"].yl-fade *::after{transition-duration:.2s!important}
 }
 
 @media (prefers-reduced-motion:reduce){
