@@ -46,7 +46,8 @@ async function pySearchFilter(q, view) {
   const tableView = ['unmatched', 'all', 'verify', 'cash'].indexOf(view) >= 0;
   let capped = false, people = [];
   if (view !== 'unmatched') {   /* an unmatched payment has no student, so only who paid and the reference can match there */
-    const and = words.map(w => 'or(first_name.ilike.*' + enc(w) + '*,last_name.ilike.*' + enc(w) + '*,email.ilike.*' + enc(w) + '*)').join(',');
+    const two = await ctReady();
+    const and = words.map(w => 'or(first_name.ilike.*' + enc(w) + '*,last_name.ilike.*' + enc(w) + '*,email.ilike.*' + enc(w) + '*' + (two ? ',email2.ilike.*' + enc(w) + '*' : '') + ')').join(',');
     people = await sel('nex_students', 'select=id&and=(' + and + ')&limit=' + (PY_CAP.people + 1));
     if (people.length > PY_CAP.people) { capped = true; people = people.slice(0, PY_CAP.people); }
   }

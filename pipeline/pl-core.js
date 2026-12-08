@@ -371,11 +371,68 @@ function inList(ids) { return '(' + ids.map(i => '"' + String(i).replace(/"/g, '
 /* the parts of an or=(...) filter that find a person by what was typed: the whole text in first name, last name or email, and, when several words
    were typed, every word somewhere in first name, last name or email (so "Aabiskar Thapa Magar" finds first name "Aabiskar Thapa" + last name "Magar") */
 function personSearchParts(q, digits) {
-  const toks = String(q || '').split(/\s+/).filter(Boolean), one = t => 'or(first_name.ilike.*' + t + '*,last_name.ilike.*' + t + '*,email.ilike.*' + t + '*)';
-  const parts = ['first_name.ilike.*' + q + '*', 'last_name.ilike.*' + q + '*', 'email.ilike.*' + q + '*'];
+  const mails = t => 'email.ilike.*' + t + '*' + (CT.ready ? ',email2.ilike.*' + t + '*' : '');   /* callers await ctReady() first */
+  const toks = String(q || '').split(/\s+/).filter(Boolean), one = t => 'or(first_name.ilike.*' + t + '*,last_name.ilike.*' + t + '*,' + mails(t) + ')';
+  const parts = ['first_name.ilike.*' + q + '*', 'last_name.ilike.*' + q + '*', mails(q)];
   if (toks.length > 1) parts.push('and(' + toks.map(one).join(',') + ')');
   if (digits && digits.length >= 4) parts.push('phone.ilike.*' + digits + '*');
   return parts;
 }
 /* strip what would break a search: , ( ) * % \ : " for the filter itself, and & # + = ? ; which would cut or change the web address the search travels in (a payer name like "A & B" used to give "failed to parse logic tree") */
 function safeQ(q) { return String(q || '').replace(/[,()*%\\:"&#+=?;]/g, ' ').replace(/\s+/g, ' ').trim(); }
+
+/* ---------- contact details: the student record is the one source ----------
+   A booking, logbook receipt or call linked to a record (student_id) is shown, searched, exported, checked for duplicates and emailed with the record's
+   CURRENT details. The entry's own columns stay as they were typed ("as entered") and are used, field by field, when the record has nothing there, is
+   archived or cannot be read. Nothing copies values from the record into other rows. An entry with no student_id behaves as it always did. */
+/* The second email, the "use second email" choice and "calling for someone else" need scripts/sql/contact-single-source.sql. Until it has been run,
+   nothing asks for those columns and their controls stay hidden. A "not there" answer is asked again after 5 minutes; other failures straight away. */
+const CT = { ready: false, p: null, at: 0 };
+function ctReady() {
+  if (CT.ready) return Promise.resolve(true);
+  if (CT.p && Date.now() - CT.at < 5 * 60000) return CT.p;
+  CT.at = Date.now();
+  return (CT.p = Promise.all([sel('nex_students', 'select=email2&limit=1'), sel('nex_class_bookings', 'select=use_email2&limit=1'), sel('call_log', 'select=for_other&limit=1')])
+    .then(() => (CT.ready = true), e => { if (!e || e.status !== 400) CT.p = null; return false; }));
+}
+/* the record embed for a query on bookings or receipts (await ctReady() first) */
+const ctCols = () => 'nex_students(id,first_name,last_name,email,phone,phone2,deleted_at' + (CT.ready ? ',email2' : '') + ')';
+const ctTxt = v => String(v == null ? '' : v).trim();
+const ctLow = v => ctTxt(v).replace(/\s+/g, ' ').toLowerCase();
+/* the linked record, or null when there is none to follow: unlinked, unreadable or archived */
+function ctRec(x) { let r = x && x.nex_students; if (Array.isArray(r)) r = r[0]; return r && !r.deleted_at ? r : null; }
+const ctName = r => r ? [r.first_name, r.last_name].map(ctTxt).filter(Boolean).join(' ') : '';
+/* the record email a booking uses: the second one when the booking says so (and there is one), else the main one */
+const ctRecEmail = (r, use2) => r ? ctTxt((use2 && ctTxt(r.email2)) || r.email) : '';
+/* overlay the current details on a booking row that carries ctCols(); what was typed is kept in .entered. Safe to call twice. */
+function ctApplyBooking(b) {
+  const r = ctRec(b), e = b.entered || { name: b.name, phone: b.phone, email: b.email };
+  b.entered = e;
+  b.name = ctName(r) || e.name; b.phone = (r && ctTxt(r.phone)) || e.phone; b.email = ctRecEmail(r, b.use_email2) || e.email;
+  return b;
+}
+/* the same for a logbook receipt (it always uses the main email) */
+function ctApplyReceipt(x) {
+  const r = ctRec(x), e = x.entered || { student_name: x.student_name, email: x.email };
+  x.entered = e;
+  x.student_name = ctName(r) || e.student_name; x.email = (r && ctTxt(r.email)) || e.email;
+  return x;
+}
+/* every address a booking stands for now, for duplicate checks */
+function ctEmails(b) { const r = ctRec(b); return Array.from(new Set([b.email, r && r.email, r && r.email2].map(ctLow).filter(Boolean))); }
+/* search a booking by its current details and by what was typed. q is lower case; qd its digits. */
+function ctBookingHit(b, q, qd) {
+  const r = ctRec(b), e = b.entered || {};
+  return [b.name, b.email, e.name, e.email, r && r.email, r && r.email2].some(v => ctLow(v).includes(q)) ||
+    (qd.length >= 3 && [b.phone, e.phone].some(v => String(v || '').replace(/\D/g, '').includes(qd)));
+}
+/* nex_find_or_create_lead and nex_log_call do not know the second email yet, so Yatra looks it up first. Only a second-email match is returned:
+   when the address is someone's main email, the database function decides as before. */
+async function ctBySecondEmail(email) {
+  const em = ctLow(email);
+  if (!em || /[,()*"\\]/.test(em) || !(await ctReady())) return null;
+  const v = encodeURIComponent(em);
+  const rows = await sel('nex_students', 'select=id,email,email2&deleted_at=is.null&or=(email.ilike.' + v + ',email2.ilike.' + v + ')&order=created_at.asc&limit=20').catch(() => []);
+  if (rows.some(r => ctLow(r.email) === em)) return null;
+  return rows.find(r => ctLow(r.email2) === em) || null;
+}

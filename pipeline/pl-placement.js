@@ -188,7 +188,8 @@ function blacklistForm() {
    (edge function nex-send-placement-docs). Each send is recorded in nex_placement_doc_mail, so nobody is emailed twice by accident. */
 async function placementMailLoad() {
   if (!(ME.admin || teamIs('Placement'))) return [];
-  const bk = await sel('nex_class_bookings', 'select=id,name,email,student_id,created_at,nex_class_sessions(class_date),nex_students(first_name,last_name,email)&placement_plan=eq.yes&order=created_at.desc&limit=200');
+  const two = await ctReady();
+  const bk = (await sel('nex_class_bookings', 'select=id,name,phone,email,student_id,created_at' + (two ? ',use_email2' : '') + ',nex_class_sessions(class_date),' + ctCols() + '&placement_plan=eq.yes&order=created_at.desc&limit=200')).map(ctApplyBooking);   /* name and email as the record has them now */
   if (!bk.length) return [];
   const done = new Set((await sel('nex_placement_doc_mail', 'select=booking_id&booking_id=in.' + inList(bk.map(b => b.id)))).map(x => x.booking_id));
   return bk.filter(b => !done.has(b.id));
@@ -198,7 +199,7 @@ function placementMailCard(rows) {
   const one = x => Array.isArray(x) ? x[0] : x;
   return '<div class="nx-card" id="pmBox"><div class="nx-card-h"><h3>Send placement documents email</h3><span class="nx-muted">' + rows.length + (rows.length === 1 ? ' student' : ' students') + ' set to Placement plan: Yes</span></div>' +
     '<div class="nx-card-b nx-muted" style="padding-bottom:6px">From the placement mailbox. Review and send to everyone, or untick anyone you are not ready to send to. Skip takes someone off the list.</div><ul class="nx-list">' +
-    rows.map(b => { const st = one(b.nex_students), ses = one(b.nex_class_sessions), to = (b.email || (st && st.email) || '').trim(), nm = st ? fullName(st) : (b.name || '(no name)');
+    rows.map(b => { const ses = one(b.nex_class_sessions), to = (b.email || '').trim(), nm = b.name || '(no name)';
       return '<li><span><b>' + esc(nm) + '</b><small class="nx-muted" style="display:block">' + esc([ses && ses.class_date ? 'Class ' + fmtDate(ses.class_date) : '', to || 'No email address'].filter(Boolean).join(' · ')) + '</small></span>' +
         '<button type="button" class="nx-btn sm" data-pmskip="' + b.id + '">Skip</button></li>'; }).join('') +
     '</ul><div class="nx-card-b nx-btnrow"><button type="button" class="nx-btn primary" id="pmSend">' + ico('mail') + 'Review and send</button></div></div>';
@@ -215,6 +216,6 @@ function bindPlacementMail(rows) {
     } catch (e) { toast(e.message, true); }
   });
   $('#pmSend', box).onclick = () => mailDialog({ title: 'Send placement documents email', fn: 'nex-send-placement-docs', htmlPreview: true, empty: 'Nobody is waiting for this email.', onDone: () => render(),
-    load: async () => rows.map(b => { const st = one(b.nex_students), ses = one(b.nex_class_sessions), to = (b.email || (st && st.email) || '').trim();
-      return { id: b.id, name: st ? fullName(st) : (b.name || '(no name)'), sub: [ses && ses.class_date ? 'Class ' + fmtDate(ses.class_date) : '', to].filter(Boolean).join(' · '), off: !to, offNote: 'No email address' }; }) });
+    load: async () => rows.map(b => { const ses = one(b.nex_class_sessions), to = (b.email || '').trim();
+      return { id: b.id, name: b.name || '(no name)', sub: [ses && ses.class_date ? 'Class ' + fmtDate(ses.class_date) : '', to].filter(Boolean).join(' · '), off: !to, offNote: 'No email address' }; }) });
 }

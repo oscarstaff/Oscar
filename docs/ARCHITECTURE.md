@@ -78,6 +78,14 @@ nex_enrolments >─ nex_qualifications, nex_agents
 
 A student can have several enrolments. A payment belongs to an enrolment (and also carries the student). One shared bank payment for two students is two rows, one per student.
 
+### Contact details: the record is the one source
+
+`nex_students` holds a person's name, phone and email. A class booking (`nex_class_bookings`), logbook receipt (`nex_logbook_receipts`) or call (`call_log`) with a `student_id` is shown, searched, exported, duplicate-checked and emailed with the record's **current** values (`ctApplyBooking`, `ctApplyReceipt`, `callName` in the app; the same rule in the email edge functions). Nothing copies them into those rows: the stored columns stay "as entered" and are the fallback, field by field, when the record value is blank or the record is archived or unreadable. A call always shows the number that was logged. Calls made on someone's behalf (`call_log.for_other`) keep the caller's own name and number.
+
+- Second email: `nex_students.email2`; a booking picks it with `use_email2` (a choice, not a copied address).
+- Once an entry has a `student_id`, only Yatra admins can change or remove it (trigger `zz_contact_link_guard`). Adding a first link is open.
+- SQL: `scripts/sql/contact-single-source.sql`. Until it is run, the app hides the second email and "Calling for someone else" (`ctReady()`).
+
 ### Other tables worth knowing
 
 - History and logs: `nex_audit` (every change, written by trigger), `nex_status_history`, `nex_email_log`, `nex_view_log`, `nex_enrolment_form_log`, `nex_enrolment_merge_log` (rows hidden by the 19 Nov 2026 duplicate-enrolment merge, kept so it can be undone).
@@ -165,5 +173,6 @@ Status: the template exists. The importer that reads it (preview, then confirm, 
 ## 7. Known gaps
 
 - Importer for the standard template is not built.
+- The database functions `nex_find_or_create_lead`, `nex_log_call` and `nex_form_intake` do not match on `email2` yet (the app looks it up before calling the first two).
 - Scalabrini and Ashfield Baptist Homes have no `brand_color` yet.
 - Payment edits made in the app are not yet checked against the processing sheet automatically.
