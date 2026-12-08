@@ -362,7 +362,7 @@
 @media (max-width:760px){#acStu .nx-list li{flex-wrap:wrap}#acStu .nx-list li>div{flex:1 1 100%;min-width:0}}   /* the rows that are not .ac-row (asked for this aged care, Others confirmed): the name gets the full width, the buttons wrap under it */
 /* The Students card on an aged care (pl-batches.js). Header, quota line, tabs and names all start at the same left edge (--ac-pad).
    A row: name, shift and logbook flag on top, course and stage under it, actions on the right. One filled button at most; Withdraw is red, quiet and set apart. */
-#acStu{--ac-pad:var(--nx-pad,16px)}
+#acStu{--ac-pad:var(--nx-pad,20px)}
 #acStu .ac-quota{padding:10px var(--ac-pad) 0;color:var(--nx-ink-3)}
 #acStu .ac-tabs{border-top:0;padding:10px var(--ac-pad) 4px}
 #acStu .ac-body{padding:0 var(--ac-pad) 12px}
@@ -385,6 +385,7 @@
   #acStu .ac-row{grid-template-columns:minmax(0,1fr);gap:10px}
   #acStu .ac-acts{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px}   /* two even columns on a phone; Withdraw is last, bottom right */
   #acStu .ac-acts .nx-btn{width:100%}
+  #acStu .ac-acts .ac-wd{grid-column:2}   /* Withdraw always sits in the right-hand column */
   #acStu .ac-acts .nx-btn.quiet:not(.ac-wd){border-color:var(--nx-line-strong)}   /* quiet buttons get an outline here so they read as buttons under a thumb */
   #acStu .ac-sep{display:none}
   #acTabs{display:flex;flex-wrap:nowrap;width:100%;overflow-x:auto}   /* the three tabs stay on one line; if a very narrow phone cannot fit them they scroll inside their own box */
