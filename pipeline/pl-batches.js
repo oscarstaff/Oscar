@@ -298,8 +298,9 @@ route(/^\/placement\/aged-care\/([0-9a-f-]{36})$/, async m => {
     $$('#acStu [data-lb]').forEach(b => b.onclick = () => { const pl = places.find(x => x.id === b.dataset.lb); if (pl) btLogbookModal(pl, btStudent(pl), (pl.nex_enrolments || {}).qualification_id, async () => { render(); }, handouts[pl.id]); });
     $$('#acStu [data-ed]').forEach(b => b.onclick = () => placementEdit(places.find(x => x.id === b.dataset.ed), card, async () => { render(); }));
     /* withdraw: once saved, the dialog closes and the row fades and closes up, then the page redraws (motion: pl-motion.js) */
-    $$('#acStu [data-wd]').forEach(b => b.onclick = () => { const wl = b.closest('li'); if (wl && wl.dataset.leaving) return;   /* already on its way out */
+    $$('#acStu [data-wd]').forEach(b => b.onclick = () => { const wl = b.closest('li'); if ((wl && wl.dataset.leaving) || Date.now() < (BT.rowLock || 0)) return;   /* already on its way out, or just after another row left */
       const p = places.find(x => x.id === b.dataset.wd), s = btStudent(p); btWithdraw(p, s ? fullName(s) : '', async () => {
+      BT.rowLock = Date.now() + 600;
       let lv = null; try { lv = typeof rowLeave === 'function' ? rowLeave(b.closest('li'), 'down', { delay: 60 }) : null; } catch (e) { lv = null; }
       if (lv) lv.done.then(() => render(), () => render()); else render();
     }, card.is_others); });
@@ -307,7 +308,8 @@ route(/^\/placement\/aged-care\/([0-9a-f-]{36})$/, async m => {
        The save is never held back. If it fails the row comes back. */
     const ci = k => BT_CONF.findIndex(x => x[0] === k);
     $$('#acStu [data-cf]').forEach(b => b.onclick = async () => {
-      const li = b.closest('li'), to = b.dataset.to; if (li && li.dataset.leaving) return;   /* already on its way out (a second press during the slide) */
+      const li = b.closest('li'), to = b.dataset.to; if ((li && li.dataset.leaving) || Date.now() < (BT.rowLock || 0)) return;   /* already on its way out, or a second press of a double click landing on the row that slid up under the pointer */
+      BT.rowLock = Date.now() + 600;
       const sibs = li ? $$('[data-cf]', li) : [b]; sibs.forEach(x => { x.disabled = true; });   /* both choices on the row, so a fast second press cannot send a second save */
       let lv = null; try { lv = typeof rowLeave === 'function' ? rowLeave(li, Math.sign(ci(to) - ci(BT.tab || 'not_confirmed'))) : null; } catch (e) { lv = null; }
       try { await upd('nex_placements', 'id=eq.' + b.dataset.cf, { confirmation: to }); } catch (e) { try { if (lv) lv.undo(); } catch (x) {} toast(e.message, true); sibs.forEach(x => { x.disabled = false; }); return; }
