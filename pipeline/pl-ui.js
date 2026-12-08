@@ -322,7 +322,8 @@ function mailDialog(cfg) {
 function fieldHtml(f, prefix) {
   const id = (prefix || 'f') + '_' + f.k, v = f.value == null ? '' : f.value;
   const dis = f.locked ? ' disabled aria-describedby="' + id + '_lk"' : '';
-  const help = (f.help ? '<div class="nx-help">' + esc(f.help) + '</div>' : '') + (f.locked ? '<div class="nx-help nx-lockhelp" id="' + id + '_lk">' + lockSvg() + esc(f.locked) + '</div>' : '');
+  /* f.lockIco: a field that is read-only for a reason other than the role (the record fills it) shows its own icon, not the padlock */
+  const help = (f.help ? '<div class="nx-help">' + esc(f.help) + '</div>' : '') + (f.locked ? '<div class="nx-help nx-lockhelp" id="' + id + '_lk">' + (f.lockIco ? ico(f.lockIco) : lockSvg()) + esc(f.locked) + '</div>' : '');
   let c = '';
   if (f.type === 'help') return '<div class="full"><div class="nx-help" style="margin-top:-4px">' + esc(f.text) + '</div></div>';
   if (f.type === 'select') c = '<select class="nx-sel" id="' + id + '"' + dis + '>' + selectOpts(f.options || [], v, f.blank != null ? f.blank : '') + '</select>';
@@ -482,7 +483,9 @@ function ctLinkBar(o) {
     (o.rec ? 'Linked to <b>' + esc(ctName(o.rec) || 'a record') + '</b>. Contact details come from their record.' : 'Linked to a record that is archived or cannot be opened, so these are the details typed on this ' + o.noun + '.') +
     (o.entered ? ' <span class="nx-muted">Entered as ' + esc(o.entered) + '.</span>' : '') + '</span>' +
     '<div class="nx-btnrow" style="flex-basis:100%">' + (o.rec ? '<button type="button" class="nx-btn sm" data-ct="edit">Edit contact</button>' : '') +
-    (ME.admin ? '<button type="button" class="nx-btn sm" data-ct="change">Change link</button><button type="button" class="nx-btn sm" data-ct="remove">Remove link</button>' : '') +
+    /* non-admins see the two admin buttons locked (the role-lock pattern), not hidden, so they know who can change the link */
+    '<button type="button" class="nx-btn sm' + lockCls(ME.admin) + '" data-ct="change"' + lockIf(ME.admin, LOCK.admin) + '>' + lockIco(ME.admin, '') + 'Change link</button>' +
+    '<button type="button" class="nx-btn sm' + lockCls(ME.admin) + '" data-ct="remove"' + lockIf(ME.admin, LOCK.admin) + '>' + lockIco(ME.admin, '') + 'Remove link</button>' +
     '<a href="#/students/' + esc(o.sid) + '" target="_blank" rel="noopener">Open record</a></div>' +
     (ME.admin ? '' : '<small class="nx-muted" style="flex-basis:100%">Only admins can change or remove the link.</small>') + '</div></div>';
 }

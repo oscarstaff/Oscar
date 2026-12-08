@@ -422,10 +422,12 @@ const PLAN_PL = { yes: 'Yes', done: 'Done', no: 'No' };
 function ctBookingFields(b, rec) {
   const e = b.entered || b, from = 'From their record';
   const nm = ctName(rec), ph = rec ? ctTxt(rec.phone) : '', main = rec ? ctTxt(rec.email) : '', second = rec && CT.ready ? ctTxt(rec.email2) : '';
-  const f = [nm ? { k: 'name', label: 'Name', value: nm, locked: from } : { k: 'name', label: 'Name', value: e.name, required: true },
-    ph ? { k: 'phone', label: 'Phone', type: 'tel', value: ph, locked: from } : { k: 'phone', label: 'Phone', type: 'tel', value: e.phone }];
+  /* read-only because the record fills them: a link icon, not the padlock that means "your role cannot change this" */
+  const rd = { locked: from, lockIco: 'link' };
+  const f = [nm ? { k: 'name', label: 'Name', value: nm, ...rd } : { k: 'name', label: 'Name', value: e.name, required: true },
+    ph ? { k: 'phone', label: 'Phone', type: 'tel', value: ph, ...rd } : { k: 'phone', label: 'Phone', type: 'tel', value: e.phone }];
   if (main && second) f.push({ k: 'use_email2', label: 'Email', type: 'select', blank: main + ' (main)', options: [{ id: '2', label: second + ' (second)' }], value: b.use_email2 ? '2' : '', help: 'Both are on their record. Emails for this booking go to the one chosen here.' });
-  else if (main) f.push({ k: 'email', label: 'Email', type: 'email', value: main, locked: from });
+  else if (main) f.push({ k: 'email', label: 'Email', type: 'email', value: main, ...rd });
   else {
     f.push({ k: 'email', label: 'Email', type: 'email', value: e.email });
     if (second) f.push({ k: 'use_email2', label: 'Use their second email: ' + second, type: 'check', value: b.use_email2, full: true });

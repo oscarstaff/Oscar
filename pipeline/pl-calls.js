@@ -88,7 +88,8 @@ function callTable() {
     const acts = [];
     if (!r.resolved_at) acts.push('<button class="nx-btn sm primary" data-cb="' + esc(r.id) + '">' + ico('phone') + 'Called back</button>');
     if (callCanEdit(r)) acts.push('<button class="nx-btn sm" data-ce="' + esc(r.id) + '">' + ico('edit') + 'Edit</button>');
-    if (ME.admin && r.student_id) acts.push('<button class="nx-btn sm quiet" data-cl="' + esc(r.id) + '" aria-label="Change or remove the link" title="Change or remove the link">' + ico('link') + '</button>');
+    /* admins only: shown locked for everyone else (role-lock pattern), and the label says why */
+    if (r.student_id) acts.push('<button class="nx-btn sm quiet' + lockCls(ME.admin) + '" data-cl="' + esc(r.id) + '" aria-label="' + lockLabel(ME.admin, 'Change or remove the link', LOCK.admin) + '" title="' + lockLabel(ME.admin, 'Change or remove the link', LOCK.admin) + '"' + lockIf(ME.admin, LOCK.admin) + '>' + ico('link') + '</button>');
     if (callCanArchive(r)) acts.push('<button class="nx-btn sm quiet" data-cd="' + esc(r.id) + '" aria-label="Archive this call" title="' + (ME.admin ? 'Archive this call' : 'Archive this call, for the first ' + CL_EDIT_MIN + ' minutes') + '">' + ico('archive') + '</button>');
     return '<tr><td class="nx-nowrap">' + esc(fmtDT(r.created_at)) + '</td>' +
       '<td><div class="nx-who"><div><b>' + who + '</b>' + (asTyped ? '<span>logged as ' + esc(asTyped) + '</span>' : '') + '<span>' + esc(callPhoneFmt(r.phone_e164) || 'No number') + (callOffRecord(r) ? ' · not on their record' : '') + '</span></div></div></td>' +
@@ -121,6 +122,8 @@ route(/^\/calls$/, async () => {
       const box = $('#clStuErr'); if (!box) return;
       box.textContent = msg || ''; box.hidden = !msg;
     };
+    /* a submit error: shown under the Log call button (inline) and in a dialog (modal). Cleared on each new try. */
+    const clErr = msg => { const b = $('#clErr', root); if (b) { b.textContent = msg || ''; b.hidden = !msg; } };
     const stuPaint = () => {
       if (!forBox) return;
       const on = forSomeone();
@@ -223,6 +226,7 @@ route(/^\/calls$/, async () => {
     f.onsubmit = async e => {
       e.preventDefault();
       if (save.disabled) return;
+      clErr('');
       try {
         const g = await callGate(); CL.gate = g;
         if (!g.ok) { $('#clLock').textContent = g.why; $('#clLock').hidden = false; throw new Error(g.why); }
@@ -235,7 +239,7 @@ route(/^\/calls$/, async () => {
         if (!ws.length) { reason.focus(); throw new Error('Reason is required.'); }
         if (em && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) { email.focus(); throw new Error('That email does not look right.'); }
         const other = forSomeone();
-        if (other && !forStu) { stuErr('Choose the student this call is about.'); $('#clStuPick').focus(); return; }
+        if (other && !forStu) { stuErr('Choose the student this call is about.'); showError('Choose the student this call is about.'); $('#clStuPick').focus(); return; }
         const rest = ws.slice(CL_MAX_WORDS).join(' ');
         const noteTxt = [rest, note.value.trim()].filter(Boolean).join(' · ') || null;
         const body = { p_name: nm, p_phone: e164, p_reason: ws.slice(0, CL_MAX_WORDS).join(' '), p_note: noteTxt, p_direction: $('#clDir').value, p_for_team: forTeam.value || null, p_callback: $('#clCb').checked,
@@ -266,7 +270,7 @@ route(/^\/calls$/, async () => {
         toast(msg);
         f.reset(); lk.clear(); forStu = null; stuErr(''); stuPaint(); sync(); archFlag();
         await reloadTable();
-      } catch (err) { toast(err.message || 'Could not log the call.', true); }
+      } catch (err) { const msg = err.message || 'Could not log the call.'; clErr(msg); showError(msg); }
       finally { save.disabled = !(CL.gate && CL.gate.ok); save.classList.remove('busy'); }
     };
 
@@ -297,7 +301,7 @@ route(/^\/calls$/, async () => {
     '<div><label class="nx-lbl" for="clNote">Note</label><input class="nx-in" id="clNote" autocomplete="off" placeholder="Optional"></div>' +
     '<div class="full" id="clPlc" hidden><div class="nx-form"><div><label class="nx-check"><input type="checkbox" id="clPlcOffered"> PLC offered</label></div><div><label class="nx-lbl" for="clPlcRemarks">PLC remarks</label><input class="nx-in" id="clPlcRemarks"></div></div></div>' +
     '<div class="full nx-callchecks"><label class="nx-check"><input type="checkbox" id="clCb"> Needs a call back</label><label class="nx-check"><input type="checkbox" id="clNotStu"> Not a student (agent, facility or other). Do not start a lead.</label></div>' +
-    '</div><div class="nx-btnrow" style="margin-top:14px"><button class="nx-btn primary" id="clSave" type="submit"' + (g.ok ? '' : ' disabled') + '>' + ico('phone') + 'Log call</button></div></fieldset></form></div></div>' +
+    '</div><div class="nx-err" id="clErr" role="alert" hidden></div><div class="nx-btnrow" style="margin-top:14px"><button class="nx-btn primary" id="clSave" type="submit"' + (g.ok ? '' : ' disabled') + '>' + ico('phone') + 'Log call</button></div></fieldset></form></div></div>' +
     '<div class="nx-card"><div class="nx-toolbar" style="border-top:0"><div class="nx-seg" id="clSeg" role="group" aria-label="Show">' + [['wait', 'Waiting'], ['done', 'Handled'], ['all', 'All']].map(([v, l]) => '<button type="button" data-v="' + v + '" aria-pressed="' + (CL.view === v) + '">' + l + ' <span class="nx-count">' + c[v] + '</span></button>').join('') + '</div>' +
     '<select class="nx-sel sm" id="clScope" aria-label="Whose calls"><option value="team"' + (CL.scope === 'team' ? ' selected' : '') + '>' + (my ? esc(my) + ' team' : 'My team') + '</option><option value="all"' + (CL.scope === 'all' ? ' selected' : '') + '>Everyone</option><option value="mine"' + (CL.scope === 'mine' ? ' selected' : '') + '>Only mine</option></select>' +
     '<input class="nx-in sm" id="clSearch" type="search" placeholder="Search name, number, reason" aria-label="Search calls" value="' + esc(CL.q) + '"><label class="nx-check"><input type="checkbox" id="clToday"' + (CL.today ? ' checked' : '') + '> Today</label><span class="nx-grow"></span><button class="nx-btn sm" id="clRefresh" type="button">' + ico('refresh') + 'Refresh</button></div>' +
