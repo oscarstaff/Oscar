@@ -11,8 +11,9 @@
 --      Adding a first link stays open to everyone. Deleting a student record still unlinks (ON DELETE SET NULL).
 --   4. nex_log_call_for: logs a call for someone else, using the existing nex_log_call, and never makes a lead for the caller.
 --
--- NOT in this file: nex_find_or_create_lead, nex_log_call and nex_form_intake do not match on email2 yet (their current bodies are not
--- in the repo). Yatra itself looks the second email up before calling the first two.
+--   5. nex_find_or_create_lead, nex_log_call and nex_form_intake also match on email2.
+--
+-- Not changed: nex_enrolment_form_intake does not match on email2.
 --
 -- Order: this file first, then the edge functions, then the app. The app also works before this file is run (the new controls stay hidden).
 
@@ -94,6 +95,26 @@ end $$;
 revoke all on function public.nex_log_call_for(text, text, text, uuid, text, text, text, boolean, boolean, text) from public, anon;
 grant execute on function public.nex_log_call_for(text, text, text, uuid, text, text, text, boolean, boolean, text) to authenticated;
 
+-- 5. matching by email also looks at the second email. Only that one condition is changed in each live function, so the rest of
+--    each body stays exactly as it is. Stops the whole file (nothing applied) if a function no longer has the expected line.
+do $do$
+declare f text; r record; d text;
+begin
+  foreach f in array array['nex_find_or_create_lead', 'nex_log_call', 'nex_form_intake'] loop
+    if not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = f) then
+      raise exception 'Function % was not found', f;
+    end if;
+    for r in select p.oid from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = f loop
+      d := pg_get_functiondef(r.oid);
+      continue when position('lower(email2) = em' in d) > 0;
+      if (length(d) - length(replace(d, 'lower(email) = em', ''))) / length('lower(email) = em') <> 1 then
+        raise exception 'Function % does not match what was checked on 8 Dec 2026. Nothing was changed.', f;
+      end if;
+      execute replace(d, 'lower(email) = em', '(lower(email) = em or lower(email2) = em)');
+    end loop;
+  end loop;
+end $do$;
+
 commit;
 
 notify pgrst, 'reload schema';
@@ -107,6 +128,13 @@ notify pgrst, 'reload schema';
 -- drop trigger if exists zz_booking_rebook_email on public.nex_class_bookings;
 -- drop function if exists public.nex_booking_rebook_email();
 -- drop function if exists public.nex_log_call_for(text, text, text, uuid, text, text, text, boolean, boolean, text);
+-- -- put the email matching back as it was (must run before any column is dropped)
+-- do $do$ declare r record; begin
+--   for r in select p.oid from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+--     where n.nspname = 'public' and p.proname in ('nex_find_or_create_lead', 'nex_log_call', 'nex_form_intake') loop
+--     execute replace(pg_get_functiondef(r.oid), '(lower(email) = em or lower(email2) = em)', 'lower(email) = em');
+--   end loop;
+-- end $do$;
 -- -- the three columns can stay (nothing reads them with the old app). Dropping them loses the second emails and choices:
 -- -- alter table public.call_log drop column if exists for_other;
 -- -- alter table public.nex_class_bookings drop column if exists use_email2;

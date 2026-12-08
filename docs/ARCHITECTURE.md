@@ -173,6 +173,6 @@ Status: the template exists. The importer that reads it (preview, then confirm, 
 ## 7. Known gaps
 
 - Importer for the standard template is not built.
-- The database functions `nex_find_or_create_lead`, `nex_log_call` and `nex_form_intake` do not match on `email2` yet (the app looks it up before calling the first two).
+- `nex_find_or_create_lead`, `nex_log_call` and `nex_form_intake` match on `email2` once `scripts/sql/contact-single-source.sql` is applied; `nex_enrolment_form_intake` does not.
 - Scalabrini and Ashfield Baptist Homes have no `brand_color` yet.
 - Payment edits made in the app are not yet checked against the processing sheet automatically.
