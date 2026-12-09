@@ -1,6 +1,6 @@
 # Yatra architecture
 
-Last updated: 7 Dec 2026. Yatra is the student tracker for Oscars Training Centre (leads, students, enrolments, payments, classes, placement). It is one web page, `nex.html`, plus plain JavaScript files in `pipeline/`, talking straight to Supabase (project `jcfgldqrdbfkgbixszds`). There is no build step and no server of our own.
+Last updated: 9 Dec 2026. Yatra is the student tracker for Oscars Training Centre (leads, students, enrolments, payments, classes, placement). It is one web page, `nex.html`, plus plain JavaScript files in `pipeline/`, talking straight to Supabase (project `jcfgldqrdbfkgbixszds`). There is no build step and no server of our own.
 
 **Keep this file current.** If a change adds a file, a table or a column, or changes a rule below, update this file in the same PR.
 
@@ -52,6 +52,7 @@ Training (quizzes) and Documents no longer exist in Nexus (`index.html`, `nexus-
 
 Other things in the repo:
 - `scripts/edge/` : Supabase edge functions that send email (`nex-send-welcome`, `nex-send-followup`, `nex-send-class-confirm`, `nex-send-placement-docs`, plus the email templates). Emails are plain HTML, not designed, never text-only, with the key parts highlighted.
+- `scripts/edge/nex-send-chat.ts` : Send to Google Chat. Posts a person's name, phone, email, qualification and a note to a Google Chat space through that space's webhook. The webhook link is a secret kept in `nex_chat_spaces`; only this function reads it, with the service key, and only after the caller's own login has proved who they are and that they can see the person. verify_jwt is off and the function checks the token itself. Redeploy it by hand after the SQL. `chatText()` in it must stay in step with `contactText` in `pl-students.js`.
 - `scripts/*.gs` : Google Apps Script files (mail relays and the form-sync scripts for the enrolment and self-placement forms). These are pasted into Apps Script by hand and redeployed; merging a PR does not update them.
 - `scripts/sql/` : SQL kept for reference.
 - `scripts/test-clock.mjs` : date-logic test.
@@ -93,6 +94,7 @@ A student can have several enrolments. A payment belongs to an enrolment (and al
 - Opening-hours lock (Dec 2026, see section 5): `yatra_lock_config` (one row: mode off / warn / on, hours, grace seconds, require published, only teams), `yatra_lock_passes` (one-day passes), `yatra_lock_exempt` (overseas people), `yatra_lock_log` (who was or would have been locked). Plus `roster_shifts.is_remote` / `remote_set_by` / `remote_set_at`.
 - Settings and lists: `nex_config` (includes the `view_only` switch), `nex_status_options`, `nex_qualifications`, `nex_agents`, `nex_trainers`, `nex_doc_types`, `app_access`, `staff_settings`.
 - Placement: `nex_facilities` (37 rows, `brand_color` is the operator's colour as `#rrggbb`, NULL = default colour), `nex_batches`, `nex_batch_facilities`, `nex_placements`, `nex_placement_requests`, `nex_placement_profile`, `nex_blacklist`.
+- Google Chat (`scripts/sql/google-chat-send.sql`): `nex_chat_spaces` (name, webhook link, on/off, last result; no policies and no grants to staff, so the link can only be read by the service key; admins manage it through the `nex_chat_space_*` functions, which never return the link) and `nex_chat_log` (one row per send or test: who, space, when, result; the message text is not stored; admins can read it).
 - Email queues: `nex_welcome_mail`, `nex_class_confirm_mail`, `nex_placement_doc_mail`, `nex_mail_attachments`.
 - Forms: `formcraft_fills`, `nex_form_responses`, `nex_intake_keys`, `nex_name_keys` (used to spot the same person arriving twice).
 - Other: `nex_tasks`, `nex_lead_followup`, `nex_live_ping`, `nex_logbook_receipts` (with `qualification_id`, `sent_qualification_id`, `sent_source` and the generated `qualification_mismatch`), `nex_logbook_handouts` (one row each time the front desk records which logbook they gave a student from the placement card; newest per placement is current; `scripts/sql/logbook-qualification.sql`), `nex_learnforge_*` (LearnForge link and sync), `nex_student_paid` (per-student paid total).

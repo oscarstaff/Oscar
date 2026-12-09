@@ -517,7 +517,7 @@ route(/^\/students\/([0-9a-f-]{36})$/, async m => {
     (s.needs_details ? '<div class="nx-card nx-unfbar"><div class="nx-note">' + ico('bell') + '<span><b>Unfinished lead.</b> Started from a call' + (s.flagged_to ? ' logged by <b>' + esc(s.flagged_to) + '</b>' : '') + '. Add their email, course and any other details, then mark it complete.</span> <button class="nx-btn sm primary" data-a="doneDetails">' + ico('check') + 'Mark complete</button></div></div>' : '') +
     '<div class="nx-card"><div class="nx-hl"><span class="nx-avatar">' + esc(initials(fullName(s))) + '</span><div><div class="nx-eyebrow">' + (isStudent ? 'Student ' : 'Lead ') + esc(String(s.student_no || '')) + '</div><h1 class="nx-title">' + esc(fullName(s)) + ' <span class="nx-pill ' + (isStudent ? 'accent' : 'info') + '">' + (isStudent ? 'Student' : 'Lead') + '</span></h1></div>' +
     '<dl class="nx-facts">' + fact('Email', esc(s.email || '')) + (s.email2 ? fact('Second email', esc(s.email2)) : '') + fact('Phone', esc(fmtPhone(s.phone))) + fact('Agent', esc(agentName(s.agent_id))) + (s.referred_by ? fact('Referred by', esc(s.referred_by)) : '') + fact('Paid and fee', totalFee || totalPaid ? money(totalPaid) + ' of ' + money(totalFee) : '') + fact('Added', esc(fmtDate(s.created_at))) + (!isStudent && s.first_contact_on ? fact('First contact', esc(fmtDate(s.first_contact_on))) : '') + '</dl>' +
-    '<div class="nx-btnrow"><button class="nx-btn" data-a="editStu">' + ico('edit') + 'Edit</button><button type="button" class="nx-btn" data-a="copyInfo">' + ico('copy') + 'Copy info</button><button class="nx-btn" data-a="addEnr">' + ico('plus') + 'Enrolment</button>' + (isStudent ? '' : '<button class="nx-btn primary" data-a="bookFA">' + ico('aid') + 'Book class</button>') + (isStudent ? (!enr.length || enr.some(e => !e.other_college) ? (ctx.hasForm ? '<button class="nx-btn" data-a="fillForm" data-tool="formcraft" style="display:none">' + ico('notebook') + 'Fill form</button>' : '<button class="nx-btn" disabled aria-disabled="true" data-tool="formcraft" style="display:none" title="The student has not filled in the enrolment form yet.">' + ico('notebook') + 'Fill form</button><span class="nx-muted" data-tool="formcraft" style="display:none">Form not filled</span>') : '<span class="nx-pill info" title="They are doing the course at a different college, so no form is needed.">Form not needed: different college</span>') : '') + '' + '<button class="nx-btn quiet' + lockCls(ME.admin) + '" data-a="archive"' + lockIf(ME.admin, LOCK.admin) + '>' + lockIco(ME.admin, 'archive') + 'Archive</button><button class="nx-btn quiet' + lockCls(ME.admin) + '" data-a="wipe"' + lockIf(ME.admin, LOCK.admin) + '>' + lockIco(ME.admin, 'trash') + 'Delete permanently</button>' + '</div></div>' +
+    '<div class="nx-btnrow"><button class="nx-btn" data-a="editStu">' + ico('edit') + 'Edit</button><button type="button" class="nx-btn" data-a="copyInfo">' + ico('copy') + 'Copy info</button><button type="button" class="nx-btn" data-a="sendChat" data-w' + (ME.viewOnly && !ME.admin ? ' title="' + esc(VIEW_ONLY_MSG) + '"' : '') + '>' + ico('send') + 'Send to Google Chat</button><button class="nx-btn" data-a="addEnr">' + ico('plus') + 'Enrolment</button>' + (isStudent ? '' : '<button class="nx-btn primary" data-a="bookFA">' + ico('aid') + 'Book class</button>') + (isStudent ? (!enr.length || enr.some(e => !e.other_college) ? (ctx.hasForm ? '<button class="nx-btn" data-a="fillForm" data-tool="formcraft" style="display:none">' + ico('notebook') + 'Fill form</button>' : '<button class="nx-btn" disabled aria-disabled="true" data-tool="formcraft" style="display:none" title="The student has not filled in the enrolment form yet.">' + ico('notebook') + 'Fill form</button><span class="nx-muted" data-tool="formcraft" style="display:none">Form not filled</span>') : '<span class="nx-pill info" title="They are doing the course at a different college, so no form is needed.">Form not needed: different college</span>') : '') + '' + '<button class="nx-btn quiet' + lockCls(ME.admin) + '" data-a="archive"' + lockIf(ME.admin, LOCK.admin) + '>' + lockIco(ME.admin, 'archive') + 'Archive</button><button class="nx-btn quiet' + lockCls(ME.admin) + '" data-a="wipe"' + lockIf(ME.admin, LOCK.admin) + '>' + lockIco(ME.admin, 'trash') + 'Delete permanently</button>' + '</div></div>' +
     (main.id ? '<div style="padding:0 16px 16px"><ol class="nx-path">' + PATH.map((p, i) => '<li class="' + (i < idx ? 'done' : i === idx ? 'now' : '') + '" title="' + esc(statusLabel('enrolment', p)) + '">' + (i < idx ? ico('check') : '') + esc(statusLabel('enrolment', p)) + '</li>').join('') + '</ol>' + (idx < 0 && main.stage ? '<div style="margin-top:8px">Current stage: ' + pill('enrolment', main.stage) + '</div>' : '') + '</div>' : '') + '</div>' +
     '<div class="nx-cols"><div class="nx-colmain"><div class="nx-card"><div class="nx-tabs" role="tablist">' +
     [['details', 'Details'], ['money', 'Enrolments and payments' + docsBadge(ctx)], ['placement', 'Placement' + ppBadge(ctx)], ['activity', 'Activity']].map(([k, l]) => '<button class="nx-tab" role="tab" data-tab="' + k + '" aria-selected="' + (SR.tab === k) + '">' + l + '</button>').join('') + '</div><div id="srTab"></div></div></div>' +
@@ -526,6 +526,7 @@ route(/^\/students\/([0-9a-f-]{36})$/, async m => {
 
 
 /* "Copy info" on a lead or student: the block staff paste into Google Chat. Note is left empty for them to type. */
+/* Keep in step: the server builds the Send to Google Chat message with chatText() in scripts/edge/nex-send-chat.ts. If the lines here change, change them there too. */
 function contactText(c) {
   const s = c.s, quals = [...new Set((c.enr || []).map(e => qualName(e.qualification_id)).filter(Boolean))];
   return ['Name: ' + fullName(s), 'Phone: ' + fmtPhone(s.phone), 'Email: ' + (s.email || ''), 'Qualification: ' + quals.join(', '), 'Note: '].join('\n');
@@ -541,6 +542,65 @@ async function copyInfo(c) {
     return;
   }
   toast('Info copied', false, false);
+}
+
+/* "Send to Google Chat": posts the same block as Copy info into a chat space that an admin set up (Admin > Google Chat spaces).
+   The server builds the message from the record itself; this page only sends the space, the person and the note.
+   An error shows inside the dialog, never only as a toast, and the note stays so nothing has to be typed again. */
+const GC_LAST = 'nex_chat_space_v1';
+async function sendChat(c) {
+  if (ME.viewOnly && !ME.admin) throw new Error(VIEW_ONLY_MSG);
+  const s = c.s;
+  let force = false, sending = false, spaces = [];
+  const m = openModal({ title: 'Send to Google Chat', noFocus: true,
+    body: '<div class="nx-form" data-gc="main">' +
+      '<div class="full"><label class="nx-lbl" for="gcSpace">Send to</label><select class="nx-sel" id="gcSpace" disabled><option value="">Loading…</option></select></div>' +
+      '<div class="full"><label class="nx-lbl" for="gcInfo">What is sent</label><textarea class="nx-ta" id="gcInfo" rows="4" style="min-height:6.5em" readonly>' + esc(contactText(c).split('\n').slice(0, 4).join('\n')) + '</textarea><div class="nx-help">Taken from this record. Everyone in the space can see it.</div></div>' +
+      '<div class="full"><label class="nx-lbl" for="gcNote">Note</label><textarea class="nx-ta" id="gcNote" rows="3" maxlength="1000" aria-describedby="gcCount"></textarea><div class="nx-help" id="gcCount">0 / 1000</div></div>' +
+      '<div class="full" data-gc="warn" aria-live="polite"></div></div>' });
+  const q = k => $('[data-gc="' + k + '"]', m.el), foot = $('.modal-f', m.el);
+  const cancel = document.createElement('button'); cancel.className = 'nx-btn'; cancel.textContent = 'Cancel'; cancel.onclick = () => m.close();
+  const go = document.createElement('button'); go.className = 'nx-btn primary'; go.textContent = 'Send'; go.disabled = true;
+  foot.appendChild(cancel); foot.appendChild(go);
+  const note = $('#gcNote', m.el), pick = $('#gcSpace', m.el);
+  note.oninput = () => { $('#gcCount', m.el).textContent = note.value.length + ' / 1000'; };
+  let list;
+  try { const r = await api('rpc/nex_chat_spaces_list', { method: 'POST', body: {} }); list = await r.json(); }
+  catch (e) { if (!m.gone && e.message !== 'session') { pick.innerHTML = '<option value="">Could not load</option>'; showErr(m, e); } return; }
+  if (m.gone) return;
+  spaces = Array.isArray(list) ? list : [];
+  if (!spaces.length) {
+    q('main').innerHTML = '<div class="full">' + empty('No chat spaces are set up yet.', 'Ask an admin to add one in Admin.', ME.admin ? '<a class="nx-btn sm" href="#/admin">Open Admin</a>' : '') + '</div>';
+    cancel.textContent = 'Close'; go.hidden = true; const a = $('a', q('main')); if (a) a.onclick = () => m.close();
+    return;
+  }
+  let last = ''; try { last = localStorage.getItem(GC_LAST) || ''; } catch (e) {}
+  pick.innerHTML = selectOpts(spaces, last, 'Choose a space'); pick.disabled = false; go.disabled = false; pick.focus();
+  /* a different space is a different send: forget the "already sent" warning */
+  pick.onchange = () => { force = false; q('warn').innerHTML = ''; go.textContent = 'Send'; clearErr(m); };
+  go.onclick = async () => {
+    if (sending) return;
+    const space = spaces.find(x => x.id === pick.value);
+    clearErr(m);
+    if (!space) { showErr(m, fieldError('#gcSpace', 'Choose a space to send to.')); return; }
+    sending = true; go.disabled = true; cancel.disabled = true; pick.disabled = true; go.classList.add('busy'); go.textContent = 'Sending…';
+    try {
+      const r = await fn('nex-send-chat', { space_id: space.id, student_id: s.id, note: note.value.trim(), force });
+      try { localStorage.setItem(GC_LAST, space.id); } catch (e) {}
+      toast('Sent to ' + ((r && r.space) || space.name));
+      if (!m.gone) m.close();
+    } catch (e) {
+      if (m.gone) showError(e);   /* the dialog was closed while it sent: say so in a dialog, the message may or may not have gone */
+      else if (e.code === 'recent' && !force) {
+        force = true; const ls = (e.data && e.data.last_sent) || {};
+        q('warn').innerHTML = '<div class="nx-pill warn wrap">' + esc((ls.who || 'Someone') + ' already sent this person to ' + space.name + (ls.when ? ' at ' + fmtDT(ls.when) : ' a few minutes ago') + '. Press Send again to send it anyway.') + '</div>';
+      }
+      else if (e.message !== 'session') showErr(m, e);
+    }
+    sending = false;
+    /* the button was disabled while it had focus, so the focus fell to the page: give it back to Send so the keyboard stays in the dialog */
+    if (!m.gone) { go.disabled = false; cancel.disabled = false; pick.disabled = false; go.classList.remove('busy'); go.textContent = force ? 'Send again' : 'Send'; try { go.focus({ preventScroll: true }); } catch (x) {} }
+  };
 }
 
 function sideCards(c) {
@@ -838,6 +898,7 @@ async function studentAction(a, ds, c) {
     await del('nex_student_notes', 'id=eq.' + ds.id); c.notes = (c.notes || []).filter(n => n.id !== ds.id); toast('Note deleted'); return showActivity(c);
   }
   if (a === 'copyInfo') return copyInfo(c);
+  if (a === 'sendChat') return sendChat(c);
   if (a === 'editStu') return editContact(s);
   if (a === 'editDet') {
     const d = c.d;
