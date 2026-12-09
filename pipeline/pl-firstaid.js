@@ -36,7 +36,7 @@ function faPlanHtml(c) {
 function fbRows(live) {
   const q = CB.q.trim().toLowerCase(), qd = q.replace(/\D/g, '');
   const list = live.filter(b => (!CB.type || b.booking_type === CB.type) && (!CB.att || (CB.att === 'attended') === (b.status === 'attended')) &&
-    (!q || (b.name || '').toLowerCase().includes(q) || (b.email || '').toLowerCase().includes(q) || (qd.length >= 3 && (b.phone || '').replace(/\D/g, '').includes(qd))));
+    (!q || ctBookingHit(b, q, qd)));
   const nm = (a, c) => (a.name || '').localeCompare(c.name || '', 'en', { sensitivity: 'base' });
   const by = { name: nm, name_desc: (a, c) => nm(c, a), seat: (a, c) => ((a.seat_no || 1e9) - (c.seat_no || 1e9)) || nm(a, c), new: (a, c) => String(c.created_at || '').localeCompare(String(a.created_at || '')) || nm(a, c) };
   return list.sort(by[CB.sort] || nm);
@@ -50,14 +50,22 @@ async function fbDupFlags(cur, books, today) {
   if (!cur || cur.class_date < today) return;   /* a class that has passed has nothing left to warn about */
   const live = books.filter(b => !bkOff(b.status) && b.booking_type !== 'agent_group');
   if (!live.length) return;
+  /* every booking here is compared by its current details (ctApplyBooking); linked ones follow their record */
+  const two = await ctReady();
   const sid = new Set(), em = new Set(), ph = new Set();
-  live.forEach(b => { if (b.student_id) sid.add(b.student_id); if (b.email) em.add(b.email.toLowerCase()); if (b.phone) ph.add(b.phone); });
+  live.forEach(b => { if (b.student_id) sid.add(b.student_id); ctEmails(b).forEach(e => em.add(e)); if (b.phone) ph.add(b.phone); });
+  const inEnc = set => inList(Array.from(set).map(v => encodeURIComponent(String(v).replace(/["\\]/g, ''))));   /* a quote or backslash in one address would break the whole filter */
+  /* a booking on another day may be linked to a record that holds one of these now, whatever was typed on it: find those records first */
+  const rp = [];
+  if (em.size) { rp.push('email.in.' + inEnc(em)); if (two) rp.push('email2.in.' + inEnc(em)); }
+  if (ph.size) rp.push('phone.in.' + inEnc(ph));
+  if (rp.length) (await sel('nex_students', 'select=id&deleted_at=is.null&or=(' + rp.join(',') + ')&limit=300').catch(() => [])).forEach(x => sid.add(x.id));
   const parts = [];
   if (sid.size) parts.push('student_id.in.' + inList(Array.from(sid)));
-  if (em.size) parts.push('email.in.' + inList(Array.from(em)));
-  if (ph.size) parts.push('phone.in.' + inList(Array.from(ph)));
-  const others = parts.length ? await sel('nex_class_bookings', 'select=id,session_id,student_id,email,phone,status,booking_type,nex_class_sessions!inner(class_date,kind)&nex_class_sessions.class_date=gte.' + today + '&nex_class_sessions.kind=neq.renewal&session_id=neq.' + cur.id + '&or=(' + parts.join(',') + ')&limit=1000') : [];
-  const same = (a, c) => (a.student_id && a.student_id === c.student_id) || (a.email && c.email && a.email.toLowerCase() === c.email.toLowerCase()) || (a.phone && a.phone === c.phone);
+  if (em.size) parts.push('email.in.' + inEnc(em));
+  if (ph.size) parts.push('phone.in.' + inEnc(ph));
+  const others = parts.length ? (await sel('nex_class_bookings', 'select=id,session_id,student_id,name,email,phone,status,booking_type' + (two ? ',use_email2' : '') + ',' + ctCols() + ',nex_class_sessions!inner(class_date,kind)&nex_class_sessions.class_date=gte.' + today + '&nex_class_sessions.kind=neq.renewal&session_id=neq.' + cur.id + '&or=(' + parts.join(',') + ')&limit=1000')).map(ctApplyBooking) : [];
+  const same = (a, c) => (a.student_id && a.student_id === c.student_id) || ctEmails(a).some(e => ctEmails(c).includes(e)) || (a.phone && cleanPhone(a.phone) === cleanPhone(c.phone));
   live.forEach(b => {
     const twin = live.some(x => x.id !== b.id && same(b, x));
     const mine = others.filter(o => !bkOff(o.status) && o.booking_type !== 'agent_group' && same(b, o));
@@ -97,7 +105,8 @@ route(/^\/firstaid(?:\/([0-9a-f-]{36}))?$/, async m => {
   const cnt = {};
   if (sessions.length) { const rows = await selAll('nex_class_bookings', 'select=session_id,status&session_id=in.' + inList(sessions.map(s => s.id))); rows.forEach(b => { if (!bkOff(b.status)) cnt[b.session_id] = (cnt[b.session_id] || 0) + 1; }); }
   let books = [];
-  if (cur) books = await sel('nex_class_bookings', 'select=*,nex_students(id,first_name,last_name)&session_id=eq.' + cur.id + '&order=created_at.asc');
+  await ctReady();
+  if (cur) books = (await sel('nex_class_bookings', 'select=*,' + ctCols() + '&session_id=eq.' + cur.id + '&order=created_at.asc')).map(ctApplyBooking);
   await fbDupFlags(cur, books, today).catch(() => { FB_DUP = {}; });
   const o = (v, cur, l) => '<option value="' + esc(v) + '"' + (cur === v ? ' selected' : '') + '>' + esc(l) + '</option>';
   const filtered = !!(CF.trainer || CF.from || CF.to);
@@ -182,7 +191,7 @@ function bindFirstAid(cur, books, ctx) {
   /* One row changes at a time (Attended, Undo, a flag, a seat, a payment): redraw just that row, in place, so the page does not reload and nothing moves. */
   const patchRow = async (id, noFetch) => {
     const x = by(id), box = $('#fbRows'); if (!x || !box) return render();
-    if (!noFetch) { try { const r = await sel('nex_class_bookings', 'select=*,nex_students(id,first_name,last_name)&id=eq.' + id); if (!r[0]) return render(); Object.assign(x, r[0]); } catch (e) { return render(); } }
+    if (!noFetch) { try { const r = await sel('nex_class_bookings', 'select=*,' + ctCols() + '&id=eq.' + id); if (!r[0]) return render(); Object.assign(x, ctApplyBooking(r[0])); } catch (e) { return render(); } }
     const i = fbRows(ctx.live || []).findIndex(y => y.id === id), tr = $('tr[data-b="' + id + '"]', box);
     if (i < 0 || !tr) return redraw();
     const tb = document.createElement('tbody'); tb.innerHTML = fbRow(cur, x, i, ctx.payBy || {}, canFlag());
@@ -283,7 +292,8 @@ function exportDay(cur) {
     help: 'Every booking on that day (including no shows and cancellations, marked as such) with the class type and the trainer. Opens in Google Sheets or Excel. Pick any past day to build the pay history.' }], async v => {
     const sess = await sel('nex_class_sessions', 'select=*&class_date=eq.' + v.d + '&order=kind.asc');
     if (!sess.length) throw fieldError('d', 'There is no class on that day.');
-    const rows = await selAll('nex_class_bookings', 'select=*&session_id=in.' + inList(sess.map(s => s.id)) + '&order=created_at.asc');
+    await ctReady();
+    const rows = (await selAll('nex_class_bookings', 'select=*,' + ctCols() + '&session_id=in.' + inList(sess.map(s => s.id)) + '&order=created_at.asc')).map(ctApplyBooking);
     const head = ['Class date', 'Day', 'Class type', 'Trainer', 'Starts', 'Ends', 'Seats', 'Booked (not cancelled)', 'Attended', 'Name', 'Phone', 'Email', 'Booking type', 'Agent', 'Seat', 'Status', 'Attendance marked by', 'Attendance marked at', 'Quiz sent', 'Booked by', 'Note'];
     const yn = x => x ? 'Yes' : 'No', out = [head];
     const nm = (a, c) => (a.name || '').localeCompare(c.name || '', 'en', { sensitivity: 'base' });
@@ -403,17 +413,35 @@ function confirmEmail(cur, books, only) {
     load: async () => {
       const sent = list.length ? await sel('nex_class_confirm_mail', 'select=booking_id,created_by,updated_at&booking_id=in.' + inList(list.map(b => b.id))) : [];
       const by = {}; sent.forEach(x => { by[x.booking_id] = x; });
-      return list.map(b => { const x = by[b.id]; return { id: b.id, name: b.name, sub: (b.seat_no ? 'Seat ' + b.seat_no + ' · ' : '') + (b.email || 'Email from their student record'), off: !b.email && !b.student_id, offNote: 'No email address', sentNote: x ? 'Already sent' + (x.created_by ? ' by ' + x.created_by : '') + ' on ' + fmtDate(x.updated_at) : '' }; });
+      return list.map(b => { const x = by[b.id]; return { id: b.id, name: b.name, sub: (b.seat_no ? 'Seat ' + b.seat_no + ' · ' : '') + (b.email || 'Email from their student record'), off: !b.email && (!b.student_id || !!b.nex_students), offNote: 'No email address', sentNote: x ? 'Already sent' + (x.created_by ? ' by ' + x.created_by : '') + ' on ' + fmtDate(x.updated_at) : '' }; });
     } });
 }
 const PLAN_PL = { yes: 'Yes', done: 'Done', no: 'No' };
-function bookingForm(cur, b, books) {
-  b = b || {}; let studentId = b.student_id || null;
-  const f = [{ k: 'name', label: 'Name', value: b.name, required: true }, { k: 'phone', label: 'Phone', type: 'tel', value: b.phone }, { k: 'email', label: 'Email', type: 'email', value: b.email },
+/* The name, phone and email fields of the booking dialog. rec = the live record of a saved, linked booking: what it fills is read-only (never sent, so the
+   booking keeps what was typed); what it leaves blank stays editable. With a second email on the record, the dialog chooses which of the two to use. */
+function ctBookingFields(b, rec) {
+  const e = b.entered || b, from = 'From their record';
+  const nm = ctName(rec), ph = rec ? ctTxt(rec.phone) : '', main = rec ? ctTxt(rec.email) : '', second = rec && CT.ready ? ctTxt(rec.email2) : '';
+  /* read-only because the record fills them: a link icon, not the padlock that means "your role cannot change this" */
+  const rd = { locked: from, lockIco: 'link' };
+  const f = [nm ? { k: 'name', label: 'Name', value: nm, ...rd } : { k: 'name', label: 'Name', value: e.name, required: true },
+    ph ? { k: 'phone', label: 'Phone', type: 'tel', value: ph, ...rd } : { k: 'phone', label: 'Phone', type: 'tel', value: e.phone }];
+  if (main && second) f.push({ k: 'use_email2', label: 'Email', type: 'select', blank: main + ' (main)', options: [{ id: '2', label: second + ' (second)' }], value: b.use_email2 ? '2' : '', help: 'Both are on their record. Emails for this booking go to the one chosen here.' });
+  else if (main) f.push({ k: 'email', label: 'Email', type: 'email', value: main, ...rd });
+  else {
+    f.push({ k: 'email', label: 'Email', type: 'email', value: e.email });
+    if (second) f.push({ k: 'use_email2', label: 'Use their second email: ' + second, type: 'check', value: b.use_email2, full: true });
+  }
+  return f;
+}
+function bookingForm(cur, b, books, keep) {
+  b = b || {}; let studentId = b.student_id || null, lk = null;
+  const rec = b.id && studentId ? ctRec(b) : null;   /* a saved, linked booking: the record's details win */
+  const f = ctBookingFields(b, rec).concat([
     { k: 'booking_type', label: 'Booking type', type: 'select', options: [{ id: 'student', label: 'Student' }, { id: 'walk_in', label: 'Walk-in' }, { id: 'agent_group', label: 'Agent group' }], value: b.booking_type || 'student' },
     { k: 'agent_id', label: 'Agent', type: 'select', options: REF.agents.filter(a => a.active), value: b.agent_id, blank: 'None' },
     { k: 'status', label: 'Status', type: 'select', options: opts('booking', true), value: b.status || (b.id ? '' : 'booked'), blank: 'Not set', help: 'A booking is confirmed with or without payment. Payment is tracked on its own.' },
-    { k: 'quiz_sent', label: 'Quiz link sent', type: 'check', value: b.quiz_sent }];
+    { k: 'quiz_sent', label: 'Quiz link sent', type: 'check', value: b.quiz_sent }]);
   if (b.id) f.splice(1, 0, { type: 'help', text: bkBookedBy(b) + '.' });   /* an existing booking says who made it */
   if (cur.kind !== 'renewal') f.push({ k: 'placement_plan', label: 'Placement plan', type: 'select', options: Object.keys(PLAN_PL).map(k => ({ id: k, label: PLAN_PL[k] })), value: b.placement_plan, blank: 'Not set', help: 'Yes = going ahead with placement. Done = placement sorted. No = not doing placement.' });
   const runs = cur.kind === 'renewal' ? [] : faRunning(cur);
@@ -429,35 +457,62 @@ function bookingForm(cur, b, books) {
   if (cur.kind === 'renewal') f.push({ k: 'signature_done', label: 'Signature done', type: 'check', value: b.signature_done });
   if (!canFlag()) f.forEach(x => { if (['quiz_sent', 'placement_plan', 'signature_done'].includes(x.k)) x.locked = LOCK.flag; });   /* the flags are Evershine's: shown, locked and never sent for anyone else. Seats are never typed in here: only the Allocate button gives a seat. */
   f.push({ k: 'note', label: 'Note', type: 'textarea', value: b.note, full: true });
-  const top = b.id ? '' : idBoxHtml('Type the name, phone and email. If they are already a student or lead, they show up here and their details fill in. If they are not in Yatra yet, they are added as a new lead when you save.');
+  /* reopened after Edit contact: anything already changed in the dialog is kept (a field that is now filled by the record is not) */
+  if (keep) f.forEach(x => { if (!x.k || x.locked || !(x.k in keep)) return; if (x.k === 'use_email2') { const on = keep[x.k] === true || keep[x.k] === '2'; x.value = x.type === 'check' ? on : (on ? '2' : ''); } else x.value = keep[x.k]; });
+  const e = b.entered || b;
+  const top = b.id ? (studentId ? ctLinkBar({ sid: studentId, rec, noun: 'booking', entered: rec ? ctAsEntered([[e.name, b.name], [e.phone, b.phone], [e.email, b.email]]) : '' }) : '') : idBoxHtml('Type the name, phone and email. If they are already a student or lead, they show up here and their details fill in. If they are not in Yatra yet, they are added as a new lead when you save.');
   const m = formModal(b.id ? 'Edit booking' : 'Add booking', f, async v => {
     if (runs.length > 1 && OPTS.length) {
       const got = new Set(); OPTS.forEach(o => { if (v['sec_' + o[0]]) o[2].forEach(k => got.add(k)); delete v['sec_' + o[0]]; });
       if (!got.size) throw fieldError('sec_' + OPTS[0][0], 'Tick at least one thing they are attending.');
       v.sections = runs.every(k => got.has(k)) ? null : runs.filter(k => got.has(k));
     }
+    if ('use_email2' in v) v.use_email2 = v.use_email2 === true || v.use_email2 === '2';
     if (v.phone) v.phone = cleanPhone(v.phone) || v.phone; if (v.email) v.email = v.email.toLowerCase();
     const newSt = v.status; if (b.id && newSt !== (b.status || '') && (bkOff(newSt) || newSt === 'attended' || (newSt === 'booked' && (bkOff(b.status) || b.status === 'attended')))) { delete v.status; v.seat_no = bkOff(newSt) ? null : v.seat_no; } else if (bkOff(v.status)) v.seat_no = null;
     /* the same person cannot be booked twice on one class day: matched by their record, or by the same email or phone */
     if (v.booking_type !== 'agent_group') {
-      const em = (v.email || '').toLowerCase(), ph = v.phone || '';
-      const dup = books.find(x => x.id !== b.id && !bkOff(x.status) && x.booking_type !== 'agent_group' && ((studentId && x.student_id === studentId) || (em && (x.email || '').toLowerCase() === em) || (ph && x.phone === ph)));
+      /* compared with the details each booking stands for now; a read-only field is not in v, so it comes from the booking as shown */
+      const who = b.id ? rec : (lk && lk.get());
+      const ems = [v.email !== undefined ? v.email : b.email, who && who.email, who && who.email2].map(ctLow).filter(Boolean), ph = cleanPhone(v.phone !== undefined ? v.phone : b.phone);
+      const dup = books.find(x => x.id !== b.id && !bkOff(x.status) && x.booking_type !== 'agent_group' && ((studentId && x.student_id === studentId) || ctEmails(x).some(m2 => ems.includes(m2)) || (ph && cleanPhone(x.phone) === ph)));
       if (dup) throw new Error(dup.name + ' is already booked on this class day. Open their booking to change it, or use a different phone and email if this is someone else.');
     }
     let newLead = false;
+    if (!b.id && lk && lk.use2()) v.use_email2 = true;
     if (!b.id && !studentId && v.booking_type !== 'agent_group') {
-      /* nobody found for this person: find them by email, phone or name, or add them as a lead ("From class booking") */
+      /* nobody found for this person: find them by email (main or second), phone or name, or add them as a lead ("From class booking") */
       const lead = await api('rpc/nex_find_or_create_lead', { method: 'POST', body: { p_name: v.name, p_phone: v.phone || null, p_email: v.email || null, p_note: 'From class booking' } }).then(r => r.json());
       studentId = lead.id; newLead = !!lead.created;
+      /* the database decides who it is; if the address typed is that person's second one, the booking says so */
+      if (studentId && !newLead && v.email && await ctReady()) {
+        const x = (await sel('nex_students', 'select=email,email2&id=eq.' + studentId).catch(() => []))[0];
+        if (x && ctLow(x.email2) === ctLow(v.email) && ctLow(x.email) !== ctLow(v.email)) v.use_email2 = true;
+      }
     }
     try {
-      if (b.id) { await upd('nex_class_bookings', 'id=eq.' + b.id, Object.assign(v, { student_id: studentId })); if (newSt !== (b.status || '') && newSt && (bkOff(newSt) || newSt === 'attended' || (newSt === 'booked' && (bkOff(b.status) || b.status === 'attended')))) { const wasOff = bkOff(b.status); await bkMark(b, newSt); if (newSt === 'booked' && wasOff) await bkSeatBack(b); } }
+      if (b.id) { await upd('nex_class_bookings', 'id=eq.' + b.id, v); if (newSt !== (b.status || '') && newSt && (bkOff(newSt) || newSt === 'attended' || (newSt === 'booked' && (bkOff(b.status) || b.status === 'attended')))) { const wasOff = bkOff(b.status); await bkMark(b, newSt); if (newSt === 'booked' && wasOff) await bkSeatBack(b); } }
       else await ins('nex_class_bookings', Object.assign({ session_id: cur.id, student_id: studentId, created_by: ME.name }, v), true);
     } catch (e) { throw e; }
     toast(newLead ? 'Booking saved. ' + v.name + ' was added as a new lead.' : 'Booking saved'); render();
   }, 'Save booking', top);
   { const fa = $('#f_sec_fa_cpr', m.el), cp = $('#f_sec_cpr', m.el);
     if (fa && cp) { fa.addEventListener('change', () => { if (fa.checked) cp.checked = false; }); cp.addEventListener('change', () => { if (cp.checked) fa.checked = false; }); } }
+  if (b.id && studentId) {
+    const done = () => { m.close(); render(); };
+    const link = { table: 'nex_class_bookings', id: b.id, sid: studentId, noun: 'booking', who: b.name, done,
+      check: async s => { const d = await sel('nex_class_bookings', 'select=id,status&session_id=eq.' + b.session_id + '&student_id=eq.' + s.id + '&limit=5'); if (d.some(x => x.id !== b.id && !bkOff(x.status))) throw new Error(fullName(s) + ' is already booked on this class day.'); },
+      reset: async () => Object.assign({ enrolment_id: null }, (await ctReady()) ? { use_email2: false } : {}) };   /* the enrolment and the second-email choice belonged to the old person */
+    const on = (k, fn_) => { const x = $('[data-ct="' + k + '"]', m.el); if (x) x.onclick = fn_; };
+    on('change', () => ctChangeLink(link));
+    on('remove', () => ctRemoveLink(link));
+    on('edit', () => editRecord(studentId, async () => {
+      const typed = {};
+      f.forEach(x => { const el = x.k && !x.locked && $('#f_' + x.k, m.el); if (el) typed[x.k] = x.type === 'check' ? el.checked : el.value; });
+      try { const r = await sel('nex_class_bookings', 'select=*,' + ctCols() + '&id=eq.' + b.id); if (r[0]) { delete b.entered; Object.assign(b, ctApplyBooking(r[0])); } } catch (x) { showError(x); return; }
+      m.close(); bookingForm(cur, b, books, typed); render();
+    }));
+  }
   if (b.id) {
     /* the three booking actions sit in the footer as icon buttons (label shows on hover and is read out by screen readers) */
     const iconBtn = (icon, label) => { const x = document.createElement('button'); x.type = 'button'; x.className = 'nx-btn icon'; x.title = label; x.setAttribute('aria-label', label); x.innerHTML = ico(icon); return x; };
@@ -479,6 +534,6 @@ function bookingForm(cur, b, books) {
     }
     if (cur.kind !== 'renewal' && !bkOff(b.status)) { const eb = iconBtn('mail', 'Email confirmation'); if (!canFlag()) lockEl(eb, LOCK.flag); eb.onclick = () => { if (!canFlag()) return; m.close(); confirmEmail(cur, books, b); }; foot.prepend(eb); }
   } else {
-    identityLookup(m, { ids: { name: 'f_name', phone: 'f_phone', email: 'f_email' }, onChange: st => { studentId = st ? st.id : null; if (st) { const bt = $('#f_booking_type', m.el); if (bt) bt.value = 'student'; } } });
+    lk = identityLookup(m, { ids: { name: 'f_name', phone: 'f_phone', email: 'f_email' }, lock: true, second: true, onChange: (st, refreshed) => { studentId = st ? st.id : null; if (refreshed) { render(); return; } if (st) { const bt = $('#f_booking_type', m.el); if (bt) bt.value = 'student'; } } });
   }
 }

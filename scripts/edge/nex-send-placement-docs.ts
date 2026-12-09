@@ -2,7 +2,10 @@
 // POST { booking_id, preview?: true, force?: true }  or  { student_id, preview?: true, force?: true }  or  { quota: true } (how many sends are left today)
 // With booking_id the class booking must have Placement plan = Yes (the Overview box). With student_id (the button on the student's page) no booking is needed:
 // it is the same email sent to the email on the student's record, logged in nex_placement_email_log, and any of their bookings still waiting in the Overview box are marked sent too.
-// The recipient is ALWAYS the email on the booking or the student record; the caller cannot choose it. Sending again needs force (the page asks first). Sent through a SECOND Apps Script mail relay (NEX_MAIL2_URL / NEX_MAIL2_KEY) that runs under the
+// The recipient is ALWAYS the student record's current email (for a booking: its second email when the booking says use_email2), and the email on
+// the booking only when the booking is unlinked or the record has none, is archived or cannot be read; the caller cannot choose it.
+// The record and the booking are read with *, so this works both before and after scripts/sql/contact-single-source.sql is run.
+// Sending again needs force (the page asks first). Sent through a SECOND Apps Script mail relay (NEX_MAIL2_URL / NEX_MAIL2_KEY) that runs under the
 // placement team's Google account, so it is a different sender from the enrolment follow-ups.
 // The email is sent as a deliberately plain HTML message (email.ts: simple paragraphs, bold and highlighted key points, no images or buttons, so it stays out of spam) with the plain-text wording (draft() below) as the other part.
 // Attachments: the active rows in nex_mail_attachments (purpose placement_docs), uploaded by hub admins in YatraLine > Admin.
@@ -129,7 +132,7 @@ serve(async (req) => {
     } else {
       const [allowed, bkRows, priorRows, files0] = await Promise.all([
         teamP,
-        rest(`nex_class_bookings?id=eq.${bookingId}&select=id,name,email,student_id,placement_plan,nex_students(first_name,email)`, jwt),
+        rest(`nex_class_bookings?id=eq.${bookingId}&select=*,nex_students(*)`, jwt),
         rest(`nex_placement_doc_mail?booking_id=eq.${bookingId}&select=status,created_by,updated_at`, jwt),
         attachmentList(jwt).catch(() => [] as any[]),
       ]);
@@ -138,8 +141,10 @@ serve(async (req) => {
       if (!bk) return json({ error: "Booking not found." }, 404);
       if (bk.placement_plan !== "yes") return json({ error: "not_yes", message: "Placement plan is not set to Yes on this booking." }, 409);
       const stu = Array.isArray(bk.nex_students) ? bk.nex_students[0] : bk.nex_students;
-      to = String(bk.email || (stu && stu.email) || "").trim();
-      first = String((stu && stu.first_name) || bk.name || "").trim().split(/\s+/)[0];
+      const rec = stu && !stu.deleted_at ? stu : null;   // the student record is the one source of contact details
+      const recEmail = rec ? String((bk.use_email2 && String(rec.email2 || "").trim()) || rec.email || "").trim() : "";
+      to = recEmail || String(bk.email || "").trim();
+      first = String((rec && rec.first_name) || bk.name || "").trim().split(/\s+/)[0];
       prior = priorRows[0] || null;
       list = files0;
     }

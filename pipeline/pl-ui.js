@@ -11,7 +11,8 @@ async function loadRef(force) {
     sel('nex_agents', 'select=*&order=name'),
     sel('staff_names', 'select=name&order=name').catch(() => []),
     sel('nex_doc_types', 'select=*&active=eq.true&order=group_key,position').catch(() => []),
-    sel('nex_trainers', 'select=*&order=name').catch(() => [])
+    sel('nex_trainers', 'select=*&order=name').catch(() => []),
+    ctReady()   /* so the forms know whether the second email exists */
   ]);
   REF.status = {}; st.forEach(o => { (REF.status[o.context] = REF.status[o.context] || []).push(o); });
   REF.quals = q; REF.agents = a; REF.staff = s.map(x => x.name); REF.docTypes = dt; REF.trainers = tr; REF.loaded = true;
@@ -102,7 +103,7 @@ function openModal(opt) {
       f.appendChild(btn);
     });
   }
-  setTimeout(() => { const i = $('input:not([type=hidden]),select,textarea', bg); if (i && !opt.noFocus) i.focus(); }, 30);
+  setTimeout(() => { const i = $('input:not([type=hidden]):not([disabled]),select:not([disabled]),textarea:not([disabled])', bg); if (i && !opt.noFocus) i.focus(); }, 30);   /* a read-only (disabled) first field must not leave focus behind the dialog */
   return m;
 }
 function showErr(m, e) {
@@ -321,7 +322,8 @@ function mailDialog(cfg) {
 function fieldHtml(f, prefix) {
   const id = (prefix || 'f') + '_' + f.k, v = f.value == null ? '' : f.value;
   const dis = f.locked ? ' disabled aria-describedby="' + id + '_lk"' : '';
-  const help = (f.help ? '<div class="nx-help">' + esc(f.help) + '</div>' : '') + (f.locked ? '<div class="nx-help nx-lockhelp" id="' + id + '_lk">' + lockSvg() + esc(f.locked) + '</div>' : '');
+  /* f.lockIco: a field that is read-only for a reason other than the role (the record fills it) shows its own icon, not the padlock */
+  const help = (f.help ? '<div class="nx-help">' + esc(f.help) + '</div>' : '') + (f.locked ? '<div class="nx-help nx-lockhelp" id="' + id + '_lk">' + (f.lockIco ? ico(f.lockIco) : lockSvg()) + esc(f.locked) + '</div>' : '');
   let c = '';
   if (f.type === 'help') return '<div class="full"><div class="nx-help" style="margin-top:-4px">' + esc(f.text) + '</div></div>';
   if (f.type === 'select') c = '<select class="nx-sel" id="' + id + '"' + dis + '>' + selectOpts(f.options || [], v, f.blank != null ? f.blank : '') + '</select>';
@@ -366,10 +368,11 @@ function pickStudent(title, onPick, initial) {
       if (q.length < 2) { box.innerHTML = '<div class="nx-help">Start typing to search.</div>'; return; }
       box.innerHTML = '<div class="nx-help">Searching…</div>';
       try {
+        const two = await ctReady();
         const digits = cleanPhone(q);
         const parts = personSearchParts(q, digits);
-        const rows = await sel('nex_students', 'select=id,first_name,last_name,email,phone&deleted_at=is.null&or=(' + parts.join(',') + ')&order=first_name&limit=20');
-        box.innerHTML = rows.length ? rows.map(s => '<button type="button" class="nx-pick" data-id="' + s.id + '"><span><b>' + esc(fullName(s)) + '</b><small>' + esc([s.email, fmtPhone(s.phone)].filter(Boolean).join(' · ') || 'No contact details') + '</small></span><span class="nx-tag">Choose</span></button>').join('') : '<div class="nx-help">No student found.</div>';
+        const rows = await sel('nex_students', 'select=id,first_name,last_name,email,phone' + (two ? ',email2' : '') + '&deleted_at=is.null&or=(' + parts.join(',') + ')&order=first_name&limit=20');
+        box.innerHTML = rows.length ? rows.map(s => '<button type="button" class="nx-pick" data-id="' + s.id + '"><span><b>' + esc(fullName(s)) + '</b><small>' + esc([s.email, s.email2, fmtPhone(s.phone)].filter(Boolean).join(' · ') || 'No contact details') + '</small></span><span class="nx-tag">Choose</span></button>').join('') : '<div class="nx-help">No student found.</div>';
         $$('.nx-pick', box).forEach(b => b.onclick = () => { const s = rows.find(x => x.id === b.dataset.id); m.close(); onPick(s); });
       } catch (err) { box.innerHTML = '<div class="nx-err">' + esc(err.message) + '</div>'; }
     }, 250);
@@ -382,43 +385,66 @@ function pickStudent(title, onPick, initial) {
 /* ---------- existing-person lookup for add forms ----------
    Type a phone or email (or a name) in an add form. If that person is already in Yatra their details fill in,
    the same way the call log does it, and the form saves against them instead of making a duplicate.
-   cfg.ids maps first / last / name / phone / email to the field ids in the form; cfg.onChange(student|null) fires when the choice changes. */
+   cfg.ids maps first / last / name / phone / email to the field ids in the form; cfg.onChange(student|null, refreshed) fires when the choice changes.
+   cfg.lock: the form saves a linked entry (booking, logbook receipt), so once a person is chosen the fields their record fills are read-only, with
+   Edit contact to change the record and Not them to free the fields. cfg.second: offer their second email. cfg.off(): true while the lookup must keep out
+   of the way (calling for someone else: the typed caller name and number are never overwritten). */
 function idBoxHtml(hint) { return '<div class="nx-idbox" aria-live="polite" data-hint="' + esc(hint || '') + '"></div>'; }
 function identityLookup(m, cfg) {
   const root = m.el, box = $('.nx-idbox', root);
   const el = k => (cfg.ids[k] ? $('#' + cfg.ids[k], root) : null);
   const val = k => { const e = el(k); return e ? e.value.trim() : ''; };
   const put = (k, v) => { const e = el(k); if (e && v != null && v !== '') e.value = v; };
-  let chosen = null, timer = 0, token = 0, dismissed = ''; const refused = new Set();   /* dismissed = the list of people the warning was closed on; it comes back only if the matches change */
+  let chosen = null, timer = 0, token = 0, dismissed = '', use2 = false; const refused = new Set();   /* dismissed = the list of people the warning was closed on; it comes back only if the matches change */
+  const lockSet = s => {
+    if (!cfg.lock) return;
+    const v = s ? { name: ctName(s), phone: s.phone, email: use2 ? s.email2 : s.email } : {};
+    ['name', 'phone', 'email'].forEach(k => { const e = el(k); if (e) e.readOnly = !!ctTxt(v[k]); });
+  };
   const keyOf = s => (s.phone || '') + '|' + (s.email || '');
   const show = html => { box.innerHTML = html; };
   /* choosing a person fills in ALL their details, name included, over whatever was typed so far */
-  const choose = (s, auto) => {
+  const choose = (s, auto, was2, refreshed) => {
     chosen = s;
-    put('first', s.first_name); put('last', s.last_name); put('name', fullName(s)); put('phone', s.phone); put('email', s.email);
-    show('<div class="nx-idfound">' + ico('check') + '<span>' + (auto ? 'Already in Yatra: ' : 'Using ') + '<b>' + esc(fullName(s)) + '</b>' + (s.phone || s.email ? ' · ' + esc([fmtPhone(s.phone), s.email].filter(Boolean).join(' · ')) : '') + '. Their details are filled in.</span><span class="nx-grow"></span><a href="#/students/' + s.id + '" target="_blank" rel="noopener">Open record</a><button type="button" class="nx-btn sm" data-notthem>Not them</button></div>');
-    $('[data-notthem]', box).onclick = () => { refused.add(keyOf(s)); chosen = null; show(''); cfg.onChange && cfg.onChange(null); };
-    cfg.onChange && cfg.onChange(s);
+    /* a typed address that is their second one is kept (not swapped for the main one) */
+    const second = !!(s.email2 && (was2 != null ? was2 : ctLow(val('email')) === ctLow(s.email2)));
+    use2 = second && !!cfg.second;
+    put('first', s.first_name); put('last', s.last_name); put('name', fullName(s)); put('phone', s.phone); put('email', second && (cfg.second || !cfg.lock) ? s.email2 : s.email);
+    lockSet(s);
+    show('<div class="nx-idfound">' + ico('check') + '<span>' + (auto ? 'Already in Yatra: ' : 'Using ') + '<b>' + esc(fullName(s)) + '</b>' + (s.phone || s.email ? ' · ' + esc([fmtPhone(s.phone), s.email].filter(Boolean).join(' · ')) : '') + (cfg.lock ? '. Yatra uses the details on their record.' : '. Their details are filled in.') + '</span><span class="nx-grow"></span>' + (cfg.lock ? '<button type="button" class="nx-btn sm" data-editrec>Edit contact</button>' : '') + '<a href="#/students/' + s.id + '" target="_blank" rel="noopener">Open record</a><button type="button" class="nx-btn sm" data-notthem>Not them</button>' +
+      (cfg.second && s.email2 ? '<label class="nx-check" style="flex-basis:100%"><input type="checkbox" data-use2' + (use2 ? ' checked' : '') + '> Use their second email: ' + esc(s.email2) + '</label>' : '') + '</div>');
+    $('[data-notthem]', box).onclick = () => { refused.add(keyOf(s)); chosen = null; use2 = false; lockSet(null); show(''); cfg.onChange && cfg.onChange(null); };
+    const two = $('[data-use2]', box);
+    if (two) two.onchange = () => { use2 = two.checked; const e = el('email'); if (e) e.value = (use2 ? s.email2 : s.email) || ''; lockSet(s); };
+    const ed = $('[data-editrec]', box);
+    if (ed) ed.onclick = () => editRecord(s.id, async () => {
+      try { const r = await sel('nex_students', F() + '&id=eq.' + s.id); if (r[0]) choose(r[0], false, use2, true); } catch (e) { showError(e); }
+    });
+    cfg.onChange && cfg.onChange(s, !!refreshed);
   };
+  const F = () => 'select=id,first_name,last_name,email,phone,phone2' + (CT.ready ? ',email2' : '') + '&deleted_at=is.null';
   /* name, phone and email are all checked together; every match says why it matched */
   const run = async () => {
     const my = ++token;
+    if (cfg.off && cfg.off()) { show(''); return; }
+    if (chosen && cfg.lock) return;   /* their fields are read-only: only Not them undoes the choice */
     const phone = cleanPhone(val('phone')), email = val('email').toLowerCase();
     const nameTxt = cfg.ids.name ? val('name') : [val('first'), val('last')].filter(Boolean).join(' ');
     const goodPhone = phone.length >= 8, goodEmail = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email);
-    if (chosen && ((goodPhone && (chosen.phone === phone || chosen.phone2 === phone)) || (goodEmail && chosen.email === email))) return;
+    if (chosen && ((goodPhone && (chosen.phone === phone || chosen.phone2 === phone)) || (goodEmail && (ctLow(chosen.email) === email || ctLow(chosen.email2) === email)))) return;
     if (chosen) { chosen = null; show(''); cfg.onChange && cfg.onChange(null); }
-    const F = 'select=id,first_name,last_name,email,phone,phone2&deleted_at=is.null';
+    await ctReady();
+    if (my !== token) return;
     const toks = safeQ(nameTxt).split(/\s+/).filter(t => t.length >= 2).slice(0, 2);
     const goodName = nameTxt.length >= 3 && toks.length > 0;
     try {
-      const strongQ = (goodPhone || goodEmail) ? (() => { const parts = []; if (goodEmail) parts.push('email.eq.' + encodeURIComponent(email)); if (goodPhone) parts.push('phone.eq.' + phone, 'phone2.eq.' + phone); return sel('nex_students', F + '&or=(' + parts.join(',') + ')&limit=6'); })() : Promise.resolve([]);
-      const nameQ = goodName ? (() => { const one = t => 'or(first_name.ilike.*' + encodeURIComponent(t) + '*,last_name.ilike.*' + encodeURIComponent(t) + '*)'; return sel('nex_students', F + '&and=(' + toks.map(one).join(',') + ')&order=first_name&limit=5'); })() : Promise.resolve([]);
+      const strongQ = (goodPhone || goodEmail) ? (() => { const parts = []; if (goodEmail) { parts.push('email.eq.' + encodeURIComponent(email)); if (CT.ready) parts.push('email2.eq.' + encodeURIComponent(email)); } if (goodPhone) parts.push('phone.eq.' + phone, 'phone2.eq.' + phone); return sel('nex_students', F() + '&or=(' + parts.join(',') + ')&limit=6'); })() : Promise.resolve([]);
+      const nameQ = goodName ? (() => { const one = t => 'or(first_name.ilike.*' + encodeURIComponent(t) + '*,last_name.ilike.*' + encodeURIComponent(t) + '*)'; return sel('nex_students', F() + '&and=(' + toks.map(one).join(',') + ')&order=first_name&limit=5'); })() : Promise.resolve([]);
       const [strong, named] = await Promise.all([strongQ, nameQ]);
       if (my !== token) return;
       const found = new Map();
       const add = (r, why) => { if (refused.has(keyOf(r))) return; const x = found.get(r.id) || { r, why: [] }; if (x.why.indexOf(why) < 0) x.why.push(why); found.set(r.id, x); };
-      strong.forEach(r => { if (goodPhone && (r.phone === phone || r.phone2 === phone)) add(r, 'Same phone'); if (goodEmail && (r.email || '').toLowerCase() === email) add(r, 'Same email'); });
+      strong.forEach(r => { if (goodPhone && (r.phone === phone || r.phone2 === phone)) add(r, 'Same phone'); if (goodEmail && (ctLow(r.email) === email || ctLow(r.email2) === email)) add(r, 'Same email'); });
       named.forEach(r => add(r, 'Similar name'));
       const list = Array.from(found.values()).sort((x, y) => (y.why.length - x.why.length) || (x.why[0] === 'Similar name') - (y.why[0] === 'Similar name'));
       const hasStrong = list.some(x => x.why.some(w => w !== 'Similar name'));
@@ -445,5 +471,45 @@ function identityLookup(m, cfg) {
   const kick = () => { clearTimeout(timer); timer = setTimeout(run, 350); };
   ['first', 'last', 'name', 'phone', 'email'].forEach(k => { const e = el(k); if (e) { e.addEventListener('input', kick); e.addEventListener('change', kick); } });
   if (box.dataset.hint) show('<div class="nx-idnew">' + esc(box.dataset.hint) + '</div>');
-  return { get: () => chosen, clear: () => { chosen = null; show(''); } };
+  return { get: () => chosen, use2: () => !!(chosen && use2), clear: () => { token++; clearTimeout(timer); chosen = null; use2 = false; lockSet(null); show(''); } };
+}
+
+/* ---------- a saved entry that is linked to a record ----------
+   The strip above its contact fields: where the details come from, Edit contact (the record's own editor, on top of the dialog), and for Yatra admins
+   Change link and Remove link. After an entry is saved with a student only admins may change that (the database enforces it too).
+   o: { sid, rec: the live record or null, noun: 'booking' | 'receipt', entered: what was typed when it differs } */
+function ctLinkBar(o) {
+  return '<div class="nx-idbox" style="margin-bottom:12px"><div class="nx-idfound">' + ico('link') + '<span style="flex:1 1 220px;min-width:0">' +
+    (o.rec ? 'Linked to <b>' + esc(ctName(o.rec) || 'a record') + '</b>. Contact details come from their record.' : 'Linked to a record that is archived or cannot be opened, so these are the details typed on this ' + o.noun + '.') +
+    (o.entered ? ' <span class="nx-muted">Entered as ' + esc(o.entered) + '.</span>' : '') + '</span>' +
+    '<div class="nx-btnrow" style="flex-basis:100%">' + (o.rec ? '<button type="button" class="nx-btn sm" data-ct="edit">Edit contact</button>' : '') +
+    /* non-admins see the two admin buttons locked (the role-lock pattern), not hidden, so they know who can change the link */
+    '<button type="button" class="nx-btn sm' + lockCls(ME.admin) + '" data-ct="change"' + lockIf(ME.admin, LOCK.admin) + '>' + lockIco(ME.admin, '') + 'Change link</button>' +
+    '<button type="button" class="nx-btn sm' + lockCls(ME.admin) + '" data-ct="remove"' + lockIf(ME.admin, LOCK.admin) + '>' + lockIco(ME.admin, '') + 'Remove link</button>' +
+    '<a href="#/students/' + esc(o.sid) + '" target="_blank" rel="noopener">Open record</a></div>' +
+    (ME.admin ? '' : '<small class="nx-muted" style="flex-basis:100%">Only admins can change or remove the link.</small>') + '</div></div>';
+}
+/* what was typed, only where it differs from what is shown now: pairs of [typed, shown] */
+function ctAsEntered(pairs) { return pairs.filter(p => ctTxt(p[0]) && ctLow(p[0]) !== ctLow(p[1])).map(p => ctTxt(p[0])).join(' · '); }
+/* Yatra admins only. o: { table, id, sid: the current student, noun, who: their current name,
+   check(student): throws if that link cannot be made, reset(student|null): columns that belonged to the old link, done() } */
+function ctChangeLink(o) {
+  if (!ME.admin) return;
+  pickStudent('Link this ' + o.noun + ' to', async s => {
+    try {
+      if (s.id === o.sid) return;
+      if (o.check) await o.check(s);
+      if (!(await confirmBox('Change link?', 'This ' + o.noun + ' moves from ' + (o.who || 'the current record') + ' to ' + fullName(s) + ', and shows their contact details.', 'Change link'))) return;
+      await upd(o.table, 'id=eq.' + encodeURIComponent(o.id), Object.assign({ student_id: s.id }, o.reset ? await o.reset(s) : {}));
+      toast('Link changed'); o.done();
+    } catch (e) { showError(e, 'Could not change the link'); }
+  });
+}
+async function ctRemoveLink(o) {
+  if (!ME.admin) return;
+  try {
+    if (!(await confirmBox('Remove link?', 'This ' + o.noun + ' will no longer belong to ' + (o.who || 'this record') + ' or show on their page. It goes back to the details typed on it.', 'Remove link', true))) return;
+    await upd(o.table, 'id=eq.' + encodeURIComponent(o.id), Object.assign({ student_id: null }, o.reset ? await o.reset(null) : {}));
+    toast('Link removed'); o.done();
+  } catch (e) { showError(e, 'Could not remove the link'); }
 }

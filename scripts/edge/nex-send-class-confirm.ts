@@ -1,6 +1,8 @@
 // YatraLine: send the First Aid and CPR class confirmation email to a student, from the FIRST AID and CPR team mailbox.
 // POST { booking_id, preview?: true, force?: true }  or  { quota: true } (how many sends the mailbox has left today)
-// The recipient is ALWAYS the email on the booking (or the linked student); the caller cannot choose it.
+// The recipient is ALWAYS the linked student record's current email (its second email when the booking says use_email2), and the email on the
+// booking only when the booking is unlinked or the record has none, is archived or cannot be read; the caller cannot choose it.
+// The record and the booking are read with *, so this works both before and after scripts/sql/contact-single-source.sql is run.
 // Sent through a THIRD Apps Script mail relay (NEX_MAIL3_URL / NEX_MAIL3_KEY) that runs under the First Aid and CPR team's Google account.
 // The email is sent as a deliberately plain HTML message (email.ts: simple paragraphs, bold and highlighted key points, no images or buttons, so it stays out of spam) with the plain-text wording (draft() below) as the other part.
 // Attachments: the active rows in nex_mail_attachments (purpose class_confirm), uploaded by hub admins in YatraLine > Admin.
@@ -149,7 +151,7 @@ serve(async (req) => {
     }
     const [allowed, bkRows, priorRows, list] = await Promise.all([
       teamP,
-      rest(`nex_class_bookings?id=eq.${bookingId}&select=id,name,email,student_id,status,sections,nex_students(first_name,email),nex_class_sessions(class_date,start_time,end_time,trainer,schedule)`, jwt),
+      rest(`nex_class_bookings?id=eq.${bookingId}&select=*,nex_students(*),nex_class_sessions(class_date,start_time,end_time,trainer,schedule)`, jwt),
       rest(`nex_class_confirm_mail?booking_id=eq.${bookingId}&select=status,created_by,updated_at,class_date`, jwt),
       attachmentList(jwt).catch(() => [] as any[]),
     ]);
@@ -161,9 +163,11 @@ serve(async (req) => {
     const stu = Array.isArray(bk.nex_students) ? bk.nex_students[0] : bk.nex_students;
     const ses = Array.isArray(bk.nex_class_sessions) ? bk.nex_class_sessions[0] : bk.nex_class_sessions;
     if (!ses || !ses.class_date) return json({ error: "no_class", message: "This booking has no class date." }, 422);
-    const to = String(bk.email || (stu && stu.email) || "").trim();
+    const rec = stu && !stu.deleted_at ? stu : null;   // the student record is the one source of contact details
+    const recEmail = rec ? String((bk.use_email2 && String(rec.email2 || "").trim()) || rec.email || "").trim() : "";
+    const to = recEmail || String(bk.email || "").trim();
     if (!EMAIL_RE.test(to)) return json({ error: "no_email", message: "There is no valid email address on file." }, 422);
-    const first = String((stu && stu.first_name) || bk.name || "").trim().split(/\s+/)[0];
+    const first = String((rec && rec.first_name) || bk.name || "").trim().split(/\s+/)[0];
 
     const date = fmtDate(ses.class_date);
     const pt = personalTimes(ses, Array.isArray(bk.sections) ? bk.sections : null);

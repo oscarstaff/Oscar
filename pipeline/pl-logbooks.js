@@ -36,13 +36,17 @@ async function lbStaff() {
   return LB.staff;
 }
 async function lbLoad() {
-  let q = 'select=*&order=received_on.desc,created_at.desc&limit=500';
+  let q = '&order=received_on.desc,created_at.desc&limit=500';
   if (LB.days !== 'all') { const d = new Date(Date.now() - Number(LB.days) * 86400000).toLocaleDateString('en-CA', { timeZone: TZ }); q += '&received_on=gte.' + d; }
-  LB.rows = await sel('nex_logbook_receipts', q);
+  await ctReady();
+  /* if the database cannot join the records to the receipts (400), the list still loads with what was typed on each; any other failure is reported */
+  const rows = await sel('nex_logbook_receipts', 'select=*,' + ctCols() + q).catch(e => { if (e.status !== 400) throw e; return sel('nex_logbook_receipts', 'select=*' + q); });
+  LB.rows = rows.map(ctApplyReceipt);
 }
 function lbVisible() {
   const q = LB.q.trim().toLowerCase();
-  return LB.rows.filter(r => (!LB.mine || r.receiver === ME.name) && (!q || [r.student_name, r.email, r.receiver, r.comments, qualName(r.qualification_id)].join(' ').toLowerCase().includes(q)));
+  return LB.rows.filter(r => { const e = r.entered || {}, rc = ctRec(r) || {};
+    return (!LB.mine || r.receiver === ME.name) && (!q || [r.student_name, r.email, e.student_name, e.email, rc.email2, r.receiver, r.comments, qualName(r.qualification_id)].join(' ').toLowerCase().includes(q)); });
 }
 function lbOpts(list, cur) { const l = list.slice(); if (cur && !l.includes(cur)) l.unshift(cur); return l.map(n => '<option' + (n === cur ? ' selected' : '') + '>' + esc(n) + '</option>').join(''); }
 /* "Logbook for" cell: the qualification, with a pill when it is not the logbook that was given. Old receipts have none: an en dash. */
@@ -68,8 +72,10 @@ function lbTable() {
 }
 route(/^\/logbooks$/, async () => {
   const staff = await lbStaff();
-  try { await lbLoad(); } catch (e) { LB.rows = []; }
+  let loadErr = null;
+  try { await lbLoad(); } catch (e) { LB.rows = []; if (e.message !== 'session') loadErr = e; }
   afterRender(() => {
+    if (loadErr) showError(loadErr);
     const f = $('#lbForm'), save = $('#lbSave');
     /* Logbook received for: with a student found, the expected logbook is shown and preselected when there is exactly one. A different choice shows a
        warning at once, and Save still works. With nobody found there is nothing to check against. */
@@ -85,7 +91,8 @@ route(/^\/logbooks$/, async () => {
       qHint.textContent = exp ? lbHintText(exp) : (typed ? 'Not found in Yatra, so this cannot be checked against the logbook that was given.' : '');
     };
     const qReset = () => { exp = null; qAuto = false; qTok++; qSel.value = ''; qHint.textContent = ''; qFlagPaint(); };
-    const lk = identityLookup({ el: f }, { ids: { name: 'lbName', email: 'lbEmail' }, newMsg: 'Not found in Yatra. The receipt will be saved by name only, and the logbook cannot be checked.', onChange: async st => {
+    const lk = identityLookup({ el: f }, { ids: { name: 'lbName', email: 'lbEmail' }, lock: true, newMsg: 'Not found in Yatra. The receipt will be saved by name only, and the logbook cannot be checked.', onChange: async (st, refreshed) => {
+      if (refreshed) reload();   /* the record was just edited: the list below shows it */
       const my = ++qTok;
       if (!st) { exp = null; if (qAuto) { qSel.value = ''; qAuto = false; } qHintPaint(); qFlagPaint(); return; }
       qHint.textContent = 'Checking…';
@@ -108,16 +115,23 @@ route(/^\/logbooks$/, async () => {
       $$('[data-ld]').forEach(b => b.onclick = () => delRow(LB.rows.find(r => String(r.id) === b.dataset.ld)));
     };
     const reload = async () => { try { await lbLoad(); } catch (e) { toast(e.message, true); } paint(); };
-    const editRow = r => {
+    const editRow = (r, keep) => {
       if (!r) return;
-      openModal({ title: 'Edit logbook receipt', body: '<div class="nx-form"><div><label class="nx-lbl" for="leDate">Date</label><input class="nx-in" type="date" id="leDate" max="' + sydToday() + '" value="' + esc(r.received_on) + '"></div><div><label class="nx-lbl" for="leRecv">Logbook receiver</label><select class="nx-sel" id="leRecv">' + lbOpts(staff, r.receiver) + '</select></div><div class="full"><label class="nx-lbl" for="leQual">Logbook received for</label><select class="nx-sel" id="leQual">' + lbQualOpts(r.qualification_id) + '</select></div><div><label class="nx-lbl" for="leName">Student name</label><input class="nx-in" id="leName" value="' + esc(r.student_name) + '"></div><div><label class="nx-lbl" for="leEmail">Email address</label><input class="nx-in" id="leEmail" type="email" value="' + esc(r.email || '') + '"></div><div class="full"><label class="nx-lbl" for="leCom">Comments</label><textarea class="nx-ta" id="leCom">' + esc(r.comments || '') + '</textarea></div></div>',
+      /* a linked receipt shows the record's name and main email, read-only where the record has them; what was typed stays on the receipt */
+      const rec = r.student_id ? ctRec(r) : null, e = r.entered || r;
+      const nmFix = ctName(rec), emFix = rec ? ctTxt(rec.email) : '';
+      const lockHelp = id => '<div class="nx-help nx-lockhelp" id="' + id + '">' + ico('link') + 'From their record</div>';   /* link icon: read-only because the record fills it, not a role lock */
+      const top = r.student_id ? ctLinkBar({ sid: r.student_id, rec, noun: 'receipt', entered: rec ? ctAsEntered([[e.student_name, r.student_name], [e.email, r.email]]) : '' }) : '';
+      const m_ = openModal({ title: 'Edit logbook receipt', body: top + '<div class="nx-form"><div><label class="nx-lbl" for="leDate">Date</label><input class="nx-in" type="date" id="leDate" max="' + sydToday() + '" value="' + esc(r.received_on) + '"></div><div><label class="nx-lbl" for="leRecv">Logbook receiver</label><select class="nx-sel" id="leRecv">' + lbOpts(staff, r.receiver) + '</select></div><div class="full"><label class="nx-lbl" for="leQual">Logbook received for</label><select class="nx-sel" id="leQual">' + lbQualOpts(r.qualification_id) + '</select></div><div><label class="nx-lbl" for="leName">Student name</label><input class="nx-in" id="leName" value="' + esc(nmFix || e.student_name) + '"' + (nmFix ? ' disabled aria-describedby="leName_lk">' + lockHelp('leName_lk') : '>') + '</div><div><label class="nx-lbl" for="leEmail">Email address</label><input class="nx-in" id="leEmail" type="email" value="' + esc(emFix || e.email || '') + '"' + (emFix ? ' disabled aria-describedby="leEmail_lk">' + lockHelp('leEmail_lk') : '>') + '</div><div class="full"><label class="nx-lbl" for="leCom">Comments</label><textarea class="nx-ta" id="leCom">' + esc(r.comments || '') + '</textarea></div></div>',
         buttons: [{ label: 'Cancel', close: true }, { label: 'Save', primary: true, run: async m => {
           const nm = $('#leName', m.el).value.trim(), d = $('#leDate', m.el).value, em = $('#leEmail', m.el).value.trim();
-          if (!nm) throw new Error('Student name is required.');
+          if (!nm && !nmFix) throw new Error('Student name is required.');
           if (!d) throw new Error('Date is required.');
           if (d > sydToday()) throw new Error('The date cannot be in the future.');
-          if (em && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) throw new Error('That email does not look right.');
-          const patch = { received_on: d, student_name: nm, email: em || null, receiver: $('#leRecv', m.el).value, comments: $('#leCom', m.el).value.trim() || null };
+          if (!emFix && em && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) throw new Error('That email does not look right.');
+          const patch = { received_on: d, receiver: $('#leRecv', m.el).value, comments: $('#leCom', m.el).value.trim() || null };
+          if (!nmFix) patch.student_name = nm;
+          if (!emFix) patch.email = em || null;
           /* the qualification is only sent when there is one to set or clear, so an old receipt left blank is not touched. The flag itself (qualification_mismatch) is worked out by the database. */
           const qv = $('#leQual', m.el).value || null;
           if (!qv && r.qualification_id) throw fieldError('#leQual', 'Choose which logbook this is for.');   /* a receipt that has one cannot go back to blank */
@@ -131,6 +145,21 @@ route(/^\/logbooks$/, async () => {
           await upd('nex_logbook_receipts', 'id=eq.' + encodeURIComponent(r.id), patch);
           toast(off ? 'Receipt updated. This is not the logbook that was given.' : 'Receipt updated'); await reload();
         } }] });
+      if (keep) Object.keys(keep).forEach(id => { const x = $('#' + id, m_.el); if (x && !x.disabled) x.value = keep[id]; });
+      if (!r.student_id) return;
+      const done = () => { m_.close(); reload(); };
+      const link = { table: 'nex_logbook_receipts', id: r.id, sid: r.student_id, noun: 'receipt', who: r.student_name, done,
+        /* "the logbook that was given" was checked against the old person: check it again against the new one */
+        reset: async st => { let it = null; if (st && r.qualification_id) { try { it = lbPick(await lbExpected(st.id), r.qualification_id); } catch (x) {} } return { sent_qualification_id: it ? it.q : null, sent_source: it ? it.source : null }; } };
+      const on = (k, fn_) => { const x = $('[data-ct="' + k + '"]', m_.el); if (x) x.onclick = fn_; };
+      on('change', () => ctChangeLink(link));
+      on('remove', () => ctRemoveLink(link));
+      on('edit', () => editRecord(r.student_id, async () => {
+        const typed = {};
+        ['leDate', 'leRecv', 'leQual', 'leName', 'leEmail', 'leCom'].forEach(id => { const x = $('#' + id, m_.el); if (x && !x.disabled) typed[id] = x.value; });
+        await reload();
+        m_.close(); editRow(LB.rows.find(x => x.id === r.id), typed);
+      }));
     };
     const delRow = async r => {
       if (!r || !ME.admin) return;
@@ -138,9 +167,12 @@ route(/^\/logbooks$/, async () => {
       await api('nex_logbook_receipts?id=eq.' + encodeURIComponent(r.id), { method: 'DELETE' });
       toast('Receipt deleted'); await reload();
     };
+    /* a submit error: shown above the Save button (inline) and in a dialog. Cleared on each new try. */
+    const lbErr = msg => { const b = $('#lbErr'); if (b) { b.textContent = msg || ''; b.hidden = !msg; } };
     f.onsubmit = async e => {
       e.preventDefault();
       if (save.disabled) return;
+      lbErr('');
       try {
         const nm = $('#lbName').value.trim(), em = $('#lbEmail').value.trim(), d = $('#lbDate').value, st = lk.get();
         if (!nm) { $('#lbName').focus(); throw new Error('Student name is required.'); }
@@ -149,7 +181,7 @@ route(/^\/logbooks$/, async () => {
         if (em && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) { $('#lbEmail').focus(); throw new Error('That email does not look right.'); }
         const qv = qSel.value;
         if (!qv) { qSel.focus(); throw new Error('Choose which logbook this is for.'); }
-        const dupe = LB.rows.find(r => r.received_on === d && ((st && r.student_id === st.id) || (!st && r.student_name.trim().toLowerCase() === nm.toLowerCase())));
+        const dupe = LB.rows.find(r => r.received_on === d && ((st && r.student_id === st.id) || (!st && [r.student_name, r.entered && r.entered.student_name].some(x => ctLow(x) === ctLow(nm)))));
         if (dupe && !(await confirmBox('Already recorded', nm + ' already has a receipt on ' + fmtDate(d) + ', received by ' + (dupe.receiver || 'someone') + '. Add another?', 'Add another'))) return;
         save.disabled = true; save.classList.add('busy');
         /* worked out again now, so a logbook recorded a minute ago counts. Nobody found: nothing to check against, so both stay empty. */
@@ -158,7 +190,7 @@ route(/^\/logbooks$/, async () => {
         toast('Logbook receipt saved' + (st ? ' and added to ' + fullName(st) + '’s activity' : '') + (it && it.q !== qv ? '. This is not the logbook that was given.' : ''));
         $('#lbName').value = ''; $('#lbEmail').value = ''; $('#lbCom').value = ''; lk.clear(); qReset(); $('#lbName').focus();
         await reload();
-      } catch (err) { toast(err.message || 'Could not save the receipt.', true); }
+      } catch (err) { const msg = err.message || 'Could not save the receipt.'; lbErr(msg); showError(msg); }
       finally { save.disabled = false; save.classList.remove('busy'); }
     };
     $('#lbSearch').oninput = e => { LB.q = e.target.value; paint(); };
@@ -180,7 +212,7 @@ route(/^\/logbooks$/, async () => {
     /* always on the page and empty until needed, so a screen reader announces the warning when it appears */
     '<div id="lbQualLive" role="status" aria-live="polite"><div class="nx-warnbox" id="lbQualFlag" style="display:none;margin-top:8px"></div></div></div>' +
     '<div class="full"><label class="nx-lbl" for="lbCom">Comments</label><textarea class="nx-ta" id="lbCom" placeholder="Optional. Anything the next person should know."></textarea></div>' +
-    '</div><div class="nx-btnrow" style="margin-top:14px"><button class="nx-btn primary" id="lbSave" type="submit">' + ico('check') + 'Save receipt</button></div></form></div></div>' +
+    '</div><div class="nx-err" id="lbErr" role="alert" hidden></div><div class="nx-btnrow" style="margin-top:14px"><button class="nx-btn primary" id="lbSave" type="submit">' + ico('check') + 'Save receipt</button></div></form></div></div>' +
     '<div class="nx-card"><div class="nx-toolbar" style="border-top:0"><input class="nx-in sm" id="lbSearch" type="search" placeholder="Search name, email, logbook, comments" aria-label="Search logbook receipts" value="' + esc(LB.q) + '">' +
     '<select class="nx-sel sm" id="lbDays" aria-label="Period"><option value="30"' + (LB.days === '30' ? ' selected' : '') + '>Last 30 days</option><option value="60"' + (LB.days === '60' ? ' selected' : '') + '>Last 60 days</option><option value="180"' + (LB.days === '180' ? ' selected' : '') + '>Last 6 months</option><option value="all"' + (LB.days === 'all' ? ' selected' : '') + '>All</option></select>' +
     '<label class="nx-check"><input type="checkbox" id="lbMine"' + (LB.mine ? ' checked' : '') + '> Received by me</label><span class="nx-muted" id="lbCount"></span><span class="nx-grow"></span><button class="nx-btn sm" id="lbRefresh" type="button">' + ico('refresh') + 'Refresh</button></div><div id="lbTable"></div></div>';

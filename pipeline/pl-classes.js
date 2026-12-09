@@ -88,8 +88,12 @@ async function bkHandled(b, after) {
 async function bookClassModal(p, enrolmentId, after) {
   let days = []; try { days = await bkUpcoming(null); } catch (e) { days = []; }
   if (!days.length) return openModal({ title: 'Book class', body: '<p>No upcoming class days yet. Add a class day on the First Aid and CPR page first.</p>', buttons: [{ label: 'Close', close: true }, { label: 'Go to First Aid and CPR', primary: true, run: async () => { go('#/firstaid'); } }] });
+  /* a record with a second email: the booking can use either one, the main one unless chosen */
+  let second = '';
+  if (await ctReady()) { if (p.email2 !== undefined) second = ctTxt(p.email2); else { try { const r = await sel('nex_students', 'select=email2&id=eq.' + p.id); second = ctTxt(r[0] && r[0].email2); } catch (e) { second = ''; } } }
   const body = '<div class="nx-help" style="margin-bottom:10px">' + esc(fullName(p)) + (p.phone ? ' · ' + esc(fmtPhone(p.phone)) : '') + '</div>' +
     '<label class="nx-lbl" for="bkDay">Class day</label><select class="nx-sel" id="bkDay">' + selectOpts(days.map(s => ({ id: s.id, label: bkDayLabel(s) })), days.find(s => s.seats > s.taken) ? days.find(s => s.seats > s.taken).id : days[0].id) + '</select>' +
+    (second ? '<div style="margin-top:12px"><label class="nx-lbl" for="bkMail">Email</label><select class="nx-sel" id="bkMail">' + selectOpts([{ id: '2', label: second + ' (second)' }], ctTxt(p.email) ? '' : '2', p.email ? p.email + ' (main)' : 'No main email') + '</select></div>' : '') +
     '<div style="margin-top:12px"><label class="nx-lbl" for="bkNote">Note</label><input class="nx-in" id="bkNote" autocomplete="off" placeholder="Optional"></div>' +
     '<div class="nx-help" style="margin-top:10px">After the class, mark them Attended, No show, Cancelled or Rescheduled. Paying $200 or more makes them a student automatically.</div>';
   return openModal({ title: 'Book class', body, buttons: [{ label: 'Cancel', close: true }, { label: 'Book', primary: true, run: async mm => {
@@ -99,6 +103,7 @@ async function bookClassModal(p, enrolmentId, after) {
     const day = days.find(s => s.id === sid); if (day && day.taken >= day.seats && !(await confirmBox('Class is full', 'All ' + day.seats + ' seats are taken. Book them on the waiting list anyway?', 'Book anyway'))) return false;
     const row = { session_id: sid, student_id: p.id, name: fullName(p), phone: p.phone || null, email: p.email || null, booking_type: 'student', status: 'booked', note: $('#bkNote', mm.el).value.trim() || null, created_by: ME.name };
     if (enrolmentId) row.enrolment_id = enrolmentId;
+    if (second && $('#bkMail', mm.el).value === '2') { row.use_email2 = true; row.email = second; }
     await ins('nex_class_bookings', row, true);
     toast('Booked into class'); if (after) after(); else render();
   } }] });
@@ -151,7 +156,8 @@ const BK_FU_Q = '&status=in.(no_show,cancelled,rescheduled)&followup_done_at=is.
 const bkFuLive = r => !r.nex_students || !r.nex_students.deleted_at;   /* people moved to the archive drop off the list; walk-ins have no student record and stay */
 let BKF_DAY = '';   /* the class day picked on the Need to follow up tab ('' = every day) */
 async function leadsFollowupLoad(body, foot, after) {
-  const all = (await selAll('nex_class_bookings', 'select=*,nex_class_sessions(class_date,kind),nex_students(id,deleted_at)' + BK_FU_Q + '&order=attendance_at.desc.nullslast')).filter(bkFuLive);
+  await ctReady();
+  const all = (await selAll('nex_class_bookings', 'select=*,nex_class_sessions(class_date,kind),' + ctCols() + BK_FU_Q + '&order=attendance_at.desc.nullslast')).filter(bkFuLive).map(ctApplyBooking);
   if (!all.length) { BKF_DAY = ''; body.innerHTML = empty('Nobody to follow up', 'No shows, cancellations and reschedules without a new class day show up here.'); foot.innerHTML = '<span></span>'; return 0; }
   const dayOf = r => (r.nex_class_sessions || {}).class_date || '', cnt = {};
   all.forEach(r => { const d = dayOf(r); if (d) cnt[d] = (cnt[d] || 0) + 1; });
