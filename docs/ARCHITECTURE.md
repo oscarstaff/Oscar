@@ -80,11 +80,12 @@ A student can have several enrolments. A payment belongs to an enrolment (and al
 
 ### Contact details: the record is the one source
 
-`nex_students` holds a person's name, phone and email. A class booking (`nex_class_bookings`), logbook receipt (`nex_logbook_receipts`) or call (`call_log`) with a `student_id` is shown, searched, exported, duplicate-checked and emailed with the record's **current** values (`ctApplyBooking`, `ctApplyReceipt`, `callName` in the app; the same rule in the email edge functions). Nothing copies them into those rows: the stored columns stay "as entered" and are the fallback, field by field, when the record value is blank or the record is archived or unreadable. A call always shows the number that was logged. Calls made on someone's behalf (`call_log.for_other`) keep the caller's own name and number.
+`nex_students` holds a person's name, phone and email. A class booking (`nex_class_bookings`), logbook receipt (`nex_logbook_receipts`) or call (`call_log`) with a `student_id` is shown, searched, exported, duplicate-checked and emailed with the record's **current** values (`ctApplyBooking`, `ctApplyReceipt`, `callName` in the app; the same rule in the email edge functions). A new linked entry does store a snapshot of the record's values as they were when it was made; later changes to the record are never copied into it. The stored columns stay "as entered" and are the fallback, field by field, when the record value is blank or the record is archived or unreadable. A call always shows the number that was logged. Calls made on someone's behalf (`call_log.for_other`) keep the caller's own name and number.
 
 - Second email: `nex_students.email2`; a booking picks it with `use_email2` (a choice, not a copied address).
 - Once an entry has a `student_id`, only Yatra admins can change or remove it (trigger `zz_contact_link_guard`). Adding a first link is open.
 - SQL: `scripts/sql/contact-single-source.sql`. Until it is run, the app hides the second email and "Calling for someone else" (`ctReady()`).
+- Release order: the SQL first, then deploy the three edge functions (`nex-send-class-confirm`, `nex-send-placement-docs`, `nex-send-welcome`) and merge the app close together, outside opening hours.
 
 ### Other tables worth knowing
 
@@ -174,5 +175,6 @@ Status: the template exists. The importer that reads it (preview, then confirm, 
 
 - Importer for the standard template is not built.
 - `nex_find_or_create_lead`, `nex_log_call` and `nex_form_intake` match on `email2` once `scripts/sql/contact-single-source.sql` is applied; `nex_enrolment_form_intake` does not.
+- The staff profile in Oprs EMS (`shiftops/js/08-employee-profile-staff-form.js`) still shows the caller name as logged, not the record's current name.
 - Scalabrini and Ashfield Baptist Homes have no `brand_color` yet.
 - Payment edits made in the app are not yet checked against the processing sheet automatically.

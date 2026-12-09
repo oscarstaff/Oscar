@@ -39,8 +39,8 @@ async function lbLoad() {
   let q = '&order=received_on.desc,created_at.desc&limit=500';
   if (LB.days !== 'all') { const d = new Date(Date.now() - Number(LB.days) * 86400000).toLocaleDateString('en-CA', { timeZone: TZ }); q += '&received_on=gte.' + d; }
   await ctReady();
-  /* if the records cannot be read with the receipts, the list still loads with what was typed on each */
-  const rows = await sel('nex_logbook_receipts', 'select=*,' + ctCols() + q).catch(() => sel('nex_logbook_receipts', 'select=*' + q));
+  /* if the database cannot join the records to the receipts (400), the list still loads with what was typed on each; any other failure is reported */
+  const rows = await sel('nex_logbook_receipts', 'select=*,' + ctCols() + q).catch(e => { if (e.status !== 400) throw e; return sel('nex_logbook_receipts', 'select=*' + q); });
   LB.rows = rows.map(ctApplyReceipt);
 }
 function lbVisible() {
@@ -72,8 +72,10 @@ function lbTable() {
 }
 route(/^\/logbooks$/, async () => {
   const staff = await lbStaff();
-  try { await lbLoad(); } catch (e) { LB.rows = []; }
+  let loadErr = null;
+  try { await lbLoad(); } catch (e) { LB.rows = []; if (e.message !== 'session') loadErr = e; }
   afterRender(() => {
+    if (loadErr) showError(loadErr);
     const f = $('#lbForm'), save = $('#lbSave');
     /* Logbook received for: with a student found, the expected logbook is shown and preselected when there is exactly one. A different choice shows a
        warning at once, and Save still works. With nobody found there is nothing to check against. */
@@ -165,9 +167,12 @@ route(/^\/logbooks$/, async () => {
       await api('nex_logbook_receipts?id=eq.' + encodeURIComponent(r.id), { method: 'DELETE' });
       toast('Receipt deleted'); await reload();
     };
+    /* a submit error: shown above the Save button (inline) and in a dialog. Cleared on each new try. */
+    const lbErr = msg => { const b = $('#lbErr'); if (b) { b.textContent = msg || ''; b.hidden = !msg; } };
     f.onsubmit = async e => {
       e.preventDefault();
       if (save.disabled) return;
+      lbErr('');
       try {
         const nm = $('#lbName').value.trim(), em = $('#lbEmail').value.trim(), d = $('#lbDate').value, st = lk.get();
         if (!nm) { $('#lbName').focus(); throw new Error('Student name is required.'); }
@@ -185,7 +190,7 @@ route(/^\/logbooks$/, async () => {
         toast('Logbook receipt saved' + (st ? ' and added to ' + fullName(st) + '’s activity' : '') + (it && it.q !== qv ? '. This is not the logbook that was given.' : ''));
         $('#lbName').value = ''; $('#lbEmail').value = ''; $('#lbCom').value = ''; lk.clear(); qReset(); $('#lbName').focus();
         await reload();
-      } catch (err) { toast(err.message || 'Could not save the receipt.', true); }
+      } catch (err) { const msg = err.message || 'Could not save the receipt.'; lbErr(msg); showError(msg); }
       finally { save.disabled = false; save.classList.remove('busy'); }
     };
     $('#lbSearch').oninput = e => { LB.q = e.target.value; paint(); };
@@ -207,7 +212,7 @@ route(/^\/logbooks$/, async () => {
     /* always on the page and empty until needed, so a screen reader announces the warning when it appears */
     '<div id="lbQualLive" role="status" aria-live="polite"><div class="nx-warnbox" id="lbQualFlag" style="display:none;margin-top:8px"></div></div></div>' +
     '<div class="full"><label class="nx-lbl" for="lbCom">Comments</label><textarea class="nx-ta" id="lbCom" placeholder="Optional. Anything the next person should know."></textarea></div>' +
-    '</div><div class="nx-btnrow" style="margin-top:14px"><button class="nx-btn primary" id="lbSave" type="submit">' + ico('check') + 'Save receipt</button></div></form></div></div>' +
+    '</div><div class="nx-err" id="lbErr" role="alert" hidden></div><div class="nx-btnrow" style="margin-top:14px"><button class="nx-btn primary" id="lbSave" type="submit">' + ico('check') + 'Save receipt</button></div></form></div></div>' +
     '<div class="nx-card"><div class="nx-toolbar" style="border-top:0"><input class="nx-in sm" id="lbSearch" type="search" placeholder="Search name, email, logbook, comments" aria-label="Search logbook receipts" value="' + esc(LB.q) + '">' +
     '<select class="nx-sel sm" id="lbDays" aria-label="Period"><option value="30"' + (LB.days === '30' ? ' selected' : '') + '>Last 30 days</option><option value="60"' + (LB.days === '60' ? ' selected' : '') + '>Last 60 days</option><option value="180"' + (LB.days === '180' ? ' selected' : '') + '>Last 6 months</option><option value="all"' + (LB.days === 'all' ? ' selected' : '') + '>All</option></select>' +
     '<label class="nx-check"><input type="checkbox" id="lbMine"' + (LB.mine ? ' checked' : '') + '> Received by me</label><span class="nx-muted" id="lbCount"></span><span class="nx-grow"></span><button class="nx-btn sm" id="lbRefresh" type="button">' + ico('refresh') + 'Refresh</button></div><div id="lbTable"></div></div>';

@@ -49,8 +49,8 @@ async function callTeams() {
 async function callLoad() {
   const since = new Date(Date.now() - CL_DAYS * 86400000).toISOString();
   const q = '&deleted_at=is.null&created_at=gte.' + encodeURIComponent(since) + '&order=created_at.desc&limit=600';
-  /* if the records cannot be read with the calls, the log still loads with what was typed on each */
-  CL.rows = await sel('call_log', 'select=*,nex_students(id,first_name,last_name,phone,phone2,deleted_at)' + q).catch(() => sel('call_log', 'select=*' + q));
+  /* if the database cannot join the records to the calls (400), the log still loads with what was typed on each; any other failure is reported */
+  CL.rows = await sel('call_log', 'select=*,nex_students(id,first_name,last_name,phone,phone2,deleted_at)' + q).catch(e => { if (e.status !== 400) throw e; return sel('call_log', 'select=*' + q); });
 }
 /* the name to show for a call: the record's current one, except on a call made for someone else (that is the caller's own) */
 function callName(r) { return (!r.for_other && r.student_id && ctName(ctRec(r))) || r.caller_name || ''; }
@@ -109,8 +109,10 @@ route(/^\/calls$/, async () => {
   const two = await ctReady();
   const teams = await callTeams();
   CL.gate = await callGate();
-  try { await callLoad(); } catch (e) { CL.rows = []; }
+  let loadErr = null;
+  try { await callLoad(); } catch (e) { CL.rows = []; if (e.message !== 'session') loadErr = e; }
   afterRender(() => {
+    if (loadErr) showError(loadErr);
     const root = $('#clPage'); if (!root) return;
     const f = $('#clForm', root), phone = $('#clPhone'), name = $('#clName'), email = $('#clEmail'), reason = $('#clReason'), note = $('#clNote');
     const forTeam = $('#clFor'), plcBox = $('#clPlc'), notStu = $('#clNotStu'), save = $('#clSave'), cnt = $('#clWords');
@@ -226,6 +228,7 @@ route(/^\/calls$/, async () => {
     f.onsubmit = async e => {
       e.preventDefault();
       if (save.disabled) return;
+      save.disabled = true; save.classList.add('busy');   /* before the first await, so a double click logs one call; released in finally */
       clErr('');
       try {
         const g = await callGate(); CL.gate = g;
@@ -244,19 +247,12 @@ route(/^\/calls$/, async () => {
         const noteTxt = [rest, note.value.trim()].filter(Boolean).join(' · ') || null;
         const body = { p_name: nm, p_phone: e164, p_reason: ws.slice(0, CL_MAX_WORDS).join(' '), p_note: noteTxt, p_direction: $('#clDir').value, p_for_team: forTeam.value || null, p_callback: $('#clCb').checked,
           p_plc_offered: plc ? $('#clPlcOffered').checked : false, p_plc_remarks: plc ? ($('#clPlcRemarks').value.trim() || null) : null, p_student: lk.get() ? lk.get().id : null, p_email: em || null, p_make_lead: !notStu.checked };
-        save.disabled = true; save.classList.add('busy');
         let r;
         if (other) {
           /* no lead is ever made for the caller, and their name and number are kept as typed */
           const { p_email, p_make_lead, ...args } = body;
           r = await api('rpc/nex_log_call_for', { method: 'POST', body: Object.assign(args, { p_student: forStu.id }) });
         } else {
-          /* nex_log_call matches the phone, then the main email; a second email is looked up here when no number matches */
-          if (!body.p_student && em) {
-            const local = callLocal(e164);
-            const byPhone = local ? await sel('nex_students', 'select=id&deleted_at=is.null&or=(phone.eq.' + local + ',phone2.eq.' + local + ')&limit=1').catch(() => []) : [];
-            if (!byPhone.length) { const second = await ctBySecondEmail(em); if (second) body.p_student = second.id; }
-          }
           r = await api('rpc/nex_log_call', { method: 'POST', body });
         }
         const j = await r.json();

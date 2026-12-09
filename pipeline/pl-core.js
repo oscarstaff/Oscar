@@ -261,7 +261,8 @@ async function api(path, opt) {
   if (r.status === 401) { if (await refreshToken()) r = await doFetch(); else { endSession(); throw new Error('session'); } }
   if (!r.ok) {
     let m = '', code = ''; try { const j = await r.json(); m = j.message || j.hint || j.details || ''; code = String(j.code || ''); } catch (e) {}
-    if ((r.status === 403 || code === '42501' || /Yatra is closed|row-level security|permission denied/i.test(m)) && typeof lockSuspect === 'function' && lockSuspect()) m = HRS_TEXT.maybeLocked;   /* it may be the opening-hours lock (pl-lock.js): check now */
+    const linkRefused = /who this is linked to/.test(m);   /* the link guard (contact-single-source.sql) says why itself: keep its words */
+    if (!linkRefused && (r.status === 403 || code === '42501' || /Yatra is closed|row-level security|permission denied/i.test(m)) && typeof lockSuspect === 'function' && lockSuspect()) m = HRS_TEXT.maybeLocked;   /* it may be the opening-hours lock (pl-lock.js): check now */
     else if (/row-level security|permission denied/i.test(m)) m = "You don't have permission to do that.";
     else if (r.status >= 500) m = 'Yatra hit a problem saving or loading that. Try again in a moment.';
     const err = new Error(m || ('Request failed (' + r.status + ')')); err.status = r.status; throw err;
@@ -384,7 +385,9 @@ function safeQ(q) { return String(q || '').replace(/[,()*%\\:"&#+=?;]/g, ' ').re
 /* ---------- contact details: the student record is the one source ----------
    A booking, logbook receipt or call linked to a record (student_id) is shown, searched, exported, checked for duplicates and emailed with the record's
    CURRENT details. The entry's own columns stay as they were typed ("as entered") and are used, field by field, when the record has nothing there, is
-   archived or cannot be read. Nothing copies values from the record into other rows. An entry with no student_id behaves as it always did. */
+   archived or cannot be read. A new linked entry does store a snapshot of the record's values as they were when it was made (the form is filled from
+   the record), and that snapshot is the fallback. Later changes to the record are never copied into the entry. An entry with no student_id behaves as
+   it always did. */
 /* The second email, the "use second email" choice and "calling for someone else" need scripts/sql/contact-single-source.sql. Until it has been run,
    nothing asks for those columns and their controls stay hidden. A "not there" answer is asked again after 5 minutes; other failures straight away. */
 const CT = { ready: false, p: null, at: 0 };
@@ -425,14 +428,4 @@ function ctBookingHit(b, q, qd) {
   const r = ctRec(b), e = b.entered || {};
   return [b.name, b.email, e.name, e.email, r && r.email, r && r.email2].some(v => ctLow(v).includes(q)) ||
     (qd.length >= 3 && [b.phone, e.phone].some(v => String(v || '').replace(/\D/g, '').includes(qd)));
-}
-/* nex_find_or_create_lead and nex_log_call do not know the second email yet, so Yatra looks it up first. Only a second-email match is returned:
-   when the address is someone's main email, the database function decides as before. */
-async function ctBySecondEmail(email) {
-  const em = ctLow(email);
-  if (!em || /[,()*"\\]/.test(em) || !(await ctReady())) return null;
-  const v = encodeURIComponent(em);
-  const rows = await sel('nex_students', 'select=id,email,email2&deleted_at=is.null&or=(email.ilike.' + v + ',email2.ilike.' + v + ')&order=created_at.asc&limit=20').catch(() => []);
-  if (rows.some(r => ctLow(r.email) === em)) return null;
-  return rows.find(r => ctLow(r.email2) === em) || null;
 }

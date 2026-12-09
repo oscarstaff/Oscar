@@ -54,7 +54,7 @@ async function fbDupFlags(cur, books, today) {
   const two = await ctReady();
   const sid = new Set(), em = new Set(), ph = new Set();
   live.forEach(b => { if (b.student_id) sid.add(b.student_id); ctEmails(b).forEach(e => em.add(e)); if (b.phone) ph.add(b.phone); });
-  const inEnc = set => inList(Array.from(set).map(encodeURIComponent));
+  const inEnc = set => inList(Array.from(set).map(v => encodeURIComponent(String(v).replace(/["\\]/g, ''))));   /* a quote or backslash in one address would break the whole filter */
   /* a booking on another day may be linked to a record that holds one of these now, whatever was typed on it: find those records first */
   const rp = [];
   if (em.size) { rp.push('email.in.' + inEnc(em)); if (two) rp.push('email2.in.' + inEnc(em)); }
@@ -482,11 +482,12 @@ function bookingForm(cur, b, books, keep) {
     if (!b.id && lk && lk.use2()) v.use_email2 = true;
     if (!b.id && !studentId && v.booking_type !== 'agent_group') {
       /* nobody found for this person: find them by email (main or second), phone or name, or add them as a lead ("From class booking") */
-      const two = await ctBySecondEmail(v.email);
-      if (two) { studentId = two.id; v.use_email2 = true; }
-      else {
-        const lead = await api('rpc/nex_find_or_create_lead', { method: 'POST', body: { p_name: v.name, p_phone: v.phone || null, p_email: v.email || null, p_note: 'From class booking' } }).then(r => r.json());
-        studentId = lead.id; newLead = !!lead.created;
+      const lead = await api('rpc/nex_find_or_create_lead', { method: 'POST', body: { p_name: v.name, p_phone: v.phone || null, p_email: v.email || null, p_note: 'From class booking' } }).then(r => r.json());
+      studentId = lead.id; newLead = !!lead.created;
+      /* the database decides who it is; if the address typed is that person's second one, the booking says so */
+      if (studentId && !newLead && v.email && await ctReady()) {
+        const x = (await sel('nex_students', 'select=email,email2&id=eq.' + studentId).catch(() => []))[0];
+        if (x && ctLow(x.email2) === ctLow(v.email) && ctLow(x.email) !== ctLow(v.email)) v.use_email2 = true;
       }
     }
     try {

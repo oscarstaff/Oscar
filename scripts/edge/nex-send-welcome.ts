@@ -2,7 +2,7 @@
 // Called by the database (nex_welcome_kick) the moment a lead with an email is added, and every 5 minutes to retry what is still waiting.
 // POST {} with the header x-cron-secret. It sends every row in nex_welcome_mail that is 'pending' (or 'failed' with fewer than 3 tries).
 // The recipient is ALWAYS the student record's email at the moment of sending (so a corrected address is used), or the email stored on the row when
-// the record has none, is archived or cannot be read; nothing in the request can change it. The address used is written back to to_email.
+// the record has none, is archived or cannot be read; nothing in the request can change it. A valid address used is written back to to_email.
 // Sent through the same Nex mail relay as the follow-up emails (NEX_MAIL_URL / NEX_MAIL_KEY, the support mailbox). Set NEX_MAIL4_URL / NEX_MAIL4_KEY only to use a different sender. The relay (scripts/nex-mail-relay.gs) uses the html field when it is sent, otherwise it turns the text into simple HTML.
 // Deploy with verify_jwt OFF (the caller is the database; the secret above is the check). Needs the usual SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.
 // Deployed as two files: index.ts (this file) and email.ts (= scripts/edge/welcome-email.ts).
@@ -62,9 +62,9 @@ serve(async (req) => {
       } catch { /* send to the address on the row, without a name */ }
       const fail = async (msg: string, count = true) => rest(`nex_welcome_mail?student_id=eq.${row.student_id}`, {
         method: "PATCH", headers: { Prefer: "return=minimal" },
-        body: JSON.stringify({ status: "failed", attempts: row.attempts + (count ? 1 : 0), last_error: msg.slice(0, 300), ...(to ? { to_email: to } : {}) }),
+        body: JSON.stringify({ status: "failed", attempts: row.attempts + (count ? 1 : 0), last_error: msg.slice(0, 300), ...(EMAIL_RE.test(to) ? { to_email: to } : {}) }),
       });
-      if (!EMAIL_RE.test(to)) { await rest(`nex_welcome_mail?student_id=eq.${row.student_id}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ status: "failed", attempts: MAX_TRIES, last_error: "The email address is not valid.", ...(to ? { to_email: to } : {}) }) }); skipped++; continue; }
+      if (!EMAIL_RE.test(to)) { await rest(`nex_welcome_mail?student_id=eq.${row.student_id}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ status: "failed", attempts: MAX_TRIES, last_error: "The email address is not valid." }) }); skipped++; continue; }
       if (Date.now() - new Date(row.created_at).getTime() > MAX_AGE_MS && row.attempts === 0) {
         await rest(`nex_welcome_mail?student_id=eq.${row.student_id}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ status: "failed", attempts: MAX_TRIES, last_error: "Waited more than 3 days to be sent. Use Send enrolment email on the student to send it now." }) });
         skipped++; continue;
