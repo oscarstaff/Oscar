@@ -158,7 +158,7 @@ let BKF_DAY = '';   /* the class day picked on the No Show tab ('' = every day) 
 async function leadsFollowupLoad(body, foot, after) {
   await ctReady();
   const all = (await selAll('nex_class_bookings', 'select=*,nex_class_sessions(class_date,kind),' + ctCols() + BK_FU_Q + '&order=attendance_at.desc.nullslast')).filter(bkFuLive).map(ctApplyBooking);
-  if (!all.length) { BKF_DAY = ''; body.innerHTML = empty('Nobody on the No Show list', 'No shows, cancellations and reschedules without a new class day show up here.'); foot.innerHTML = '<span></span>'; return 0; }
+  if (!all.length) { BKF_DAY = ''; body.innerHTML = empty('Nobody to follow up','No shows, cancellations and reschedules without a new class day show up here.'); foot.innerHTML = '<span></span>'; return 0; }
   const dayOf = r => (r.nex_class_sessions || {}).class_date || '', cnt = {};
   all.forEach(r => { const d = dayOf(r); if (d) cnt[d] = (cnt[d] || 0) + 1; });
   const days = Object.keys(cnt).sort().reverse();
