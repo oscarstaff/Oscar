@@ -265,5 +265,5 @@ async function ppAskedRows(batch) {
 async function ppPlace(batch, card, r, shift) {
   if (!await ppGate(r, fullName(r), { facility_id: card.facility_id, start: btStart(batch, card) })) return false;
   try { await ins('nex_placements', { enrolment_id: r.enrolment_id, batch_id: batch.id, batch_facility_id: card.id, facility_id: card.facility_id || null, shift, status: 'site_date_allocated', start_date: btStart(batch, card) }, true); toast(fullName(r) + ' added'); return true; }
-  catch (e) { toast(e.message, true); return false; }
+  catch (e) { showError(e, 'Could not add ' + fullName(r)); return false; }
 }
