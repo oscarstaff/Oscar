@@ -279,7 +279,7 @@ async function fn(name, body) {
   try { r = await doFetch(); } catch (e) { if (e && e.message === 'session') throw e; throw offlineError(); }
   if (r.status === 401 && await refreshToken()) r = await doFetch();
   let j = null; try { j = await r.json(); } catch (e) {}
-  if (!r.ok) { const err = new Error((j && (j.message || j.error)) || 'Request failed (' + r.status + ')'); err.status = r.status; err.code = j && j.error; throw err; }
+  if (!r.ok) { let msg = (j && (j.message || j.error)) || 'Request failed (' + r.status + ')'; if (/nex_placements_one_per_batch/.test(msg)) msg = 'This student already has a placement in this batch (week). Open their other placement to change or withdraw it first.'; const err = new Error(msg); err.status = r.status; err.code = j && j.error; throw err; }
   return j;
 }
 async function sel(table, q) { const r = await api(table + (q ? '?' + q : '')); return r.json(); }

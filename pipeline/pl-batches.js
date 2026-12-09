@@ -424,7 +424,7 @@ async function batchAddStudent(batch, card, places, done) {
     try {
       await ins('nex_placements', { enrolment_id: enrolmentId, batch_id: batch.id, batch_facility_id: card.id, facility_id: card.facility_id || null, facility_text: other, shift, status: 'site_date_allocated', start_date: btStart(batch, card), ...(card.is_others ? { confirmation: 'confirmed' } : {}) }, true);
       toast((who || 'Student') + ' added'); await done(); return true;
-    } catch (e) { toast(e.message, true); return false; }
+    } catch (e) { showErr(m, e); return false; }
   };
   const draw = () => {
     const q = ($('#ba_q', m.el).value || '').trim().toLowerCase(), box = $('#ba_list', m.el), noShift = !card.is_others && !$('#ba_shift', m.el).value;
