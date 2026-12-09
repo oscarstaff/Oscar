@@ -92,7 +92,6 @@
 .nx-pill.warn{background:var(--nx-warn-weak);color:var(--nx-warn)}
 .nx-pill.bad{background:var(--nx-bad-weak);color:var(--nx-bad)}
 .nx-pill.info{background:var(--nx-info-weak);color:var(--nx-info)}
-.nx-pill.wrap{white-space:normal;height:auto;min-height:22px;padding:4px 10px;align-items:flex-start;line-height:1.35;text-align:left}   /* a long message that wraps inside the pill, for example a failed send's reason */
 .nx-pill.accent{background:var(--nx-accent-weak);color:var(--nx-accent)}
 .nx-chip{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border:1px solid var(--nx-line-strong);border-radius:var(--nx-r);background:var(--nx-surface);color:var(--nx-ink-2);font:inherit;font-size:12px;font-weight:500;cursor:pointer}
 .nx-chip:hover{background:var(--nx-hover)}
@@ -360,11 +359,6 @@
 .nx-list li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 16px;border-bottom:1px solid var(--nx-line)}
 .nx-list li:last-child{border-bottom:0}
 .nx-list small{display:block;color:var(--nx-ink-3);font-size:12px}
-/* Google Chat spaces (pl-admin.js): on a phone the name takes the first line and the buttons wrap under it; Remove is the one destructive action, so it is red (its confirm box still asks) */
-.nx-chat-row{flex-wrap:wrap}
-.nx-chat-row>span:first-child{flex:1 1 220px;min-width:0}
-.nx-chat-row .nx-btnrow{flex-wrap:wrap}
-.nx-chat-row .nx-btn.quiet{color:var(--nx-bad)}
 @media (max-width:760px){#acStu .nx-list li{flex-wrap:wrap}#acStu .nx-list li>div{flex:1 1 100%;min-width:0}}   /* the rows that are not .ac-row (asked for this aged care, Others confirmed): the name gets the full width, the buttons wrap under it */
 /* The Students card on an aged care (pl-batches.js). Header, quota line, tabs and names all start at the same left edge (--ac-pad).
    A row: name, shift and logbook flag on top, course and stage under it, actions on the right. One filled button at most; Withdraw is red, quiet and set apart. */

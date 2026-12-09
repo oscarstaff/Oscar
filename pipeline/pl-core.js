@@ -244,7 +244,7 @@ function offlineError() { const e = new Error("Can't reach the server. Check you
 /* view-only lock (24 Nov 2026): while the database switch nex_config.view_only is on, staff who are not admins can look but not change anything.
    The database refuses the changes too; this check just stops them early with a clear message. These few paths stay open: reads sent as POST, view logging, and a person's own profile and quiz results. */
 const VIEW_ONLY_MSG = 'Yatra is view-only. You can look around, but changes are switched off.';
-const VO_OPEN = /^(rpc\/(nex_can_act|nex_view_allowed|nex_get_details|nex_placement_min_paid|nex_chat_spaces_list|nex_chat_spaces_admin|nex_mfa_[a-z_]+)|nex_view_log|nex_live_ping|staff_credentials|staff_avatars|training_quiz_results|custom_quiz_results)(\?|$)/;
+const VO_OPEN = /^(rpc\/(nex_can_act|nex_view_allowed|nex_get_details|nex_placement_min_paid|nex_mfa_[a-z_]+)|nex_view_log|nex_live_ping|staff_credentials|staff_avatars|training_quiz_results|custom_quiz_results)(\?|$)/;
 async function api(path, opt) {
   opt = opt || {};
   if (typeof HRS !== 'undefined' && HRS.locked && !HRS_OPEN.test(path)) throw hrsRefusal();   /* the opening-hours lock screen is up (pl-lock.js): only its own few calls go through */
@@ -279,7 +279,7 @@ async function fn(name, body) {
   try { r = await doFetch(); } catch (e) { if (e && e.message === 'session') throw e; throw offlineError(); }
   if (r.status === 401 && await refreshToken()) r = await doFetch();
   let j = null; try { j = await r.json(); } catch (e) {}
-  if (!r.ok) { const err = new Error((j && (j.message || j.error)) || 'Request failed (' + r.status + ')'); err.status = r.status; err.code = j && j.error; err.data = j; throw err; }
+  if (!r.ok) { const err = new Error((j && (j.message || j.error)) || 'Request failed (' + r.status + ')'); err.status = r.status; err.code = j && j.error; throw err; }
   return j;
 }
 async function sel(table, q) { const r = await api(table + (q ? '?' + q : '')); return r.json(); }

@@ -13,7 +13,7 @@ route(/^\/admin$/, async () => {
     '<div class="nx-two"><div class="nx-card"><div class="nx-card-h"><h3>Qualifications</h3><button class="nx-btn primary sm" id="adNewQual">' + ico('plus') + 'Add</button></div><ul class="nx-list">' + REF.quals.map(q => '<li><span><b>' + esc(q.name) + '</b><small>' + esc(q.code) + (q.default_fee ? ' · usual fee ' + money(q.default_fee) : '') + (q.active ? '' : ' · hidden') + '</small></span><button class="nx-btn sm" data-q="' + q.id + '">Edit</button></li>').join('') + '</ul></div>' +
     '<div class="nx-card"><div class="nx-card-h"><h3>Agents</h3><button class="nx-btn primary sm" id="adNewAgent">' + ico('plus') + 'Add</button></div>' + (REF.agents.length ? '<ul class="nx-list">' + REF.agents.map(a => '<li><span><b>' + esc(a.name) + '</b><small>' + esc([a.phone, a.email].filter(Boolean).join(' · ') || 'No contact details') + (a.active ? '' : ' · hidden') + '</small></span><button class="nx-btn sm" data-ag="' + a.id + '">Edit</button></li>').join('') + '</ul>' : empty('No agents yet', 'Add the agents students come through.')) + '</div></div>' +
     '<div class="nx-card"><div class="nx-card-h"><div><h3>Trainers</h3><div class="nx-muted">The Class page picks the trainer from this list, so every class day (and the pay history built from it) uses the same spelling. Renaming a trainer here renames them on their class days too.</div></div><button class="nx-btn primary sm" id="adNewTrainer">' + ico('plus') + 'Add</button></div>' + (REF.trainers.length ? '<ul class="nx-list">' + REF.trainers.map(t => '<li><span><b>' + esc(t.name) + '</b>' + (t.active ? '' : '<small>Hidden from the dropdown. Past class days keep the name.</small>') + '</span><button class="nx-btn sm" data-tr="' + t.id + '">Edit</button></li>').join('') + '</ul>' : empty('No trainers yet', 'Add the trainers who run the classes.')) + '</div>' +
-    yaCard() + secCard() + lockCard() + chatCard() + mailFilesCard('placement') + mailFilesCard('class') + '<div class="nx-card"><div class="nx-card-b"><b>Who can open Yatra</b><div class="nx-muted">Access is the Yatra card on the Nodes page. Admins give it to staff with the Yatra tick in ShiftOps, on each person’s edit panel.</div></div></div>' +
+    yaCard() + secCard() + lockCard() + mailFilesCard('placement') + mailFilesCard('class') + '<div class="nx-card"><div class="nx-card-b"><b>Who can open Yatra</b><div class="nx-muted">Access is the Yatra card on the Nodes page. Admins give it to staff with the Yatra tick in ShiftOps, on each person’s edit panel.</div></div></div>' +
   (ME.admin ? '<div class="nx-card"><div class="nx-card-h"><div><h3>Who opened student records</h3><div class="nx-muted">The latest 100 times a staff member opened a student. A repeat look within 10 minutes is counted once. More than 150 different students in an hour (or 800 in a day) pauses a person’s access to personal details and shows here as Blocked. Only admins can see this.</div></div></div><div id="adViews"><div class="nx-card-b"><div class="nx-skel" style="width:60%"></div></div></div></div>' : '');
 });
 function bindAdmin() {
@@ -32,87 +32,13 @@ function bindAdmin() {
   $('#adNewQual').onclick = () => qualForm(null); $('#adNewAgent').onclick = () => agentForm(null);
   $$('[data-q]').forEach(b => b.onclick = () => qualForm(REF.quals.find(x => x.id === b.dataset.q)));
   $$('[data-ag]').forEach(b => b.onclick = () => agentForm(REF.agents.find(x => x.id === b.dataset.ag)));
-  showStatus(); bindYa(); bindSec(); bindLock(); bindChat(); bindMailFiles();
+  showStatus(); bindYa(); bindSec(); bindLock(); bindMailFiles();
   if (ME.admin && $('#adViews')) {
     sel('nex_view_log', 'select=viewed_by,viewed_at,student_id,blocked,nex_students(first_name,last_name,student_no)&order=viewed_at.desc&limit=100').then(rows => {
       const box = $('#adViews'); if (!box) return;
       box.innerHTML = rows.length ? '<div class="nx-tablewrap"><table class="nx-table auto tight"><thead><tr><th>When</th><th>Staff member</th><th>Student</th></tr></thead><tbody>' + rows.map(r => '<tr><td>' + esc(fmtDT(r.viewed_at)) + '</td><td>' + esc(r.viewed_by) + (r.blocked ? ' <span class="nx-tag">Blocked: opened too many</span>' : '') + '</td><td>' + (r.nex_students ? '<a href="#/students/' + esc(r.student_id) + '">' + esc(fullName(r.nex_students)) + '</a>' : '<span class="nx-muted">Removed</span>') + '</td></tr>').join('') + '</tbody></table></div>' : empty('Nothing yet', 'Student record views will appear here.');
     }).catch(e => { const box = $('#adViews'); if (box) box.innerHTML = empty('Could not load', e.message); });
   }
-}
-/* ---------- Google Chat spaces (admins) ----------
-   Staff press Send to Google Chat on a person's page and pick one of these spaces. The webhook link is a secret: it is saved by nex_chat_space_save,
-   kept on the server, and never comes back to the browser (the lists below only know the last 4 characters of the space id).
-   The message itself is built and sent by the edge function nex-send-chat. SQL: scripts/sql/google-chat-send.sql. */
-const GC_URL_RE = /^https:\/\/chat\.googleapis\.com\/v1\/spaces\/[A-Za-z0-9_-]{4,64}\/messages\?[A-Za-z0-9_%=&.~-]{10,255}$/;   /* the same rule as nex_chat_url_ok in the database */
-const GC_WHY = { chat_busy: 'Chat was busy', chat_gone: 'Space or link gone', chat_refused: 'Chat refused it', chat_timeout: 'No answer in time', chat_redirect: 'Link redirected', chat_unreachable: 'Could not reach Chat', chat_failed: 'Chat had a problem' };
-function chatCard() {
-  if (!ME.admin) return '';
-  return '<div class="nx-card"><div class="nx-card-h"><div><h3>Google Chat spaces</h3><div class="nx-muted">Staff can send a person’s details to these Google Chat spaces. The link is private: it is kept on the server and not shown again after you save.</div></div><button type="button" class="nx-btn primary sm" id="gcAdd">' + ico('plus') + 'Add space</button></div>' +
-    '<div id="adChat" aria-busy="true"><div class="nx-card-b"><div class="nx-skel" style="width:60%"></div></div></div>' +
-    '<hr class="nx-hr"><div class="nx-card-b"><b>Recent sends</b><div class="nx-muted">The latest 50. It shows who sent, when, to which space and whether it went. The message itself is not kept.</div></div><div id="adChatLog"></div></div>';
-}
-async function bindChat() {
-  const box = $('#adChat'); if (!box) return;
-  const add = $('#gcAdd'); if (add) add.onclick = () => chatSpaceForm(null);
-  let rows;
-  try { rows = await (await api('rpc/nex_chat_spaces_admin', { method: 'POST', body: {} })).json(); }
-  catch (e) { box.removeAttribute('aria-busy'); if (e.message !== 'session') box.innerHTML = empty('Could not load the chat spaces', (e.status === 404 ? 'The database part is not set up yet, so nothing can be shown here.' : e.message + ' Refresh the page to try again.')); return; }
-  box.removeAttribute('aria-busy');
-  const pill = r => !r.active ? '<span class="nx-pill">Off</span>' : r.last_error ? '<span class="nx-pill bad wrap">Last send failed: ' + esc(GC_WHY[r.last_error] || 'Chat had a problem') + '</span>' : '<span class="nx-pill ok">On</span>';
-  box.innerHTML = rows.length ? '<ul class="nx-list">' + rows.map(r => '<li class="nx-chat-row"><span><b>' + esc(r.name) + '</b> ' + pill(r) + '<small>link ends ...' + esc(r.hint) + (r.last_ok_at ? ' · last sent ' + esc(fmtDT(r.last_ok_at)) : '') + (r.created_by ? ' · added by ' + esc(r.created_by) : '') + '</small></span>' +
-    '<span class="nx-btnrow"><button type="button" class="nx-btn sm" data-gct="' + esc(r.id) + '"' + (r.active ? '' : ' disabled title="Turn the space on first."') + '>' + ico('send') + 'Send test</button><button type="button" class="nx-btn sm" data-gce="' + esc(r.id) + '">Edit</button><button type="button" class="nx-btn sm quiet" data-gcr="' + esc(r.id) + '" aria-label="Remove ' + esc(r.name) + '">Remove</button></span></li>').join('') + '</ul>'
-    : empty('No chat spaces yet', 'Add one so staff can send a person’s details to it.');
-  const one = id => rows.find(x => x.id === id);
-  $$('[data-gct]', box).forEach(b => b.onclick = () => gcTest(one(b.dataset.gct), b));
-  $$('[data-gce]', box).forEach(b => b.onclick = () => chatSpaceForm(one(b.dataset.gce)));
-  $$('[data-gcr]', box).forEach(b => b.onclick = async () => {
-    const r = one(b.dataset.gcr); if (!r) return;
-    if (!await confirmBox('Remove ' + r.name + '?', 'Staff can no longer send here. This does not delete the link in Google Chat: also remove the webhook in the space’s Apps and integrations.', 'Remove', true)) return;
-    try { await api('rpc/nex_chat_space_delete', { method: 'POST', body: { p_id: r.id } }); toast('Removed', false, false); bindChat(); }
-    catch (e) { toast(e.message, true); }
-  });
-  const log = $('#adChatLog'); if (!log) return;
-  try {
-    const l = await sel('nex_chat_log', 'select=created_at,kind,space_name,sent_by,status,error&order=created_at.desc&limit=50');
-    if (!$('#adChatLog')) return;
-    log.innerHTML = l.length ? '<div class="nx-tablewrap"><table class="nx-table auto tight"><thead><tr><th>When</th><th>Who</th><th>Space</th><th>Status</th></tr></thead><tbody>' + l.map(x => '<tr><td>' + esc(fmtDT(x.created_at)) + '</td><td>' + esc(x.sent_by) + '</td><td>' + esc(x.space_name) + (x.kind === 'test' ? ' <span class="nx-tag">Test</span>' : '') + '</td><td>' +
-      (x.status === 'sent' ? '<span class="nx-pill ok">Sent</span>' : x.status === 'failed' ? '<span class="nx-pill bad">Failed</span> <span class="nx-muted">' + esc(GC_WHY[x.error] || x.error || '') + '</span>' : '<span class="nx-pill warn">Not confirmed</span>') + '</td></tr>').join('') + '</tbody></table></div>' : empty('Nothing sent yet', 'Sends to Google Chat will appear here.');
-  } catch (e) { if (e.message !== 'session' && $('#adChatLog')) $('#adChatLog').innerHTML = empty('Could not load', e.message); }
-}
-/* Send test: a short message with no student details, so an admin can check a new link works. The result is shown in a small dialog. */
-async function gcTest(r, btn) {
-  if (!r) return;
-  btn.disabled = true; btn.classList.add('busy');
-  let ok = false, msg = '', expired = false;
-  try { await fn('nex-send-chat', { test: true, space_id: r.id }); ok = true; } catch (e) { expired = e.message === 'session'; msg = e.message; }
-  btn.disabled = false; btn.classList.remove('busy');   /* put the button back on every path, including a session that ran out */
-  if (expired) return;
-  openModal({ title: ok ? 'Test sent' : 'Test did not send', noFocus: true, buttons: [{ label: 'OK', primary: true, close: true }],
-    body: '<p style="margin:0" role="' + (ok ? 'status' : 'alert') + '">' + esc(ok ? 'A test message went to ' + r.name + '. Open the space to see it. It has no student details in it.' : msg) + '</p>' });
-  bindChat();
-}
-/* Add or edit a space. On Edit the link box starts empty: leaving it empty keeps the current link, typing one replaces it. */
-function chatSpaceForm(o) {
-  o = o || {};
-  const f = [{ k: 'name', label: 'Space name', value: o.name, required: true, full: true, help: 'What staff see in the list, for example Enrolment team. Up to 60 characters.' },
-    { k: 'url', label: 'Webhook link', value: '', required: !o.id, full: true, placeholder: 'https://chat.googleapis.com/v1/spaces/…', help: o.id ? 'Leave empty to keep the current link (it ends ...' + (o.hint || '') + ').' : 'In Google Chat open the space, then Apps and integrations, Webhooks, and copy the link.' },
-    { k: 'active', label: 'Turn on', type: 'check', value: o.id ? o.active : true, full: true }];
-  if (!o.id) f.push({ k: 'ack', label: 'Everyone in this space is allowed to see student phone numbers and emails.', type: 'check', value: false, full: true });
-  const m = formModal(o.id ? 'Edit chat space' : 'Add chat space', f, async (v, mm) => {
-    const name = (v.name || '').replace(/\s+/g, ' ').trim();
-    if (name.length > 60) throw fieldError('name', 'Keep the name to 60 characters or fewer.');
-    if (!o.id && !v.ack) {
-      const cb = $('#f_ack', mm.el), e = fieldError('ack', 'Tick this box to confirm before adding the space.');
-      e.fieldEl = cb.closest('label'); cb.focus(); throw e;
-    }
-    if (v.url && !GC_URL_RE.test(v.url)) throw fieldError('url', 'That is not a Google Chat webhook link. It starts with https://chat.googleapis.com/v1/spaces/ and is copied from the space’s Webhooks setting.');
-    try { await api('rpc/nex_chat_space_save', { method: 'POST', body: { p_id: o.id || null, p_name: name, p_url: v.url || null, p_active: !!v.active } }); }
-    catch (e) { if (/name/i.test(e.message)) e.field = 'name'; else if (/link/i.test(e.message)) e.field = 'url'; throw e; }
-    toast('Saved', false, false); bindChat();
-  }, o.id ? 'Save' : 'Add space');
-  const u = $('#f_url', m.el); if (u) { u.setAttribute('autocomplete', 'off'); u.setAttribute('spellcheck', 'false'); u.setAttribute('autocapitalize', 'off'); }
-  const ack = $('#f_ack', m.el); if (ack) { const l = ack.closest('label'); l.style.height = 'auto'; l.style.alignItems = 'flex-start'; }
 }
 /* ---------- Files attached to the emails sent from Yatra (placement documents; First Aid and CPR class confirmation) ---------- */
 const MF_TYPES = { 'application/pdf': 'pdf', 'image/png': 'png', 'image/jpeg': 'jpg', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx' };
