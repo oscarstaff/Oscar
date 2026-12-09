@@ -1,4 +1,4 @@
--- NOT APPLIED. Needs Sanny's go-ahead.
+-- APPLIED to live on 2026-12-09 as migration google_chat_send (after a rolled-back dry run).
 -- Send to Google Chat (Yatra): chat spaces (one webhook link each), a send log, and the admin functions.
 -- Run once in the Supabase SQL editor. Safe to run again. Then deploy scripts/edge/nex-send-chat.ts by hand (verify_jwt OFF; the function checks the token itself).
 --
