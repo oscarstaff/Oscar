@@ -1276,6 +1276,10 @@ body.nx-busy{cursor:progress}
 .nx-toolbar .nx-btn.sm{height:32px}
 .nx-in:not(:focus),.nx-sel:not(:focus),.nx-ta:not(:focus){box-shadow:var(--nx-shadow-xs)}
 .nx-in::placeholder,.nx-ta::placeholder{color:var(--nx-ink-3);opacity:.8}
+/* a field filled from the person's record looks locked: flat, dashed, muted, and no typing ring */
+input.nx-in:disabled,input.nx-in:disabled:not(:focus),.nx-in[readonly],.nx-in[readonly]:focus,.nx-in[readonly]:not(:focus){background:var(--nx-line) !important;border:1px dashed var(--nx-line-strong) !important;color:var(--nx-ink-2) !important;box-shadow:none !important;cursor:not-allowed;caret-color:transparent}
+.nx-in[readonly]:focus-visible{outline:2px solid var(--nx-ink-3);outline-offset:1px}
+.nx-in[readonly]:focus:not(:focus-visible){outline:none}
 .nx-lbl{margin-bottom:6px}
 .nx-form{gap:18px 16px}
 .nx-help{margin-top:6px;line-height:1.4}

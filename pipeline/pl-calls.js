@@ -189,7 +189,7 @@ route(/^\/calls$/, async () => {
       const o = { table: 'call_log', id: r.id, sid: r.student_id, noun: 'call', who, done: reloadTable,
         reset: async st => !st && (await ctReady()) ? { for_other: false } : {} };   /* unlinked, it is no longer "for" anyone */
       openModal({ title: 'Call link', noFocus: true,
-        body: '<p style="margin:0">' + esc(callName(r) || 'This call') + ' · ' + esc(callPhoneFmt(r.phone_e164) || 'No number') + ' · linked to <a href="#/students/' + esc(r.student_id) + '" target="_blank" rel="noopener">' + esc(who) + '</a>.</p>',
+        body: '<p style="margin:0">' + esc(callName(r) || 'This call') + ' · ' + esc(callPhoneFmt(r.phone_e164) || 'No number') + ' · linked to <a href="#/students/' + esc(r.student_id) + '" target="_blank" rel="opener">' + esc(who) + '</a>.</p>',
         buttons: [{ label: 'Cancel', close: true }, { label: 'Remove link', run: mm => { mm.close(); ctRemoveLink(o); return false; } }, { label: 'Change link', primary: true, run: mm => { mm.close(); ctChangeLink(o); return false; } }] });
     };
     const calledBack = r => {

@@ -418,23 +418,25 @@ function confirmEmail(cur, books, only) {
 }
 const PLAN_PL = { yes: 'Yes', done: 'Done', no: 'No' };
 /* The name, phone and email fields of the booking dialog. rec = the live record of a saved, linked booking: what it fills is read-only (never sent, so the
-   booking keeps what was typed); what it leaves blank stays editable. With a second email on the record, the dialog chooses which of the two to use. */
+   booking keeps what was typed); what it leaves blank is read-only too, and is added on their profile. With a second email on the record, the dialog chooses which of the two to use. */
 function ctBookingFields(b, rec) {
   const e = b.entered || b, from = 'From their record';
   const nm = ctName(rec), ph = rec ? ctTxt(rec.phone) : '', main = rec ? ctTxt(rec.email) : '', second = rec && CT.ready ? ctTxt(rec.email2) : '';
   /* read-only because the record fills them: a link icon, not the padlock that means "your role cannot change this" */
   const rd = { locked: from, lockIco: 'link' };
-  const f = [nm ? { k: 'name', label: 'Name', value: nm, ...rd } : { k: 'name', label: 'Name', value: e.name, required: true },
-    ph ? { k: 'phone', label: 'Phone', type: 'tel', value: ph, ...rd } : { k: 'phone', label: 'Phone', type: 'tel', value: e.phone }];
+  /* not on the record: still read-only, showing what was typed on the booking (never sent), and saying where to add it */
+  const gap = typed => ({ locked: ctTxt(typed) ? 'Typed on this booking. Add it on their profile.' : 'Not on their record. Add it on their profile.', lockIco: 'link' });
+  const f = [nm ? { k: 'name', label: 'Name', value: nm, ...rd } : rec ? { k: 'name', label: 'Name', value: e.name, ...gap(e.name) } : { k: 'name', label: 'Name', value: e.name, required: true },
+    ph ? { k: 'phone', label: 'Phone', type: 'tel', value: ph, ...rd } : { k: 'phone', label: 'Phone', type: 'tel', value: e.phone, ...(rec ? gap(e.phone) : {}) }];
   if (main && second) f.push({ k: 'use_email2', label: 'Email', type: 'select', blank: main + ' (main)', options: [{ id: '2', label: second + ' (second)' }], value: b.use_email2 ? '2' : '', help: 'Both are on their record. Emails for this booking go to the one chosen here.' });
   else if (main) f.push({ k: 'email', label: 'Email', type: 'email', value: main, ...rd });
   else {
-    f.push({ k: 'email', label: 'Email', type: 'email', value: e.email });
+    f.push({ k: 'email', label: 'Email', type: 'email', value: e.email, ...(rec ? gap(e.email) : {}) });
     if (second) f.push({ k: 'use_email2', label: 'Use their second email: ' + second, type: 'check', value: b.use_email2, full: true });
   }
   return f;
 }
-function bookingForm(cur, b, books, keep) {
+function bookingForm(cur, b, books) {
   b = b || {}; let studentId = b.student_id || null, lk = null;
   const rec = b.id && studentId ? ctRec(b) : null;   /* a saved, linked booking: the record's details win */
   const f = ctBookingFields(b, rec).concat([
@@ -457,8 +459,6 @@ function bookingForm(cur, b, books, keep) {
   if (cur.kind === 'renewal') f.push({ k: 'signature_done', label: 'Signature done', type: 'check', value: b.signature_done });
   if (!canFlag()) f.forEach(x => { if (['quiz_sent', 'placement_plan', 'signature_done'].includes(x.k)) x.locked = LOCK.flag; });   /* the flags are Evershine's: shown, locked and never sent for anyone else. Seats are never typed in here: only the Allocate button gives a seat. */
   f.push({ k: 'note', label: 'Note', type: 'textarea', value: b.note, full: true });
-  /* reopened after Edit contact: anything already changed in the dialog is kept (a field that is now filled by the record is not) */
-  if (keep) f.forEach(x => { if (!x.k || x.locked || !(x.k in keep)) return; if (x.k === 'use_email2') { const on = keep[x.k] === true || keep[x.k] === '2'; x.value = x.type === 'check' ? on : (on ? '2' : ''); } else x.value = keep[x.k]; });
   const e = b.entered || b;
   const top = b.id ? (studentId ? ctLinkBar({ sid: studentId, rec, noun: 'booking', entered: rec ? ctAsEntered([[e.name, b.name], [e.phone, b.phone], [e.email, b.email]]) : '' }) : '') : idBoxHtml('Type the name, phone and email. If they are already a student or lead, they show up here and their details fill in. If they are not in Yatra yet, they are added as a new lead when you save.');
   const m = formModal(b.id ? 'Edit booking' : 'Add booking', f, async v => {
@@ -506,12 +506,6 @@ function bookingForm(cur, b, books, keep) {
     const on = (k, fn_) => { const x = $('[data-ct="' + k + '"]', m.el); if (x) x.onclick = fn_; };
     on('change', () => ctChangeLink(link));
     on('remove', () => ctRemoveLink(link));
-    on('edit', () => editRecord(studentId, async () => {
-      const typed = {};
-      f.forEach(x => { const el = x.k && !x.locked && $('#f_' + x.k, m.el); if (el) typed[x.k] = x.type === 'check' ? el.checked : el.value; });
-      try { const r = await sel('nex_class_bookings', 'select=*,' + ctCols() + '&id=eq.' + b.id); if (r[0]) { delete b.entered; Object.assign(b, ctApplyBooking(r[0])); } } catch (x) { showError(x); return; }
-      m.close(); bookingForm(cur, b, books, typed); render();
-    }));
   }
   if (b.id) {
     /* the three booking actions sit in the footer as icon buttons (label shows on hover and is read out by screen readers) */
@@ -534,6 +528,6 @@ function bookingForm(cur, b, books, keep) {
     }
     if (cur.kind !== 'renewal' && !bkOff(b.status)) { const eb = iconBtn('mail', 'Email confirmation'); if (!canFlag()) lockEl(eb, LOCK.flag); eb.onclick = () => { if (!canFlag()) return; m.close(); confirmEmail(cur, books, b); }; foot.prepend(eb); }
   } else {
-    lk = identityLookup(m, { ids: { name: 'f_name', phone: 'f_phone', email: 'f_email' }, lock: true, second: true, onChange: (st, refreshed) => { studentId = st ? st.id : null; if (refreshed) { render(); return; } if (st) { const bt = $('#f_booking_type', m.el); if (bt) bt.value = 'student'; } } });
+    lk = identityLookup(m, { ids: { name: 'f_name', phone: 'f_phone', email: 'f_email' }, lock: true, second: true, onChange: st => { studentId = st ? st.id : null; if (st) { const bt = $('#f_booking_type', m.el); if (bt) bt.value = 'student'; } } });
   }
 }
