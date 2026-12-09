@@ -91,8 +91,7 @@ route(/^\/logbooks$/, async () => {
       qHint.textContent = exp ? lbHintText(exp) : (typed ? 'Not found in Yatra, so this cannot be checked against the logbook that was given.' : '');
     };
     const qReset = () => { exp = null; qAuto = false; qTok++; qSel.value = ''; qHint.textContent = ''; qFlagPaint(); };
-    const lk = identityLookup({ el: f }, { ids: { name: 'lbName', email: 'lbEmail' }, lock: true, newMsg: 'Not found in Yatra. The receipt will be saved by name only, and the logbook cannot be checked.', onChange: async (st, refreshed) => {
-      if (refreshed) reload();   /* the record was just edited: the list below shows it */
+    const lk = identityLookup({ el: f }, { ids: { name: 'lbName', email: 'lbEmail' }, lock: true, newMsg: 'Not found in Yatra. The receipt will be saved by name only, and the logbook cannot be checked.', onChange: async st => {
       const my = ++qTok;
       if (!st) { exp = null; if (qAuto) { qSel.value = ''; qAuto = false; } qHintPaint(); qFlagPaint(); return; }
       qHint.textContent = 'Checking…';
@@ -115,23 +114,23 @@ route(/^\/logbooks$/, async () => {
       $$('[data-ld]').forEach(b => b.onclick = () => delRow(LB.rows.find(r => String(r.id) === b.dataset.ld)));
     };
     const reload = async () => { try { await lbLoad(); } catch (e) { toast(e.message, true); } paint(); };
-    const editRow = (r, keep) => {
+    const editRow = r => {
       if (!r) return;
-      /* a linked receipt shows the record's name and main email, read-only where the record has them; what was typed stays on the receipt */
+      /* a linked receipt shows the record's name and main email, always read-only here (changed on their profile); where the record is blank, what was typed on the receipt shows */
       const rec = r.student_id ? ctRec(r) : null, e = r.entered || r;
       const nmFix = ctName(rec), emFix = rec ? ctTxt(rec.email) : '';
-      const lockHelp = id => '<div class="nx-help nx-lockhelp" id="' + id + '">' + ico('link') + 'From their record</div>';   /* link icon: read-only because the record fills it, not a role lock */
+      const lockHelp = (id, has, typed) => '<div class="nx-help nx-lockhelp" id="' + id + '">' + ico('link') + (has ? 'From their record' : ctTxt(typed) ? 'Typed on this receipt. Add it on their profile.' : 'Not on their record. Add it on their profile.') + '</div>';   /* link icon: read-only because the record fills it, not a role lock */
       const top = r.student_id ? ctLinkBar({ sid: r.student_id, rec, noun: 'receipt', entered: rec ? ctAsEntered([[e.student_name, r.student_name], [e.email, r.email]]) : '' }) : '';
-      const m_ = openModal({ title: 'Edit logbook receipt', body: top + '<div class="nx-form"><div><label class="nx-lbl" for="leDate">Date</label><input class="nx-in" type="date" id="leDate" max="' + sydToday() + '" value="' + esc(r.received_on) + '"></div><div><label class="nx-lbl" for="leRecv">Logbook receiver</label><select class="nx-sel" id="leRecv">' + lbOpts(staff, r.receiver) + '</select></div><div class="full"><label class="nx-lbl" for="leQual">Logbook received for</label><select class="nx-sel" id="leQual">' + lbQualOpts(r.qualification_id) + '</select></div><div><label class="nx-lbl" for="leName">Student name</label><input class="nx-in" id="leName" value="' + esc(nmFix || e.student_name) + '"' + (nmFix ? ' disabled aria-describedby="leName_lk">' + lockHelp('leName_lk') : '>') + '</div><div><label class="nx-lbl" for="leEmail">Email address</label><input class="nx-in" id="leEmail" type="email" value="' + esc(emFix || e.email || '') + '"' + (emFix ? ' disabled aria-describedby="leEmail_lk">' + lockHelp('leEmail_lk') : '>') + '</div><div class="full"><label class="nx-lbl" for="leCom">Comments</label><textarea class="nx-ta" id="leCom">' + esc(r.comments || '') + '</textarea></div></div>',
+      const m_ = openModal({ title: 'Edit logbook receipt', body: top + '<div class="nx-form"><div><label class="nx-lbl" for="leDate">Date</label><input class="nx-in" type="date" id="leDate" max="' + sydToday() + '" value="' + esc(r.received_on) + '"></div><div><label class="nx-lbl" for="leRecv">Logbook receiver</label><select class="nx-sel" id="leRecv">' + lbOpts(staff, r.receiver) + '</select></div><div class="full"><label class="nx-lbl" for="leQual">Logbook received for</label><select class="nx-sel" id="leQual">' + lbQualOpts(r.qualification_id) + '</select></div><div><label class="nx-lbl" for="leName">Student name</label><input class="nx-in" id="leName" value="' + esc(nmFix || e.student_name) + '"' + (rec ? ' disabled aria-describedby="leName_lk">' + lockHelp('leName_lk', nmFix, e.student_name) : '>') + '</div><div><label class="nx-lbl" for="leEmail">Email address</label><input class="nx-in" id="leEmail" type="email" value="' + esc(emFix || e.email || '') + '"' + (rec ? ' disabled aria-describedby="leEmail_lk">' + lockHelp('leEmail_lk', emFix, e.email) : '>') + '</div><div class="full"><label class="nx-lbl" for="leCom">Comments</label><textarea class="nx-ta" id="leCom">' + esc(r.comments || '') + '</textarea></div></div>',
         buttons: [{ label: 'Cancel', close: true }, { label: 'Save', primary: true, run: async m => {
           const nm = $('#leName', m.el).value.trim(), d = $('#leDate', m.el).value, em = $('#leEmail', m.el).value.trim();
-          if (!nm && !nmFix) throw new Error('Student name is required.');
+          if (!rec && !nm) throw new Error('Student name is required.');
           if (!d) throw new Error('Date is required.');
           if (d > sydToday()) throw new Error('The date cannot be in the future.');
-          if (!emFix && em && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) throw new Error('That email does not look right.');
+          if (!rec && em && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) throw new Error('That email does not look right.');
           const patch = { received_on: d, receiver: $('#leRecv', m.el).value, comments: $('#leCom', m.el).value.trim() || null };
-          if (!nmFix) patch.student_name = nm;
-          if (!emFix) patch.email = em || null;
+          if (!rec) patch.student_name = nm;
+          if (!rec) patch.email = em || null;
           /* the qualification is only sent when there is one to set or clear, so an old receipt left blank is not touched. The flag itself (qualification_mismatch) is worked out by the database. */
           const qv = $('#leQual', m.el).value || null;
           if (!qv && r.qualification_id) throw fieldError('#leQual', 'Choose which logbook this is for.');   /* a receipt that has one cannot go back to blank */
@@ -145,7 +144,6 @@ route(/^\/logbooks$/, async () => {
           await upd('nex_logbook_receipts', 'id=eq.' + encodeURIComponent(r.id), patch);
           toast(off ? 'Receipt updated. This is not the logbook that was given.' : 'Receipt updated'); await reload();
         } }] });
-      if (keep) Object.keys(keep).forEach(id => { const x = $('#' + id, m_.el); if (x && !x.disabled) x.value = keep[id]; });
       if (!r.student_id) return;
       const done = () => { m_.close(); reload(); };
       const link = { table: 'nex_logbook_receipts', id: r.id, sid: r.student_id, noun: 'receipt', who: r.student_name, done,
@@ -154,12 +152,6 @@ route(/^\/logbooks$/, async () => {
       const on = (k, fn_) => { const x = $('[data-ct="' + k + '"]', m_.el); if (x) x.onclick = fn_; };
       on('change', () => ctChangeLink(link));
       on('remove', () => ctRemoveLink(link));
-      on('edit', () => editRecord(r.student_id, async () => {
-        const typed = {};
-        ['leDate', 'leRecv', 'leQual', 'leName', 'leEmail', 'leCom'].forEach(id => { const x = $('#' + id, m_.el); if (x && !x.disabled) typed[id] = x.value; });
-        await reload();
-        m_.close(); editRow(LB.rows.find(x => x.id === r.id), typed);
-      }));
     };
     const delRow = async r => {
       if (!r || !ME.admin) return;

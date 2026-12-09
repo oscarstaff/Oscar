@@ -385,9 +385,9 @@ function pickStudent(title, onPick, initial) {
 /* ---------- existing-person lookup for add forms ----------
    Type a phone or email (or a name) in an add form. If that person is already in Yatra their details fill in,
    the same way the call log does it, and the form saves against them instead of making a duplicate.
-   cfg.ids maps first / last / name / phone / email to the field ids in the form; cfg.onChange(student|null, refreshed) fires when the choice changes.
+   cfg.ids maps first / last / name / phone / email to the field ids in the form; cfg.onChange(student|null) fires when the choice changes.
    cfg.lock: the form saves a linked entry (booking, logbook receipt), so once a person is chosen the fields their record fills are read-only, with
-   Edit contact to change the record and Not them to free the fields. cfg.second: offer their second email. cfg.off(): true while the lookup must keep out
+   Open record to change them on the profile and Not them to free the fields. cfg.second: offer their second email. cfg.off(): true while the lookup must keep out
    of the way (calling for someone else: the typed caller name and number are never overwritten). */
 function idBoxHtml(hint) { return '<div class="nx-idbox" aria-live="polite" data-hint="' + esc(hint || '') + '"></div>'; }
 function identityLookup(m, cfg) {
@@ -399,28 +399,34 @@ function identityLookup(m, cfg) {
   const lockSet = s => {
     if (!cfg.lock) return;
     const v = s ? { name: ctName(s), phone: s.phone, email: use2 ? s.email2 : s.email } : {};
-    ['name', 'phone', 'email'].forEach(k => { const e = el(k); if (e) e.readOnly = !!ctTxt(v[k]); });
+    ['name', 'phone', 'email'].forEach(k => {
+      const e = el(k); if (!e) return;
+      const id = e.id + '_lk', note = $('#' + id, root); if (note) note.remove();
+      /* a detail the record does not have is emptied and locked too: it is added on their profile, never only on this entry. Not them brings back what was typed. */
+      if (s && !ctTxt(v[k])) { if (e.value) { e.dataset.typed = e.value; e.value = ''; } }
+      else if (!s && e.dataset.typed != null) { if (!e.value) e.value = e.dataset.typed; delete e.dataset.typed; }
+      e.readOnly = !!s;
+      /* read-only has to be seen, not only enforced: greyed (see .nx-in[readonly]) with the same link-icon note the Edit booking dialog uses */
+      if (s) { e.insertAdjacentHTML('afterend', '<div class="nx-help nx-lockhelp" id="' + id + '">' + ico('link') + (ctTxt(v[k]) ? 'From their record' : 'Not on their record. Add it on their profile.') + '</div>'); e.setAttribute('aria-describedby', id); }
+      else e.removeAttribute('aria-describedby');
+    });
   };
   const keyOf = s => (s.phone || '') + '|' + (s.email || '');
   const show = html => { box.innerHTML = html; };
   /* choosing a person fills in ALL their details, name included, over whatever was typed so far */
-  const choose = (s, auto, was2, refreshed) => {
+  const choose = (s, auto) => {
     chosen = s;
     /* a typed address that is their second one is kept (not swapped for the main one) */
-    const second = !!(s.email2 && (was2 != null ? was2 : ctLow(val('email')) === ctLow(s.email2)));
+    const second = !!(s.email2 && ctLow(val('email')) === ctLow(s.email2));
     use2 = second && !!cfg.second;
     put('first', s.first_name); put('last', s.last_name); put('name', fullName(s)); put('phone', s.phone); put('email', second && (cfg.second || !cfg.lock) ? s.email2 : s.email);
     lockSet(s);
-    show('<div class="nx-idfound">' + ico('check') + '<span>' + (auto ? 'Already in Yatra: ' : 'Using ') + '<b>' + esc(fullName(s)) + '</b>' + (s.phone || s.email ? ' · ' + esc([fmtPhone(s.phone), s.email].filter(Boolean).join(' · ')) : '') + (cfg.lock ? '. Yatra uses the details on their record.' : '. Their details are filled in.') + '</span><span class="nx-grow"></span>' + (cfg.lock ? '<button type="button" class="nx-btn sm" data-editrec>Edit contact</button>' : '') + '<a href="#/students/' + s.id + '" target="_blank" rel="noopener">Open record</a><button type="button" class="nx-btn sm" data-notthem>Not them</button>' +
+    show('<div class="nx-idfound">' + ico('check') + '<span>' + (auto ? 'Already in Yatra: ' : 'Using ') + '<b>' + esc(fullName(s)) + '</b>' + (s.phone || s.email ? ' · ' + esc([fmtPhone(s.phone), s.email].filter(Boolean).join(' · ')) : '') + (cfg.lock ? '. To change these, open their record.' : '. Their details are filled in.') + '</span><span class="nx-grow"></span>' + '<a href="#/students/' + s.id + '" target="_blank" rel="opener">Open record</a><button type="button" class="nx-btn sm" data-notthem>Not them</button>' +
       (cfg.second && s.email2 ? '<label class="nx-check" style="flex-basis:100%"><input type="checkbox" data-use2' + (use2 ? ' checked' : '') + '> Use their second email: ' + esc(s.email2) + '</label>' : '') + '</div>');
     $('[data-notthem]', box).onclick = () => { refused.add(keyOf(s)); chosen = null; use2 = false; lockSet(null); show(''); cfg.onChange && cfg.onChange(null); };
     const two = $('[data-use2]', box);
     if (two) two.onchange = () => { use2 = two.checked; const e = el('email'); if (e) e.value = (use2 ? s.email2 : s.email) || ''; lockSet(s); };
-    const ed = $('[data-editrec]', box);
-    if (ed) ed.onclick = () => editRecord(s.id, async () => {
-      try { const r = await sel('nex_students', F() + '&id=eq.' + s.id); if (r[0]) choose(r[0], false, use2, true); } catch (e) { showError(e); }
-    });
-    cfg.onChange && cfg.onChange(s, !!refreshed);
+    cfg.onChange && cfg.onChange(s);
   };
   const F = () => 'select=id,first_name,last_name,email,phone,phone2' + (CT.ready ? ',email2' : '') + '&deleted_at=is.null';
   /* name, phone and email are all checked together; every match says why it matched */
@@ -471,22 +477,22 @@ function identityLookup(m, cfg) {
   const kick = () => { clearTimeout(timer); timer = setTimeout(run, 350); };
   ['first', 'last', 'name', 'phone', 'email'].forEach(k => { const e = el(k); if (e) { e.addEventListener('input', kick); e.addEventListener('change', kick); } });
   if (box.dataset.hint) show('<div class="nx-idnew">' + esc(box.dataset.hint) + '</div>');
-  return { get: () => chosen, use2: () => !!(chosen && use2), clear: () => { token++; clearTimeout(timer); chosen = null; use2 = false; lockSet(null); show(''); } };
+  return { get: () => chosen, use2: () => !!(chosen && use2), clear: () => { token++; clearTimeout(timer); chosen = null; use2 = false; ['name', 'phone', 'email'].forEach(k => { const e = el(k); if (e) delete e.dataset.typed; }); lockSet(null); show(''); } };   /* a cleared form never gets the last person's typing back */
 }
 
 /* ---------- a saved entry that is linked to a record ----------
-   The strip above its contact fields: where the details come from, Edit contact (the record's own editor, on top of the dialog), and for Yatra admins
+   The strip above its contact fields: where the details come from, Open record (the only place they are changed), and for Yatra admins
    Change link and Remove link. After an entry is saved with a student only admins may change that (the database enforces it too).
    o: { sid, rec: the live record or null, noun: 'booking' | 'receipt', entered: what was typed when it differs } */
 function ctLinkBar(o) {
   return '<div class="nx-idbox" style="margin-bottom:12px"><div class="nx-idfound">' + ico('link') + '<span style="flex:1 1 220px;min-width:0">' +
-    (o.rec ? 'Linked to <b>' + esc(ctName(o.rec) || 'a record') + '</b>. Contact details come from their record.' : 'Linked to a record that is archived or cannot be opened, so these are the details typed on this ' + o.noun + '.') +
+    (o.rec ? 'Linked to <b>' + esc(ctName(o.rec) || 'a record') + '</b>. Contact details change only on their record.' : 'Linked to a record that is archived or cannot be opened, so these are the details typed on this ' + o.noun + '.') +
     (o.entered ? ' <span class="nx-muted">Entered as ' + esc(o.entered) + '.</span>' : '') + '</span>' +
-    '<div class="nx-btnrow" style="flex-basis:100%">' + (o.rec ? '<button type="button" class="nx-btn sm" data-ct="edit">Edit contact</button>' : '') +
+    '<div class="nx-btnrow" style="flex-basis:100%">' + 
     /* non-admins see the two admin buttons locked (the role-lock pattern), not hidden, so they know who can change the link */
     '<button type="button" class="nx-btn sm' + lockCls(ME.admin) + '" data-ct="change"' + lockIf(ME.admin, LOCK.admin) + '>' + lockIco(ME.admin, '') + 'Change link</button>' +
     '<button type="button" class="nx-btn sm' + lockCls(ME.admin) + '" data-ct="remove"' + lockIf(ME.admin, LOCK.admin) + '>' + lockIco(ME.admin, '') + 'Remove link</button>' +
-    '<a href="#/students/' + esc(o.sid) + '" target="_blank" rel="noopener">Open record</a></div>' +
+    '<a href="#/students/' + esc(o.sid) + '" target="_blank" rel="opener">Open record</a></div>' +
     (ME.admin ? '' : '<small class="nx-muted" style="flex-basis:100%">Only admins can change or remove the link.</small>') + '</div></div>';
 }
 /* what was typed, only where it differs from what is shown now: pairs of [typed, shown] */

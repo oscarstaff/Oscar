@@ -402,9 +402,8 @@ function checkEmail2(v, m, px) {
   const bad = !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.email2) ? 'That second email does not look right.' : v.email2 === v.email ? 'The second email is the same as the main one. Change it or leave it blank.' : '';
   if (bad) { const e = new Error(bad); e.fieldEl = $('#' + (px || 'f') + '_email2', m.el); throw e; }
 }
-/* The record's contact editor: Edit contact on the person's page, and the same dialog opened on top of a booking or logbook receipt.
-   after() runs once it is saved and this dialog has closed; without it the page is redrawn. */
-function editContact(s, after) {
+/* The record's contact editor, opened with Edit on the person's own page: the one place contact details are changed. */
+function editContact(s) {
   let warned = false;
   const px = modalStack.length ? 'ec' : 'f';   /* on top of another form the ids must not repeat */
   const fields = studentFields(s);
@@ -413,21 +412,8 @@ function editContact(s, after) {
       const v = readFields(fields, m.el, px);
       tidyStudent(v); checkEmail2(v, m, px);
       if (!warned && ['first_name', 'last_name', 'phone', 'email', 'email2'].some(k => (v[k] || '') !== (s[k] || ''))) { const d = await findDupes(v, s.id); if (d.length) { warned = true; dupeBox(m, d, 'Press Save again'); return false; } }
-      await upd('nex_students', 'id=eq.' + s.id, v); toast('Saved');
-      if (!after) { render(); return; }
-      m.close();   /* close first, so the dialog underneath can be refreshed */
-      try { await after(); } catch (e) { showError(e); }
-      return false;
+      await upd('nex_students', 'id=eq.' + s.id, v); toast('Saved'); render();
     } }] });
-}
-/* the same editor from just the record's id */
-async function editRecord(id, after) {
-  try {
-    await ctReady();
-    const r = await sel('nex_students', 'select=*&id=eq.' + id);
-    if (!r[0] || r[0].deleted_at) throw new Error('That record is archived or you cannot open it.');
-    return editContact(r[0], after);
-  } catch (e) { showError(e, 'Could not open the contact details'); }
 }
 function newStudent() {
   const base = studentFields(), by = k => base.find(x => x.k === k);
