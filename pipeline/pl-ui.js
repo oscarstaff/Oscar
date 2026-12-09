@@ -412,7 +412,10 @@ function identityLookup(m, cfg) {
     });
   };
   const keyOf = s => (s.phone || '') + '|' + (s.email || '');
-  const show = html => { box.innerHTML = html; };
+  /* the box is rebuilt only when its content really changes: the lookup re-runs when a field loses focus (clicking Review does that),
+     and rebuilding the same list would shut it the moment it opened */
+  let shown = null;
+  const show = html => { if (html === shown && box.firstChild) return; shown = html; box.innerHTML = html; };
   /* choosing a person fills in ALL their details, name included, over whatever was typed so far */
   const choose = (s, auto) => {
     chosen = s;
