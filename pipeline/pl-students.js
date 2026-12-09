@@ -493,13 +493,31 @@ route(/^\/students\/([0-9a-f-]{36})$/, async m => {
     (s.needs_details ? '<div class="nx-card nx-unfbar"><div class="nx-note">' + ico('bell') + '<span><b>Unfinished lead.</b> Started from a call' + (s.flagged_to ? ' logged by <b>' + esc(s.flagged_to) + '</b>' : '') + '. Add their email, course and any other details, then mark it complete.</span> <button class="nx-btn sm primary" data-a="doneDetails">' + ico('check') + 'Mark complete</button></div></div>' : '') +
     '<div class="nx-card"><div class="nx-hl"><span class="nx-avatar">' + esc(initials(fullName(s))) + '</span><div><div class="nx-eyebrow">' + (isStudent ? 'Student ' : 'Lead ') + esc(String(s.student_no || '')) + '</div><h1 class="nx-title">' + esc(fullName(s)) + ' <span class="nx-pill ' + (isStudent ? 'accent' : 'info') + '">' + (isStudent ? 'Student' : 'Lead') + '</span></h1></div>' +
     '<dl class="nx-facts">' + fact('Email', esc(s.email || '')) + fact('Phone', esc(fmtPhone(s.phone))) + fact('Agent', esc(agentName(s.agent_id))) + (s.referred_by ? fact('Referred by', esc(s.referred_by)) : '') + fact('Paid and fee', totalFee || totalPaid ? money(totalPaid) + ' of ' + money(totalFee) : '') + fact('Added', esc(fmtDate(s.created_at))) + (!isStudent && s.first_contact_on ? fact('First contact', esc(fmtDate(s.first_contact_on))) : '') + '</dl>' +
-    '<div class="nx-btnrow"><button class="nx-btn" data-a="editStu">' + ico('edit') + 'Edit</button><button class="nx-btn" data-a="addEnr">' + ico('plus') + 'Enrolment</button>' + (isStudent ? '' : '<button class="nx-btn primary" data-a="bookFA">' + ico('aid') + 'Book class</button>') + (isStudent ? (!enr.length || enr.some(e => !e.other_college) ? (ctx.hasForm ? '<button class="nx-btn" data-a="fillForm" data-tool="formcraft" style="display:none">' + ico('notebook') + 'Fill form</button>' : '<button class="nx-btn" disabled aria-disabled="true" data-tool="formcraft" style="display:none" title="The student has not filled in the enrolment form yet.">' + ico('notebook') + 'Fill form</button><span class="nx-muted" data-tool="formcraft" style="display:none">Form not filled</span>') : '<span class="nx-pill info" title="They are doing the course at a different college, so no form is needed.">Form not needed: different college</span>') : '') + '' + '<button class="nx-btn quiet' + lockCls(ME.admin) + '" data-a="archive"' + lockIf(ME.admin, LOCK.admin) + '>' + lockIco(ME.admin, 'archive') + 'Archive</button><button class="nx-btn quiet' + lockCls(ME.admin) + '" data-a="wipe"' + lockIf(ME.admin, LOCK.admin) + '>' + lockIco(ME.admin, 'trash') + 'Delete permanently</button>' + '</div></div>' +
+    '<div class="nx-btnrow"><button class="nx-btn" data-a="editStu">' + ico('edit') + 'Edit</button><button type="button" class="nx-btn" data-a="copyInfo">' + ico('copy') + 'Copy info</button><button class="nx-btn" data-a="addEnr">' + ico('plus') + 'Enrolment</button>' + (isStudent ? '' : '<button class="nx-btn primary" data-a="bookFA">' + ico('aid') + 'Book class</button>') + (isStudent ? (!enr.length || enr.some(e => !e.other_college) ? (ctx.hasForm ? '<button class="nx-btn" data-a="fillForm" data-tool="formcraft" style="display:none">' + ico('notebook') + 'Fill form</button>' : '<button class="nx-btn" disabled aria-disabled="true" data-tool="formcraft" style="display:none" title="The student has not filled in the enrolment form yet.">' + ico('notebook') + 'Fill form</button><span class="nx-muted" data-tool="formcraft" style="display:none">Form not filled</span>') : '<span class="nx-pill info" title="They are doing the course at a different college, so no form is needed.">Form not needed: different college</span>') : '') + '' + '<button class="nx-btn quiet' + lockCls(ME.admin) + '" data-a="archive"' + lockIf(ME.admin, LOCK.admin) + '>' + lockIco(ME.admin, 'archive') + 'Archive</button><button class="nx-btn quiet' + lockCls(ME.admin) + '" data-a="wipe"' + lockIf(ME.admin, LOCK.admin) + '>' + lockIco(ME.admin, 'trash') + 'Delete permanently</button>' + '</div></div>' +
     (main.id ? '<div style="padding:0 16px 16px"><ol class="nx-path">' + PATH.map((p, i) => '<li class="' + (i < idx ? 'done' : i === idx ? 'now' : '') + '" title="' + esc(statusLabel('enrolment', p)) + '">' + (i < idx ? ico('check') : '') + esc(statusLabel('enrolment', p)) + '</li>').join('') + '</ol>' + (idx < 0 && main.stage ? '<div style="margin-top:8px">Current stage: ' + pill('enrolment', main.stage) + '</div>' : '') + '</div>' : '') + '</div>' +
     '<div class="nx-cols"><div class="nx-colmain"><div class="nx-card"><div class="nx-tabs" role="tablist">' +
     [['details', 'Details'], ['money', 'Enrolments and payments' + docsBadge(ctx)], ['placement', 'Placement' + ppBadge(ctx)], ['activity', 'Activity']].map(([k, l]) => '<button class="nx-tab" role="tab" data-tab="' + k + '" aria-selected="' + (SR.tab === k) + '">' + l + '</button>').join('') + '</div><div id="srTab"></div></div></div>' +
     '<div class="nx-colside">' + sideCards(ctx) + '</div></div>';
 });
 
+
+/* "Copy info" on a lead or student: the block staff paste into Google Chat. Note is left empty for them to type. */
+function contactText(c) {
+  const s = c.s, quals = [...new Set((c.enr || []).map(e => qualName(e.qualification_id)).filter(Boolean))];
+  return ['Name: ' + fullName(s), 'Phone: ' + fmtPhone(s.phone), 'Email: ' + (s.email || ''), 'Qualification: ' + quals.join(', '), 'Note: '].join('\n');
+}
+async function copyInfo(c) {
+  const text = contactText(c);
+  try { await navigator.clipboard.writeText(text); }
+  catch (e) {
+    /* the browser refused: show the block already selected so it can be copied by hand */
+    const m = openModal({ title: 'Could not copy', noFocus: true, buttons: [{ label: 'Close', primary: true, close: true }],
+      body: '<p style="margin:0 0 8px" role="alert">Your browser did not allow copying. The text below is selected: press Ctrl+C (Command+C on a Mac), or hold it and choose Copy.</p><textarea class="nx-ta" id="copyText" rows="6" style="min-height:11em" readonly aria-label="Contact details to copy">' + esc(text) + '</textarea>' });
+    setTimeout(() => { const t = $('#copyText', m.el); if (t) { t.focus(); t.select(); } }, 40);
+    return;
+  }
+  toast('Info copied', false, false);
+}
 
 function sideCards(c) {
   const bk = c.books.slice().sort((a, b) => String((b.nex_class_sessions || {}).class_date || '').localeCompare(String((a.nex_class_sessions || {}).class_date || '')));
@@ -795,6 +813,7 @@ async function studentAction(a, ds, c) {
     if (!await confirmBox('Delete this note', 'It disappears for everyone.', 'Delete')) return;
     await del('nex_student_notes', 'id=eq.' + ds.id); c.notes = (c.notes || []).filter(n => n.id !== ds.id); toast('Note deleted'); return showActivity(c);
   }
+  if (a === 'copyInfo') return copyInfo(c);
   if (a === 'editStu') { let warnedE = false; return formModal('Edit contact', studentFields(s), async (v, m) => {
     tidyStudent(v);
     if (!warnedE && ['first_name', 'last_name', 'phone', 'email'].some(k => (v[k] || '') !== (s[k] || ''))) { const d = await findDupes(v, s.id); if (d.length) { warnedE = true; dupeBox(m, d, 'Press Save again'); return false; } }
