@@ -1071,7 +1071,8 @@ function goToOnboarding(){
 
 async function recheckOnboarding(){
   try{
-    const avail=await sbGet('staff_availability','?staff_name=eq.'+encodeURIComponent(me)+'&order=updated_at.desc&limit=5');
+    const avail=await _loadMyAvailability();
+    if(avail===null) return;   /* could not read it: leave the screen as it is */
     const hasAvail=_hasValidAvailability(avail);
     const overlay=document.getElementById('onboardLockOverlay');
     if(hasAvail){

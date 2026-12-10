@@ -878,10 +878,31 @@ function _hasValidAvailability(rows){
   });
 }
 
+/* My availability rows, or null when they could not be read. sbGet turns any failed read into [], and a read made before the sign-in token is ready
+   also comes back empty, so on a cold start (the home-screen app on a phone) "nothing came back" looked like "no availability" and locked the portal.
+   Here a failed read is retried once with a fresh token, and if it still fails the answer is null: the caller must not lock anyone on null. */
+async function _loadMyAvailability(){
+  const q='?staff_name=eq.'+encodeURIComponent(me)+'&order=updated_at.desc&limit=5';
+  for(let i=0;i<2;i++){
+    try{
+      if(!window._sbAuthToken) await refreshSbAuthToken();
+      const r=await fetch(SB+"/rest/v1/staff_availability"+q,{headers:{"apikey":KEY,"Authorization":"Bearer "+_sbBearer()}});
+      if(r.status===401||r.status===403){ await refreshSbAuthToken(); continue; }
+      if(!r.ok) return null;
+      const rows=await r.json();
+      if(Array.isArray(rows)&&rows.length) return rows;
+      if(!window._sbAuthToken) continue;   /* an empty answer without a sign-in token cannot be trusted */
+      return Array.isArray(rows)?rows:null;
+    }catch(e){ /* no network yet: try once more */ }
+  }
+  return null;
+}
+
 async function maybeShowOnboarding(){
   if(sessionStorage.getItem('onboard_checked_'+me)==='done'){renderTimesheetPreview();maybeShowTour();return;}
   try{
-    const avail=await sbGet('staff_availability','?staff_name=eq.'+encodeURIComponent(me)+'&order=updated_at.desc&limit=5');
+    const avail=await _loadMyAvailability();
+    if(avail===null){renderTimesheetPreview();return;}   /* could not read it: do not lock; the check runs again next time the app starts */
     const hasAvail=_hasValidAvailability(avail);
     const card=document.getElementById('onboardCard');
     if(card)card.style.display='none';
