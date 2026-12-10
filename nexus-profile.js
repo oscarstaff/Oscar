@@ -1181,27 +1181,6 @@ async function pollForNewActivity(){
       }catch(e){ _lastLeaveSeen = Date.now(); }
     }
 
-    try{
-      const av = await sbGet('staff_availability','?staff_name=eq.'+encodeURIComponent(me)+'&limit=1');
-      if(av && av[0] && av[0].updated_at){
-        const lastUpdate = new Date(av[0].updated_at).getTime();
-        const daysOld = (Date.now() - lastUpdate) / (1000*60*60*24);
-        if(daysOld > 30){
-          const expKey = 'avail_expiry_warned_'+me;
-          if(!sessionStorage.getItem(expKey)){
-            sessionStorage.setItem(expKey, '1');
-            NotifManager.push({
-              id: 'avail-expiry-'+Math.floor(lastUpdate/86400000),
-              type: 'availability-expiry',
-              title: 'Update your availability',
-              body: 'Your availability hasn\'t been updated in over '+Math.floor(daysOld)+' days. Please refresh it.',
-              ts: Date.now(),
-              link: 'availability'
-            });
-          }
-        }
-      }
-    }catch(e){}
   }catch(e){}
 }
 
