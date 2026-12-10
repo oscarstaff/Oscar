@@ -2,7 +2,7 @@
 -- Run once in the Supabase SQL editor. Safe to run again.
 --
 -- Who may send (or send again):
---   Enrolment email ........ Enrolment and Follow-Up teams (and admins)   <- this file locks nex_queue_welcome
+--   Enrolment email ........ Enrolment and Follow-Up teams (and admins)   <- NOT in this file any more (see the note at the bottom)
 --   Placement checklist .... Placement team (and admins)                  <- the edge function nex-send-placement-docs checks it; this file locks the log table
 --   First Aid + CPR confirm  Evershine team (and admins)                  <- the edge function nex-send-class-confirm checks it
 -- To change a team, change the list in nex_queue_welcome below and WELCOME_TEAMS in pipeline/pl-core.js (canWelcomeMail).
@@ -30,23 +30,12 @@ create policy nex_placement_email_log_del on public.nex_placement_email_log for 
 
 grant select, insert, delete on public.nex_placement_email_log to authenticated;
 
--- 2. the enrolment email can only be queued (sent, or sent again) by the Enrolment and Follow-Up teams and admins
-create or replace function public.nex_queue_welcome(p_student uuid) returns jsonb
-language plpgsql security definer set search_path = public, pg_temp as $$
-declare em text; st text;
-begin
-  if not public.nex_open() then raise exception 'Not allowed'; end if;
-  if not public.nex_team_ok(array['Enrolment','Follow-Up']) then raise exception 'Only the Enrolment team can send the enrolment email.'; end if;
-  select lower(nullif(btrim(coalesce(email,'')),'')) into em from public.nex_students where id = p_student and deleted_at is null;
-  if em is null or em !~ '^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]{2,}$' then raise exception 'This person has no valid email address.'; end if;
-  select status into st from public.nex_welcome_mail where student_id = p_student;
-  if st in ('pending','sending') then return jsonb_build_object('status', st); end if;
-  insert into public.nex_welcome_mail(student_id, to_email, created_by) values (p_student, em, public.current_staff_name())
-  on conflict (student_id) do update set to_email = em, status = 'pending', attempts = 0, last_error = null, sent_at = null, created_by = public.current_staff_name();
-  perform public.nex_welcome_kick();
-  return jsonb_build_object('status','pending');
-end $$;
-grant execute on function public.nex_queue_welcome(uuid) to authenticated;
+-- 2. the Yatra opening-hours lock on the new table (the same policy the other Yatra tables have, see yatra-lock-3-enforce.sql)
+drop policy if exists yatra_lock_hours on public.nex_placement_email_log;
+create policy yatra_lock_hours on public.nex_placement_email_log as restrictive for all to authenticated using ((select public.yatra_lock_ok())) with check ((select public.yatra_lock_ok()));
+revoke all on public.nex_placement_email_log from anon, public;
+notify pgrst, 'reload schema';
 
--- 3. the wipe function must clear the new log too (it deletes by student_id before removing the student; the foreign key above cascades, so this is only a belt and braces check)
--- nothing to change: nex_placement_email_log.student_id cascades from nex_students.
+-- APPLIED to live on 2026-12-10 as migration placement_email_log.
+-- The enrolment email function nex_queue_welcome used to be replaced here. That part was removed: the live function now has the
+-- Yatra opening-hours check (yatra_lock_ok), and running the old version would take it out. Do not add it back from old copies.
