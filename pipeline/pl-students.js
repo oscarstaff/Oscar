@@ -596,7 +596,7 @@ async function doneFollowup(id) {
   try { await done(); toast('Done'); return render(); }
   catch (err) {
     if (!/NEXT_DATE_NEEDED/.test(err.message || '')) throw err;
-    return formModal('When is the next follow-up?', [{ k: 'next', label: 'Next follow-up date', type: 'date', required: true, full: true, help: 'This lead has not booked a class and is not on hold or not interested, so they stay on the follow-up list. They leave it when a class is booked, their class is marked not needed, or their enrolment is put on hold or not interested.' }],
+    return formModal('When is the next follow-up?', [{ k: 'next', label: 'Next follow-up date', type: 'date', required: true, full: true, help: 'This lead has not booked a class and is not on hold or not interested, so they stay on the follow-up list. They leave it when a class is booked, or their enrolment is put on hold or not interested.' }],
       async v => { await done(v.next); toast('Done. Next follow-up on ' + fmtDate(v.next)); render(); }, 'Save and mark done');
   }
 }
