@@ -1011,7 +1011,7 @@ async function removePasskey(id){
     }
     if(r.error){ pkSay('err',pkErrKind(r.error)==='aal'?'Enter your code first.':pkFailText(r.error,"Couldn't remove the passkey. Try again.")); return; }
     let othersOut=false;
-    try{ const so=await ac.signOut({scope:'others'}); othersOut=!(so&&so.error); if(!othersOut) console.warn('[auth] sign out others failed',so.error); }catch(e){ console.warn('[auth] sign out others failed',e); }   /* ends other devices, keeps this one */
+    try{ const so=await ac.signOut({scope:'others'}); othersOut=!!so&&!so.error; if(!othersOut) console.warn('[auth] sign out others failed',so&&so.error); }catch(e){ console.warn('[auth] sign out others failed',e); }   /* ends other devices, keeps this one */
     await pkRowOut(id);
     await loadPasskeys();
     pkSay('ok','Passkey removed. '+(othersOut?'Other devices were signed out. ':'')+'You can still sign in with your password.');

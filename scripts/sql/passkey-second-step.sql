@@ -94,7 +94,7 @@ language plpgsql stable security definer set search_path to 'public','pg_temp' a
 begin
   if not coalesce(public.nex_admin_ok(), false) then raise exception 'Only admins can see passkeys.' using errcode='42501'; end if;
   if coalesce(auth.role(),'') not in ('','service_role') and coalesce(public.nex_mfa_required(), true) and not coalesce(public.nex_second_step_ok(), false) then
-    raise exception 'Confirm your code or passkey first.' using errcode='42501'; end if;
+    raise exception 'Confirm your code or passkey first.' using errcode='P0001'; end if;
   return query select c.staff_name, count(w.id)::int, max(w.last_used_at),
                       coalesce(jsonb_agg(jsonb_build_object('id', w.id, 'name', w.friendly_name, 'created_at', w.created_at, 'last_used_at', w.last_used_at)
                                          order by w.created_at) filter (where w.id is not null), '[]'::jsonb)
@@ -108,7 +108,7 @@ declare v_uid uuid; v_name text;
 begin
   if not coalesce(public.nex_admin_ok(), false) then raise exception 'Only admins can remove passkeys.' using errcode='42501'; end if;
   if coalesce(auth.role(),'') not in ('','service_role') and coalesce(public.nex_mfa_required(), true) and not coalesce(public.nex_second_step_ok(), false) then
-    raise exception 'Confirm your code or passkey first.' using errcode='42501'; end if;
+    raise exception 'Confirm your code or passkey first.' using errcode='P0001'; end if;
   select auth_uid into v_uid from public.staff_credentials where staff_name = p_staff;
   if v_uid is null then raise exception 'No such staff member.'; end if;
   delete from auth.webauthn_credentials where id = p_passkey and user_id = v_uid returning friendly_name into v_name;

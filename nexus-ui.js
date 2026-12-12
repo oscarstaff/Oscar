@@ -278,7 +278,8 @@ function pkAsk(opts){
       fld=document.createElement('div'); fld.className='nxd-field';
       const lb=document.createElement('label'); lb.className='pkd-lbl'; lb.htmlFor=sh.id+'f'; lb.textContent=opts.label||opts.title||'Value';
       inp=document.createElement('input'); inp.id=sh.id+'f';
-      inp.type=opts.inputType||'text'; if(opts.inputMode) inp.inputMode=opts.inputMode; inp.placeholder=opts.placeholder||'';
+      inp.type=opts.inputType||'text'; if(inp.type==='password') inp.dataset.pwToggled='1';   /* the page's eye-button script would re-parent this input and drop focus */
+      if(opts.inputMode) inp.inputMode=opts.inputMode; inp.placeholder=opts.placeholder||'';
       if(opts.maxLength) inp.maxLength=opts.maxLength; inp.autocomplete=opts.autocomplete||'off';
       if(opts.mono) inp.className='pkd-code';
       if(opts.inputFilter) inp.addEventListener('input',function(){ inp.value=opts.inputFilter(inp.value); });
