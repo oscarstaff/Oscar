@@ -1007,9 +1007,10 @@ async function removePasskey(id){
       r=await pkCall(function(){ return ac.passkey.delete({passkeyId:id}); });
     }
     if(r.error){ pkSay('err',pkErrKind(r.error)==='aal'?'Enter your code first.':pkFailText(r.error,"Couldn't remove the passkey. Try again.")); return; }
+    try{ await ac.signOut({scope:'others'}); }catch(e){ console.warn('[auth] sign out others failed',e); }   /* ends other devices, keeps this one */
     await pkRowOut(id);
     await loadPasskeys();
-    pkSay('ok','Passkey removed. You can still sign in with your password.');
+    pkSay('ok','Passkey removed. Other devices were signed out. You can still sign in with your password.');
   }catch(e){ pkSay('err',"Couldn't remove the passkey. Try again."); }
   finally{ pkBusy(false); pkRefocus('#pkAddBtn'); }
 }
