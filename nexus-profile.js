@@ -922,13 +922,16 @@ async function pkEnsureAal2(ac,what,needApp){
   return ok?'':'Cancelled. Nothing was changed.';
 }
 /* Confirm the password on a separate throwaway client. The main client must not sign in again here: that would replace the session and drop the code check.
-   The throwaway is never signed out (a plain sign-out ends the person's sessions everywhere); it is simply dropped. */
+   The throwaway is signed out with scope 'local' only: that clears it without touching the person's other sessions. Never use the default (global) scope here. */
 async function pkCheckPassword(pw){
   if(!pw) return 'Enter your password.';
   if(!(window.supabase&&window.supabase.createClient)) return "Couldn't reach the sign-in service. Try again.";
   const tmp=window.supabase.createClient(SB,KEY,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false,storageKey:'nx_reauth'}});
   const r=await pkCall(function(){ return tmp.auth.signInWithPassword({email:synthEmailFromName(me),password:pw}); });
-  if(!r.error&&r.data&&r.data.session) return '';
+  if(!r.error&&r.data&&r.data.session){
+    try{ await tmp.auth.signOut({scope:'local'}); }catch(e){}
+    return '';
+  }
   const k=pkErrKind(r.error);
   if(k==='rate') return 'Too many attempts. Wait a few minutes and try again.';
   if(k==='network') return "Couldn't reach the sign-in service. Check your connection and try again.";
