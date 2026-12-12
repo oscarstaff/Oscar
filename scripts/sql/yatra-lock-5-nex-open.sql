@@ -1,6 +1,8 @@
 -- NOT APPLIED - needs Sanny's go-ahead.
 -- Yatra lock, step 5 of 5: fold the lock into nex_open(), the one check that Yatra's database rules already go through.
 -- Apply AFTER steps 1 to 4 (see the run order in yatra-lock-1-schema.sql); it refuses to run unless steps 1 and 2 are in. Safe to run again.
+-- Also apply AFTER passkey-second-step.sql: the two-step test in nex_open() is now public.nex_second_step_ok() (code-verified session, or a recent
+-- passkey sign-in for someone with an authenticator app, not counting passkeys registered before that app), so this file cannot undo the passkey rule if it runs later.
 --
 -- WHY: nex_open() is the choke point. On the live project 133 policies use it (all but one wrapped as (select nex_open())), and so do:
 --   - the views nex_placement_queue and nex_placement_ready. They are owner-run (no security_invoker), so they BYPASS the table
@@ -37,6 +39,9 @@ do $$ begin
   if to_regclass('public.yatra_lock_config') is null or to_regclass('public.yatra_lock_passes') is null or to_regclass('public.yatra_lock_exempt') is null or to_regclass('public.yatra_lock_log') is null then
     raise exception 'Run yatra-lock-1-schema.sql (and then yatra-lock-2-functions.sql) first.';
   end if;
+  if to_regprocedure('public.nex_second_step_ok()') is null then
+    raise exception 'Run passkey-second-step.sql first (nex_second_step_ok() is missing).';
+  end if;
   if to_regprocedure('public.yatra_lock_ok()') is null or to_regprocedure('public.yatra_session_state()') is null then
     raise exception 'Run yatra-lock-2-functions.sql first (yatra_lock_ok() is missing).';
   end if;
@@ -50,7 +55,7 @@ stable security definer
 set search_path to 'public', 'pg_temp'
 as $$
   select coalesce(public.has_app_access('nex'), false)
-     and (not public.nex_mfa_required() or coalesce(auth.jwt()->>'aal', '') = 'aal2')
+     and (not public.nex_mfa_required() or public.nex_second_step_ok())
      and coalesce(public.yatra_lock_ok(), true)
 $$;
 
@@ -74,11 +79,14 @@ commit;
 --   select pg_get_functiondef('public.nex_open'::regproc);
 --   select pg_get_functiondef('public.nex_lead_open(uuid)'::regprocedure);
 
--- ROLLBACK (the live bodies as they were on 7 Dec 2026). Run this FIRST of all the rollbacks (before steps 4, 3, 2 and 1):
+-- ROLLBACK (removes the lock only). This restores nex_open() calling public.nex_second_step_ok(), so it is only valid while passkey-second-step.sql stays applied
+-- (drop that function and this nex_open() breaks). To go all the way back to the original nex_open() with the aal2 test, paste the live body saved from
+-- the PREFLIGHT query in passkey-second-step.sql (pg_get_functiondef('public.nex_open'::regproc)) instead of the nex_open() below.
+-- nex_lead_open() below is the live body as it was on 7 Dec 2026. Run this FIRST of all the rollbacks (before steps 4, 3, 2 and 1):
 -- begin;
 --   create or replace function public.nex_open() returns boolean language sql stable security definer
 --     set search_path to 'public', 'pg_temp'
---   as $$ select coalesce(public.has_app_access('nex'), false) and (not public.nex_mfa_required() or coalesce(auth.jwt()->>'aal','') = 'aal2') $$;
+--   as $$ select coalesce(public.has_app_access('nex'), false) and (not public.nex_mfa_required() or public.nex_second_step_ok()) $$;
 --   create or replace function public.nex_lead_open(p_student uuid) returns boolean language sql stable security definer
 --     set search_path to 'public'
 --   as $$ select not exists (select 1 from nex_class_bookings b where b.student_id = p_student and b.status in ('booked','attended'))

@@ -264,6 +264,7 @@
       multiline:!!opts.multiline,inputType:opts.inputType,choices:opts.choices,maxLength:opts.maxLength,validate:opts.validate});
   };
   window.nxDialogOpen=function(){ return !!cur; };
+  window.nxDlgCss=injectCss;   // lets other centred dialogs (the passkey and two-step cards) share this card's styles
   // Safety net: any alert() we missed still gets the in-app look.
   window.alert=function(m){ nxAlert(m==null?'':String(m)); };
 })();
@@ -275,7 +276,7 @@ function getAuthClient(){
   if(_authClient) return _authClient;
   if(window.supabase && window.supabase.createClient){
     const client = window.supabase.createClient(SB, KEY, {
-      auth: { persistSession: true, autoRefreshToken: true, storageKey: 'oscars_auth' }
+      auth: { persistSession: true, autoRefreshToken: true, storageKey: 'oscars_auth', experimental: { passkey: true } }
     });
     _authClient = client.auth ? client.auth : client;
     try{
@@ -636,6 +637,120 @@ async function doLogin(){
     }
   }catch(e){err.textContent="Connection error. Please try again.";err.classList.add("show");}
   finally{btn.disabled=false;btn.textContent="Sign In";}
+}
+
+/* ---- Passkey sign-in ----
+   A passkey is a second way in next to the password. A passkey sign-in counts as the second step, so it is not asked for the 6-digit code.
+   Every message on this path goes in #loginErr (never a toast). doLogin above is left exactly as it was. */
+const PK_HINT_IDLE = 'Use your fingerprint, face or screen lock instead of a password.';
+let _pkEnabled = null;
+function pkBrowserOk(){ return !!(window.PublicKeyCredential && navigator.credentials); }
+/* Does the sign-in service have passkeys switched on? Only a real answer is remembered, so a network blip is asked again next time. */
+async function pkServiceOn(){
+  if(_pkEnabled !== null) return _pkEnabled;
+  try{
+    const r = await fetch(SB + '/auth/v1/settings', { headers: { apikey: KEY } });
+    if(!r.ok) return false;
+    const j = await r.json();
+    _pkEnabled = !!(j && j.passkeys_enabled);
+    return _pkEnabled;
+  }catch(e){ return false; }
+}
+/* Run an auth call and hand back {data, error} whether the library returns the error or throws it. */
+async function pkCall(fn){
+  try{ const r = await fn(); return { data: (r && r.data) || null, error: (r && r.error) || null }; }
+  catch(e){ return { data: null, error: e || new Error('failed') }; }
+}
+/* What kind of problem is this? cancel, duplicate, expired, aal, nosession, rate, network, or '' for anything else. */
+function pkErrKind(e){
+  if(!e) return '';
+  const code = String(e.code || e.error_code || '').toLowerCase();
+  const name = (String(e.name || '') + ' ' + String((e.cause && e.cause.name) || '')).toLowerCase();
+  const msg = String(e.message || '').toLowerCase();
+  if(code === 'webauthn_challenge_expired') return 'expired';
+  if(code === 'insufficient_aal') return 'aal';
+  if(code === 'error_authenticator_previously_registered' || name.indexOf('invalidstateerror') !== -1) return 'duplicate';
+  if(code === 'error_ceremony_aborted' || name.indexOf('notallowederror') !== -1 || name.indexOf('aborterror') !== -1) return 'cancel';
+  if(code === 'session_not_found' || code === 'session_expired' || name.indexOf('authsessionmissing') !== -1 || msg.indexOf('session missing') !== -1) return 'nosession';
+  if(e.status === 429 || code.indexOf('rate_limit') !== -1 || msg.indexOf('rate limit') !== -1 || msg.indexOf('too many') !== -1) return 'rate';
+  if(name.indexOf('retryablefetch') !== -1 || msg.indexOf('fetch') !== -1 || msg.indexOf('network') !== -1) return 'network';
+  return '';
+}
+async function pkMustReset(name){
+  try{
+    const cr = await sbGet("staff_credentials","?staff_name=eq."+encodeURIComponent(name)+"&select=must_reset");
+    return !!(cr.length && cr[0].must_reset === true);
+  }catch(e){ return false; }
+}
+/* scope 'global' ends every device (removed or unlinked staff). 'local' only drops this browser (a lookup that failed says nothing about the account). */
+async function pkDropSession(auth, scope){
+  window._sbAuthToken = null;
+  try{ await auth.signOut({ scope: scope || 'global' }); }catch(e){}
+}
+async function doPasskeyLogin(){
+  const err = document.getElementById('loginErr'); err.classList.remove('show');
+  const btn = document.getElementById('pkLoginBtn'), txt = document.getElementById('pkLoginTxt');
+  const hint = document.getElementById('pkLoginHint');
+  let failed = false;
+  const say = function(m){ failed = true; err.textContent = m; err.classList.add('show'); };
+  const idle = function(){ if(btn){ btn.disabled = false; btn.classList.remove('pk-wait'); btn.removeAttribute('aria-busy'); } if(txt) txt.textContent = 'Sign in with a passkey'; };
+  if(btn && btn.disabled) return;
+  if(btn){ btn.disabled = true; btn.classList.add('pk-wait'); btn.setAttribute('aria-busy','true'); }   /* before the first await, so a double click cannot start two ceremonies */
+  if(!pkBrowserOk()){ say("This browser can't use passkeys. Use your password."); idle(); return; }
+  const auth = getAuthClient();
+  if(!auth || typeof auth.signInWithPasskey !== 'function' || !(await pkServiceOn())){ say("Passkeys aren't available right now. Use your password."); idle(); return; }
+  if(txt) txt.textContent = 'Waiting for your passkey...';
+  if(hint) hint.textContent = 'Follow the prompt on your screen. You can cancel it and use your password instead.';
+  try{
+    let r = await pkCall(function(){ return auth.signInWithPasskey(); });
+    if(r.error && pkErrKind(r.error) === 'expired') r = await pkCall(function(){ return auth.signInWithPasskey(); });
+    if(r.error || !r.data || !r.data.session){
+      const k = pkErrKind(r.error);
+      if(k === 'cancel'){
+        say("Passkey sign-in was cancelled. Try again, or use your password.");
+        if(hint) hint.textContent = "No passkey yet? Sign in with your password, then add one under Profile > Passkeys.";
+      }
+      else if(k === 'rate') say("Too many attempts. Wait a few minutes and try again.");
+      else if(k === 'network') say("Couldn't reach the sign-in service. Check your connection and try again.");
+      else{ console.warn('[auth] passkey sign-in failed:', r.error && (r.error.message || r.error)); say("Couldn't sign you in with a passkey. Use your password, or ask an admin if this keeps happening."); }
+      return;
+    }
+    const tok = r.data.session.access_token || null;
+    window._sbAuthToken = tok;   /* first: the staff_credentials read below uses this token */
+    /* The name comes only from the server (staff_credentials). Profile data can be edited by the person, so it is never used here.
+       This is a direct fetch, not sbGet: sbGet turns any HTTP error into "no rows", which would look like "not linked". */
+    let name = null, lookupOk = false;
+    try{
+      const lr = await fetch(SB + '/rest/v1/staff_credentials?auth_uid=eq.' + encodeURIComponent(r.data.session.user.id) + '&select=staff_name', { headers: { apikey: KEY, Authorization: 'Bearer ' + (tok || KEY) } });
+      if(lr.ok){
+        const rows = await lr.json();
+        lookupOk = Array.isArray(rows);
+        if(lookupOk && rows.length) name = rows[0].staff_name;
+      }else console.warn('[auth] passkey staff lookup failed', lr.status);
+    }catch(e){ console.warn('[auth] passkey staff lookup failed', e); }
+    if(!lookupOk){ await pkDropSession(auth, 'local'); say("Couldn't check your account. Try again, or use your password."); return; }
+    if(!name){ await pkDropSession(auth); say("This passkey isn't linked to a staff account. Use your password."); return; }
+    const m = await validateStaffName(name);
+    if(!m){ await pkDropSession(auth); say("Name not found. You may have been removed from the system."); return; }
+    if(await pkMustReset(m)){
+      _mustResetPending = true;
+      saveMe(m);
+      idle();
+      showForcedReset(m);
+      return;
+    }
+    saveMe(m); enterHub();
+  }catch(e){
+    console.warn('[auth] passkey sign-in threw', e);
+    say("Connection error. Please try again, or use your password.");
+  }
+  finally{
+    idle();
+    if(failed){
+      if(hint && hint.textContent.indexOf('Follow the prompt') === 0) hint.textContent = PK_HINT_IDLE;
+      try{ if(btn) btn.focus({ preventScroll: true }); }catch(e){}   /* the disabled button lost focus while waiting: put it back so the keyboard can try again */
+    }
+  }
 }
 
 function showForcedReset(name){
