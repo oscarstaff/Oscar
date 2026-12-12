@@ -4372,7 +4372,7 @@ html .notif-drop .notif-drop-actions{ background:none !important; border:0 !impo
         <p>Sign in with your full name and password.</p>
       </div>
       <div class="auth-card">
-        <div class="alert alert-err" id="loginErr"></div>
+        <div class="alert alert-err" id="loginErr" role="alert"></div>
         <!-- A real form with username / current-password hints, so browsers and password managers offer to save and fill it. -->
         <form id="loginForm" method="post" action="#" autocomplete="on" onsubmit="event.preventDefault();doLogin()" style="margin:0">
         <div class="field">
@@ -4386,11 +4386,12 @@ html .notif-drop .notif-drop-actions{ background:none !important; border:0 !impo
         <button type="submit" class="btn btn-green btn-block" id="loginBtn">Sign In</button>
         </form>
         <!-- Passkey sign-in sits outside the form so it never submits it. Shown only when this browser and the sign-in service both support passkeys. -->
-        <div id="pkLoginBox" style="display:none;margin-top:10px;">
-          <button type="button" class="btn btn-outline btn-block" id="pkLoginBtn" onclick="doPasskeyLogin()">
-            <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px;margin-right:6px;"><circle cx="7" cy="8" r="3.5"/><path d="M9.5 10.5L17 18M14 15l2-2M12 13l2-2"/></svg><span id="pkLoginTxt">Sign in with a passkey</span>
+        <div id="pkLoginBox" style="display:none;">
+          <div class="pk-or" aria-hidden="true">or</div>
+          <button type="button" class="btn btn-outline btn-block" id="pkLoginBtn" aria-describedby="pkLoginHint" onclick="doPasskeyLogin()">
+            <svg class="pk-key" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7" cy="8" r="3.5"/><path d="M9.5 10.5L17 18M14 15l2-2M12 13l2-2"/></svg><span class="pk-spin" aria-hidden="true"></span><span id="pkLoginTxt">Sign in with a passkey</span>
           </button>
-          <div id="pkLoginHint" style="font-size:12px;color:var(--ui-ink-3,#64748b);margin-top:6px;line-height:1.45;">Use your fingerprint, face or screen lock instead of a password.</div>
+          <div id="pkLoginHint" class="pk-note" role="status" style="margin-top:8px;">Use your fingerprint, face or screen lock instead of a password.</div>
         </div>
       </div>
       <button class="auth-link" onclick="showAuth('forgot')">Forgot password?</button>
@@ -5563,11 +5564,11 @@ html .notif-drop .notif-drop-actions{ background:none !important; border:0 !impo
         </div>
         <div class="card" style="margin-bottom:12px" id="profPasskeyCard">
           <div class="card-hd"><div class="card-title">Passkeys</div></div>
-          <div style="font-size:12px;color:var(--ui-ink-3,#64748b);margin-bottom:10px;line-height:1.45;">A passkey lets you sign in with your fingerprint, face or screen lock. It replaces the 6-digit code. Your password still works.</div>
+          <div class="pk-note" style="margin-bottom:10px;">Sign in with your fingerprint, face or screen lock. A passkey replaces the 6-digit code, and your password still works.</div>
           <div class="alert alert-err" id="pkErr" style="margin-bottom:10px;" role="alert"></div>
           <div class="alert alert-ok" id="pkOk" style="margin-bottom:10px;" role="status"></div>
-          <div id="pkList" aria-live="polite"></div>
-          <button class="btn btn-outline btn-block" id="pkAddBtn" style="margin-top:8px;" onclick="addPasskey()">Add a passkey</button>
+          <div id="pkList" aria-live="polite" aria-busy="true"><div class="pk-note">Loading your passkeys...</div></div>
+          <button class="btn btn-outline btn-block" id="pkAddBtn" style="margin-top:10px;" onclick="addPasskey()">Add a passkey</button>
         </div>
         <div class="card" style="margin-bottom:12px">
           <div class="card-hd"><div class="card-title">Birthday</div></div>
@@ -7247,6 +7248,55 @@ select.f-input{
 .alert{ border-radius:var(--nx-r-sm); font-weight:500; line-height:1.45; }
 .alert-err{ background:var(--nx-danger-dim); border:1px solid var(--nx-danger-bd); color:var(--nx-danger); }
 .alert-ok{ background:var(--accent-dim); border:1px solid var(--accent-bd); color:var(--accent-text); }
+
+/* ── Passkeys: sign-in button, Profile card, dialogs ───────────── */
+.pk-note{ font-size:12.5px; line-height:1.45; color:var(--ui-ink-3,#64748b); }
+.pk-or{ display:flex; align-items:center; gap:10px; margin:14px 0 12px; font-size:12px; color:var(--ui-ink-3,#64748b); }
+.pk-or::before,.pk-or::after{ content:""; flex:1; border-top:1px solid var(--ui-line,#e2e8f0); }
+#pkLoginBtn{ width:100%; min-height:46px; }   /* the sign-in page sets its own full width on .btn-green only */
+#pkLoginBtn svg{ flex:none; }
+.pk-spin{ display:none; width:16px; height:16px; flex:none; border-radius:50%; border:2px solid currentColor; border-right-color:transparent; }
+#pkLoginBtn.pk-wait .pk-key{ display:none; }
+#pkLoginBtn.pk-wait .pk-spin{ display:inline-block; animation:spin .8s linear infinite; }
+#pkLoginBtn.pk-wait:disabled{ opacity:.85; cursor:progress; }
+.pk-row{ display:flex; align-items:center; flex-wrap:wrap; gap:8px 10px; padding:10px 0; border-top:1px solid var(--ui-line,#e2e8f0); }
+.pk-row:first-child{ border-top:0; padding-top:2px; }
+.pk-info{ flex:1 1 180px; min-width:0; }
+.pk-name{ font-size:13.5px; font-weight:600; overflow-wrap:anywhere; color:var(--ui-ink,#0f172a); }
+.pk-meta{ font-size:12px; line-height:1.4; color:var(--ui-ink-3,#64748b); }
+.pk-acts{ display:flex; gap:8px; }
+.btn.pk-act{ padding:6px 12px; font-size:12.5px; min-height:34px; }
+.btn.btn-outline.pk-danger{ color:var(--nx-danger,#c9372c) !important; }
+.pk-empty{ padding:2px 0 4px; }
+.pk-empty b{ display:block; font-size:14px; color:var(--ui-ink,#0f172a); margin-bottom:2px; }
+@media (max-width:760px){
+  #pkAddBtn{ width:100%; min-height:44px; }
+  .btn.pk-act{ min-height:40px; padding:8px 14px; font-size:13px; }
+  .pk-acts{ width:100%; } .pk-acts .pk-act{ flex:1; }
+}
+/* small arrive / leave for passkey rows and the sign-in button (same ease and length as Yatra's .nx-swapin) */
+@keyframes pkIn{ from{ opacity:0; transform:translateY(4px); } to{ opacity:1; transform:none; } }
+.pk-swapin{ animation:pkIn .26s var(--nx-ease,cubic-bezier(.2,.7,.2,1)) both; }
+.pk-row.pk-out{ overflow:hidden; opacity:0; height:0 !important; padding-top:0; padding-bottom:0; border-top-width:0;
+  transition:opacity .11s cubic-bezier(.4,0,1,1), height .26s var(--nx-ease,cubic-bezier(.2,.7,.2,1)), padding .26s var(--nx-ease,cubic-bezier(.2,.7,.2,1)); }
+/* centred dialogs built by nexus-ui.js reuse the nxDialog card (.nxd-*); these only add the arrive / leave and a visible label */
+.pkd-root .nxd-scrim{ opacity:1; animation:pkFade .2s ease-out both; }
+.pkd-root .nxd-card{ opacity:1; animation:pkPop .26s var(--nx-ease,cubic-bezier(.2,.7,.2,1)) both; }
+.pkd-root.pkd-out{ pointer-events:none; }
+.pkd-root.pkd-out .nxd-scrim,.pkd-root.pkd-out .nxd-card{ animation:pkOut .11s cubic-bezier(.4,0,1,1) both; }
+@keyframes pkFade{ from{ opacity:0; } to{ opacity:1; } }
+@keyframes pkPop{ from{ opacity:0; transform:translateY(8px) scale(.97); } to{ opacity:1; transform:none; } }
+@keyframes pkOut{ from{ opacity:1; } to{ opacity:0; } }
+.pkd-lbl{ display:block; font-size:12.5px; font-weight:600; color:var(--ui-ink-2,#334155); margin-bottom:5px; }
+.pkd-root .nxd-field input.pkd-code{ text-align:center; font-family:ui-monospace,Menlo,monospace; font-size:24px; font-weight:600; letter-spacing:.3em; }
+.pkd-root .nxd-p{ font-size:13px; line-height:1.5; color:var(--ui-ink-2,#334155); text-align:left; margin:0 0 10px; }
+.pkd-root .nxd-btn:disabled{ opacity:.6; cursor:default; }
+@media (prefers-reduced-motion:reduce){
+  #pkLoginBtn.pk-wait .pk-spin{ animation:none; border-right-color:currentColor; opacity:.6; }
+  .pk-swapin,.pkd-root .nxd-scrim,.pkd-root .nxd-card{ animation:none; }
+  .pkd-root.pkd-out .nxd-scrim,.pkd-root.pkd-out .nxd-card{ animation:none; opacity:0; }
+  .pk-row.pk-out{ transition:none; }
+}
 
 .empty:not(.cal-year-d){ padding:40px 24px; color:var(--m-ink-3); }
 /* The calendar's year view also uses "empty" for its blank leading day cells;

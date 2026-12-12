@@ -808,7 +808,7 @@ async function loadProfilePage(){
    Up to PK_MAX passkeys per person. Adding or removing one needs the same proof as the Nex card: a code from the authenticator app
    unless this session already had one. Every message shows on the card or in a centred dialog, never as a toast. */
 const PK_MAX=5;
-let _pkList=[], _pkBusy=false;
+let _pkList=[], _pkBusy=false, _pkLoaded=false, _pkSeen={};
 function pkSay(kind,msg){
   const e=document.getElementById('pkErr'), o=document.getElementById('pkOk');
   if(e){ e.textContent=kind==='err'?msg:''; e.classList.toggle('show',kind==='err'&&!!msg); }
@@ -829,41 +829,83 @@ async function pkFetchList(ac){
   const arr=Array.isArray(d)?d:((d&&(d.passkeys||d.credentials||d.data))||[]);
   return { error:null, list:Array.isArray(arr)?arr:[] };
 }
-function pkBusy(on){
+/* While something is happening: every passkey button is off, and the Add button says what is going on. Off again at the end, with focus put back (a disabled button loses it). */
+function pkBusy(on,label){
   _pkBusy=on;
-  const b=document.getElementById('pkAddBtn'); if(b) b.disabled=on;
+  const b=document.getElementById('pkAddBtn');
+  if(b){
+    if(on){ if(b.dataset.idle===undefined) b.dataset.idle=b.textContent; if(label) b.textContent=label; b.setAttribute('aria-busy','true'); }
+    else{ if(b.dataset.idle!==undefined){ b.textContent=b.dataset.idle; delete b.dataset.idle; } b.removeAttribute('aria-busy'); }
+    b.disabled=on||b.dataset.full==='1';
+  }
   const box=document.getElementById('pkList'); if(box) box.querySelectorAll('button').forEach(function(x){ x.disabled=on; });
 }
+function pkRefocus(sel){
+  try{
+    const el=document.querySelector(sel);
+    if(el&&!el.disabled&&el.offsetParent!==null&&(!document.activeElement||document.activeElement===document.body||document.activeElement.disabled)) el.focus({preventScroll:true});
+  }catch(e){}
+}
+function pkReduced(){ try{ return window.matchMedia('(prefers-reduced-motion: reduce)').matches; }catch(e){ return false; } }
+/* A removed passkey folds away (its own measured height, then the rows below move up) before the list is redrawn. The removal itself has already happened. */
+function pkRowOut(id){
+  return new Promise(function(res){
+    const box=document.getElementById('pkList'); if(!box||pkReduced()) return res();
+    const row=Array.prototype.filter.call(box.querySelectorAll('.pk-row'),function(r){ return r.dataset.id===String(id); })[0];
+    if(!row) return res();
+    let fin=false; const end=function(){ if(fin) return; fin=true; res(); };
+    row.style.height=row.offsetHeight+'px'; void row.offsetHeight; row.classList.add('pk-out');
+    row.addEventListener('transitionend',function(e){ if(e.propertyName==='height') end(); });
+    setTimeout(end,340);
+  });
+}
+function pkNote(html,style){ return '<div class="pk-note"'+(style?' style="'+style+'"':'')+'>'+html+'</div>'; }
 async function loadPasskeys(){
   const box=document.getElementById('pkList'), add=document.getElementById('pkAddBtn');
   if(!box) return;
   if(!pkBrowserOk()){
-    box.innerHTML='<div style="font-size:13px;color:var(--ui-ink-3,#64748b);">This browser can\'t use passkeys.</div>';
-    if(add) add.style.display='none'; return;
+    box.innerHTML=pkNote("This browser can't use passkeys. Try another browser or your phone. Your password still works.");
+    box.removeAttribute('aria-busy'); if(add) add.style.display='none'; return;
   }
   const ac=getAuthClient();
   if(!ac||!ac.passkey||typeof ac.registerPasskey!=='function'||!(await pkServiceOn())){
-    box.innerHTML='<div style="font-size:13px;color:var(--ui-ink-3,#64748b);">Passkeys aren\'t available right now.</div>';
-    if(add) add.style.display='none'; return;
+    box.innerHTML=pkNote("Passkeys aren't available right now. Your password still works.");
+    box.removeAttribute('aria-busy'); if(add) add.style.display='none'; return;
   }
   if(add) add.style.display='';
+  const first=!_pkLoaded;
+  if(first&&!box.querySelector('.pk-row')) box.innerHTML=pkNote('Loading your passkeys...');
+  box.setAttribute('aria-busy','true');
   const r=await pkFetchList(ac);
-  if(r.error){ pkSay('err',pkFailText(r.error,"Couldn't load your passkeys. Try again later.")); return; }
-  _pkList=r.list;
+  box.removeAttribute('aria-busy');
+  if(r.error){
+    pkSay('err',pkFailText(r.error,"Couldn't load your passkeys. Check your connection and try again."));
+    if(!box.querySelector('.pk-row')) box.innerHTML='<button type="button" class="btn btn-outline pk-act" onclick="loadPasskeys()">Try again</button>';
+    return;
+  }
+  const seen=_pkSeen; _pkSeen={};
+  _pkList=r.list; _pkLoaded=true;
   if(!r.list.length){
-    box.innerHTML='<div style="font-size:13px;color:var(--ui-ink-3,#64748b);">No passkeys yet.</div>';
+    box.innerHTML='<div class="pk-empty'+(first?'':' pk-swapin')+'"><b>No passkeys yet</b>'+pkNote("Add one to sign in without typing your password. It uses this device's fingerprint, face or screen lock.")+'</div>';
   }else{
     box.innerHTML=r.list.map(function(p){
-      const id=pkField(p,'id','id'), nm=pkField(p,'friendly_name','friendlyName')||'Passkey';
+      const id=String(pkField(p,'id','id')), nm=pkField(p,'friendly_name','friendlyName')||'Passkey';
       const made=pkField(p,'created_at','createdAt'), used=pkField(p,'last_used_at','lastUsedAt');
-      return '<div class="nx-swapin" style="display:flex;align-items:center;gap:8px;padding:9px 0;border-top:1px solid var(--ui-line,#e2e8f0);">'+
-        '<div style="flex:1;min-width:0;"><div style="font-size:13px;font-weight:600;overflow-wrap:anywhere;">'+esc(nm)+'</div>'+
-        '<div style="font-size:11px;color:var(--ui-ink-4,#94a3b8);">Added '+(made?esc(fmtF(made)):'earlier')+' · '+(used?'last used '+esc(fmtF(used)):'never used')+'</div></div>'+
-        '<button class="btn btn-outline" style="padding:6px 10px;font-size:12px;" data-id="'+escAttr(id)+'" onclick="renamePasskey(this.dataset.id)">Rename</button>'+
-        '<button class="btn btn-outline" style="padding:6px 10px;font-size:12px;" data-id="'+escAttr(id)+'" onclick="removePasskey(this.dataset.id)">Remove</button></div>';
+      _pkSeen[id]=1;
+      const nu=!first&&!seen[id];   /* only a passkey that just arrived fades in */
+      return '<div class="pk-row'+(nu?' pk-swapin':'')+'" data-id="'+escAttr(id)+'">'+
+        '<div class="pk-info"><div class="pk-name">'+esc(nm)+'</div>'+
+        '<div class="pk-meta">Added '+(made?esc(fmtF(made)):'earlier')+' · '+(used?'last used '+esc(fmtF(used)):'never used')+'</div></div>'+
+        '<div class="pk-acts"><button type="button" class="btn btn-outline pk-act" data-id="'+escAttr(id)+'" aria-label="Rename '+escAttr(nm)+'" onclick="renamePasskey(this.dataset.id)"'+(_pkBusy?' disabled':'')+'>Rename</button>'+
+        '<button type="button" class="btn btn-outline pk-act pk-danger" data-id="'+escAttr(id)+'" aria-label="Remove '+escAttr(nm)+'" onclick="removePasskey(this.dataset.id)"'+(_pkBusy?' disabled':'')+'>Remove</button></div></div>';
     }).join('');
+    if(r.list.length>=PK_MAX) box.insertAdjacentHTML('beforeend',pkNote('You have '+PK_MAX+' passkeys, the most you can add. Remove one to add another.','margin-top:6px;'));
   }
-  if(add) add.disabled=_pkBusy;
+  if(add){
+    add.dataset.full=r.list.length>=PK_MAX?'1':'';
+    add.disabled=_pkBusy||add.dataset.full==='1';
+    add.classList.toggle('btn-green',!r.list.length); add.classList.toggle('btn-outline',!!r.list.length);   /* the one main action, while there is nothing yet */
+  }
 }
 /* '' = this session may change passkeys now; otherwise the message to show. needApp: add also needs an authenticator app (the passkey only counts as the second step for people who have one). */
 async function pkEnsureAal2(ac,what,needApp){
@@ -872,7 +914,7 @@ async function pkEnsureAal2(ac,what,needApp){
   catch(e){ return "Couldn't check your two-step login. Try again."; }
   if(!ver){
     if(!needApp) return '';
-    const ok=await _mfaEnrol(ac,true);
+    const ok=await _mfaEnrol(ac,true,'Before you add a passkey, set up an authenticator app. You only do this once. After that, your passkey replaces the 6-digit code when you sign in.');
     return ok===true?'':'Set up your authenticator app first, then add a passkey.';
   }
   if(_mfaAal()==='aal2') return '';
@@ -894,7 +936,7 @@ async function pkCheckPassword(pw){
 }
 async function addPasskey(){
   if(_pkBusy) return;
-  pkSay('',''); pkBusy(true);
+  pkSay('',''); pkBusy(true,'Adding...');
   try{
     if(!pkBrowserOk()){ pkSay('err',"This browser can't use passkeys."); return; }
     const ac=getAuthClient();
@@ -906,6 +948,7 @@ async function addPasskey(){
     if(pw===null){ pkSay('err','Cancelled. No passkey was added.'); return; }
     let msg=await pkEnsureAal2(ac,'add a passkey',true);
     if(msg){ pkSay('err',msg); return; }
+    pkBusy(true,'Waiting for your passkey...');
     let r=await pkCall(function(){ return ac.registerPasskey(); });
     if(r.error&&pkErrKind(r.error)==='aal'){
       msg=await pkEnsureAal2(ac,'add a passkey',true);
@@ -921,9 +964,9 @@ async function addPasskey(){
       return;
     }
     await loadPasskeys();
-    pkSay('ok','Passkey added.');
+    pkSay('ok','Passkey added. Next time, choose "Sign in with a passkey" on the sign-in page.');
   }catch(e){ console.warn('[auth] add passkey threw',e); pkSay('err',"Couldn't add the passkey. Try again."); }
-  finally{ pkBusy(false); }
+  finally{ pkBusy(false); pkRefocus('#pkAddBtn'); }
 }
 async function renamePasskey(id){
   if(_pkBusy||!id) return;
@@ -943,13 +986,15 @@ async function renamePasskey(id){
     await loadPasskeys();
     pkSay('ok','Passkey renamed.');
   }catch(e){ pkSay('err',"Couldn't rename the passkey. Try again."); }
-  finally{ pkBusy(false); }
+  finally{ pkBusy(false); pkRefocus('#pkList .pk-act[data-id="'+String(id).replace(/[^\w-]/g,'')+'"]'); }
 }
 async function removePasskey(id){
   if(_pkBusy||!id) return;
   pkSay('','');
-  const ok=await nxConfirm('You will no longer be able to sign in with it. You can still sign in with your password.',{title:'Remove this passkey?',okText:'Remove',danger:true});
-  if(!ok) return;
+  const cur=_pkList.filter(function(p){ return String(pkField(p,'id','id'))===String(id); })[0];
+  const nm=(cur&&pkField(cur,'friendly_name','friendlyName'))||'this passkey';
+  const ok=await nxConfirm('You will no longer be able to sign in with "'+nm+'". You can still sign in with your password.',{title:'Remove this passkey?',okText:'Remove',danger:true});
+  if(!ok){ pkRefocus('#pkList .pk-act[data-id="'+String(id).replace(/[^\w-]/g,'')+'"].pk-danger'); return; }
   pkBusy(true);
   try{
     const ac=getAuthClient();
@@ -962,10 +1007,11 @@ async function removePasskey(id){
       r=await pkCall(function(){ return ac.passkey.delete({passkeyId:id}); });
     }
     if(r.error){ pkSay('err',pkErrKind(r.error)==='aal'?'Enter your code first.':pkFailText(r.error,"Couldn't remove the passkey. Try again.")); return; }
+    await pkRowOut(id);
     await loadPasskeys();
     pkSay('ok','Passkey removed. You can still sign in with your password.');
   }catch(e){ pkSay('err',"Couldn't remove the passkey. Try again."); }
-  finally{ pkBusy(false); }
+  finally{ pkBusy(false); pkRefocus('#pkAddBtn'); }
 }
 
 async function changePassword(){

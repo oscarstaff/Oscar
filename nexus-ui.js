@@ -203,56 +203,91 @@ async function _mfaAskCode(ac,factorId,again){
   }
   return false;
 }
+/* Shared shell for the centred passkey / two-step cards. It reuses the nxDialog card look (.nxd-*), so these match the other dialogs, and gives each card
+   a name for screen readers, Escape, a Tab loop inside the card, focus back where it was, and a quick fade out (none with reduced motion).
+   Nothing waits on the fade: the caller gets its answer first. onEscape runs on the Escape key (the caller decides if it is allowed right now). */
+let _pkdSeq=0;
+function _pkShell(title,onEscape,tone){
+  try{ if(window.nxDlgCss) window.nxDlgCss(); }catch(e){}
+  const id='pkd'+(++_pkdSeq), prev=document.activeElement;
+  const bg=document.createElement('div'); bg.className='nxd-root pkd-root'; bg.style.zIndex='100700';   /* above the forced-reset screen and every nxDialog */
+  const scrim=document.createElement('div'); scrim.className='nxd-scrim';
+  const card=document.createElement('div'); card.className='nxd-card';
+  card.setAttribute('role','dialog'); card.setAttribute('aria-modal','true'); card.setAttribute('aria-labelledby',id+'t');
+  const h=document.createElement('div'); h.className='nxd-title'; h.id=id+'t'; h.textContent=title||'';
+  if(tone){
+    const ico=document.createElement('div'); ico.className='nxd-ico '+tone; ico.setAttribute('aria-hidden','true');
+    ico.innerHTML='<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="8" r="3.5"/><path d="M9.5 10.5L17 18M14 15l2-2M12 13l2-2"/></svg>';
+    card.appendChild(ico);
+  }
+  card.appendChild(h);
+  bg.appendChild(scrim); bg.appendChild(card);
+  let closed=false;
+  function key(e){
+    if(e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); if(onEscape) onEscape(); return; }
+    if(e.key!=='Tab') return;
+    const f=Array.prototype.slice.call(card.querySelectorAll('input,button,select,textarea')).filter(function(n){ return !n.disabled&&n.offsetParent!==null; });
+    if(!f.length){ e.preventDefault(); return; }
+    const a=document.activeElement, first=f[0], last=f[f.length-1];
+    if(!card.contains(a)){ e.preventDefault(); first.focus(); }
+    else if(e.shiftKey&&a===first){ e.preventDefault(); last.focus(); }
+    else if(!e.shiftKey&&a===last){ e.preventDefault(); first.focus(); }
+  }
+  document.body.appendChild(bg); document.addEventListener('keydown',key,true);
+  return {
+    bg:bg, card:card, scrim:scrim, id:id,
+    close:function(){
+      if(closed) return; closed=true;
+      document.removeEventListener('keydown',key,true);
+      try{ if(prev&&prev.focus&&document.contains(prev)&&!prev.disabled) prev.focus({preventScroll:true}); }catch(e){}
+      let still=false; try{ still=window.matchMedia('(prefers-reduced-motion: reduce)').matches; }catch(e){}
+      if(still){ bg.remove(); return; }
+      bg.classList.add('pkd-out'); setTimeout(function(){ bg.remove(); },130);
+    }
+  };
+}
 /* A centred card that asks for one value and keeps any problem on the card (never a toast).
-   opts: title, text, inputType, inputMode, placeholder, maxLength, okText, cancelText, danger, noInput, check(value) -> '' to accept, or a message to show.
-   Resolves with the value (true when noInput) once check accepts it, or null when closed. Shares its look with _mfaEnrol below. */
+   opts: title, text, label, inputType, inputMode, placeholder, maxLength, okText, cancelText, danger, noInput, mono, check(value) -> '' to accept, or a message to show.
+   Resolves with the value (true when noInput) once check accepts it, or null when closed. */
 function pkAsk(opts){
   return new Promise(function(resolve){
-    const prev=document.activeElement;
-    const bg=document.createElement('div');
-    bg.style.cssText='position:fixed;inset:0;z-index:100700;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(15,23,42,.55);';
-    const card=document.createElement('div');
-    card.setAttribute('role','dialog'); card.setAttribute('aria-modal','true'); card.setAttribute('aria-label',opts.title||'Confirm');
-    card.style.cssText='width:min(380px,100%);max-height:92vh;overflow:auto;background:var(--ui-surface,#fff);color:var(--ui-ink,#0f172a);border-radius:18px;padding:22px;box-shadow:0 24px 60px rgba(0,0,0,.35);font:14px/1.5 system-ui,sans-serif;text-align:center;';
-    const h=document.createElement('div'); h.textContent=opts.title||''; h.style.cssText='font-size:18px;font-weight:700;margin-bottom:6px;';
-    const p=document.createElement('div'); p.textContent=opts.text||''; p.style.cssText='font-size:13px;color:var(--ui-ink-3,#64748b);margin-bottom:12px;';
-    const inp=document.createElement('input');
-    inp.type=opts.inputType||'text'; if(opts.inputMode) inp.inputMode=opts.inputMode; inp.placeholder=opts.placeholder||''; inp.setAttribute('aria-label',opts.label||opts.title||'Value');
-    if(opts.maxLength) inp.maxLength=opts.maxLength; inp.autocomplete=opts.autocomplete||'off';
-    inp.style.cssText='width:100%;box-sizing:border-box;'+(opts.mono?'text-align:center;font:600 24px ui-monospace,Menlo,monospace;letter-spacing:.3em;':'font:14px system-ui,sans-serif;')+'padding:10px;border-radius:10px;border:1px solid var(--ui-line-hi,#cbd5e1);background:var(--ui-surface,#fff);color:var(--ui-ink,#0f172a);margin-bottom:8px;';
-    if(opts.inputFilter) inp.addEventListener('input',function(){ inp.value=opts.inputFilter(inp.value); });
-    const err=document.createElement('div'); err.setAttribute('role','alert'); err.style.cssText='color:#b3261e;font-size:13px;min-height:18px;margin-bottom:6px;';
-    const go=document.createElement('button'); go.type='button'; go.textContent=opts.okText||'Continue'; go.style.cssText='flex:1;border:0;border-radius:10px;padding:11px;font:600 14px system-ui,sans-serif;color:#fff;cursor:pointer;background:'+(opts.danger?'#b3261e':'var(--accent,#059669)')+';';
-    const no=document.createElement('button'); no.type='button'; no.textContent=opts.cancelText||'Cancel'; no.style.cssText='border:1px solid var(--ui-line-hi,#cbd5e1);background:transparent;color:inherit;border-radius:10px;padding:11px 14px;font:600 14px system-ui,sans-serif;cursor:pointer;';
-    const row=document.createElement('div'); row.style.cssText='display:flex;gap:8px;'; row.appendChild(go); row.appendChild(no);
-    let busy=false;
-    const done=function(v){ document.removeEventListener('keydown',onKey,true); bg.remove(); try{ if(prev&&prev.focus&&document.contains(prev)) prev.focus(); }catch(e){} resolve(v); };
-    function onKey(e){
-      if(e.key==='Escape'&&!busy){ e.preventDefault(); e.stopPropagation(); done(null); return; }
-      if(e.key==='Tab'){
-        const f=[inp,go,no].filter(function(n){ return n.isConnected&&!n.disabled&&n.style.display!=='none'; }); if(!f.length) return;
-        const a=document.activeElement, first=f[0], last=f[f.length-1];
-        if(!card.contains(a)){ e.preventDefault(); first.focus(); }
-        else if(e.shiftKey&&a===first){ e.preventDefault(); last.focus(); }
-        else if(!e.shiftKey&&a===last){ e.preventDefault(); first.focus(); }
-      }
+    let busy=false, sh=null;
+    const finish=function(v){ sh.close(); resolve(v); };
+    sh=_pkShell(opts.title||'Confirm',function(){ if(!busy) finish(null); },opts.danger?'danger':'ask');
+    const card=sh.card;
+    if(opts.text){ const p=document.createElement('div'); p.className='nxd-msg'; p.textContent=opts.text; card.appendChild(p); }
+    let inp=null, fld=null;
+    if(!opts.noInput){
+      fld=document.createElement('div'); fld.className='nxd-field';
+      const lb=document.createElement('label'); lb.className='pkd-lbl'; lb.htmlFor=sh.id+'f'; lb.textContent=opts.label||opts.title||'Value';
+      inp=document.createElement('input'); inp.id=sh.id+'f';
+      inp.type=opts.inputType||'text'; if(opts.inputMode) inp.inputMode=opts.inputMode; inp.placeholder=opts.placeholder||'';
+      if(opts.maxLength) inp.maxLength=opts.maxLength; inp.autocomplete=opts.autocomplete||'off';
+      if(opts.mono) inp.className='pkd-code';
+      if(opts.inputFilter) inp.addEventListener('input',function(){ inp.value=opts.inputFilter(inp.value); });
+      fld.appendChild(lb); fld.appendChild(inp); card.appendChild(fld);
     }
-    no.onclick=function(){ if(!busy) done(null); };
+    const err=document.createElement('div'); err.className='nxd-err'; err.id=sh.id+'e'; err.setAttribute('role','alert'); err.hidden=true; card.appendChild(err);
+    if(inp) inp.setAttribute('aria-describedby',err.id);
+    const row=document.createElement('div'); row.className='nxd-btns';
+    const no=document.createElement('button'); no.type='button'; no.className='nxd-btn cancel'; no.textContent=opts.cancelText||'Cancel';
+    const go=document.createElement('button'); go.type='button'; go.className='nxd-btn ok'+(opts.danger?' danger':''); go.textContent=opts.okText||'Continue';
+    row.appendChild(no); row.appendChild(go); card.appendChild(row);
+    no.onclick=function(){ if(!busy) finish(null); };
     go.onclick=async function(){
       if(busy) return;
-      const v=opts.noInput?true:inp.value;
-      busy=true; go.disabled=true; no.disabled=true; err.textContent='';
+      const v=opts.noInput?true:inp.value, label=go.textContent;
+      busy=true; go.disabled=true; no.disabled=true; go.textContent='Checking...'; go.setAttribute('aria-busy','true'); err.hidden=true; err.textContent='';
+      if(inp) inp.removeAttribute('aria-invalid');
       let msg='';
       try{ msg=(opts.check?await opts.check(v):'')||''; }catch(e){ msg='Something went wrong. Try again.'; }
-      busy=false; go.disabled=false; no.disabled=false;
-      if(msg){ err.textContent=msg; if(!opts.noInput){ inp.value=''; inp.focus(); } return; }
-      done(v);
+      busy=false; go.disabled=false; no.disabled=false; go.textContent=label; go.removeAttribute('aria-busy');
+      if(msg){ err.textContent=msg; err.hidden=false; if(inp){ inp.value=''; inp.setAttribute('aria-invalid','true'); inp.focus(); } else go.focus(); return; }
+      finish(v);
     };
-    inp.addEventListener('keydown',function(e){ if(e.key==='Enter'){ e.preventDefault(); go.click(); } });
-    bg.addEventListener('mousedown',function(e){ if(e.target===bg&&!busy) done(null); });
-    card.appendChild(h); if(opts.text) card.appendChild(p); if(!opts.noInput) card.appendChild(inp); card.appendChild(err); card.appendChild(row);
-    bg.appendChild(card); document.body.appendChild(bg); document.addEventListener('keydown',onKey,true);
-    setTimeout(function(){ (opts.noInput?(opts.danger?no:go):inp).focus(); },30);
+    if(inp) inp.addEventListener('keydown',function(e){ if(e.key==='Enter'&&!e.isComposing){ e.preventDefault(); go.click(); } });
+    sh.scrim.addEventListener('mousedown',function(){ if(!busy) finish(null); });
+    setTimeout(function(){ (inp||(opts.danger?no:go)).focus(); },30);
   });
 }
 /* Like _mfaAskCode, but every problem shows on the card instead of as a toast. Resolves true once the code is accepted, false if closed. */
@@ -267,8 +302,9 @@ async function _mfaAskCodeInline(ac,factorId,text){
     }});
   return r!==null;
 }
-/* Setup card: QR + key + first code. Resolves true (done), 'skip' (optional offer declined) or false (closed while required). */
-function _mfaEnrol(ac,mandatory){
+/* Setup card: QR + key + first code. Resolves true (done), 'skip' (optional offer declined) or false (closed while required).
+   intro (optional) replaces the sentence at the start of the text when the card is opened for something else, such as adding a passkey. */
+function _mfaEnrol(ac,mandatory,intro){
   return new Promise(async function(resolve){
     let enr;
     try{
@@ -280,43 +316,45 @@ function _mfaEnrol(ac,mandatory){
       enr=r.data;
     }catch(e){ console.warn('mfa enrol',e); nxAlert('Could not start two-step setup. Try again.',{title:'Two-step login',danger:true}); resolve(false); return; }
     const t=enr.totp||{}, secret=String(t.secret||'').replace(/(.{4})/g,'$1 ').trim();
-    const bg=document.createElement('div');
-    bg.style.cssText='position:fixed;inset:0;z-index:100700;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(15,23,42,.55);';
-    const card=document.createElement('div');
-    card.setAttribute('role','dialog'); card.setAttribute('aria-modal','true');
-    card.style.cssText='width:min(380px,100%);max-height:92vh;overflow:auto;background:var(--ui-surface,#fff);color:var(--ui-ink,#0f172a);border-radius:18px;padding:22px;box-shadow:0 24px 60px rgba(0,0,0,.35);font:14px/1.5 system-ui,sans-serif;text-align:center;';
-    const h=document.createElement('div'); h.textContent='Set up two-step login'; h.style.cssText='font-size:18px;font-weight:700;margin-bottom:6px;';
-    const p=document.createElement('div'); p.style.cssText='font-size:13px;color:var(--ui-ink-3,#64748b);text-align:left;margin-bottom:10px;';
-    p.textContent=(mandatory?'Nex now asks for a 6-digit code as well as your password. ':'')+'1. Install an authenticator app (Google Authenticator, Microsoft Authenticator or Authy). 2. Scan the picture, or type the key. 3. Enter the 6 digits it shows.';
+    let busy=false, sh=null;
+    const done=function(v){ sh.close(); resolve(v); };
+    const leave=function(){ if(!busy) done(mandatory?false:'skip'); };
+    sh=_pkShell('Set up two-step login',leave,'');
+    const card=sh.card;
+    const p=document.createElement('div'); p.className='nxd-p';
+    p.textContent=(intro?intro+' ':(mandatory?'Nex now asks for a 6-digit code as well as your password. ':''))+'1. Install an authenticator app (Google Authenticator, Microsoft Authenticator or Authy). 2. Scan the picture, or type the key. 3. Enter the 6 digits it shows.';
     const qrBox=document.createElement('div'); qrBox.style.cssText='background:#fff;border:1px solid var(--ui-line,#e2e8f0);border-radius:12px;padding:8px;width:176px;margin:0 auto 8px;';
     const img=document.createElement('img'); img.alt='QR code for your authenticator app'; img.width=160; img.height=160; img.style.display='block';
     const qr=String(t.qr_code||'').trim(), at=qr.search(/<svg[\s>]/i);
     if(/^data:image\/svg\+xml/i.test(qr)) img.src=qr; else if(at>=0) img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(qr.slice(at)); else qrBox.style.display='none';
     qrBox.appendChild(img);
-    const key=document.createElement('div'); key.textContent=secret; key.style.cssText='font-family:ui-monospace,Menlo,monospace;font-size:13px;letter-spacing:.05em;background:var(--ui-surface-3,#f1f5f9);border-radius:8px;padding:8px 10px;margin-bottom:10px;word-break:break-all;';
-    const inp=document.createElement('input'); inp.type='text'; inp.inputMode='numeric'; inp.autocomplete='one-time-code'; inp.maxLength=7; inp.placeholder='000000'; inp.setAttribute('aria-label','6-digit code');
-    inp.style.cssText='width:100%;box-sizing:border-box;text-align:center;font:600 24px ui-monospace,Menlo,monospace;letter-spacing:.3em;padding:10px;border-radius:10px;border:1px solid var(--ui-line-hi,#cbd5e1);background:var(--ui-surface,#fff);color:var(--ui-ink,#0f172a);margin-bottom:8px;';
+    const keyLbl=document.createElement('div'); keyLbl.className='pk-note'; keyLbl.textContent='Or type this key into the app:'; keyLbl.style.marginBottom='4px';
+    const key=document.createElement('div'); key.textContent=secret; key.style.cssText='font-family:ui-monospace,Menlo,monospace;font-size:13px;letter-spacing:.05em;background:var(--ui-surface-3,#f1f5f9);border-radius:8px;padding:8px 10px;margin-bottom:12px;word-break:break-all;';
+    const fld=document.createElement('div'); fld.className='nxd-field'; fld.style.marginTop='0';
+    const lb=document.createElement('label'); lb.className='pkd-lbl'; lb.htmlFor=sh.id+'f'; lb.textContent='6-digit code';
+    const inp=document.createElement('input'); inp.id=sh.id+'f'; inp.type='text'; inp.inputMode='numeric'; inp.autocomplete='one-time-code'; inp.maxLength=7; inp.placeholder='000000'; inp.className='pkd-code';
     inp.addEventListener('input',function(){ inp.value=_mfaDigits(inp.value); });
-    const err=document.createElement('div'); err.style.cssText='color:#b3261e;font-size:13px;min-height:18px;margin-bottom:6px;';
-    const go=document.createElement('button'); go.textContent='Turn on'; go.style.cssText='width:100%;border:0;border-radius:10px;padding:11px;font:600 14px system-ui,sans-serif;background:var(--accent,#059669);color:#fff;cursor:pointer;';
-    const row=document.createElement('div'); row.style.cssText='display:flex;gap:8px;';
-    row.appendChild(go);
-    const done=function(v){ bg.remove(); resolve(v); };
-    const later=document.createElement('button'); later.textContent=mandatory?'Cancel':'Not now'; later.style.cssText='border:1px solid var(--ui-line-hi,#cbd5e1);background:transparent;color:inherit;border-radius:10px;padding:11px 14px;font:600 14px system-ui,sans-serif;cursor:pointer;';
-    later.onclick=function(){ done(mandatory?false:'skip'); };
-    row.appendChild(later);
+    fld.appendChild(lb); fld.appendChild(inp);
+    const err=document.createElement('div'); err.className='nxd-err'; err.id=sh.id+'e'; err.setAttribute('role','alert'); err.hidden=true; inp.setAttribute('aria-describedby',err.id);
+    const row=document.createElement('div'); row.className='nxd-btns';
+    const later=document.createElement('button'); later.type='button'; later.className='nxd-btn cancel'; later.textContent=mandatory?'Cancel':'Not now';
+    const go=document.createElement('button'); go.type='button'; go.className='nxd-btn ok'; go.textContent='Turn on';
+    row.appendChild(later); row.appendChild(go);
+    later.onclick=leave;
     go.onclick=async function(){
+      if(busy) return;
       const code=_mfaDigits(inp.value);
-      if(code.length!==6){ err.textContent='Enter the 6 digits shown in your app.'; return; }
-      go.disabled=true; err.textContent='';
-      const { error }=await ac.mfa.challengeAndVerify({factorId:enr.id,code:code});
-      go.disabled=false;
-      if(error){ err.textContent=/rate|too many/i.test(error.message||'')?'Too many tries. Wait a minute and try again.':'That code did not match. Wait for a new one and try again.'; inp.value=''; inp.focus(); return; }
+      if(code.length!==6){ err.textContent='Enter the 6 digits shown in your app.'; err.hidden=false; inp.setAttribute('aria-invalid','true'); inp.focus(); return; }
+      busy=true; go.disabled=true; later.disabled=true; go.textContent='Checking...'; err.hidden=true; err.textContent=''; inp.removeAttribute('aria-invalid');
+      let error=null;
+      try{ const r=await ac.mfa.challengeAndVerify({factorId:enr.id,code:code}); error=r&&r.error; }catch(e){ error=e||new Error('failed'); }
+      busy=false; go.disabled=false; later.disabled=false; go.textContent='Turn on';
+      if(error){ err.textContent=/rate|too many/i.test(error.message||'')?'Too many tries. Wait a minute and try again.':'That code did not match. Wait for a new one and try again.'; err.hidden=false; inp.setAttribute('aria-invalid','true'); inp.value=''; inp.focus(); return; }
       _mfaOkAt=Date.now(); await refreshSbAuthToken(); showToast('Two-step login is on','success'); done(true);
     };
-    inp.addEventListener('keydown',function(e){ if(e.key==='Enter') go.click(); });
-    [h,p,qrBox,key,inp,err,row].forEach(function(n){ card.appendChild(n); });
-    bg.appendChild(card); document.body.appendChild(bg);
+    inp.addEventListener('keydown',function(e){ if(e.key==='Enter'&&!e.isComposing){ e.preventDefault(); go.click(); } });
+    [p,qrBox,keyLbl,key,fld,err,row].forEach(function(n){ card.appendChild(n); });
+    sh.scrim.addEventListener('mousedown',leave);
     setTimeout(function(){ inp.focus(); },30);
   });
 }
@@ -370,7 +408,13 @@ async function pkPaintLoginButton(){
   const box=document.getElementById('pkLoginBox'); if(!box) return;
   let on=false;
   try{ const a=getAuthClient(); on=pkBrowserOk()&&!!a&&typeof a.signInWithPasskey==='function'&&await pkServiceOn(); }catch(e){}
+  const wasHidden=box.style.display==='none';
   box.style.display=on?'':'none';
+  if(!on) return;
+  /* back to the plain starting look every time the sign-in page is shown (a sign-out can land here with the last attempt's words still on it) */
+  const b=document.getElementById('pkLoginBtn'), t=document.getElementById('pkLoginTxt'), h=document.getElementById('pkLoginHint');
+  if(b&&!b.classList.contains('pk-wait')){ b.disabled=false; if(t) t.textContent='Sign in with a passkey'; if(h) h.textContent=PK_HINT_IDLE; }
+  if(wasHidden){ box.classList.remove('pk-swapin'); void box.offsetWidth; box.classList.add('pk-swapin'); }
 }
 function showAuth(s){
   try{ var _bo=document.getElementById('nexusBootOverlay'); if(_bo){ _bo.classList.add('nb-hide'); setTimeout(function(){ _bo.style.display='none'; },400); } }catch(e){}

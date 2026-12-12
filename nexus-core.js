@@ -264,6 +264,7 @@
       multiline:!!opts.multiline,inputType:opts.inputType,choices:opts.choices,maxLength:opts.maxLength,validate:opts.validate});
   };
   window.nxDialogOpen=function(){ return !!cur; };
+  window.nxDlgCss=injectCss;   // lets other centred dialogs (the passkey and two-step cards) share this card's styles
   // Safety net: any alert() we missed still gets the in-app look.
   window.alert=function(m){ nxAlert(m==null?'':String(m)); };
 })();
@@ -641,6 +642,7 @@ async function doLogin(){
 /* ---- Passkey sign-in ----
    A passkey is a second way in next to the password. A passkey sign-in counts as the second step, so it is not asked for the 6-digit code.
    Every message on this path goes in #loginErr (never a toast). doLogin above is left exactly as it was. */
+const PK_HINT_IDLE = 'Use your fingerprint, face or screen lock instead of a password.';
 let _pkEnabled = null;
 function pkBrowserOk(){ return !!(window.PublicKeyCredential && navigator.credentials); }
 /* Does the sign-in service have passkeys switched on? Only a real answer is remembered, so a network blip is asked again next time. */
@@ -688,15 +690,16 @@ async function doPasskeyLogin(){
   const err = document.getElementById('loginErr'); err.classList.remove('show');
   const btn = document.getElementById('pkLoginBtn'), txt = document.getElementById('pkLoginTxt');
   const hint = document.getElementById('pkLoginHint');
-  const say = function(m){ err.textContent = m; err.classList.add('show'); };
-  const idle = function(){ if(btn) btn.disabled = false; if(txt) txt.textContent = 'Sign in with a passkey'; };
+  let failed = false;
+  const say = function(m){ failed = true; err.textContent = m; err.classList.add('show'); };
+  const idle = function(){ if(btn){ btn.disabled = false; btn.classList.remove('pk-wait'); btn.removeAttribute('aria-busy'); } if(txt) txt.textContent = 'Sign in with a passkey'; };
   if(btn && btn.disabled) return;
   if(!pkBrowserOk()){ say("This browser can't use passkeys. Use your password."); return; }
   const auth = getAuthClient();
   if(!auth || typeof auth.signInWithPasskey !== 'function' || !(await pkServiceOn())){ say("Passkeys aren't available right now. Use your password."); return; }
-  if(btn) btn.disabled = true;
+  if(btn){ btn.disabled = true; btn.classList.add('pk-wait'); btn.setAttribute('aria-busy','true'); }
   if(txt) txt.textContent = 'Waiting for your passkey...';
-  if(hint) hint.textContent = 'Use your fingerprint, face or screen lock instead of a password.';
+  if(hint) hint.textContent = 'Follow the prompt on your screen. You can cancel it and use your password instead.';
   try{
     let r = await pkCall(function(){ return auth.signInWithPasskey(); });
     if(r.error && pkErrKind(r.error) === 'expired') r = await pkCall(function(){ return auth.signInWithPasskey(); });
@@ -728,7 +731,13 @@ async function doPasskeyLogin(){
     console.warn('[auth] passkey sign-in threw', e);
     say("Connection error. Please try again, or use your password.");
   }
-  finally{ idle(); }
+  finally{
+    idle();
+    if(failed){
+      if(hint && hint.textContent.indexOf('Follow the prompt') === 0) hint.textContent = PK_HINT_IDLE;
+      try{ if(btn) btn.focus({ preventScroll: true }); }catch(e){}   /* the disabled button lost focus while waiting: put it back so the keyboard can try again */
+    }
+  }
 }
 
 function showForcedReset(name){
