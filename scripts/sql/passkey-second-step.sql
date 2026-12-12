@@ -7,15 +7,14 @@
 --      a passkey counts only for people who already set up the app, so adding the first passkey always takes password + code),
 --      AND none of their passkeys was registered before that authenticator app (those do not count).
 --      A passkey session is aal1 with amr [{method:'passkey', timestamp}], so the old aal2-only test would refuse it.
---   2. nex_open() must call nex_second_step_ok() in place of its aal2 test. THAT STEP IS NOT WRITTEN HERE: the live body of nex_open() is not
---      in the repo, and a create-or-replace from memory could drop a rule. See the placeholder below.
+--   2. nex_open() calls nex_second_step_ok() in place of its aal2 test (written below from the live body read on 12 Dec 2026; the only change is that one test).
 --   3. passkey_admin_log + two admin functions: list everyone's passkey count (with the passkeys themselves, so an admin can pick the lost one)
 --      and remove one passkey for a staff member. Removing also ends that person's passkey-started sessions. Every removal is logged.
 --      These three need nex_admin_ok() and, only while two-step is required (nex_mfa_required()), also nex_second_step_ok(). With two-step off an admin
 --      is not asked for a second step here, the same as everywhere else. The service-role / SQL-editor path is not checked either way.
 --
--- RUN ORDER: this file first, then yatra-lock-5-nex-open.sql (it now calls nex_second_step_ok() and refuses to run without it).
--- Order of work: preflight (the information_schema column check and pg_get_functiondef of nex_open, below) comes before both files; then this file, then yatra-lock-5-nex-open.sql, and only then merge the code.
+-- RUN ORDER: this file only. It already contains the nex_open() change. Do NOT also run yatra-lock-5-nex-open.sql for this: the live nex_open() already includes the opening-hours lock, so that file is not needed for passkeys.
+-- Order of work: preflight (done 12 Dec 2026: the auth column names below all exist, auth.webauthn_credentials exists, authenticated can run nex_mfa_required()), then this file, then merge the code.
 -- Dashboard settings (Authentication > Passkeys) are separate; see the plan.
 --
 -- PREFLIGHT (read-only; run these first and check the answers):
@@ -66,12 +65,25 @@ $$;
 revoke all on function public.nex_second_step_ok() from public, anon;
 grant execute on function public.nex_second_step_ok() to authenticated, service_role;
 
--- 2. nex_open(): live body with ONE change, the aal test becomes nex_second_step_ok().
---   (today) and (not public.nex_mfa_required() or coalesce(auth.jwt()->>'aal','') = 'aal2')
---   (new)   and (not public.nex_mfa_required() or public.nex_second_step_ok())
--- NOT WRITTEN: paste the live body from the PREFLIGHT query above, change only that one line, keep language sql, stable, security definer,
--- the search_path and the grants. Until this is done a passkey session does NOT open Yatra's data (the database still wants aal2).
--- create or replace function public.nex_open() ... ;
+-- 2. nex_open(): the live body (read 12 Dec 2026) with ONE change, the aal test becomes nex_second_step_ok().
+--   (was) and (not public.nex_mfa_required() or coalesce(auth.jwt()->>'aal', '') = 'aal2')
+--   (now) and (not public.nex_mfa_required() or public.nex_second_step_ok())
+-- If nex_open() has changed since, re-read it (pg_get_functiondef) and redo only that one line.
+create or replace function public.nex_open()
+returns boolean
+language sql
+stable security definer
+set search_path to 'public', 'pg_temp'
+as $$
+  select coalesce(public.has_app_access('nex'), false)
+     and (not public.nex_mfa_required() or public.nex_second_step_ok())
+     and coalesce(public.yatra_lock_ok(), true)
+$$;
+-- ROLLBACK for this step (the live body before this change):
+--   create or replace function public.nex_open() returns boolean language sql stable security definer set search_path to 'public','pg_temp' as $f$
+--     select coalesce(public.has_app_access('nex'), false)
+--        and (not public.nex_mfa_required() or coalesce(auth.jwt()->>'aal', '') = 'aal2')
+--        and coalesce(public.yatra_lock_ok(), true) $f$;
 
 -- 3. admin log and functions
 create table if not exists public.passkey_admin_log (
