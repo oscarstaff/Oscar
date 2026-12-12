@@ -648,6 +648,7 @@ function bindStudent(c) {
     $$('.nx-tab', view).forEach(t => { t.setAttribute('aria-selected', String(t.dataset.tab === SR.tab)); if (t.dataset.tab === 'money') t.textContent = 'Enrolments and payments' + docsBadge(c); if (t.dataset.tab === 'placement') t.textContent = 'Placement' + ppBadge(c); });
     tabBody.innerHTML = SR.tab === 'details' ? tabDetails(c) : SR.tab === 'money' ? tabMoney(c) : SR.tab === 'placement' ? tabPlacement(c) : tabActivity(c);
     if (SR.tab === 'placement') ppBindTab(c, tabBody, showTab);
+    if (ME.viewOnly) $$('[data-a="cneed"]', tabBody).forEach(b => lockEl(b, LOCK.vo));   /* tidyView only locks the first page draw, not a tab drawn later */
     revealTools(tabBody);
   };
   SR_REDRAW = showTab;

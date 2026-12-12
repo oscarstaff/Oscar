@@ -152,7 +152,7 @@ function classDoneFor(need, books) {
     });
     return BK_NEED_ALL.every(x => got.has(x));
   }
-  return books.some(b => !!b && b.status !== 'cancelled' && b.status !== 'info_only');
+  return books.some(b => !!b && !!b.status && b.status !== 'cancelled' && b.status !== 'info_only');   /* a blank status never counted in the old query either */
 }
 /* One person for the Conversion report, from ALL their live enrolments' settings (needs) and all their bookings.
    'notneeded': every live enrolment is none. 'without': some enrolment that needs a class is not met yet. Otherwise 'done'. No enrolments reads as full. */

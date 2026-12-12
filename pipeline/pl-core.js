@@ -262,7 +262,7 @@ async function api(path, opt) {
   if (r.status === 401) { if (await refreshToken()) r = await doFetch(); else { endSession(); throw new Error('session'); } }
   if (!r.ok) {
     let m = '', code = ''; try { const j = await r.json(); m = j.message || j.hint || j.details || ''; code = String(j.code || ''); } catch (e) {}
-    const linkRefused = /who this is linked to/.test(m);   /* the link guard (contact-single-source.sql) says why itself: keep its words */
+    const linkRefused = /who this is linked to|can change Class needed/.test(m);   /* the link guard (contact-single-source.sql) and the Class needed guard (class-needed.sql) say why themselves: keep their words */
     if (!linkRefused && (r.status === 403 || code === '42501' || /Yatra is closed|row-level security|permission denied/i.test(m)) && typeof lockSuspect === 'function' && lockSuspect()) m = HRS_TEXT.maybeLocked;   /* it may be the opening-hours lock (pl-lock.js): check now */
     else if (/row-level security|permission denied/i.test(m)) m = "You don't have permission to do that.";
     else if (r.status >= 500) m = 'Yatra hit a problem saving or loading that. Try again in a moment.';
