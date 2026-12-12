@@ -1,6 +1,6 @@
 # Yatra architecture
 
-Last updated: 7 Dec 2026. Yatra is the student tracker for Oscars Training Centre (leads, students, enrolments, payments, classes, placement). It is one web page, `nex.html`, plus plain JavaScript files in `pipeline/`, talking straight to Supabase (project `jcfgldqrdbfkgbixszds`). There is no build step and no server of our own.
+Last updated: 12 Dec 2026. Yatra is the student tracker for Oscars Training Centre (leads, students, enrolments, payments, classes, placement). It is one web page, `nex.html`, plus plain JavaScript files in `pipeline/`, talking straight to Supabase (project `jcfgldqrdbfkgbixszds`). There is no build step and no server of our own.
 
 **Keep this file current.** If a change adds a file, a table or a column, or changes a rule below, update this file in the same PR.
 
@@ -76,6 +76,8 @@ nex_students ─┬─< nex_enrolments ─┬─< nex_payments ──< nex_payme
 nex_enrolments >─ nex_qualifications, nex_agents
 ```
 
+**Class needed** (`nex_enrolments.class_needed`, text, not null, default `full`, check `full` / `fcpr_mh` / `none`, SQL in `scripts/sql/class-needed.sql`, not applied until Sanny approves): per enrolment, `full` = a normal class, `fcpr_mh` = First Aid, CPR and Manual Handling only, `none` = no class needed. It changes only the Conversion report (`classDoneFor` and `classPersonFor` in `pl-classes.js`) and, if Part 2 of the SQL is ever applied, the book-a-class chase. It is not used by the placement or document checks (`nex_placement_*`, `nex_enrol_stage_rules`), which are unchanged. Run the SQL before merging the app: the report query selects the column.
+
 A student can have several enrolments. A payment belongs to an enrolment (and also carries the student). One shared bank payment for two students is two rows, one per student.
 
 ### Contact details: the record is the one source
@@ -140,7 +142,7 @@ Status: the template exists. The importer that reads it (preview, then confirm, 
 
 ## 5. Permissions, Undo and the lock
 
-- Teams: Enrolment, Processing, Placement, Evershine, Accounts, Education, plus admin. Team checks live in `pl-core` (`canPay()` = admin, Processing or Accounts may change a payment; anyone may add one; `canVerify()` = admin or Accounts check bank payments against the statement; `canFlag()` = admin or Evershine for class flags). The database enforces the same rules with triggers, so hiding a button is never the only protection.
+- Teams: Enrolment, Processing, Placement, Evershine, Accounts, Education, plus admin. Team checks live in `pl-core` (`canPay()` = admin, Processing or Accounts may change a payment; anyone may add one; `canVerify()` = admin or Accounts check bank payments against the statement; `canFlag()` = admin or Evershine for class flags; `canClassNeeded()` = admin, Placement, Processing or Evershine may change Class needed on an enrolment, enforced by the trigger `zz_enrol_class_needed_guard` once the SQL is run). The database enforces the same rules with triggers, so hiding a button is never the only protection.
 - Undo: writes made through `ins / upd / del` are journaled and the toast offers Undo. **Emails are the one thing Undo cannot take back.**
 - View-only: when `nex_config.view_only` is on, everyone except admins can look but not change anything.
 - Two-step login is in `pl-security`.
@@ -173,6 +175,7 @@ Status: the template exists. The importer that reads it (preview, then confirm, 
 
 ## 7. Known gaps
 
+- Class needed, chase: the book-a-class chase (`nex_lead_open`) does not know about Class needed yet. Part 2 of `scripts/sql/class-needed.sql` would end the chase for a student whose live enrolments are all `none`, but it must not be run until the live body of `nex_lead_open` and the triggers on `nex_enrolments` and `nex_class_bookings` have been read. `fcpr_mh` students leave the chase when they book, like `full`. Only the report waits for attendance.
 - Importer for the standard template is not built.
 - `nex_find_or_create_lead`, `nex_log_call` and `nex_form_intake` match on `email2` once `scripts/sql/contact-single-source.sql` is applied; `nex_enrolment_form_intake` does not.
 - The staff profile in Oprs EMS (`shiftops/js/08-employee-profile-staff-form.js`) still shows the caller name as logged, not the record's current name.
