@@ -13,7 +13,7 @@ const ss = {
 };
 const ME = { name: '', admin: false, hub: false, team: '', viewOnly: false };   /* admin = Yatra admin (hub admins count too); hub = Nexus hub admin */
 /* team rules (the database enforces these too; hiding the buttons just saves people an error)
-   delete/archive: hub admins only · class flags on a booking (quiz, paid, plans, signature): Evershine · received payments: Processing and Accounts. Hub admins can do all of it.
+   delete/archive: hub admins only · class flags on a booking (quiz, paid, plans, signature): Evershine · received payments: Processing and Accounts · Class needed on an enrolment: Placement, Processing and Evershine. Hub admins can do all of it.
    Class statuses (attended, no show, cancelled, rescheduled) are open to everyone. */
 const teamIs = (...t) => { const mine = String(ME.team || '').trim().toLowerCase(); return t.some(x => x.toLowerCase() === mine); };
 const canFlag = () => !!ME.admin || teamIs('Evershine');
@@ -23,6 +23,7 @@ const canWelcomeMail = () => !!ME.admin || teamIs('Enrolment', 'Follow-Up');
 const canPlacementMail = () => !!ME.admin || teamIs('Placement');
 const canClassMail = () => !!ME.admin || teamIs('Evershine');
 const canPay = () => !!ME.admin || teamIs('Processing', 'Accounts');
+const canClassNeeded = () => !!ME.admin || teamIs('Placement', 'Processing', 'Evershine');   /* Class needed on an enrolment (full, First Aid, CPR and Manual Handling only, or none) */
 const canVerify = () => !!ME.admin || teamIs('Accounts');        /* Accounts check a bank payment against the bank statement (admins can too) */
 const canCash = () => true;                                         /* anyone may ADD a payment. Only Processing and Accounts change one, and Accounts verify everything but cash */
 /* Only confirmed money counts as received. A bank transfer is Pending verification until Accounts verify it; cash is confirmed as soon as it is entered. */

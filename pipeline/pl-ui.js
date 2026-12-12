@@ -37,6 +37,9 @@ const TONE = {
   placement_stage: { started: 'ok', completed: 'ok', denied: 'bad', not_accommodated: 'bad', rejected: 'bad', withdrawn: '', cancelled: 'bad' },
   booking: { attended: 'ok', no_show: 'bad', rescheduled: 'warn', booked: 'accent', info_only: 'info', cancelled: '' }
 };
+/* Class needed: the setting on each enrolment (nex_enrolments.class_needed). A missing value is Full class. */
+const CLASS_NEED = [{ key: 'full', label: 'Full class' }, { key: 'fcpr_mh', label: 'First Aid, CPR and Manual Handling only' }, { key: 'none', label: 'No class needed' }];
+function classNeedLabel(k) { const o = CLASS_NEED.find(x => x.key === (k || 'full')); return o ? o.label : 'Full class'; }
 function pill(ctx, key) {
   if (!key) return '<span class="nx-muted">–</span>';
   const t = (TONE[ctx] || {})[key] || '';
@@ -165,7 +168,7 @@ function confirmBox(title, msg, okLabel, danger) {
    Role locks use aria-disabled (not disabled): a disabled button gets no tap, so a phone user could never learn why.
    `disabled` stays for state rules (already sent, class passed, and so on). Each handler still checks the role itself. */
 const LOCK = { admin: 'Admins only', pay: 'Processing and Accounts teams only', verify: 'Accounts team only', flag: 'Evershine team only',
-  welcome: 'Enrolment and Follow-Up teams only', placement: 'Placement team only', classMail: 'Evershine team only', lead: 'Team leads only', vo: VIEW_ONLY_MSG };
+  welcome: 'Enrolment and Follow-Up teams only', placement: 'Placement team only', classMail: 'Evershine team only', classNeed: 'Placement, Processing and Evershine teams only', lead: 'Team leads only', vo: VIEW_ONLY_MSG };
 /* lockIf(ok, reason): '' when allowed, otherwise the attributes that lock a button. lockCls(ok): the matching class.
    lockIco(ok, name): the button's own icon (name, or none) when allowed, the lock icon when locked, so a lock is never shown by colour alone.
    An icon-only button keeps its own icon and says the reason in its aria-label instead (lockLabel). */
@@ -317,7 +320,7 @@ function mailDialog(cfg) {
   })();
   return m;
 }
-/* field: {k,label,type:text|email|tel|date|number|select|textarea|check|time,options,value,full,help,required,placeholder,locked}
+/* field: {k,label,type:text|email|tel|date|number|select|textarea|check|time|help|head,options,value,full,help,required,placeholder,locked}
    locked: the reason this person's role cannot change the field. It shows disabled with the reason under it, and readFields never sends it. */
 function fieldHtml(f, prefix) {
   const id = (prefix || 'f') + '_' + f.k, v = f.value == null ? '' : f.value;
@@ -325,6 +328,7 @@ function fieldHtml(f, prefix) {
   /* f.lockIco: a field that is read-only for a reason other than the role (the record fills it) shows its own icon, not the padlock */
   const help = (f.help ? '<div class="nx-help">' + esc(f.help) + '</div>' : '') + (f.locked ? '<div class="nx-help nx-lockhelp" id="' + id + '_lk">' + (f.lockIco ? ico(f.lockIco) : lockSvg()) + esc(f.locked) + '</div>' : '');
   let c = '';
+  if (f.type === 'head') return '<div class="full"><h4 class="nx-fhead">' + esc(f.label) + '</h4></div>';
   if (f.type === 'help') return '<div class="full"><div class="nx-help" style="margin-top:-4px">' + esc(f.text) + '</div></div>';
   if (f.type === 'select') c = '<select class="nx-sel" id="' + id + '"' + dis + '>' + selectOpts(f.options || [], v, f.blank != null ? f.blank : '') + '</select>';
   else if (f.type === 'textarea') c = '<textarea class="nx-ta" id="' + id + '" placeholder="' + esc(f.placeholder || '') + '"' + dis + '>' + esc(v) + '</textarea>';
