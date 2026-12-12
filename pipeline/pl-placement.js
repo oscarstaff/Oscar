@@ -239,9 +239,9 @@ const psLive = e => e && !e.deleted_at && !PP_ENDED.split(',').includes(e.stage 
 const psOne = x => Array.isArray(x) ? x[0] : x;
 /* run a lookup for a long list of student ids, 80 at a time; selAll pages each one, so no row is cut off */
 async function psChunks(ids, fn) {
-  let out = [];
-  for (let i = 0; i < ids.length; i += 80) out = out.concat(await fn(ids.slice(i, i + 80)));
-  return out;
+  const jobs = [];
+  for (let i = 0; i < ids.length; i += 80) jobs.push(fn(ids.slice(i, i + 80)));
+  return [].concat(...(await Promise.all(jobs)));   /* the chunks run side by side, so a long list is not one request after another */
 }
 /* The Overview list: students who are ready (Sydney) or have reached the minimum (outside Sydney). Placement team and admins only.
    Nothing is cut off: the people are read with selAll (every page, newest first), already limited by the database to those who have paid the minimum, whose
@@ -261,10 +261,14 @@ async function psMailLoad() {
   const cand = syd.concat(out).filter(s => s.course_type !== 'class_only' && (s.nex_enrolments || []).some(psLive));   /* Class only: not doing placement */
   if (!cand.length) return [];
   const ids = cand.map(s => s.id), attended = new Set(), mailed = new Set();
-  (await psChunks(ids, c => selAll('nex_class_bookings', 'select=student_id,nex_class_sessions(kind)&status=eq.attended&student_id=in.' + inList(c)))).forEach(b => { const ses = psOne(b.nex_class_sessions); if (!ses || ses.kind !== 'renewal') attended.add(b.student_id); });
   /* done = an email sent from the record (nex_placement_email_log, status sent, the same as the record page) or any row in nex_placement_doc_mail (sent or skipped) */
-  (await psChunks(ids, c => selAll('nex_placement_email_log', 'select=student_id&status=eq.sent&student_id=in.' + inList(c)))).forEach(x => mailed.add(x.student_id));
-  (await psChunks(ids, c => selAll('nex_placement_doc_mail', 'select=student_id&student_id=in.' + inList(c)))).forEach(x => mailed.add(x.student_id));
+  const [bks, logs, docs] = await Promise.all([
+    psChunks(ids, c => selAll('nex_class_bookings', 'select=student_id,nex_class_sessions(kind)&status=eq.attended&student_id=in.' + inList(c))),
+    psChunks(ids, c => selAll('nex_placement_email_log', 'select=student_id&status=eq.sent&student_id=in.' + inList(c))),
+    psChunks(ids, c => selAll('nex_placement_doc_mail', 'select=student_id&student_id=in.' + inList(c)))
+  ]);   /* any failure throws, so a failed check never lists someone twice */
+  bks.forEach(b => { const ses = psOne(b.nex_class_sessions); if (!ses || ses.kind !== 'renewal') attended.add(b.student_id); });
+  logs.concat(docs).forEach(x => mailed.add(x.student_id));
   const rows = [];
   cand.forEach(s => {
     const outside = !!s.outside_sydney, paid = Number((psOne(s.nex_student_paid) || {}).paid_total || 0);

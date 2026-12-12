@@ -98,7 +98,11 @@ async function psSaveCourse(sid, type) {
   if (!sid || !type || !PS.ready) return;
   if ((await psCourseOf(sid)).type) return;
   try { await upd('nex_students', 'id=eq.' + sid + '&course_type=is.null', { course_type: type }); }
-  catch (e) { if (!/did not change anything/.test(e.message || '')) throw e; }   /* someone else filled it in a moment ago: theirs stays */
+  catch (e) {
+    if (!/did not change anything/.test(e.message || '')) throw e;
+    /* "did not change anything" is either someone filling it in a moment ago (theirs stays) or the database refusing the change (no permission): look again to tell which */
+    if (!(await psCourseOf(sid)).type) throw e;
+  }
 }
 /* the Course type select on the booking form: when the chosen person already has one it is filled in and locked, otherwise it is open (sid null = nobody chosen) */
 async function psCourseLock(m, sid, id) {

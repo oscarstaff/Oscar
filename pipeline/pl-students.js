@@ -427,6 +427,7 @@ function editContact(s) {
     buttons: [{ label: 'Cancel', close: true }, { label: 'Save', primary: true, run: async m => {
       const v = readFields(fields, m.el, px);
       tidyStudent(v); checkEmail2(v, m, px);
+      if ('course_type' in v && (v.course_type || null) === (s.course_type || null)) delete v.course_type;   /* unchanged: do not send it, so a stale form cannot clear a Course type saved at a class booking meanwhile */
       if (!warned && ['first_name', 'last_name', 'phone', 'email', 'email2'].some(k => (v[k] || '') !== (s[k] || ''))) { const d = await findDupes(v, s.id); if (d.length) { warned = true; dupeBox(m, d, 'Press Save again'); return false; } }
       await upd('nex_students', 'id=eq.' + s.id, v); toast('Saved'); render();
     } }] });
@@ -459,7 +460,7 @@ function newStudent() {
         await ins('nex_enrolments', Object.assign({ student_id: existing.id, qualification_id, fee, stage, enrolled_on, year: yr, created_by: ME.name }, psx), true);
         saved.push('a new enrolment');
       } else if (psAny) {
-        const cur = (await sel('nex_enrolments', 'select=id&student_id=eq.' + existing.id + '&deleted_at=is.null&order=enrolled_on.desc.nullslast,created_at.desc&limit=1'))[0], patch = {};
+        const cur = (await sel('nex_enrolments', 'select=id&student_id=eq.' + existing.id + '&deleted_at=is.null&or=(stage.is.null,stage.not.in.(' + PP_ENDED + '))&order=enrolled_on.desc.nullslast,created_at.desc&limit=1'))[0], patch = {};   /* an ended enrolment (certificate issued, not interested...) is never prompted, so the answer goes on a live one, or on a new one */
         if (psx.plc_status) patch.plc_status = psx.plc_status;
         if (psx.has_first_aid) patch.has_first_aid = true;   /* an untick is "not filled in", so it never clears what is there */
         if (cur) await upd('nex_enrolments', 'id=eq.' + cur.id, patch);
