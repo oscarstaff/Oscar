@@ -161,6 +161,8 @@
 .nx-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px 32px;padding:16px;margin:0}
 .nx-field{margin:0}
 .nx-note{display:flex;align-items:center;gap:8px;padding:8px 16px;background:var(--nx-info-weak);color:var(--nx-info);font-size:12px;font-weight:500}
+.modal .nx-note.nx-note-in{align-items:flex-start;margin:0 0 12px;padding:8px 12px;border-radius:var(--nx-r)}   /* a note inside a dialog: inset and rounded, not the edge-to-edge strip of a card */
+.nx-note-in .nx-ico{flex:none;margin-top:1px}
 .nx-feed{list-style:none;margin:0;padding:4px 16px 8px}
 .nx-feed li{position:relative;display:flex;gap:12px;padding:12px 0;border-bottom:1px solid var(--nx-line)}
 .nx-feed li:last-child{border-bottom:0}
@@ -284,6 +286,16 @@
 .nx-lbl{display:block;font-size:11px;letter-spacing:.05em;text-transform:uppercase;font-weight:600;color:var(--nx-ink-3);margin-bottom:4px}
 .nx-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 16px}
 .nx-form .full{grid-column:1/-1}
+.nx-fhead{margin:6px 0 -6px;padding-top:12px;border-top:1px solid var(--nx-line);font-family:var(--nx-font);font-size:13px;font-weight:600;color:var(--nx-ink-2);letter-spacing:0}
+/* Class needed on the enrolment card: a row of label and value items (the placement status can become a second item later), the Change button beside its value */
+.nx-cnblock{display:flex;flex-wrap:wrap;gap:10px 28px;padding:0 16px 14px}
+.nx-cnitem{min-width:0;max-width:100%}
+.nx-cnitem .nx-lbl{margin-bottom:4px}
+.nx-cnval{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;min-height:28px}
+.nx-pill.nx-cnpill{white-space:normal;height:auto;min-height:24px;padding-top:3px;padding-bottom:3px;line-height:1.3;text-align:left}
+.nx-cnhint{flex:1 1 100%;margin:0;font-size:12px;line-height:1.45;max-width:60ch;text-wrap:pretty}
+@media (pointer:coarse){.nx-cnval .nx-btn.sm{min-height:40px}}
+@media (prefers-reduced-motion:no-preference){.nx-cnsettle{animation:nxfade .26s var(--nx-move) .14s both}}   /* after a save the new value fades in once the dialog has gone (140ms); with reduced motion it just changes */
 .nx-check{display:flex;align-items:center;gap:8px;height:34px;font-weight:500}
 .nx-check input{width:16px;height:16px;accent-color:var(--nx-accent)}
 .nx-help{font-size:12px;color:var(--nx-ink-3);margin-top:3px}

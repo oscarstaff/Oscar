@@ -91,7 +91,15 @@ async function bookClassModal(p, enrolmentId, after) {
   /* a record with a second email: the booking can use either one, the main one unless chosen */
   let second = '';
   if (await ctReady()) { if (p.email2 !== undefined) second = ctTxt(p.email2); else { try { const r = await sel('nex_students', 'select=email2&id=eq.' + p.id); second = ctTxt(r[0] && r[0].email2); } catch (e) { second = ''; } } }
+  /* Class needed set to none on this enrolment (or on every live one): a small note. Booking is still allowed; a failed lookup shows nothing and never blocks. */
+  let noneNote = false;
+  try {
+    const en = await sel('nex_enrolments', 'select=id,class_needed&student_id=eq.' + p.id + '&deleted_at=is.null');
+    const mine = enrolmentId ? en.find(x => x.id === enrolmentId) : null;
+    noneNote = mine ? mine.class_needed === 'none' : (!enrolmentId && en.length > 0 && en.every(x => x.class_needed === 'none'));
+  } catch (e) { noneNote = false; }
   const body = '<div class="nx-help" style="margin-bottom:10px">' + esc(fullName(p)) + (p.phone ? ' · ' + esc(fmtPhone(p.phone)) : '') + '</div>' +
+    (noneNote ? '<div class="nx-note nx-note-in">' + ico('info') + '<span>' + (enrolmentId ? 'This enrolment' : 'Every enrolment they have') + ' is set to No class needed. You can still book them.</span></div>' : '') +
     '<label class="nx-lbl" for="bkDay">Class day</label><select class="nx-sel" id="bkDay">' + selectOpts(days.map(s => ({ id: s.id, label: bkDayLabel(s) })), days.find(s => s.seats > s.taken) ? days.find(s => s.seats > s.taken).id : days[0].id) + '</select>' +
     (second ? '<div style="margin-top:12px"><label class="nx-lbl" for="bkMail">Email</label><select class="nx-sel" id="bkMail">' + selectOpts([{ id: '2', label: second + ' (second)' }], ctTxt(p.email) ? '' : '2', p.email ? p.email + ' (main)' : 'No main email') + '</select></div>' : '') +
     '<div style="margin-top:12px"><label class="nx-lbl" for="bkNote">Note</label><input class="nx-in" id="bkNote" autocomplete="off" placeholder="Optional"></div>' +
@@ -122,6 +130,37 @@ async function rebookModal(b, after) {
 
 /* the sections a part-day booking attends, e.g. "FA + CPR" */
 const bkSecText = b => FA_SECTIONS.filter(x => (b.sections || []).includes(x[0])).map(x => x[2]).join(' + ');
+
+/* Class needed: has this enrolment's class requirement been met? PURE (no page, no network), so it can be tested on its own.
+   need: 'full' | 'fcpr_mh' | 'none' (anything else counts as full).
+   books: the person's class bookings, each { status, sections, nex_class_sessions: { kind } }.
+   full: any booking that is not cancelled and not info only (as the Conversion report always counted it).
+   fcpr_mh: attended bookings on a full class day must between them cover First Aid, CPR and Manual Handling.
+     No sections (null) means the whole day. A booking with only Info covers nothing. Renewal days never count.
+   none: always met. */
+const BK_NEED_ALL = ['first_aid', 'cpr', 'manual'];
+function classDoneFor(need, books) {
+  books = Array.isArray(books) ? books : [];
+  if (need === 'none') return true;
+  if (need === 'fcpr_mh') {
+    const got = new Set();
+    books.forEach(b => {
+      if (!b || b.status !== 'attended') return;
+      if (((b.nex_class_sessions || {}).kind) === 'renewal') return;
+      if (b.sections == null) { BK_NEED_ALL.forEach(x => got.add(x)); return; }
+      if (Array.isArray(b.sections)) b.sections.forEach(x => got.add(x));
+    });
+    return BK_NEED_ALL.every(x => got.has(x));
+  }
+  return books.some(b => !!b && !!b.status && b.status !== 'cancelled' && b.status !== 'info_only');   /* a blank status never counted in the old query either */
+}
+/* One person for the Conversion report, from ALL their live enrolments' settings (needs) and all their bookings.
+   'notneeded': every live enrolment is none. 'without': some enrolment that needs a class is not met yet. Otherwise 'done'. No enrolments reads as full. */
+function classPersonFor(needs, books) {
+  const n = Array.isArray(needs) && needs.length ? needs : ['full'];
+  if (n.every(x => x === 'none')) return 'notneeded';
+  return n.some(x => x !== 'none' && !classDoneFor(x, books)) ? 'without' : 'done';
+}
 
 /* the follow-up rows: a booking card line used on the First Aid section and the Leads tab */
 function bkFollowRow(b, opt) {

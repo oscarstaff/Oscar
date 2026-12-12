@@ -56,7 +56,7 @@ const SKIP_KEYS = new Set(['updated_at', 'created_at', 'created_by', 'id', 'upda
 /* The Activity feed is read by staff, so it never shows a column name, an id or a code. Each change reads as "course: Cert III → Cert IV".
    An id that cannot be turned into a name is not shown; the line just says that the field changed. */
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const AUD_LABEL = { qualification_id: 'course', other_college: 'doing the course at a different college', agent_id: 'agent', doc_type_id: 'document type', session_id: 'class', facility_id: 'facility', want_facility_id: 'wanted facility', batch_id: 'batch', batch_facility_id: 'batch facility', enrolment_id: 'enrolment', student_id: 'student', payment_id: 'payment', booking_id: 'booking', rescheduled_to: 'rescheduled to', rescheduled_from: 'rescheduled from', usi: 'USI', dob: 'date of birth', phone2: 'second phone', email2: 'second email', use_email2: 'use the second email', for_other: 'calling for someone else', student_no: 'student number', outside_sydney: 'outside Sydney', stage: 'stage', queue_status: 'payment status', processing_step: 'processing step', placement_status: 'placement status', verify_status: 'verification', handover_status: 'handover', deleted_at: 'deleted on', archived_at: 'archived on', fee_note: 'fee note', pref_shifts: 'preferred shifts', english_check: 'English check', english_note: 'English note', english_by: 'English checked by', english_on: 'English checked on', is_others: 'others confirmed', geo_exact: 'exact location', form_url: 'form link', form_info: 'form answers', storage_path: 'file', size_bytes: 'file size', content_type: 'file type', to_email: 'email to', last_error: 'last error', quota_am: 'morning places', quota_pm: 'afternoon places', quota_night: 'night places', sent_qualification_id: 'logbook given', enrolled_qualification_id: 'enrolled course', qualification_mismatch: 'not the logbook given', sent_source: 'logbook checked against' };
+const AUD_LABEL = { qualification_id: 'course', class_needed: 'class needed', other_college: 'doing the course at a different college', agent_id: 'agent', doc_type_id: 'document type', session_id: 'class', facility_id: 'facility', want_facility_id: 'wanted facility', batch_id: 'batch', batch_facility_id: 'batch facility', enrolment_id: 'enrolment', student_id: 'student', payment_id: 'payment', booking_id: 'booking', rescheduled_to: 'rescheduled to', rescheduled_from: 'rescheduled from', usi: 'USI', dob: 'date of birth', phone2: 'second phone', email2: 'second email', use_email2: 'use the second email', for_other: 'calling for someone else', student_no: 'student number', outside_sydney: 'outside Sydney', stage: 'stage', queue_status: 'payment status', processing_step: 'processing step', placement_status: 'placement status', verify_status: 'verification', handover_status: 'handover', deleted_at: 'deleted on', archived_at: 'archived on', fee_note: 'fee note', pref_shifts: 'preferred shifts', english_check: 'English check', english_note: 'English note', english_by: 'English checked by', english_on: 'English checked on', is_others: 'others confirmed', geo_exact: 'exact location', form_url: 'form link', form_info: 'form answers', storage_path: 'file', size_bytes: 'file size', content_type: 'file type', to_email: 'email to', last_error: 'last error', quota_am: 'morning places', quota_pm: 'afternoon places', quota_night: 'night places', sent_qualification_id: 'logbook given', enrolled_qualification_id: 'enrolled course', qualification_mismatch: 'not the logbook given', sent_source: 'logbook checked against' };
 const AUD_STATUS = { stage: 'enrolment', queue_status: 'payment_queue', processing_step: 'processing', placement_status: 'placement_queue', 'nex_placement_requests.status': 'placement', 'nex_placements.status': 'placement_stage', 'nex_class_bookings.status': 'booking' };
 function audWords(t) { const x = String(t).replace(/_/g, ' ').trim(); return x ? x.charAt(0).toUpperCase() + x.slice(1) : x; }
 /* on a logbook receipt the course is the logbook it is for, not an enrolment's course */
@@ -79,6 +79,7 @@ function audVal(t, k, v, c) {
   if (Array.isArray(v)) return v.length ? v.map(audWords).join(', ') : 'blank';
   if (typeof v === 'object') return null;
   const s = String(v);
+  if (k === 'class_needed') return classNeedLabel(s);
   if (UUID_RE.test(s)) return audRef(k, s, c, t);
   if (k === 'fee' || k === 'amount') return money(s);
   if (k === 'sent_source') return s === 'handed_out' ? 'the logbook handed out' : s === 'enrolled' ? 'the enrolled course' : audWords(s);
@@ -558,7 +559,7 @@ function sideCards(c) {
     '<ol class="nx-fu-list">' + doneFu.slice(0, fuShown).map(fuDoneRow).join('') + '</ol>' +
     (doneFu.length > fuShown ? '<details class="nx-fu-more"><summary><span class="nx-fu-show">Show ' + (doneFu.length - fuShown) + ' earlier</span><span class="nx-fu-hide">Hide earlier</span></summary><ol class="nx-fu-list">' + doneFu.slice(fuShown).map(fuDoneRow).join('') + '</ol></details>' : '') + '</div>' : '';
   return '<div class="nx-card"><div class="nx-card-h"><h3>First Aid and CPR</h3><button class="nx-btn sm" data-a="bookFA">Book</button></div>' +
-    (bk.length ? '<div class="nx-related">' + bk.slice(0, 4).map(b => { const ss_ = b.nex_class_sessions || {}; return '<div><span><a href="#/firstaid/' + b.session_id + '"><b>' + esc(fmtDate(ss_.class_date)) + '</b></a><small>' + (ss_.kind === 'renewal' ? 'Renewal' : 'Full class') + (b.seat_no && canFlag() ? ' · seat ' + b.seat_no : '') + (b.created_by ? ' · booked by ' + esc(b.created_by) : '') + (b.attendance_by && BK_WORD[b.status] ? ' · marked by ' + esc(b.attendance_by) : '') + '</small></span>' + (b.status ? pill('booking', b.status) : '') + '</div>'; }).join('') + '</div>' : empty('No class booked')) + '</div>' +
+    (bk.length ? '<div class="nx-related">' + bk.slice(0, 4).map(b => { const ss_ = b.nex_class_sessions || {}; return '<div><span><a href="#/firstaid/' + b.session_id + '"><b>' + esc(fmtDate(ss_.class_date)) + '</b></a><small>' + (ss_.kind === 'renewal' ? 'Renewal' : 'Full class') + (b.seat_no && canFlag() ? ' · seat ' + b.seat_no : '') + (b.created_by ? ' · booked by ' + esc(b.created_by) : '') + (b.attendance_by && BK_WORD[b.status] ? ' · marked by ' + esc(b.attendance_by) : '') + '</small></span>' + (b.status ? pill('booking', b.status) : '') + '</div>'; }).join('') + '</div>' : empty(c.enr.length && c.enr.every(e => e.class_needed === 'none') ? 'No class needed' : 'No class booked')) + '</div>' +
     '<div class="nx-card"><div class="nx-card-h"><h3>Placement</h3></div>' +
     (c.plcs.length || c.reqs.length ? '<div class="nx-related">' + c.plcs.slice(0, 3).map(p => '<div><span><b>' + esc((p.nex_facilities || {}).name || p.facility_text || 'Placement') + '</b><small>' + (p.start_date ? 'Starts ' + esc(fmtDate(p.start_date)) : 'No start date') + '</small></span>' + pill('placement_stage', p.status) + '</div>').join('') +
       c.reqs.slice(0, 3).map(r => '<div><span><b>' + esc((r.nex_facilities || {}).name || r.facility_text || 'Request') + '</b><small>' + (r.self_placement ? 'Self placement' : 'Request') + (r.emailed_on ? ' · emailed ' + esc(fmtDate(r.emailed_on)) : '') + '</small></span>' + pill('placement', r.status) + '</div>').join('') + '</div>' : empty('No placement yet')) + '</div>' +
@@ -595,7 +596,7 @@ async function doneFollowup(id) {
   try { await done(); toast('Done'); return render(); }
   catch (err) {
     if (!/NEXT_DATE_NEEDED/.test(err.message || '')) throw err;
-    return formModal('When is the next follow-up?', [{ k: 'next', label: 'Next follow-up date', type: 'date', required: true, full: true, help: 'This lead has not booked a class and is not on hold or not interested, so they stay on the follow-up list. They leave it when a class is booked or their enrolment is put on hold or not interested.' }],
+    return formModal('When is the next follow-up?', [{ k: 'next', label: 'Next follow-up date', type: 'date', required: true, full: true, help: 'This lead has not booked a class and is not on hold or not interested, so they stay on the follow-up list. They leave it when a class is booked, or their enrolment is put on hold or not interested.' }],
       async v => { await done(v.next); toast('Done. Next follow-up on ' + fmtDate(v.next)); render(); }, 'Save and mark done');
   }
 }
@@ -647,6 +648,7 @@ function bindStudent(c) {
     $$('.nx-tab', view).forEach(t => { t.setAttribute('aria-selected', String(t.dataset.tab === SR.tab)); if (t.dataset.tab === 'money') t.textContent = 'Enrolments and payments' + docsBadge(c); if (t.dataset.tab === 'placement') t.textContent = 'Placement' + ppBadge(c); });
     tabBody.innerHTML = SR.tab === 'details' ? tabDetails(c) : SR.tab === 'money' ? tabMoney(c) : SR.tab === 'placement' ? tabPlacement(c) : tabActivity(c);
     if (SR.tab === 'placement') ppBindTab(c, tabBody, showTab);
+    if (ME.viewOnly) $$('[data-a="cneed"]', tabBody).forEach(b => lockEl(b, LOCK.vo));   /* tidyView only locks the first page draw, not a tab drawn later */
     revealTools(tabBody);
   };
   SR_REDRAW = showTab;
@@ -779,6 +781,17 @@ function placementDocsSection(c, e, title) {
       return '<li><label class="nx-check"><input type="checkbox" data-doc="' + r.t.id + '" data-enr="' + e.id + '"' + (r.on ? ' checked' : '') + (r.other ? ' disabled title="Ticked in the course list above"' : r.own ? lockIf(ME.admin, 'Admins only. Ask an admin to untick it.') : '') + '> <span><b>' + esc(r.t.name) + '</b>' + (r.t.note ? '<small>' + esc(r.t.note) + '</small>' : '') + '</span></label>' +
         (r.on ? '<span class="nx-muted">' + esc(fmtDate(r.on)) + (r.own && r.own.created_by ? ' · ' + esc(r.own.created_by) : (r.other ? ' · from the course list' : '')) + '</span>' : '<span class="nx-pill warn">Missing</span>') + '</li>'; }).join('') + '</ul>');
 }
+/* Class needed on an enrolment: the setting and who may change it. The block is a row of label-and-value items (.nx-cnitem), so the placement status can be added later as a second item with no layout change.
+   The value shows once: plain text for Full class, a pill for the other two (the word is in the pill, so it never relies on colour). The Change button sits beside the value.
+   Everyone sees it; Change is locked (padlock, reason on tap) for roles that may not use it, and for a view-only sign-in (data-w). */
+let CN_SETTLE = null;   /* the enrolment whose value was just saved: its value fades in once (CSS .nx-cnsettle) */
+function classPlacementBlock(c, e) {
+  const ok = canClassNeeded(), mine = e.class_needed || 'full', word = esc(classNeedLabel(mine)), fade = CN_SETTLE === e.id ? ' nx-cnsettle' : '';
+  const val = mine === 'full' ? '<span' + (fade ? ' class="nx-cnsettle"' : '') + '>' + word + '</span>' : '<span class="nx-pill info nx-cnpill' + fade + '">' + word + '</span>';
+  return '<div class="nx-cnblock"><div class="nx-cnitem"><div class="nx-lbl">Class needed</div><div class="nx-cnval">' + val +
+    '<button type="button" class="nx-btn sm' + lockCls(ok) + '" data-a="cneed" data-id="' + e.id + '" data-w aria-label="' + lockLabel(ok, 'Change class needed', LOCK.classNeed) + '"' + lockIf(ok, LOCK.classNeed) + '>' + lockIco(ok, 'edit') + 'Change</button></div></div>' +
+    (mine === 'none' ? '<p class="nx-muted nx-cnhint">Send the placement documents email yourself, from the Placement email section on the Details tab.</p>' : '') + '</div>';
+}
 function tabMoney(c) {
   if (!c.enr.length) return empty('No enrolments', 'Add an enrolment to track the fee, stage and payments.') + '<div style="padding:0 16px 16px;text-align:center"><button class="nx-btn primary" data-a="addEnr">' + ico('plus') + 'Add enrolment</button></div>';
   const linked = new Set();
@@ -792,6 +805,7 @@ function tabMoney(c) {
       '<div><div class="nx-lbl">Agreed fee</div><div class="nx-money">' + (fee ? money(fee) : '–') + '</div></div><div><div class="nx-lbl">Paid</div><div class="nx-money">' + money(paid) + '</div>' + (pend ? '<div class="nx-muted" style="font-size:11px">' + money(pend) + ' pending verification</div>' : '') + '</div><div><div class="nx-lbl">Balance</div><div class="nx-money ' + (bal > 0 ? 'nx-neg' : 'nx-pos') + '">' + (fee ? money(bal) : '–') + '</div></div><div class="nx-grow"></div>' +
       '<div class="nx-btnrow">' + (canCash() ? '<button class="nx-btn sm" data-a="addPay" data-id="' + e.id + '">' + ico('plus') + 'Payment</button>' : '') + '<button class="nx-btn sm" data-a="refund" data-id="' + e.id + '">Refund</button>' + (fee > 0 && paid >= fee ? '<button class="nx-btn sm" data-a="invoice" data-id="' + e.id + '" data-tool="slip" style="display:none">' + ico('notebook') + 'Invoice</button>' : '') + '<button class="nx-btn sm" data-a="editEnr" data-id="' + e.id + '">' + ico('edit') + 'Edit</button></div></div>' +
       (e.other_college ? '<div style="padding:0 16px 8px"><span class="nx-pill info">Course at a different college</span> <span class="nx-muted">No form needed.</span></div>' : '') +
+      classPlacementBlock(c, e) +
       (e.notes || e.follow_up_note ? '<div style="padding:0 16px 12px" class="nx-muted">' + esc(e.notes || '') + '</div>' : '') +
       (ps.length || rf.length ? '<div class="nx-tablewrap"><table class="nx-table auto tight nx-paytbl"><thead><tr><th>Date</th><th>Amount</th><th>Instalment</th><th>Method</th><th>Reference</th><th>Status</th><th>Processing</th><th></th></tr></thead><tbody>' +
         ps.map(p => { const q = c.queue.find(x => x.payment_id === p.id); return '<tr><td>' + esc(fmtDate(p.paid_on)) + '</td><td class="nx-money">' + money(p.amount) + '</td><td>' + (x => x ? esc(x.label) : '–')(instalmentOf(e.fee, ps, p.id)) + '</td><td>' + esc(p.method || '–') + '</td><td>' + esc(p.reference || p.payer_name || '–') + '</td><td>' + payStatusHtml(p) + '</td><td>' + (q ? ([q.placement_status && pill('placement_queue', q.placement_status), q.queue_status && pill('payment_queue', q.queue_status), q.processing_step && pill('processing', q.processing_step)].filter(Boolean).join(' ') || '<span class="nx-muted">–</span>') : '<span class="nx-muted">–</span>') + '</td><td>' + '<button class="nx-btn sm' + lockCls(canPay()) + '" data-a="editPay" data-id="' + p.id + '"' + lockIf(canPay(), LOCK.pay) + '>' + lockIco(canPay(), 'edit') + 'Edit</button>' + '</td></tr>'; }).join('') +
@@ -887,6 +901,7 @@ async function studentAction(a, ds, c) {
   if (a === 'invoice') return openTool('slip', { student: s.id, enrolment: ds.id });
   if (a === 'addEnr') return enrolmentForm(s, null, c.isStudent);
   if (a === 'editEnr') return enrolmentForm(s, c.enr.find(e => e.id === ds.id), c.isStudent);
+  if (a === 'cneed') return classNeededForm(c.enr.find(e => e.id === ds.id));
   if (a === 'addPay') return paymentForm({ student: s, enrolment: c.enr.find(e => e.id === ds.id) });
   if (a === 'editPay') { if (!canPay()) return toast('Only the Processing and Accounts teams can edit a payment.', true); return editPayment(c.pays.find(p => p.id === ds.id), () => render()); }
   if (a === 'refund') return refundForm(c.enr.find(e => e.id === ds.id), c.pays);
@@ -909,6 +924,30 @@ function standardFee(m, qSel, feeSel) {
   q.addEventListener('change', apply);
   if (fe.value === '') apply();
 }
+/* the Class needed select: locked with its reason when this person's role (or a view-only sign-in) may not change it, otherwise with a line about existing bookings */
+function classNeedField(e) {
+  const f = { k: 'class_needed', label: 'Class needed', type: 'select', options: CLASS_NEED, value: (e && e.class_needed) || 'full', required: true, blank: 'Choose', full: true };
+  if (ME.viewOnly) { f.locked = LOCK.vo; f.required = false; } else if (!canClassNeeded()) { f.locked = LOCK.classNeed; f.required = false; } else f.help = 'Any class booking they already have stays as it is.';
+  return f;
+}
+/* the block of the Edit enrolment form about class and placement (the placement status will be added here later) */
+function classPlacementFields(e) {
+  return [{ k: 'class_head', type: 'head', label: 'Class and placement' }, classNeedField(e)];
+}
+/* the Change button on the enrolment card: one select, saved on its own. Errors show inside the dialog (formModal), never in a toast. */
+function classNeededForm(e) {
+  if (!e) return;
+  const f = classNeedField(e); delete f.locked;
+  const who = '<div class="nx-help" style="margin:0 0 12px">' + esc((qualName(e.qualification_id) || 'Enrolment') + (e.year ? ' \u00b7 ' + e.year : '')) + '</div>';
+  return formModal('Class needed', [f], async v => {
+    if (!canClassNeeded()) throw new Error('Only the Placement, Processing and Evershine teams (and admins) can change Class needed.');
+    const now = v.class_needed || 'full';
+    if (now === (e.class_needed || 'full')) return;   /* nothing changed: the dialog just closes */
+    await upd('nex_enrolments', 'id=eq.' + e.id, { class_needed: now });
+    CN_SETTLE = e.id; toast('Class needed updated');
+    Promise.resolve(render()).catch(() => {}).then(() => setTimeout(() => { if (CN_SETTLE === e.id) CN_SETTLE = null; }, 120));
+  }, 'Save', who);
+}
 function enrolmentForm(s, e, isStudent) {
   e = e || {};
   const f = [{ k: 'qualification_id', label: 'Qualification', type: 'select', options: REF.quals.filter(q => q.active || q.id === e.qualification_id), value: e.qualification_id, blank: 'Not set' },
@@ -917,9 +956,11 @@ function enrolmentForm(s, e, isStudent) {
     { k: 'agent_id', label: 'Agent', type: 'select', options: REF.agents.filter(a => a.active), value: e.agent_id, blank: 'Self / no agent' },
     { k: 'owner', label: 'Looked after by', type: 'select', options: REF.staff, value: e.owner, blank: 'Nobody yet' }, { k: 'fee_note', label: 'Fee note', value: e.fee_note },
     { k: 'other_college', label: 'Doing the course at a different college (no form needed)', type: 'check', value: !!e.other_college, full: true },
+    ...classPlacementFields(e),
     { k: 'notes', label: 'Notes', type: 'textarea', value: e.notes, full: true }];
   const em = formModal(e.id ? 'Edit enrolment' : 'New enrolment', f, async v => {
     if (!!v.other_college === !!e.other_college) delete v.other_college;   /* only sent when it changed */
+    if ('class_needed' in v && (v.class_needed || 'full') === (e.class_needed || 'full')) delete v.class_needed;   /* same: only sent when it changed (a locked field is never in v) */
     if (e.id) await upd('nex_enrolments', 'id=eq.' + e.id, v); else await ins('nex_enrolments', Object.assign({ student_id: s.id, created_by: ME.name }, v), true);
     toast('Saved'); render();
   });
