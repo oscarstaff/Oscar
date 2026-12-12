@@ -12,7 +12,8 @@ async function loadRef(force) {
     sel('staff_names', 'select=name&order=name').catch(() => []),
     sel('nex_doc_types', 'select=*&active=eq.true&order=group_key,position').catch(() => []),
     sel('nex_trainers', 'select=*&order=name').catch(() => []),
-    ctReady()   /* so the forms know whether the second email exists */
+    ctReady(),   /* so the forms know whether the second email exists */
+    psReady()    /* ...and whether Placement Status, First Aid held and Full course / Class only exist */
   ]);
   REF.status = {}; st.forEach(o => { (REF.status[o.context] = REF.status[o.context] || []).push(o); });
   REF.quals = q; REF.agents = a; REF.staff = s.map(x => x.name); REF.docTypes = dt; REF.trainers = tr; REF.loaded = true;
