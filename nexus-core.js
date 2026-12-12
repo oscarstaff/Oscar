@@ -695,10 +695,10 @@ async function doPasskeyLogin(){
   const say = function(m){ failed = true; err.textContent = m; err.classList.add('show'); };
   const idle = function(){ if(btn){ btn.disabled = false; btn.classList.remove('pk-wait'); btn.removeAttribute('aria-busy'); } if(txt) txt.textContent = 'Sign in with a passkey'; };
   if(btn && btn.disabled) return;
-  if(!pkBrowserOk()){ say("This browser can't use passkeys. Use your password."); return; }
+  if(btn){ btn.disabled = true; btn.classList.add('pk-wait'); btn.setAttribute('aria-busy','true'); }   /* before the first await, so a double click cannot start two ceremonies */
+  if(!pkBrowserOk()){ say("This browser can't use passkeys. Use your password."); idle(); return; }
   const auth = getAuthClient();
-  if(!auth || typeof auth.signInWithPasskey !== 'function' || !(await pkServiceOn())){ say("Passkeys aren't available right now. Use your password."); return; }
-  if(btn){ btn.disabled = true; btn.classList.add('pk-wait'); btn.setAttribute('aria-busy','true'); }
+  if(!auth || typeof auth.signInWithPasskey !== 'function' || !(await pkServiceOn())){ say("Passkeys aren't available right now. Use your password."); idle(); return; }
   if(txt) txt.textContent = 'Waiting for your passkey...';
   if(hint) hint.textContent = 'Follow the prompt on your screen. You can cancel it and use your password instead.';
   try{
