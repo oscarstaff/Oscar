@@ -13,6 +13,7 @@
 --      and remove one passkey for a staff member. Removing also ends that person's passkey-started sessions. Every removal is logged.
 --
 -- RUN ORDER: this file first, then yatra-lock-5-nex-open.sql (it now calls nex_second_step_ok() and refuses to run without it).
+-- Order of work: preflight (the information_schema column check and pg_get_functiondef of nex_open, below) comes before both files; then this file, then yatra-lock-5-nex-open.sql, and only then merge the code.
 -- Dashboard settings (Authentication > Passkeys) are separate; see the plan.
 --
 -- PREFLIGHT (read-only; run these first and check the answers):
