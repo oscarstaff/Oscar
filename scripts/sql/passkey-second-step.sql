@@ -1,4 +1,4 @@
--- NOT APPLIED - needs Sanny's go-ahead.
+-- APPLIED to the live project on 12 Dec 2026 (migration passkey_second_step_and_admin_tools). Safe to run again.
 -- Passkey sign-in, database side. Safe to run again.
 --
 -- WHAT IT DOES
