@@ -87,6 +87,13 @@ A student can have several enrolments. A payment belongs to an enrolment (and al
 - SQL: `scripts/sql/contact-single-source.sql`. Until it is run, the app hides the second email and "Calling for someone else" (`ctReady()`).
 - Release order: the SQL first, then deploy the three edge functions (`nex-send-class-confirm`, `nex-send-placement-docs`, `nex-send-welcome`) and merge the app close together, outside opening hours.
 
+### Placement Status on the enrolment
+
+- `nex_enrolments.plc_status` ('yes' / 'no', null = not set), `has_first_aid` (already holds First Aid and CPR, so no class is needed) and `course_type` ('full' / 'class_only'). Not to be confused with `nex_payment_queue.placement_status`, which is a separate list.
+- Rule (`psPlacementState` in `pl-placement.js`): the placement email is only ever a prompt for the Placement team, never sent by itself, and saving Yes on a new lead never triggers it. Sydney: ready when Placement Status is Yes, paid at least `placement_min_paid`, attended a non-renewal class or has First Aid held, and no email sent or skipped yet. Outside Sydney (`nex_students.outside_sydney`): a hint once paid at least the minimum and Placement Status is not No, no class needed. `class_only` students are never prompted. Shown on the Overview (`psMailCard`) and on the student's placement email section.
+- Booking a class asks Full course or Class only unless the record has it (`psCourseOf`, `psSaveCourse` in `pl-classes.js`).
+- SQL: `scripts/sql/placement-status-enrolment.sql`. Until it is run the app hides all of this (`psReady()`).
+
 ### Other tables worth knowing
 
 - History and logs: `nex_audit` (every change, written by trigger), `nex_status_history`, `nex_email_log`, `nex_view_log`, `nex_enrolment_form_log`, `nex_enrolment_merge_log` (rows hidden by the 19 Nov 2026 duplicate-enrolment merge, kept so it can be undone).

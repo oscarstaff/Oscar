@@ -9,7 +9,7 @@ const PATH = ['checklist_sent', 'docs_completed', 'processed', 'placement', 'cer
 /* ---------- Overview ---------- */
 route(/^\/$/, async () => {
   const today = sydToday();
-  const [nStu, nLead, nOpenEnr, nQueue, nUnm, nDue, sessions, pmRows, nVer, nCash, nFu, nReady] = await Promise.all([
+  const [nStu, nLead, nOpenEnr, nQueue, nUnm, nDue, sessions, pmRows, psRows, nVer, nCash, nFu, nReady] = await Promise.all([
     countKind('student'),
     countKind('lead'),
     count('nex_enrolments', 'deleted_at=is.null&stage=not.in.(certificate_issued,not_interested)'),
@@ -18,6 +18,7 @@ route(/^\/$/, async () => {
     count('nex_tasks', 'status=neq.done&due_on=lte.' + today + '&assigned_to=eq.' + encodeURIComponent(ME.name)),
     sel('nex_class_sessions', 'select=*&kind=neq.renewal&class_date=gte.' + today + '&order=class_date&limit=4'),
     placementMailLoad().catch(() => []),
+    psMailLoad().catch(() => []),   /* Placement Status: Sydney ready to send, outside Sydney reached the minimum (empty until the SQL has been run) */
     canVerify() ? count('nex_payments', 'verify_status=eq.pending_verification') : 0,
     ME.admin ? count('nex_payments', 'handover_status=eq.awaiting') : 0,
     leadFuCount('due').catch(() => 0),
@@ -34,10 +35,11 @@ route(/^\/$/, async () => {
   let tipsGone = false; try { tipsGone = localStorage.getItem('nex_tips_v1') === '1'; } catch (e) {}
   const tips = tipsGone ? '' : '<div class="nx-card nx-tips"><div class="nx-card-h"><h3>Finding your way around</h3><button class="nx-btn quiet sm" id="tipsHide">Hide this</button></div><ul class="nx-tiplist"><li><b>Search from anywhere.</b> Type a name, email or phone number in the bar at the top.</li><li><b>Everything about a person is on their page.</b> Enrolments, payments, bookings, placement and follow-ups, with a history of every change.</li><li><b>Book First Aid seats from First Aid.</b> Pick the day, press a free seat, and the flags show what is still outstanding.</li><li><b>Leads become students at $200.</b> New people start under Leads and move to Students once their payments reach $200.</li></ul></div>';
   afterRender(() => bindPlacementMail(pmRows));
+  afterRender(() => bindPsMail(psRows));
   afterRender(() => { const r = $('#attReady'); if (r) r.addEventListener('click', () => { PL.tab = 'ready'; PL.page = 0; PL.status = ''; }); });
   afterRender(() => { const h = $('#tipsHide'); if (h) h.onclick = () => { try { localStorage.setItem('nex_tips_v1', '1'); } catch (e) {} const c = h.closest('.nx-tips'); if (c) c.remove(); }; });
   return pageHead('home', nStu.toLocaleString('en-AU') + (nStu === 1 ? ' student' : ' students') + ' and ' + nLead.toLocaleString('en-AU') + (nLead === 1 ? ' lead' : ' leads'), 'Welcome back, ' + first, '<a class="nx-btn primary" href="#/leads?new=1" data-w>' + ico('plus') + 'New lead</a>') +
-    tips + placementMailCard(pmRows) + '<div class="nx-two"><div class="nx-stack"><div class="nx-card"><div class="nx-card-h"><h3>Needs attention</h3></div><div class="nx-attlist">' +
+    tips + placementMailCard(pmRows) + psMailCard(psRows) + '<div class="nx-two"><div class="nx-stack"><div class="nx-card"><div class="nx-card-h"><h3>Needs attention</h3></div><div class="nx-attlist">' +
     att('#/tasks', nDue, 'My tasks due', 'today or overdue', 'bad') +
     (forTeams('Enrolment') ? att('#/leads?fu=due', nFu, 'Lead follow-ups due', '1st, 2nd or 3rd, today or overdue', 'bad') : '') +
     (forTeams('Accounts', 'Processing') ? att('#/payments?view=unmatched', nUnm, 'Unmatched payments', 'no student linked', 'warn') : '') +
@@ -56,7 +58,7 @@ const SKIP_KEYS = new Set(['updated_at', 'created_at', 'created_by', 'id', 'upda
 /* The Activity feed is read by staff, so it never shows a column name, an id or a code. Each change reads as "course: Cert III → Cert IV".
    An id that cannot be turned into a name is not shown; the line just says that the field changed. */
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const AUD_LABEL = { qualification_id: 'course', other_college: 'doing the course at a different college', agent_id: 'agent', doc_type_id: 'document type', session_id: 'class', facility_id: 'facility', want_facility_id: 'wanted facility', batch_id: 'batch', batch_facility_id: 'batch facility', enrolment_id: 'enrolment', student_id: 'student', payment_id: 'payment', booking_id: 'booking', rescheduled_to: 'rescheduled to', rescheduled_from: 'rescheduled from', usi: 'USI', dob: 'date of birth', phone2: 'second phone', email2: 'second email', use_email2: 'use the second email', for_other: 'calling for someone else', student_no: 'student number', outside_sydney: 'outside Sydney', stage: 'stage', queue_status: 'payment status', processing_step: 'processing step', placement_status: 'placement status', verify_status: 'verification', handover_status: 'handover', deleted_at: 'deleted on', archived_at: 'archived on', fee_note: 'fee note', pref_shifts: 'preferred shifts', english_check: 'English check', english_note: 'English note', english_by: 'English checked by', english_on: 'English checked on', is_others: 'others confirmed', geo_exact: 'exact location', form_url: 'form link', form_info: 'form answers', storage_path: 'file', size_bytes: 'file size', content_type: 'file type', to_email: 'email to', last_error: 'last error', quota_am: 'morning places', quota_pm: 'afternoon places', quota_night: 'night places', sent_qualification_id: 'logbook given', enrolled_qualification_id: 'enrolled course', qualification_mismatch: 'not the logbook given', sent_source: 'logbook checked against' };
+const AUD_LABEL = { qualification_id: 'course', other_college: 'doing the course at a different college', agent_id: 'agent', doc_type_id: 'document type', session_id: 'class', facility_id: 'facility', want_facility_id: 'wanted facility', batch_id: 'batch', batch_facility_id: 'batch facility', enrolment_id: 'enrolment', student_id: 'student', payment_id: 'payment', booking_id: 'booking', rescheduled_to: 'rescheduled to', rescheduled_from: 'rescheduled from', usi: 'USI', dob: 'date of birth', phone2: 'second phone', email2: 'second email', use_email2: 'use the second email', for_other: 'calling for someone else', student_no: 'student number', outside_sydney: 'outside Sydney', stage: 'stage', queue_status: 'payment status', processing_step: 'processing step', placement_status: 'placement status', plc_status: 'placement status (enrolment)', has_first_aid: 'already has First Aid and CPR', course_type: 'course type', verify_status: 'verification', handover_status: 'handover', deleted_at: 'deleted on', archived_at: 'archived on', fee_note: 'fee note', pref_shifts: 'preferred shifts', english_check: 'English check', english_note: 'English note', english_by: 'English checked by', english_on: 'English checked on', is_others: 'others confirmed', geo_exact: 'exact location', form_url: 'form link', form_info: 'form answers', storage_path: 'file', size_bytes: 'file size', content_type: 'file type', to_email: 'email to', last_error: 'last error', quota_am: 'morning places', quota_pm: 'afternoon places', quota_night: 'night places', sent_qualification_id: 'logbook given', enrolled_qualification_id: 'enrolled course', qualification_mismatch: 'not the logbook given', sent_source: 'logbook checked against' };
 const AUD_STATUS = { stage: 'enrolment', queue_status: 'payment_queue', processing_step: 'processing', placement_status: 'placement_queue', 'nex_placement_requests.status': 'placement', 'nex_placements.status': 'placement_stage', 'nex_class_bookings.status': 'booking' };
 function audWords(t) { const x = String(t).replace(/_/g, ' ').trim(); return x ? x.charAt(0).toUpperCase() + x.slice(1) : x; }
 /* on a logbook receipt the course is the logbook it is for, not an enrolment's course */
@@ -81,6 +83,8 @@ function audVal(t, k, v, c) {
   const s = String(v);
   if (UUID_RE.test(s)) return audRef(k, s, c, t);
   if (k === 'fee' || k === 'amount') return money(s);
+  if (k === 'plc_status') return s === 'yes' ? 'Yes' : s === 'no' ? 'No' : audWords(s);   /* the enrolment's own Yes / No, not the payment queue's placement_status list */
+  if (k === 'course_type') return s === 'full' ? 'Full course' : s === 'class_only' ? 'Class only' : audWords(s);
   if (k === 'sent_source') return s === 'handed_out' ? 'the logbook handed out' : s === 'enrolled' ? 'the enrolled course' : audWords(s);
   if (/^\d{4}-\d{2}-\d{2}T/.test(s)) return fmtDT(s);
   if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return fmtDate(s);
@@ -374,6 +378,16 @@ function studentFields(s) {
     { k: 'outside_sydney', type: 'check', label: 'Outside Sydney', value: s.outside_sydney, full: true, help: 'Counted in the Outside Sydney row of the Conversion report.' }
   ];
 }
+/* The enrolment's placement fields, on New lead and Edit enrolment. Empty until scripts/sql/placement-status-enrolment.sql has been run (PS.ready). */
+function psFields(e) {
+  if (!PS.ready) return [];
+  e = e || {};
+  return [
+    { k: 'plc_status', label: 'Placement Status', type: 'select', options: PS_YN, value: e.plc_status, blank: 'Not set', help: 'Saving Yes sends no email. Sydney: the placement email is offered once they have paid the minimum and finished class (or already have First Aid and CPR). Outside Sydney: once they have paid the minimum, unless this is No.' },
+    { k: 'has_first_aid', type: 'check', label: 'Already has First Aid and CPR (no class needed)', value: !!e.has_first_aid, full: true },
+    { k: 'course_type', label: 'Course type', type: 'select', options: PS_COURSE, value: e.course_type, blank: 'Not set', help: 'Class only means they are not doing placement, so Yatra never prompts for their placement email.' }
+  ];
+}
 function tidyStudent(v) {
   if (v.email) v.email = v.email.toLowerCase();
   if (v.email2) v.email2 = v.email2.toLowerCase();
@@ -417,21 +431,27 @@ function editContact(s) {
 }
 function newStudent() {
   const base = studentFields(), by = k => base.find(x => x.k === k);
-  const f = [by('first_name'), by('last_name'), by('phone'), by('email'), by('email2'), by('phone2'), by('agent_id'), by('referred_by')].filter(Boolean).concat([
+  const f = [by('first_name'), by('last_name'), by('phone'), by('email'), by('email2'), by('phone2'), by('agent_id'), by('referred_by'), by('outside_sydney')].filter(Boolean).concat([
     { k: 'qualification_id', label: 'Qualification', type: 'select', options: REF.quals.filter(q => q.active), blank: 'Add later' },
     { k: 'fee', label: 'Agreed fee ($)', type: 'number' },
     { k: 'stage', label: 'Stage', type: 'select', options: stageOpts(false, 'checklist_sent'), value: 'checklist_sent', blank: 'Not set' },
     { k: 'enrolled_on', label: 'Enrolled on', type: 'date', value: sydToday() },
+    ...psFields(),
     { k: 'send_welcome', label: 'Send the enrolment email now', type: 'check', value: false, full: true, help: 'Not sent by itself. Tick it to email the steps and documents list to this lead (needs an email address).', locked: canWelcomeMail() ? '' : LOCK.welcome }
   ]);
   let warned = false, existing = null, lk = null;
   const save = async (v, m) => {
     existing = lk ? lk.get() : null;
-    const { qualification_id, fee, stage, enrolled_on, send_welcome, ...stu } = v;
+    const { qualification_id, fee, stage, enrolled_on, send_welcome, plc_status, has_first_aid, course_type, ...stu } = v;
+    /* Placement Status, First Aid held and Full course / Class only belong to the enrolment (outside_sydney stays on the person). Saving them sends and queues no email:
+       the placement email is only ever offered later, once the student has paid (see psPlacementState in pl-placement.js). */
+    const psx = {}; if (plc_status !== undefined) psx.plc_status = plc_status || null; if (has_first_aid !== undefined) psx.has_first_aid = !!has_first_aid; if (course_type !== undefined) psx.course_type = course_type || null;
+    const psAny = !!(psx.plc_status || psx.has_first_aid || psx.course_type);
     if (existing) {
       /* they are already in Yatra: add the new enrolment to them (if one was filled in) and open their record */
-      if (qualification_id || fee != null) await ins('nex_enrolments', { student_id: existing.id, qualification_id, fee, stage, enrolled_on, year: new Date().getFullYear(), created_by: ME.name }, true);
-      toast(qualification_id || fee != null ? 'Added to ' + fullName(existing) : 'Opened ' + fullName(existing)); go('#/students/' + existing.id); return;
+      const add = !!(qualification_id || fee != null || psAny);
+      if (add) await ins('nex_enrolments', Object.assign({ student_id: existing.id, qualification_id, fee, stage, enrolled_on, year: new Date().getFullYear(), created_by: ME.name }, psx), true);
+      toast(add ? 'Added to ' + fullName(existing) : 'Opened ' + fullName(existing)); go('#/students/' + existing.id); return;
     }
     if (!stu.first_name) { const e = $('#f_first_name', m.el); if (e) { e.setAttribute('aria-invalid', 'true'); try { e.focus(); } catch (x) {} } throw new Error('First name is required.'); }
     tidyStudent(stu); checkEmail2(stu, m);
@@ -442,7 +462,7 @@ function newStudent() {
     /* the first contact date is the day the lead is added, and the follow-up cycle (1st, 2nd, 3rd follow-up, 2, 4 and 6 days later) starts at once, assigned to whoever added them */
     const s = await ins('nex_students', Object.assign(stu, { created_by: ME.name, first_contact_on: sydToday() }));
     try { await api('rpc/nex_start_lead_cycle', { method: 'POST', body: { p_student: s.id, p_first: sydToday(), p_assignee: ME.name } }); } catch (e) { toast('Lead added. Yatra could not start the follow-ups: ' + e.message, true); }
-    if (qualification_id || fee != null || stage) await ins('nex_enrolments', { student_id: s.id, qualification_id, fee, stage, enrolled_on, year: new Date().getFullYear(), created_by: ME.name }, true);
+    if (qualification_id || fee != null || stage || psAny) await ins('nex_enrolments', Object.assign({ student_id: s.id, qualification_id, fee, stage, enrolled_on, year: new Date().getFullYear(), created_by: ME.name }, psx), true);
     let mailNote = '';
     if (send_welcome) {
       if (!stu.email) mailNote = ' No email address, so the enrolment email was not sent.';
@@ -482,7 +502,7 @@ route(/^\/students\/([0-9a-f-]{36})$/, async m => {
   /* the sensitive details come through a function that logs who looked (admins see this) and stops bulk opening */
   const limited = !!(det && det.limited), d = (det && det.details) || {};
   const eids = enr.map(e => e.id);
-  const [queue, refunds, reqs, plcs, hist, aud0, docs, delB, welcome, notes, twins, plcMail, plcLog, confMail, formLog, formRows] = await Promise.all([
+  const [queue, refunds, reqs, plcs, hist, aud0, docs, delB, welcome, notes, twins, plcMail, plcLog, confMail, formLog, psInfo, formRows] = await Promise.all([
     eids.length ? sel('nex_payment_queue', 'select=*&enrolment_id=in.' + inList(eids)) : [],
     eids.length ? sel('nex_refunds', 'select=*&enrolment_id=in.' + inList(eids) + '&order=refunded_on.desc') : [],
     eids.length ? sel('nex_placement_requests', 'select=*,nex_facilities(name)&enrolment_id=in.' + inList(eids) + '&order=created_at.desc') : [],
@@ -498,6 +518,7 @@ route(/^\/students\/([0-9a-f-]{36})$/, async m => {
     sel('nex_placement_email_log', 'select=to_email,created_by,updated_by:created_by,updated_at:created_at&status=eq.sent&student_id=eq.' + id).catch(() => []),   /* ...and from this page (table is made by scripts/sql/email-resend-team-lock.sql) */
     books.length ? sel('nex_class_confirm_mail', 'select=booking_id,created_by,updated_by,updated_at&status=eq.sent&booking_id=in.' + inList(books.map(b => b.id))).catch(() => []) : [],   /* class confirmation emails */
     sel('nex_enrolment_form_log', 'select=qualification,created_at&student_id=eq.' + id + '&order=created_at.desc&limit=5').catch(() => []),
+    psRecordLoad(id).catch(() => null),   /* paid and minimum, for the placement email hint (Placement team and admins only; null until the SQL has been run) */
     sel('nex_enrolment_form_rows', 'select=log_id&student_id=eq.' + id + '&limit=1').catch(() => [])   /* has the enrolment form been recorded? Only people with FormCraft access can see this, and they are the only ones shown the button */   /* the course the student picked on the Google enrolment form (the column is made by scripts/sql/forms-slip-in-yatra.sql) */
   ]);
   const aud = aud0.concat(delB).sort((a, b) => String(b.changed_at).localeCompare(String(a.changed_at)));
@@ -507,7 +528,7 @@ route(/^\/students\/([0-9a-f-]{36})$/, async m => {
   const grossPaid = sumPaid(pays);
   const isStudent = grossPaid >= STUDENT_MIN;
   const totalPaid = grossPaid - refunds.reduce((t, r) => t + Number(r.amount), 0);
-  const ctx = { pp: ppRows[0] || null, facs, s, d, limited, enr, pays, books, followups: followups.filter(f => f.kind !== 'moved_to_task'), tasks, queue, refunds, reqs, plcs, hist, aud, docs, calls, logs, hands, isStudent, welcome: welcome[0] || null, notes, plcMail, plcLog, confMail, formLog, hasForm: !!(formRows && formRows.length) };
+  const ctx = { pp: ppRows[0] || null, facs, s, d, limited, enr, pays, books, followups: followups.filter(f => f.kind !== 'moved_to_task'), tasks, queue, refunds, reqs, plcs, hist, aud, docs, calls, logs, hands, isStudent, welcome: welcome[0] || null, notes, plcMail, plcLog, confMail, formLog, psInfo, hasForm: !!(formRows && formRows.length) };
 
   afterRender(() => { bindStudent(ctx); setNav(isStudent ? '!/students' : '!/leads'); });
   const fact = (k, v) => '<div><dt>' + k + '</dt><dd>' + (v || '<span class="nx-muted">–</span>') + '</dd></div>';
@@ -712,7 +733,11 @@ function placementMailSection(c) {
   const s = c.s, last = lastPlacementMail(c), mine = canPlacementMail(), by = last && (last.updated_by || last.created_by);
   const state = last ? '<span class="nx-pill ok">Sent</span> <span class="nx-muted">' + esc(fmtDT(last.updated_at)) + ' to ' + esc(last.to_email || s.email || '') + ' from placement' + (by ? ' · by ' + esc(by) : '') + '</span>'
     : s.email ? '<span class="nx-pill">Not sent</span>' : '<span class="nx-muted">Add an email address to this person to send it.</span>';
-  return section('Placement email', '<div style="padding:16px">' + state + '</div>' +
+  /* Placement Status: a prompt for the Placement team only (psRecordState is empty for everyone else, before the SQL has been run, and once the email is sent) */
+  const ps = psRecordState(c), pm = c.psInfo ? money(c.psInfo.min) : '';
+  const prompt = ps === 'ready' ? '<div class="nx-note">' + ico('bell') + '<span><b>Ready to send.</b> Placement Status is Yes, they have paid ' + esc(pm) + ' or more and finished class (or already have First Aid and CPR). Send the placement email.</span></div>'
+    : ps === 'hint' ? '<div class="nx-note">' + ico('bell') + '<span><b>Reached ' + esc(pm) + ': send the placement email.</b> They are outside Sydney, so no class is needed.</span></div>' : '';
+  return section('Placement email', (prompt ? '<div style="padding:16px 16px 0">' + prompt + '</div>' : '') + '<div style="padding:16px">' + state + '</div>' +
     (s.email ? '<div style="padding:0 16px 16px"><button class="nx-btn sm' + lockCls(mine) + '" data-a="plcSend"' + lockIf(mine, LOCK.placement) + '>' + lockIco(mine, 'mail') + (last ? 'Send again' : 'Send placement email') + '</button></div>' : ''));
 }
 /* the First Aid and CPR confirmation, one per class booking. Only the Evershine team (and admins) can send it or send it again. */
@@ -792,6 +817,7 @@ function tabMoney(c) {
       '<div><div class="nx-lbl">Agreed fee</div><div class="nx-money">' + (fee ? money(fee) : '–') + '</div></div><div><div class="nx-lbl">Paid</div><div class="nx-money">' + money(paid) + '</div>' + (pend ? '<div class="nx-muted" style="font-size:11px">' + money(pend) + ' pending verification</div>' : '') + '</div><div><div class="nx-lbl">Balance</div><div class="nx-money ' + (bal > 0 ? 'nx-neg' : 'nx-pos') + '">' + (fee ? money(bal) : '–') + '</div></div><div class="nx-grow"></div>' +
       '<div class="nx-btnrow">' + (canCash() ? '<button class="nx-btn sm" data-a="addPay" data-id="' + e.id + '">' + ico('plus') + 'Payment</button>' : '') + '<button class="nx-btn sm" data-a="refund" data-id="' + e.id + '">Refund</button>' + (fee > 0 && paid >= fee ? '<button class="nx-btn sm" data-a="invoice" data-id="' + e.id + '" data-tool="slip" style="display:none">' + ico('notebook') + 'Invoice</button>' : '') + '<button class="nx-btn sm" data-a="editEnr" data-id="' + e.id + '">' + ico('edit') + 'Edit</button></div></div>' +
       (e.other_college ? '<div style="padding:0 16px 8px"><span class="nx-pill info">Course at a different college</span> <span class="nx-muted">No form needed.</span></div>' : '') +
+      (PS.ready && (e.plc_status || e.has_first_aid || e.course_type) ? '<div style="padding:0 16px 8px">' + [e.plc_status ? 'Placement Status: ' + (e.plc_status === 'yes' ? 'Yes' : 'No') : '', e.has_first_aid ? 'Already has First Aid and CPR' : '', e.course_type ? (e.course_type === 'full' ? 'Full course' : 'Class only') : ''].filter(Boolean).map(t => '<span class="nx-pill">' + esc(t) + '</span>').join(' ') + '</div>' : '') +
       (e.notes || e.follow_up_note ? '<div style="padding:0 16px 12px" class="nx-muted">' + esc(e.notes || '') + '</div>' : '') +
       (ps.length || rf.length ? '<div class="nx-tablewrap"><table class="nx-table auto tight nx-paytbl"><thead><tr><th>Date</th><th>Amount</th><th>Instalment</th><th>Method</th><th>Reference</th><th>Status</th><th>Processing</th><th></th></tr></thead><tbody>' +
         ps.map(p => { const q = c.queue.find(x => x.payment_id === p.id); return '<tr><td>' + esc(fmtDate(p.paid_on)) + '</td><td class="nx-money">' + money(p.amount) + '</td><td>' + (x => x ? esc(x.label) : '–')(instalmentOf(e.fee, ps, p.id)) + '</td><td>' + esc(p.method || '–') + '</td><td>' + esc(p.reference || p.payer_name || '–') + '</td><td>' + payStatusHtml(p) + '</td><td>' + (q ? ([q.placement_status && pill('placement_queue', q.placement_status), q.queue_status && pill('payment_queue', q.queue_status), q.processing_step && pill('processing', q.processing_step)].filter(Boolean).join(' ') || '<span class="nx-muted">–</span>') : '<span class="nx-muted">–</span>') + '</td><td>' + '<button class="nx-btn sm' + lockCls(canPay()) + '" data-a="editPay" data-id="' + p.id + '"' + lockIf(canPay(), LOCK.pay) + '>' + lockIco(canPay(), 'edit') + 'Edit</button>' + '</td></tr>'; }).join('') +
@@ -885,8 +911,8 @@ async function studentAction(a, ds, c) {
   }
   if (a === 'fillForm') return openTool('formcraft', { student: s.id });
   if (a === 'invoice') return openTool('slip', { student: s.id, enrolment: ds.id });
-  if (a === 'addEnr') return enrolmentForm(s, null, c.isStudent);
-  if (a === 'editEnr') return enrolmentForm(s, c.enr.find(e => e.id === ds.id), c.isStudent);
+  if (a === 'addEnr') { await psReady(); return enrolmentForm(s, null, c.isStudent); }
+  if (a === 'editEnr') { await psReady(); return enrolmentForm(s, c.enr.find(e => e.id === ds.id), c.isStudent); }
   if (a === 'addPay') return paymentForm({ student: s, enrolment: c.enr.find(e => e.id === ds.id) });
   if (a === 'editPay') { if (!canPay()) return toast('Only the Processing and Accounts teams can edit a payment.', true); return editPayment(c.pays.find(p => p.id === ds.id), () => render()); }
   if (a === 'refund') return refundForm(c.enr.find(e => e.id === ds.id), c.pays);
@@ -917,6 +943,7 @@ function enrolmentForm(s, e, isStudent) {
     { k: 'agent_id', label: 'Agent', type: 'select', options: REF.agents.filter(a => a.active), value: e.agent_id, blank: 'Self / no agent' },
     { k: 'owner', label: 'Looked after by', type: 'select', options: REF.staff, value: e.owner, blank: 'Nobody yet' }, { k: 'fee_note', label: 'Fee note', value: e.fee_note },
     { k: 'other_college', label: 'Doing the course at a different college (no form needed)', type: 'check', value: !!e.other_college, full: true },
+    ...psFields(e),
     { k: 'notes', label: 'Notes', type: 'textarea', value: e.notes, full: true }];
   const em = formModal(e.id ? 'Edit enrolment' : 'New enrolment', f, async v => {
     if (!!v.other_college === !!e.other_college) delete v.other_college;   /* only sent when it changed */

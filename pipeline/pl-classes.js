@@ -36,6 +36,8 @@ async function attendanceModal(b, preset, after) {
     radio('cancelled', 'Cancelled', 'Told us they cannot come. Goes on the follow-up list.') +
     radio('rescheduled', 'Rescheduled', 'Moving to another class day.') + '</div>' +
     '<div id="bkNewWrap"><label class="nx-lbl" for="bkNew">New class day</label><select class="nx-sel" id="bkNew">' + selectOpts(days.map(s => ({ id: s.id, label: bkDayLabel(s) })), '', 'Not decided yet (follow up)') + '</select></div>' +
+    (course ? (course.type ? '<div style="margin-top:12px"><div class="nx-lbl">Course type</div><div><b>' + esc((PS_COURSE.find(x => x.id === course.type) || {}).label || course.type) + '</b></div><div class="nx-help nx-lockhelp">' + ico('link') + 'From their record. Change it on their enrolment.</div></div>'
+      : '<div style="margin-top:12px"><label class="nx-lbl" for="bkCourse">Course type *</label><select class="nx-sel" id="bkCourse" aria-required="true">' + selectOpts(PS_COURSE, '', 'Choose') + '</select><div class="nx-help">Needed once. It is saved on their record, so they are not asked again.</div></div>') : '') +
     '<div style="margin-top:12px"><label class="nx-lbl" for="bkNote">Note</label><input class="nx-in" id="bkNote" autocomplete="off" placeholder="Optional"></div>' +
     '<div class="nx-help" style="margin-top:10px">A follow-up task is created for the next working day. Your name is kept as the person who marked it.</div>';
   const m = openModal({ title: 'Mark ' + esc(b.name || 'booking'), body, buttons: [{ label: 'Cancel', close: true }, { label: 'Save', primary: true, run: async mm => {
@@ -84,6 +86,37 @@ async function bkHandled(b, after) {
   try { await upd('nex_class_bookings', 'id=eq.' + b.id, { followup_done_at: new Date().toISOString(), followup_done_by: ME.name }); toast('Marked handled'); if (after) after(); else render(); } catch (e) { toast(e.message, true); }
 }
 
+/* ---------- Full course or Class only ----------
+   Asked when a person is booked into a class, but only if their record does not have it yet. It lives on the enrolment (nex_enrolments.course_type, needs
+   scripts/sql/placement-status-enrolment.sql). A person whose record already has it is shown it read-only and never asked again. A Class only student is
+   not doing placement, so Yatra never prompts for their placement email. If the person has no enrolment yet, one is made to hold the answer (no stage, no course, no fee). */
+async function psCourseOf(sid) {
+  if (!sid || !PS.ready) return { type: null, enr: null };
+  const rows = await sel('nex_enrolments', 'select=id,course_type&student_id=eq.' + sid + '&deleted_at=is.null&order=enrolled_on.desc.nullslast,created_at.desc');
+  const known = rows.find(r => r.course_type);
+  return { type: known ? known.course_type : null, enr: rows[0] || null };   /* enr = the newest enrolment, the one that gets the answer */
+}
+/* save the answer on the record; an answer already there is never overwritten. Returns the enrolment id. */
+async function psSaveCourse(sid, type) {
+  if (!sid || !type || !PS.ready) return null;
+  const c = await psCourseOf(sid);
+  if (c.type) return c.enr ? c.enr.id : null;
+  if (c.enr) { await upd('nex_enrolments', 'id=eq.' + c.enr.id, { course_type: type }); return c.enr.id; }
+  const e = await ins('nex_enrolments', { student_id: sid, course_type: type, enrolled_on: sydToday(), year: new Date().getFullYear(), created_by: ME.name });
+  return e && e.id;
+}
+/* the Course type select on the booking form: when the chosen person already has one it is filled in and locked, otherwise it is open (sid null = nobody chosen) */
+async function psCourseLock(m, sid, id) {
+  const el = $('#' + id, m.el); if (!el) return;
+  const my = el._psTok = (el._psTok || 0) + 1;
+  let c = { type: null };
+  if (sid) { try { c = await psCourseOf(sid); } catch (e) {} }
+  if (my !== el._psTok || m.gone) return;
+  const old = $('#' + id + '_lk', m.el); if (old) old.remove();
+  if (c.type) { el.value = c.type; el.disabled = true; el.setAttribute('aria-describedby', id + '_lk'); el.insertAdjacentHTML('afterend', '<div class="nx-help nx-lockhelp" id="' + id + '_lk">' + ico('link') + 'From their record. Change it on their enrolment.</div>'); }
+  else { if (el.disabled) el.value = ''; el.disabled = false; el.removeAttribute('aria-describedby'); }
+}
+
 /* Put a person into a class day. Leads become students on their own once they pay $200 or more. */
 async function bookClassModal(p, enrolmentId, after) {
   let days = []; try { days = await bkUpcoming(null); } catch (e) { days = []; }
@@ -91,6 +124,8 @@ async function bookClassModal(p, enrolmentId, after) {
   /* a record with a second email: the booking can use either one, the main one unless chosen */
   let second = '';
   if (await ctReady()) { if (p.email2 !== undefined) second = ctTxt(p.email2); else { try { const r = await sel('nex_students', 'select=email2&id=eq.' + p.id); second = ctTxt(r[0] && r[0].email2); } catch (e) { second = ''; } } }
+  let course = null;   /* { type } once Full course / Class only exists (PS.ready); type is null when their record does not have it yet */
+  if (await psReady()) { try { course = await psCourseOf(p.id); } catch (e) { course = null; } }
   const body = '<div class="nx-help" style="margin-bottom:10px">' + esc(fullName(p)) + (p.phone ? ' · ' + esc(fmtPhone(p.phone)) : '') + '</div>' +
     '<label class="nx-lbl" for="bkDay">Class day</label><select class="nx-sel" id="bkDay">' + selectOpts(days.map(s => ({ id: s.id, label: bkDayLabel(s) })), days.find(s => s.seats > s.taken) ? days.find(s => s.seats > s.taken).id : days[0].id) + '</select>' +
     (second ? '<div style="margin-top:12px"><label class="nx-lbl" for="bkMail">Email</label><select class="nx-sel" id="bkMail">' + selectOpts([{ id: '2', label: second + ' (second)' }], ctTxt(p.email) ? '' : '2', p.email ? p.email + ' (main)' : 'No main email') + '</select></div>' : '') +
@@ -98,10 +133,13 @@ async function bookClassModal(p, enrolmentId, after) {
     '<div class="nx-help" style="margin-top:10px">After the class, mark them Attended, No show, Cancelled or Rescheduled. Paying $200 or more makes them a student automatically.</div>';
   return openModal({ title: 'Book class', body, buttons: [{ label: 'Cancel', close: true }, { label: 'Book', primary: true, run: async mm => {
     const sid = $('#bkDay', mm.el).value; if (!sid) throw fieldError('#bkDay', 'Choose a class day.');
+    const ctype = course && !course.type ? $('#bkCourse', mm.el).value : '';
+    if (course && !course.type && !ctype) throw fieldError('#bkCourse', 'Choose Full course or Class only.');
     const dup = await sel('nex_class_bookings', 'select=id,status&session_id=eq.' + sid + '&student_id=eq.' + p.id + '&limit=5');
     if (dup.some(x => !bkOff(x.status))) throw fieldError('#bkDay', fullName(p) + ' is already booked on that day.');
     const day = days.find(s => s.id === sid); if (day && day.taken >= day.seats && !(await confirmBox('Class is full', 'All ' + day.seats + ' seats are taken. Book them on the waiting list anyway?', 'Book anyway'))) return false;
     const row = { session_id: sid, student_id: p.id, name: fullName(p), phone: p.phone || null, email: p.email || null, booking_type: 'student', status: 'booked', note: $('#bkNote', mm.el).value.trim() || null, created_by: ME.name };
+    if (ctype) { const eid = await psSaveCourse(p.id, ctype); if (!enrolmentId && eid) enrolmentId = eid; }   /* saved on the record first, so a lead with no enrolment gets one to hold it */
     if (enrolmentId) row.enrolment_id = enrolmentId;
     if (second && $('#bkMail', mm.el).value === '2') { row.use_email2 = true; row.email = second; }
     await ins('nex_class_bookings', row, true);

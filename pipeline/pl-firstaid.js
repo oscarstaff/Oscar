@@ -416,6 +416,11 @@ function confirmEmail(cur, books, only) {
       return list.map(b => { const x = by[b.id]; return { id: b.id, name: b.name, sub: (b.seat_no ? 'Seat ' + b.seat_no + ' · ' : '') + (b.email || 'Email from their student record'), off: !b.email && (!b.student_id || !!b.nex_students), offNote: 'No email address', sentNote: x ? 'Already sent' + (x.created_by ? ' by ' + x.created_by : '') + ' on ' + fmtDate(x.updated_at) : '' }; });
     } });
 }
+/* an agent group is not one person, so it has no course type: hide the field while that booking type is chosen */
+function psCourseHide(m) {
+  const bt = $('#f_booking_type', m.el), el = $('#f_course_type', m.el); if (!el || !el.parentElement) return;
+  el.parentElement.hidden = !!bt && bt.value === 'agent_group';
+}
 const PLAN_PL = { yes: 'Yes', done: 'Done', no: 'No' };
 /* The name, phone and email fields of the booking dialog. rec = the live record of a saved, linked booking: what it fills is read-only (never sent, so the
    booking keeps what was typed); what it leaves blank is read-only too, and is added on their profile. With a second email on the record, the dialog chooses which of the two to use. */
@@ -438,10 +443,13 @@ function ctBookingFields(b, rec) {
 }
 function bookingForm(cur, b, books) {
   b = b || {}; let studentId = b.student_id || null, lk = null;
+  const askCourse = !b.id && cur.kind !== 'renewal' && PS.ready;   /* Full course / Class only, for a new booking on a full class day (not renewals) */
   const rec = b.id && studentId ? ctRec(b) : null;   /* a saved, linked booking: the record's details win */
   const f = ctBookingFields(b, rec).concat([
     { k: 'booking_type', label: 'Booking type', type: 'select', options: [{ id: 'student', label: 'Student' }, { id: 'walk_in', label: 'Walk-in' }, { id: 'agent_group', label: 'Agent group' }], value: b.booking_type || 'student' },
     { k: 'agent_id', label: 'Agent', type: 'select', options: REF.agents.filter(a => a.active), value: b.agent_id, blank: 'None' },
+    /* Full course or Class only: asked on a new booking only when the person's record does not have it (psCourseLock fills it in and locks it when it does) */
+    ...(askCourse ? [{ k: 'course_type', label: 'Course type *', type: 'select', options: PS_COURSE, value: '', blank: 'Choose', help: 'Needed once. It is saved on their record, so they are not asked again.' }] : []),
     { k: 'status', label: 'Status', type: 'select', options: opts('booking', true), value: b.status || (b.id ? '' : 'booked'), blank: 'Not set', help: 'A booking is confirmed with or without payment. Payment is tracked on its own.' },
     { k: 'quiz_sent', label: 'Quiz link sent', type: 'check', value: b.quiz_sent }]);
   if (b.id) f.splice(1, 0, { type: 'help', text: bkBookedBy(b) + '.' });   /* an existing booking says who made it */
@@ -462,6 +470,7 @@ function bookingForm(cur, b, books) {
   const e = b.entered || b;
   const top = b.id ? (studentId ? ctLinkBar({ sid: studentId, rec, noun: 'booking', entered: rec ? ctAsEntered([[e.name, b.name], [e.phone, b.phone], [e.email, b.email]]) : '' }) : '') : idBoxHtml('Type the name, phone and email. If they are already a student or lead, they show up here and their details fill in. If they are not in Yatra yet, they are added as a new lead when you save.');
   const m = formModal(b.id ? 'Edit booking' : 'Add booking', f, async v => {
+    const ctype = v.course_type || ''; delete v.course_type;   /* it belongs to the enrolment, never to the booking row */
     if (runs.length > 1 && OPTS.length) {
       const got = new Set(); OPTS.forEach(o => { if (v['sec_' + o[0]]) o[2].forEach(k => got.add(k)); delete v['sec_' + o[0]]; });
       if (!got.size) throw fieldError('sec_' + OPTS[0][0], 'Tick at least one thing they are attending.');
@@ -478,6 +487,9 @@ function bookingForm(cur, b, books) {
       const dup = books.find(x => x.id !== b.id && !bkOff(x.status) && x.booking_type !== 'agent_group' && ((studentId && x.student_id === studentId) || ctEmails(x).some(m2 => ems.includes(m2)) || (ph && cleanPhone(x.phone) === ph)));
       if (dup) throw new Error(dup.name + ' is already booked on this class day. Open their booking to change it, or use a different phone and email if this is someone else.');
     }
+    /* Full course / Class only: asked unless the chosen person's record already has it. Checked before anyone is added, so a refusal leaves nothing behind. */
+    const needCourse = askCourse && v.booking_type !== 'agent_group';
+    if (needCourse && !ctype && !(studentId && (await psCourseOf(studentId)).type)) throw fieldError('course_type', 'Choose Full course or Class only.');
     let newLead = false;
     if (!b.id && lk && lk.use2()) v.use_email2 = true;
     if (!b.id && !studentId && v.booking_type !== 'agent_group') {
@@ -492,7 +504,10 @@ function bookingForm(cur, b, books) {
     }
     try {
       if (b.id) { await upd('nex_class_bookings', 'id=eq.' + b.id, v); if (newSt !== (b.status || '') && newSt && (bkOff(newSt) || newSt === 'attended' || (newSt === 'booked' && (bkOff(b.status) || b.status === 'attended')))) { const wasOff = bkOff(b.status); await bkMark(b, newSt); if (newSt === 'booked' && wasOff) await bkSeatBack(b); } }
-      else await ins('nex_class_bookings', Object.assign({ session_id: cur.id, student_id: studentId, created_by: ME.name }, v), true);
+      else {
+        const eid = needCourse && ctype && studentId ? await psSaveCourse(studentId, ctype) : null;   /* on the record first; a lead with no enrolment gets one to hold it */
+        await ins('nex_class_bookings', Object.assign({ session_id: cur.id, student_id: studentId, created_by: ME.name }, eid ? { enrolment_id: eid } : {}, v), true);
+      }
     } catch (e) { throw e; }
     toast(newLead ? 'Booking saved. ' + v.name + ' was added as a new lead.' : 'Booking saved'); render();
   }, 'Save booking', top);
@@ -528,6 +543,7 @@ function bookingForm(cur, b, books) {
     }
     if (cur.kind !== 'renewal' && !bkOff(b.status)) { const eb = iconBtn('mail', 'Email confirmation'); if (!canFlag()) lockEl(eb, LOCK.flag); eb.onclick = () => { if (!canFlag()) return; m.close(); confirmEmail(cur, books, b); }; foot.prepend(eb); }
   } else {
-    lk = identityLookup(m, { ids: { name: 'f_name', phone: 'f_phone', email: 'f_email' }, lock: true, second: true, onChange: st => { studentId = st ? st.id : null; if (st) { const bt = $('#f_booking_type', m.el); if (bt) bt.value = 'student'; } } });
+    lk = identityLookup(m, { ids: { name: 'f_name', phone: 'f_phone', email: 'f_email' }, lock: true, second: true, onChange: st => { studentId = st ? st.id : null; if (st) { const bt = $('#f_booking_type', m.el); if (bt) bt.value = 'student'; } if (askCourse) { psCourseLock(m, studentId, 'f_course_type'); psCourseHide(m); } } });
+    if (askCourse) { const bt = $('#f_booking_type', m.el); if (bt) bt.addEventListener('change', () => psCourseHide(m)); }
   }
 }
