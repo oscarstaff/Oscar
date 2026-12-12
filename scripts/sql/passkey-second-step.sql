@@ -4,7 +4,8 @@
 -- WHAT IT DOES
 --   1. nex_second_step_ok(): the one test for "has this session done the second step?". True when the session is code-verified
 --      (aal2), OR when it started with a passkey in the last 16 hours AND the person has a verified authenticator app (the bootstrap rule:
---      a passkey counts only for people who already set up the app, so adding the first passkey always takes password + code).
+--      a passkey counts only for people who already set up the app, so adding the first passkey always takes password + code),
+--      AND none of their passkeys was registered before that authenticator app (those do not count).
 --      A passkey session is aal1 with amr [{method:'passkey', timestamp}], so the old aal2-only test would refuse it.
 --   2. nex_open() must call nex_second_step_ok() in place of its aal2 test. THAT STEP IS NOT WRITTEN HERE: the live body of nex_open() is not
 --      in the repo, and a create-or-replace from memory could drop a rule. See the placeholder below.
@@ -24,7 +25,7 @@
 --   select column_name, data_type from information_schema.columns where table_schema = 'auth'
 --     and table_name in ('webauthn_credentials','mfa_factors','mfa_amr_claims','sessions') order by table_name, ordinal_position;
 -- The auth.* column names used below (webauthn_credentials: id, user_id, friendly_name, created_at, last_used_at; mfa_factors: user_id,
--- factor_type, status; mfa_amr_claims: session_id, authentication_method; sessions: id, user_id) come from the Supabase Auth server
+-- factor_type, status, created_at; mfa_amr_claims: session_id, authentication_method; sessions: id, user_id) come from the Supabase Auth server
 -- migrations, not from this project. Check them against the last query above before running.
 
 begin;
@@ -51,7 +52,12 @@ as $$
                and case when (e->>'timestamp') ~ '^[0-9]+$' then (e->>'timestamp')::bigint end
                    > extract(epoch from now())::bigint - 57600)
            and exists (select 1 from auth.mfa_factors f   -- bootstrap rule: remove this line if Sanny says no
-                       where f.user_id = auth.uid() and f.factor_type = 'totp' and f.status = 'verified') )
+                       where f.user_id = auth.uid() and f.factor_type = 'totp' and f.status = 'verified')
+           -- passkeys registered before the authenticator app do not count (kept across a code reset, they stop counting;
+           -- passkeys added after the app was set up still count)
+           and not exists (select 1 from auth.webauthn_credentials w
+                           join auth.mfa_factors f on f.user_id = w.user_id and f.factor_type = 'totp' and f.status = 'verified'
+                           where w.user_id = auth.uid() and w.created_at < f.created_at) )
 $$;
 revoke all on function public.nex_second_step_ok() from public, anon;
 grant execute on function public.nex_second_step_ok() to authenticated, service_role;

@@ -2,7 +2,7 @@
 -- Yatra lock, step 5 of 5: fold the lock into nex_open(), the one check that Yatra's database rules already go through.
 -- Apply AFTER steps 1 to 4 (see the run order in yatra-lock-1-schema.sql); it refuses to run unless steps 1 and 2 are in. Safe to run again.
 -- Also apply AFTER passkey-second-step.sql: the two-step test in nex_open() is now public.nex_second_step_ok() (code-verified session, or a recent
--- passkey sign-in for someone with an authenticator app), so this file cannot undo the passkey rule if it runs later.
+-- passkey sign-in for someone with an authenticator app, not counting passkeys registered before that app), so this file cannot undo the passkey rule if it runs later.
 --
 -- WHY: nex_open() is the choke point. On the live project 133 policies use it (all but one wrapped as (select nex_open())), and so do:
 --   - the views nex_placement_queue and nex_placement_ready. They are owner-run (no security_invoker), so they BYPASS the table
