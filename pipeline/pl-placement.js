@@ -269,20 +269,23 @@ async function psMailLoad() {
   return rows.sort((a, b) => a.name.localeCompare(b.name));
 }
 function psMailCard(rows) {
+  if (rows === null) return '<div class="nx-card" id="psBox"><div class="nx-card-h"><h3>Placement email: who to send to</h3></div><div class="nx-card-b nx-btnrow"><span class="nx-muted">Could not load this list. Check your connection and try again.</span><button type="button" class="nx-btn sm" id="psRetry">Try again</button></div></div>';
   if (!rows || !rows.length) return '';
   const ready = rows.filter(r => r.kind === 'ready'), hint = rows.filter(r => r.kind === 'hint');
   const who = r => '<a href="#/students/' + esc(r.id) + '"><b>' + esc(r.name) + '</b></a>';
   const mail = r => r.email || 'No email address';
+  const sub = a => '<small class="nx-muted" style="display:block;overflow-wrap:anywhere">' + esc(a.join(' · ')) + '</small>';
   return '<div class="nx-card" id="psBox"><div class="nx-card-h"><h3>Placement email: who to send to</h3><span class="nx-muted">' + rows.length + (rows.length === 1 ? ' student' : ' students') + '</span></div>' +
-    (ready.length ? '<div class="nx-card-b" style="padding-bottom:6px"><b>Ready to send: Yes PLC, paid, class done</b><div class="nx-muted">Placement Status is Yes, they have paid ' + esc(money(ready[0].min)) + ' or more and finished class (or already have First Aid and CPR).</div></div><ul class="nx-list">' +
-      ready.map(r => '<li><span>' + who(r) + '<small class="nx-muted" style="display:block">' + esc([money(r.paid) + ' paid', r.aid ? 'Already has First Aid and CPR' : 'Class done', mail(r)].join(' · ')) + '</small></span></li>').join('') +
+    (ready.length ? '<div class="nx-card-b" style="padding-bottom:6px"><b>Ready to send</b><div class="nx-muted">Placement Status is Yes, they have paid ' + esc(money(ready[0].min)) + ' or more and finished class (or already have First Aid and CPR).</div></div><ul class="nx-list">' +
+      ready.map(r => '<li><span style="min-width:0">' + who(r) + sub([money(r.paid) + ' paid', r.aid ? 'Already has First Aid and CPR' : 'Class done', mail(r)]) + '</span></li>').join('') +
       '</ul><div class="nx-card-b nx-btnrow"><button type="button" class="nx-btn primary" id="psSend">' + ico('mail') + 'Review and send</button></div>' : '') +
-    (hint.length ? '<div class="nx-card-b" style="padding-bottom:6px"><b>Outside Sydney: send the placement email</b></div><ul class="nx-list">' +
-      hint.map(r => '<li><span>' + who(r) + '<small class="nx-muted" style="display:block">' + esc(['Reached ' + money(r.min) + ': send the placement email', 'Placement Status: ' + (r.plc === 'yes' ? 'Yes' : 'Not set'), mail(r)].join(' · ')) + '</small></span>' +
-        '<button type="button" class="nx-btn sm" data-pssend="' + esc(r.id) + '">' + ico('mail') + 'Send</button></li>').join('') + '</ul>' : '') + '</div>';
+    (hint.length ? '<div class="nx-card-b" style="padding-bottom:6px"><b>Outside Sydney: send the placement email</b><div class="nx-muted">They have paid ' + esc(money(hint[0].min)) + ' or more. No class is needed.</div></div><ul class="nx-list">' +
+      hint.map(r => '<li><span style="min-width:0">' + who(r) + sub([money(r.paid) + ' paid', 'Placement Status: ' + (r.plc === 'yes' ? 'Yes' : 'Not set'), mail(r)]) + '</span>' +
+        '<button type="button" class="nx-btn sm" data-pssend="' + esc(r.id) + '" aria-label="Send the placement email to ' + esc(r.name) + '">' + ico('mail') + 'Send</button></li>').join('') + '</ul>' : '') + '</div>';
 }
 function bindPsMail(rows) {
   const box = $('#psBox'); if (!box) return;
+  const retry = $('#psRetry', box); if (retry) { retry.onclick = () => { retry.disabled = true; render(); }; return; }
   const open = list => { if (!canPlacementMail()) return toast('Only the Placement team can send the placement email.', true);
     return mailDialog({ title: 'Send placement email', fn: 'nex-send-placement-docs', key: 'student_id', htmlPreview: true, empty: 'Nobody is waiting for this email.', onDone: () => render(),
       load: async () => list.map(r => ({ id: r.id, name: r.name, sub: r.email, off: !r.email, offNote: 'No email address' })) }); };

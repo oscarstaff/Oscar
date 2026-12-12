@@ -36,8 +36,6 @@ async function attendanceModal(b, preset, after) {
     radio('cancelled', 'Cancelled', 'Told us they cannot come. Goes on the follow-up list.') +
     radio('rescheduled', 'Rescheduled', 'Moving to another class day.') + '</div>' +
     '<div id="bkNewWrap"><label class="nx-lbl" for="bkNew">New class day</label><select class="nx-sel" id="bkNew">' + selectOpts(days.map(s => ({ id: s.id, label: bkDayLabel(s) })), '', 'Not decided yet (follow up)') + '</select></div>' +
-    (course ? (course.type ? '<div style="margin-top:12px"><div class="nx-lbl">Course type</div><div><b>' + esc((PS_COURSE.find(x => x.id === course.type) || {}).label || course.type) + '</b></div><div class="nx-help nx-lockhelp">' + ico('link') + 'From their record. Change it on their enrolment.</div></div>'
-      : '<div style="margin-top:12px"><label class="nx-lbl" for="bkCourse">Course type *</label><select class="nx-sel" id="bkCourse" aria-required="true">' + selectOpts(PS_COURSE, '', 'Choose') + '</select><div class="nx-help">Needed once. It is saved on their record, so they are not asked again.</div></div>') : '') +
     '<div style="margin-top:12px"><label class="nx-lbl" for="bkNote">Note</label><input class="nx-in" id="bkNote" autocomplete="off" placeholder="Optional"></div>' +
     '<div class="nx-help" style="margin-top:10px">A follow-up task is created for the next working day. Your name is kept as the person who marked it.</div>';
   const m = openModal({ title: 'Mark ' + esc(b.name || 'booking'), body, buttons: [{ label: 'Cancel', close: true }, { label: 'Save', primary: true, run: async mm => {
@@ -113,6 +111,11 @@ async function psCourseLock(m, sid, id) {
   if (sid) { try { c = await psCourseOf(sid); } catch (e) {} }
   if (my !== el._psTok || m.gone) return;
   const old = $('#' + id + '_lk', m.el); if (old) old.remove();
+  const wrap = el.parentElement, lbl = $('label', wrap), help = $('.nx-help:not(.nx-lockhelp)', wrap);
+  if (lbl && lbl.dataset.txt == null) lbl.dataset.txt = lbl.textContent;
+  /* locked: no asterisk and no "needed once" note (it is already on their record); Not them brings both back */
+  if (lbl) lbl.textContent = c.type ? lbl.dataset.txt.replace(/ \*$/, '') : lbl.dataset.txt;
+  if (help) help.hidden = !!c.type;
   if (c.type) { el.value = c.type; el.disabled = true; el.setAttribute('aria-describedby', id + '_lk'); el.insertAdjacentHTML('afterend', '<div class="nx-help nx-lockhelp" id="' + id + '_lk">' + ico('link') + 'From their record. Change it on their enrolment.</div>'); }
   else { if (el.disabled) el.value = ''; el.disabled = false; el.removeAttribute('aria-describedby'); }
 }
@@ -129,6 +132,8 @@ async function bookClassModal(p, enrolmentId, after) {
   const body = '<div class="nx-help" style="margin-bottom:10px">' + esc(fullName(p)) + (p.phone ? ' · ' + esc(fmtPhone(p.phone)) : '') + '</div>' +
     '<label class="nx-lbl" for="bkDay">Class day</label><select class="nx-sel" id="bkDay">' + selectOpts(days.map(s => ({ id: s.id, label: bkDayLabel(s) })), days.find(s => s.seats > s.taken) ? days.find(s => s.seats > s.taken).id : days[0].id) + '</select>' +
     (second ? '<div style="margin-top:12px"><label class="nx-lbl" for="bkMail">Email</label><select class="nx-sel" id="bkMail">' + selectOpts([{ id: '2', label: second + ' (second)' }], ctTxt(p.email) ? '' : '2', p.email ? p.email + ' (main)' : 'No main email') + '</select></div>' : '') +
+    (course ? (course.type ? '<div style="margin-top:12px"><div class="nx-lbl">Course type</div><div><b>' + esc((PS_COURSE.find(x => x.id === course.type) || {}).label || course.type) + '</b></div><div class="nx-help nx-lockhelp">' + ico('link') + 'From their record. Change it on their enrolment.</div></div>'
+      : '<div style="margin-top:12px"><label class="nx-lbl" for="bkCourse">Course type *</label><select class="nx-sel" id="bkCourse" aria-required="true">' + selectOpts(PS_COURSE, '', 'Choose') + '</select><div class="nx-help">Needed once. It is saved on their record, so they are not asked again.</div></div>') : '') +
     '<div style="margin-top:12px"><label class="nx-lbl" for="bkNote">Note</label><input class="nx-in" id="bkNote" autocomplete="off" placeholder="Optional"></div>' +
     '<div class="nx-help" style="margin-top:10px">After the class, mark them Attended, No show, Cancelled or Rescheduled. Paying $200 or more makes them a student automatically.</div>';
   return openModal({ title: 'Book class', body, buttons: [{ label: 'Cancel', close: true }, { label: 'Book', primary: true, run: async mm => {

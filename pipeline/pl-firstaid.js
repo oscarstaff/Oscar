@@ -544,6 +544,6 @@ function bookingForm(cur, b, books) {
     if (cur.kind !== 'renewal' && !bkOff(b.status)) { const eb = iconBtn('mail', 'Email confirmation'); if (!canFlag()) lockEl(eb, LOCK.flag); eb.onclick = () => { if (!canFlag()) return; m.close(); confirmEmail(cur, books, b); }; foot.prepend(eb); }
   } else {
     lk = identityLookup(m, { ids: { name: 'f_name', phone: 'f_phone', email: 'f_email' }, lock: true, second: true, onChange: st => { studentId = st ? st.id : null; if (st) { const bt = $('#f_booking_type', m.el); if (bt) bt.value = 'student'; } if (askCourse) { psCourseLock(m, studentId, 'f_course_type'); psCourseHide(m); } } });
-    if (askCourse) { const bt = $('#f_booking_type', m.el); if (bt) bt.addEventListener('change', () => psCourseHide(m)); }
+    if (askCourse) { const bt = $('#f_booking_type', m.el), cs = $('#f_course_type', m.el); if (bt) bt.addEventListener('change', () => psCourseHide(m)); if (cs) cs.setAttribute('aria-required', 'true'); }
   }
 }

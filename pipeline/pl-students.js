@@ -18,7 +18,7 @@ route(/^\/$/, async () => {
     count('nex_tasks', 'status=neq.done&due_on=lte.' + today + '&assigned_to=eq.' + encodeURIComponent(ME.name)),
     sel('nex_class_sessions', 'select=*&kind=neq.renewal&class_date=gte.' + today + '&order=class_date&limit=4'),
     placementMailLoad().catch(() => []),
-    psMailLoad().catch(() => []),   /* Placement Status: Sydney ready to send, outside Sydney reached the minimum (empty until the SQL has been run) */
+    psMailLoad().catch(() => null),   /* Placement Status: Sydney ready to send, outside Sydney reached the minimum (empty until the SQL has been run) */
     canVerify() ? count('nex_payments', 'verify_status=eq.pending_verification') : 0,
     ME.admin ? count('nex_payments', 'handover_status=eq.awaiting') : 0,
     leadFuCount('due').catch(() => 0),
@@ -383,9 +383,9 @@ function psFields(e) {
   if (!PS.ready) return [];
   e = e || {};
   return [
-    { k: 'plc_status', label: 'Placement Status', type: 'select', options: PS_YN, value: e.plc_status, blank: 'Not set', help: 'Saving Yes sends no email. Sydney: the placement email is offered once they have paid the minimum and finished class (or already have First Aid and CPR). Outside Sydney: once they have paid the minimum, unless this is No.' },
-    { k: 'has_first_aid', type: 'check', label: 'Already has First Aid and CPR (no class needed)', value: !!e.has_first_aid, full: true },
-    { k: 'course_type', label: 'Course type', type: 'select', options: PS_COURSE, value: e.course_type, blank: 'Not set', help: 'Class only means they are not doing placement, so Yatra never prompts for their placement email.' }
+    { k: 'plc_status', label: 'Placement Status', type: 'select', options: PS_YN, value: e.plc_status, blank: 'Not set', help: 'Saving this sends no email. Placement is only prompted once they have paid.' },
+    { k: 'course_type', label: 'Course type', type: 'select', options: PS_COURSE, value: e.course_type, blank: 'Not set', help: 'Class only means no placement, so Placement is never prompted for them.' },
+    { k: 'has_first_aid', type: 'check', label: 'Already has First Aid and CPR', value: !!e.has_first_aid, full: true, help: 'They do not need to come to a class.' }
   ];
 }
 function tidyStudent(v) {
@@ -431,11 +431,12 @@ function editContact(s) {
 }
 function newStudent() {
   const base = studentFields(), by = k => base.find(x => x.k === k);
-  const f = [by('first_name'), by('last_name'), by('phone'), by('email'), by('email2'), by('phone2'), by('agent_id'), by('referred_by'), by('outside_sydney')].filter(Boolean).concat([
+  const f = [by('first_name'), by('last_name'), by('phone'), by('email'), by('email2'), by('phone2'), by('agent_id'), by('referred_by')].filter(Boolean).concat([
     { k: 'qualification_id', label: 'Qualification', type: 'select', options: REF.quals.filter(q => q.active), blank: 'Add later' },
     { k: 'fee', label: 'Agreed fee ($)', type: 'number' },
     { k: 'stage', label: 'Stage', type: 'select', options: stageOpts(false, 'checklist_sent'), value: 'checklist_sent', blank: 'Not set' },
     { k: 'enrolled_on', label: 'Enrolled on', type: 'date', value: sydToday() },
+    by('outside_sydney'),
     ...psFields(),
     { k: 'send_welcome', label: 'Send the enrolment email now', type: 'check', value: false, full: true, help: 'Not sent by itself. Tick it to email the steps and documents list to this lead (needs an email address).', locked: canWelcomeMail() ? '' : LOCK.welcome }
   ]);
@@ -735,9 +736,10 @@ function placementMailSection(c) {
     : s.email ? '<span class="nx-pill">Not sent</span>' : '<span class="nx-muted">Add an email address to this person to send it.</span>';
   /* Placement Status: a prompt for the Placement team only (psRecordState is empty for everyone else, before the SQL has been run, and once the email is sent) */
   const ps = psRecordState(c), pm = c.psInfo ? money(c.psInfo.min) : '';
-  const prompt = ps === 'ready' ? '<div class="nx-note">' + ico('bell') + '<span><b>Ready to send.</b> Placement Status is Yes, they have paid ' + esc(pm) + ' or more and finished class (or already have First Aid and CPR). Send the placement email.</span></div>'
-    : ps === 'hint' ? '<div class="nx-note">' + ico('bell') + '<span><b>Reached ' + esc(pm) + ': send the placement email.</b> They are outside Sydney, so no class is needed.</span></div>' : '';
-  return section('Placement email', (prompt ? '<div style="padding:16px 16px 0">' + prompt + '</div>' : '') + '<div style="padding:16px">' + state + '</div>' +
+  const noMail = s.email ? '' : ' Add an email address first.';
+  const prompt = ps === 'ready' ? '<div class="nx-note">' + ico('bell') + '<span><b>Ready to send.</b> Placement Status is Yes, they have paid ' + esc(pm) + ' or more and finished class (or already have First Aid and CPR).' + noMail + '</span></div>'
+    : ps === 'hint' ? '<div class="nx-note">' + ico('bell') + '<span><b>Paid ' + esc(pm) + ' or more: send the placement email.</b> They are outside Sydney, so no class is needed.' + noMail + '</span></div>' : '';
+  return section('Placement email', prompt + '<div style="padding:16px">' + state + '</div>' +
     (s.email ? '<div style="padding:0 16px 16px"><button class="nx-btn sm' + lockCls(mine) + '" data-a="plcSend"' + lockIf(mine, LOCK.placement) + '>' + lockIco(mine, 'mail') + (last ? 'Send again' : 'Send placement email') + '</button></div>' : ''));
 }
 /* the First Aid and CPR confirmation, one per class booking. Only the Evershine team (and admins) can send it or send it again. */
