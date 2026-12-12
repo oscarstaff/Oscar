@@ -444,10 +444,10 @@ async function bkNoneNote(m, st) {
   let en; try { en = await sel('nex_enrolments', 'select=id,class_needed&student_id=eq.' + st.id + '&deleted_at=is.null'); } catch (e) { return; }
   if (my !== BK_NOTE_SEQ || m.gone || !en.length || !en.every(x => x.class_needed === 'none')) return;
   const form = $('.nx-form', m.el); if (!form || $('#faNoneNote', m.el)) return;
-  const n = document.createElement('div'); n.className = 'nx-note'; n.id = 'faNoneNote'; n.setAttribute('role', 'status');
-  n.style.cssText = 'margin:0 0 12px;padding-left:12px;padding-right:12px;border-radius:var(--nx-r)';
-  n.innerHTML = ico('info') + '<span>This enrolment is set to No class needed. You can still book them.</span>';
+  const n = document.createElement('div'); n.className = 'nx-note nx-note-in'; n.id = 'faNoneNote'; n.setAttribute('role', 'status');
+  n.innerHTML = ico('info') + '<span>Every enrolment they have is set to No class needed. You can still book them.</span>';
   form.parentNode.insertBefore(n, form);
+  if (typeof swapIn === 'function') swapIn(n, true);   /* arrives with a short fade (none with reduced motion) */
 }
 function bookingForm(cur, b, books) {
   b = b || {}; let studentId = b.student_id || null, lk = null;

@@ -780,14 +780,16 @@ function placementDocsSection(c, e, title) {
       return '<li><label class="nx-check"><input type="checkbox" data-doc="' + r.t.id + '" data-enr="' + e.id + '"' + (r.on ? ' checked' : '') + (r.other ? ' disabled title="Ticked in the course list above"' : r.own ? lockIf(ME.admin, 'Admins only. Ask an admin to untick it.') : '') + '> <span><b>' + esc(r.t.name) + '</b>' + (r.t.note ? '<small>' + esc(r.t.note) + '</small>' : '') + '</span></label>' +
         (r.on ? '<span class="nx-muted">' + esc(fmtDate(r.on)) + (r.own && r.own.created_by ? ' · ' + esc(r.own.created_by) : (r.other ? ' · from the course list' : '')) + '</span>' : '<span class="nx-pill warn">Missing</span>') + '</li>'; }).join('') + '</ul>');
 }
-/* Class needed on an enrolment: the setting and who may change it. It is a row of label and value items so the placement status can sit beside it later.
-   Everyone sees it; Change is locked for roles that may not use it, and for a view-only sign-in (data-w). */
+/* Class needed on an enrolment: the setting and who may change it. The block is a row of label-and-value items (.nx-cnitem), so the placement status can be added later as a second item with no layout change.
+   The value shows once: plain text for Full class, a pill for the other two (the word is in the pill, so it never relies on colour). The Change button sits beside the value.
+   Everyone sees it; Change is locked (padlock, reason on tap) for roles that may not use it, and for a view-only sign-in (data-w). */
+let CN_SETTLE = null;   /* the enrolment whose value was just saved: its value fades in once (CSS .nx-cnsettle) */
 function classPlacementBlock(c, e) {
-  const ok = canClassNeeded(), mine = e.class_needed || 'full';
-  return '<div class="nx-cnblock" style="padding:0 16px 12px;display:flex;flex-wrap:wrap;gap:8px 24px;align-items:flex-end">' +
-    '<div><div class="nx-lbl">Class needed</div><div>' + esc(classNeedLabel(mine)) + '</div></div>' +
-    '<div class="nx-grow"></div><button type="button" class="nx-btn sm' + lockCls(ok) + '" data-a="cneed" data-id="' + e.id + '" data-w' + lockIf(ok, LOCK.classNeed) + '>' + lockIco(ok, 'edit') + 'Change</button>' +
-    (mine === 'none' ? '<div class="nx-muted" style="flex-basis:100%;font-size:12px">No class needed. Send the placement documents email yourself from the Placement email section on the Details tab.</div>' : '') + '</div>';
+  const ok = canClassNeeded(), mine = e.class_needed || 'full', word = esc(classNeedLabel(mine)), fade = CN_SETTLE === e.id ? ' nx-cnsettle' : '';
+  const val = mine === 'full' ? '<span' + (fade ? ' class="nx-cnsettle"' : '') + '>' + word + '</span>' : '<span class="nx-pill info nx-cnpill' + fade + '">' + word + '</span>';
+  return '<div class="nx-cnblock"><div class="nx-cnitem"><div class="nx-lbl">Class needed</div><div class="nx-cnval">' + val +
+    '<button type="button" class="nx-btn sm' + lockCls(ok) + '" data-a="cneed" data-id="' + e.id + '" data-w aria-label="' + lockLabel(ok, 'Change class needed', LOCK.classNeed) + '"' + lockIf(ok, LOCK.classNeed) + '>' + lockIco(ok, 'edit') + 'Change</button></div></div>' +
+    (mine === 'none' ? '<p class="nx-muted nx-cnhint">Send the placement documents email yourself, from the Placement email section on the Details tab.</p>' : '') + '</div>';
 }
 function tabMoney(c) {
   if (!c.enr.length) return empty('No enrolments', 'Add an enrolment to track the fee, stage and payments.') + '<div style="padding:0 16px 16px;text-align:center"><button class="nx-btn primary" data-a="addEnr">' + ico('plus') + 'Add enrolment</button></div>';
@@ -802,7 +804,6 @@ function tabMoney(c) {
       '<div><div class="nx-lbl">Agreed fee</div><div class="nx-money">' + (fee ? money(fee) : '–') + '</div></div><div><div class="nx-lbl">Paid</div><div class="nx-money">' + money(paid) + '</div>' + (pend ? '<div class="nx-muted" style="font-size:11px">' + money(pend) + ' pending verification</div>' : '') + '</div><div><div class="nx-lbl">Balance</div><div class="nx-money ' + (bal > 0 ? 'nx-neg' : 'nx-pos') + '">' + (fee ? money(bal) : '–') + '</div></div><div class="nx-grow"></div>' +
       '<div class="nx-btnrow">' + (canCash() ? '<button class="nx-btn sm" data-a="addPay" data-id="' + e.id + '">' + ico('plus') + 'Payment</button>' : '') + '<button class="nx-btn sm" data-a="refund" data-id="' + e.id + '">Refund</button>' + (fee > 0 && paid >= fee ? '<button class="nx-btn sm" data-a="invoice" data-id="' + e.id + '" data-tool="slip" style="display:none">' + ico('notebook') + 'Invoice</button>' : '') + '<button class="nx-btn sm" data-a="editEnr" data-id="' + e.id + '">' + ico('edit') + 'Edit</button></div></div>' +
       (e.other_college ? '<div style="padding:0 16px 8px"><span class="nx-pill info">Course at a different college</span> <span class="nx-muted">No form needed.</span></div>' : '') +
-      ((e.class_needed || 'full') !== 'full' ? '<div style="padding:0 16px 8px"><span class="nx-pill info nx-cnpill">' + esc(classNeedLabel(e.class_needed)) + '</span></div>' : '') +
       classPlacementBlock(c, e) +
       (e.notes || e.follow_up_note ? '<div style="padding:0 16px 12px" class="nx-muted">' + esc(e.notes || '') + '</div>' : '') +
       (ps.length || rf.length ? '<div class="nx-tablewrap"><table class="nx-table auto tight nx-paytbl"><thead><tr><th>Date</th><th>Amount</th><th>Instalment</th><th>Method</th><th>Reference</th><th>Status</th><th>Processing</th><th></th></tr></thead><tbody>' +
@@ -922,27 +923,29 @@ function standardFee(m, qSel, feeSel) {
   q.addEventListener('change', apply);
   if (fe.value === '') apply();
 }
-/* the Class needed select, locked with its reason when this person's role (or a view-only sign-in) may not change it */
+/* the Class needed select: locked with its reason when this person's role (or a view-only sign-in) may not change it, otherwise with a line about existing bookings */
 function classNeedField(e) {
   const f = { k: 'class_needed', label: 'Class needed', type: 'select', options: CLASS_NEED, value: (e && e.class_needed) || 'full', required: true, blank: 'Choose', full: true };
-  if (ME.viewOnly) f.locked = LOCK.vo; else if (!canClassNeeded()) f.locked = LOCK.classNeed;
+  if (ME.viewOnly) { f.locked = LOCK.vo; f.required = false; } else if (!canClassNeeded()) { f.locked = LOCK.classNeed; f.required = false; } else f.help = 'Any class booking they already have stays as it is.';
   return f;
 }
 /* the block of the Edit enrolment form about class and placement (the placement status will be added here later) */
 function classPlacementFields(e) {
   return [{ k: 'class_head', type: 'head', label: 'Class and placement' }, classNeedField(e)];
 }
-/* the Change button on the enrolment card: one select, saved on its own */
+/* the Change button on the enrolment card: one select, saved on its own. Errors show inside the dialog (formModal), never in a toast. */
 function classNeededForm(e) {
   if (!e) return;
   const f = classNeedField(e); delete f.locked;
-  return formModal('Class needed', [f, { k: 'class_help', type: 'help', text: 'Any class booking they already have stays as it is.' }], async v => {
+  const who = '<div class="nx-help" style="margin:0 0 12px">' + esc((qualName(e.qualification_id) || 'Enrolment') + (e.year ? ' \u00b7 ' + e.year : '')) + '</div>';
+  return formModal('Class needed', [f], async v => {
     if (!canClassNeeded()) throw new Error('Only the Placement, Processing and Evershine teams (and admins) can change Class needed.');
     const now = v.class_needed || 'full';
     if (now === (e.class_needed || 'full')) return;   /* nothing changed: the dialog just closes */
     await upd('nex_enrolments', 'id=eq.' + e.id, { class_needed: now });
-    toast('Class needed updated'); render();
-  }, 'Save');
+    CN_SETTLE = e.id; toast('Class needed updated');
+    Promise.resolve(render()).catch(() => {}).then(() => setTimeout(() => { if (CN_SETTLE === e.id) CN_SETTLE = null; }, 120));
+  }, 'Save', who);
 }
 function enrolmentForm(s, e, isStudent) {
   e = e || {};

@@ -99,7 +99,7 @@ async function bookClassModal(p, enrolmentId, after) {
     noneNote = mine ? mine.class_needed === 'none' : (!enrolmentId && en.length > 0 && en.every(x => x.class_needed === 'none'));
   } catch (e) { noneNote = false; }
   const body = '<div class="nx-help" style="margin-bottom:10px">' + esc(fullName(p)) + (p.phone ? ' · ' + esc(fmtPhone(p.phone)) : '') + '</div>' +
-    (noneNote ? '<div class="nx-note" style="margin:0 0 12px;padding-left:12px;padding-right:12px;border-radius:var(--nx-r)">' + ico('info') + '<span>This enrolment is set to No class needed. You can still book them.</span></div>' : '') +
+    (noneNote ? '<div class="nx-note nx-note-in">' + ico('info') + '<span>' + (enrolmentId ? 'This enrolment' : 'Every enrolment they have') + ' is set to No class needed. You can still book them.</span></div>' : '') +
     '<label class="nx-lbl" for="bkDay">Class day</label><select class="nx-sel" id="bkDay">' + selectOpts(days.map(s => ({ id: s.id, label: bkDayLabel(s) })), days.find(s => s.seats > s.taken) ? days.find(s => s.seats > s.taken).id : days[0].id) + '</select>' +
     (second ? '<div style="margin-top:12px"><label class="nx-lbl" for="bkMail">Email</label><select class="nx-sel" id="bkMail">' + selectOpts([{ id: '2', label: second + ' (second)' }], ctTxt(p.email) ? '' : '2', p.email ? p.email + ' (main)' : 'No main email') + '</select></div>' : '') +
     '<div style="margin-top:12px"><label class="nx-lbl" for="bkNote">Note</label><input class="nx-in" id="bkNote" autocomplete="off" placeholder="Optional"></div>' +
