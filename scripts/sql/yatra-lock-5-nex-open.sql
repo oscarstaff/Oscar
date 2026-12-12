@@ -79,7 +79,10 @@ commit;
 --   select pg_get_functiondef('public.nex_open'::regproc);
 --   select pg_get_functiondef('public.nex_lead_open(uuid)'::regprocedure);
 
--- ROLLBACK (the live bodies as they were on 7 Dec 2026). Run this FIRST of all the rollbacks (before steps 4, 3, 2 and 1):
+-- ROLLBACK (removes the lock only). This restores nex_open() calling public.nex_second_step_ok(), so it is only valid while passkey-second-step.sql stays applied
+-- (drop that function and this nex_open() breaks). To go all the way back to the original nex_open() with the aal2 test, paste the live body saved from
+-- the PREFLIGHT query in passkey-second-step.sql (pg_get_functiondef('public.nex_open'::regproc)) instead of the nex_open() below.
+-- nex_lead_open() below is the live body as it was on 7 Dec 2026. Run this FIRST of all the rollbacks (before steps 4, 3, 2 and 1):
 -- begin;
 --   create or replace function public.nex_open() returns boolean language sql stable security definer
 --     set search_path to 'public', 'pg_temp'
