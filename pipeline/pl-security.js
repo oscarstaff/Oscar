@@ -6,13 +6,33 @@
    check swaps), so Yatra never confirms codes itself. It only (1) refuses to open without a code-verified
    session when the switch is on, and (2) shows the admin card: switch, who has set up, reset, passkeys.
    A passkey sign-in (the session token's amr list, last 16 hours) counts as the second step for people who also have an authenticator app,
-   so those people are not asked for a code. The database enforces the rule (nex_open() needs aal2 or that passkey), this file only explains it.
+   so those people are not asked for a code. The database enforces the rule (nex_open() needs aal2 or that passkey). For a passkey session this file asks the same
+   database function (nex_second_step_ok) and believes its answer, so the screen and the database cannot disagree: any doubt (an error, no function yet) means the code is asked.
    ========================================================= */
 function aalNow() { const c = tokenPayload(ss.get('nex_sb_at')); return (c && c.aal) || 'aal1'; }
 /* true when this session started with a passkey in the last 16 hours (the same test as Nexus and the database) */
 function passkeyNow() {
   const c = tokenPayload(ss.get('nex_sb_at')), now = Date.now() / 1000;
   return !!(c && Array.isArray(c.amr) && c.amr.some(a => a && a.method === 'passkey' && Number(a.timestamp) > 0 && now - Number(a.timestamp) < 57600));
+}
+/* The database's own answer to "has this session done the second step?". Only a real true/false is remembered (60 seconds, for this token), so opening a card is not slowed.
+   Anything else (an error, a non-OK reply, the function missing) counts as false and is asked again next time. A dead session still ends as usual. */
+let secStepMemo = null;
+async function secStepOk() {
+  const t = ss.get('nex_sb_at');
+  if (secStepMemo && secStepMemo.t === t && Date.now() - secStepMemo.at < 60000) return secStepMemo.ok;
+  let ok = false;
+  try {
+    const v = await (await api('rpc/nex_second_step_ok', { method: 'POST', body: {} })).json();
+    if (typeof v === 'boolean') { ok = v; secStepMemo = { t: t, ok: ok, at: Date.now() }; }
+  } catch (e) { if (e && e.message === 'session') throw e; }
+  return ok;
+}
+/* true when a fresh passkey sign-in counts as the second step: the person has an authenticator app AND the database agrees */
+async function passkeyStrong() {
+  if (!passkeyNow()) return false;
+  try { return !!(await mfaList()).length && await secStepOk(); }
+  catch (e) { if (e && e.message === 'session') throw e; return false; }
 }
 async function authApi(path) {
   const r = await fetch(SB + '/auth/v1/' + path, { headers: { apikey: KEY, Authorization: 'Bearer ' + await bearer() } });
@@ -29,7 +49,7 @@ function mfaGate() {
   return new Promise(async resolve => {
     try {
       const st = await (await api('rpc/nex_mfa_state', { method: 'POST', body: {} })).json();
-      if (st && st.required && aalNow() !== 'aal2' && !(passkeyNow() && (await mfaList()).length)) {
+      if (st && st.required && aalNow() !== 'aal2' && !(await passkeyStrong())) {
         const box = $('#mfa'), card = $('#mfaCard');
         card.innerHTML = '<div class="gate-t mfa-t">Enter your code in Nexus</div><p class="mfa-p">Yatra needs your 6-digit code. Go back to Nexus, open the Yatra card on the Nodes page, and enter the code from your authenticator app (or set it up if this is your first time).</p>';
         box.hidden = false; return;
@@ -47,7 +67,7 @@ async function bindSec() {
   const box = $('#adSec'); if (!box) return;
   try {
     const st = await (await api('rpc/nex_mfa_state', { method: 'POST', body: {} })).json();
-    const mine = (await mfaList())[0] || null, strong = aalNow() === 'aal2' || passkeyNow();
+    const mine = (await mfaList())[0] || null, strong = aalNow() === 'aal2' || await passkeyStrong();
     let h = '<div class="nx-row-s"><div><b>Your account</b><div class="nx-muted">' + (mine ? 'Two-step login is set up for you.' : 'Not set up yet. Open Yatra from the Nexus Nodes page to set it up.') + '</div></div></div>';
     const pkBy = {};   /* staff name -> their passkeys, filled for admins below */
     let pkKnown = false;   /* false when the passkey list could not be read: the column then says so instead of claiming nobody has one */

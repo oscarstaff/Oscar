@@ -184,6 +184,23 @@ function _mfaPasskeyFresh(){
     return (c.amr||[]).some(function(a){ const t=a&&Number(a.timestamp); return !!(a&&a.method==='passkey'&&t>0&&now-t<PK_FRESH_S); });
   }catch(e){ return false; }
 }
+/* The database's own answer to "has this session done the second step?" (nex_second_step_ok). A passkey only counts when the database says so,
+   which keeps this screen and the database in step (for example, a passkey added before the authenticator app does not count).
+   Only a real true/false is remembered, 60 seconds per token. An error, a non-OK reply or a missing function is false, so the code is asked. */
+let _mfaSsMemo=null;
+async function _mfaSecondStepOk(){
+  const tok=window._sbAuthToken||'';
+  if(!tok) return false;
+  if(_mfaSsMemo&&_mfaSsMemo.t===tok&&Date.now()-_mfaSsMemo.at<60000) return _mfaSsMemo.ok;
+  try{
+    const r=await fetch(SB+'/rest/v1/rpc/nex_second_step_ok',{method:'POST',headers:{apikey:KEY,Authorization:'Bearer '+tok,'Content-Type':'application/json'},body:'{}'});
+    if(!r.ok) return false;
+    const v=await r.json();
+    if(typeof v!=='boolean') return false;
+    _mfaSsMemo={t:tok,ok:v,at:Date.now()};
+    return v;
+  }catch(e){ return false; }
+}
 async function _nexMfaState(){
   try{
     const r=await fetch(SB+'/rest/v1/rpc/nex_mfa_state',{method:'POST',headers:{apikey:KEY,Authorization:'Bearer '+_sbBearer(),'Content-Type':'application/json'},body:'{}'});
@@ -364,11 +381,11 @@ async function nexMfaGate(){
   await refreshSbAuthToken();
   const st=await _nexMfaState();
   if(!st||!st.allowed) return true;
-  /* A passkey sign-in counts as the second step. The database only accepts it from people who also have an authenticator app,
-     so without one this falls through to the usual setup below. */
+  /* A passkey sign-in counts as the second step, but only when the person also has an authenticator app AND the database agrees
+     (it ignores a passkey registered before the app). Any doubt falls through to the code prompt or setup below. */
   const viaPasskey=_mfaPasskeyFresh();
   if(viaPasskey){
-    try{ const l0=await ac.mfa.listFactors(); if(((l0&&l0.data&&l0.data.totp)||[])[0]) return true; }catch(e){}
+    try{ const l0=await ac.mfa.listFactors(); if(((l0&&l0.data&&l0.data.totp)||[])[0]&&await _mfaSecondStepOk()) return true; }catch(e){}
   }
   const verified=_mfaAal()==='aal2';
   if(verified&&_mfaCodeFresh()) return true;

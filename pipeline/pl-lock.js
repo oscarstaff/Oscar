@@ -17,7 +17,7 @@
 const HRS = { st: null, locked: false, soft: '', offset: 0, goodAt: 0, sodAt: -1, tryAt: 0, fails: 0, busy: null, started: false, stale: false, absent: false, prevFocus: null, sig: '', armed: null, armedAt: 0, hintAt: 0 };
 const HRS_KEEP_MS = 5 * 60 * 1000;
 /* calls that still work while the lock screen is up: the lock's own check and switch, the view-only test, the two-step login, and the token gate */
-const HRS_OPEN = /^rpc\/(yatra_session_state|yatra_lock_set_mode|nex_can_act|nex_mfa_[a-z_]+|current_staff_name|has_app_access)(\?|$)/;
+const HRS_OPEN = /^rpc\/(yatra_session_state|yatra_lock_set_mode|nex_can_act|nex_mfa_[a-z_]+|nex_second_step_ok|current_staff_name|has_app_access)(\?|$)/;
 /* answers that mean "no lock applies to this person" */
 const HRS_FREE = ['service', 'overseas_exempt', 'team_not_locked', 'no_config'];
 
