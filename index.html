@@ -3881,7 +3881,7 @@ textarea[id^="discReply-"][data-rt-upgraded]{ display:none !important; }
 </style>
 
 <!-- Supabase JS client (for realtime notification sync) -->
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
 
@@ -4385,6 +4385,13 @@ html .notif-drop .notif-drop-actions{ background:none !important; border:0 !impo
         </div>
         <button type="submit" class="btn btn-green btn-block" id="loginBtn">Sign In</button>
         </form>
+        <!-- Passkey sign-in sits outside the form so it never submits it. Shown only when this browser and the sign-in service both support passkeys. -->
+        <div id="pkLoginBox" style="display:none;margin-top:10px;">
+          <button type="button" class="btn btn-outline btn-block" id="pkLoginBtn" onclick="doPasskeyLogin()">
+            <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px;margin-right:6px;"><circle cx="7" cy="8" r="3.5"/><path d="M9.5 10.5L17 18M14 15l2-2M12 13l2-2"/></svg><span id="pkLoginTxt">Sign in with a passkey</span>
+          </button>
+          <div id="pkLoginHint" style="font-size:12px;color:var(--ui-ink-3,#64748b);margin-top:6px;line-height:1.45;">Use your fingerprint, face or screen lock instead of a password.</div>
+        </div>
       </div>
       <button class="auth-link" onclick="showAuth('forgot')">Forgot password?</button>
       </div>
@@ -5420,7 +5427,7 @@ html .notif-drop .notif-drop-actions{ background:none !important; border:0 !impo
             <svg class="hub-card-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17L17 7"/><polyline points="7 7 17 7 17 17"/></svg>
           </a>
           <!-- Yatra (key: nex): student management (access-gated) -->
-          <a class="hub-card" id="hubcard-nex" style="display:none;cursor:pointer;" onclick="openGatedApp(event,'nex','https://oscarstaff.github.io/Oscar/nex.html?v=205')">
+          <a class="hub-card" id="hubcard-nex" style="display:none;cursor:pointer;" onclick="openGatedApp(event,'nex','https://oscarstaff.github.io/Oscar/nex.html?v=206')">
             <div class="hub-card-icon hub-icon-nex">
               <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 8.5h13v7h-13z"/><path d="M4 6.5v11M20 6.5v11" stroke-width="2.6"/><path d="M9.5 10.5 11.5 12l-2 1.5M13 10.5l2 1.5-2 1.5" stroke-width="1.6"/></svg>
             </div>
@@ -5553,6 +5560,14 @@ html .notif-drop .notif-drop-actions{ background:none !important; border:0 !impo
             <div class="field" style="margin-bottom:12px;"><label class="field-label">Confirm</label><input class="f-input" type="password" id="profPassConfirm" autocomplete="new-password" placeholder="Repeat new password"></div>
             <div style="display:flex;gap:8px;"><button class="btn btn-green" style="flex:1;" id="profPassBtn" onclick="changePassword()">Update</button><button class="btn btn-outline" style="padding:10px 14px;" onclick="toggleSection('profPassSection')">Cancel</button></div>
           </div>
+        </div>
+        <div class="card" style="margin-bottom:12px" id="profPasskeyCard">
+          <div class="card-hd"><div class="card-title">Passkeys</div></div>
+          <div style="font-size:12px;color:var(--ui-ink-3,#64748b);margin-bottom:10px;line-height:1.45;">A passkey lets you sign in with your fingerprint, face or screen lock. It replaces the 6-digit code. Your password still works.</div>
+          <div class="alert alert-err" id="pkErr" style="margin-bottom:10px;" role="alert"></div>
+          <div class="alert alert-ok" id="pkOk" style="margin-bottom:10px;" role="status"></div>
+          <div id="pkList" aria-live="polite"></div>
+          <button class="btn btn-outline btn-block" id="pkAddBtn" style="margin-top:8px;" onclick="addPasskey()">Add a passkey</button>
         </div>
         <div class="card" style="margin-bottom:12px">
           <div class="card-hd"><div class="card-title">Birthday</div></div>
@@ -6084,9 +6099,9 @@ function hideNexusBoot(){
 <button id="dmToggle" style="display:none;"></button>
 </div>
 
-<script src="nexus-core.js?v=24"></script>
-<script src="nexus-ui.js?v=13"></script>
-<script src="nexus-profile.js?v=6"></script>
+<script src="nexus-core.js?v=25"></script>
+<script src="nexus-ui.js?v=14"></script>
+<script src="nexus-profile.js?v=7"></script>
 <script src="nexus-clock.js?v=9"></script>
 <script src="nexus-xmas.js?v=5"></script>
 <script src="nexus-live.js?v=1"></script>
