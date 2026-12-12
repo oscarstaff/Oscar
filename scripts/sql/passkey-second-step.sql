@@ -11,6 +11,8 @@
 --      in the repo, and a create-or-replace from memory could drop a rule. See the placeholder below.
 --   3. passkey_admin_log + two admin functions: list everyone's passkey count (with the passkeys themselves, so an admin can pick the lost one)
 --      and remove one passkey for a staff member. Removing also ends that person's passkey-started sessions. Every removal is logged.
+--      These three need nex_admin_ok() and, only while two-step is required (nex_mfa_required()), also nex_second_step_ok(). With two-step off an admin
+--      is not asked for a second step here, the same as everywhere else. The service-role / SQL-editor path is not checked either way.
 --
 -- RUN ORDER: this file first, then yatra-lock-5-nex-open.sql (it now calls nex_second_step_ok() and refuses to run without it).
 -- Order of work: preflight (the information_schema column check and pg_get_functiondef of nex_open, below) comes before both files; then this file, then yatra-lock-5-nex-open.sql, and only then merge the code.
@@ -20,6 +22,7 @@
 --   select to_regclass('auth.webauthn_credentials');                 -- must not be null (passkeys switched on for the project)
 --   select pg_get_functiondef('public.nex_open'::regproc);           -- save this: it is the body to finish step 2 and the rollback
 --   select pg_get_functiondef('public.nex_mfa_required'::regproc);
+--   select has_function_privilege('authenticated', 'public.nex_mfa_required()', 'execute');   -- must be true: the passkey_admin_log policy calls it as the signed-in user
 --   select pg_get_functiondef('public.nex_admin_reset_mfa(text)'::regprocedure);
 --   select schemaname, tablename, policyname from pg_policies where qual ilike '%aal2%' or with_check ilike '%aal2%';   -- any other aal2 tests
 --   select proname from pg_proc where prosrc ilike '%aal2%' and pronamespace = 'public'::regnamespace;                 -- functions that test aal2
@@ -81,7 +84,7 @@ alter table public.passkey_admin_log enable row level security;
 revoke all on public.passkey_admin_log from anon, public, authenticated;
 grant select on public.passkey_admin_log to authenticated;
 drop policy if exists passkey_admin_log_sel on public.passkey_admin_log;
-create policy passkey_admin_log_sel on public.passkey_admin_log for select to authenticated using ((select public.nex_admin_ok()) and (select public.nex_second_step_ok()));
+create policy passkey_admin_log_sel on public.passkey_admin_log for select to authenticated using ((select public.nex_admin_ok()) and (not (select public.nex_mfa_required()) or (select public.nex_second_step_ok())));
 
 -- Adds `items` to the plan's shape: the admin screen needs each passkey's id and name to pick the lost one.
 drop function if exists public.nex_admin_passkey_roster();
@@ -90,7 +93,7 @@ returns table(staff_name text, passkeys int, last_used_at timestamptz, items jso
 language plpgsql stable security definer set search_path to 'public','pg_temp' as $$
 begin
   if not coalesce(public.nex_admin_ok(), false) then raise exception 'Only admins can see passkeys.' using errcode='42501'; end if;
-  if coalesce(auth.role(),'') not in ('','service_role') and not coalesce(public.nex_second_step_ok(), false) then
+  if coalesce(auth.role(),'') not in ('','service_role') and coalesce(public.nex_mfa_required(), true) and not coalesce(public.nex_second_step_ok(), false) then
     raise exception 'Confirm your code or passkey first.' using errcode='42501'; end if;
   return query select c.staff_name, count(w.id)::int, max(w.last_used_at),
                       coalesce(jsonb_agg(jsonb_build_object('id', w.id, 'name', w.friendly_name, 'created_at', w.created_at, 'last_used_at', w.last_used_at)
@@ -104,7 +107,7 @@ returns void language plpgsql security definer set search_path to 'public','pg_t
 declare v_uid uuid; v_name text;
 begin
   if not coalesce(public.nex_admin_ok(), false) then raise exception 'Only admins can remove passkeys.' using errcode='42501'; end if;
-  if coalesce(auth.role(),'') not in ('','service_role') and not coalesce(public.nex_second_step_ok(), false) then
+  if coalesce(auth.role(),'') not in ('','service_role') and coalesce(public.nex_mfa_required(), true) and not coalesce(public.nex_second_step_ok(), false) then
     raise exception 'Confirm your code or passkey first.' using errcode='42501'; end if;
   select auth_uid into v_uid from public.staff_credentials where staff_name = p_staff;
   if v_uid is null then raise exception 'No such staff member.'; end if;
