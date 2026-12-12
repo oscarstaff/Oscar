@@ -682,9 +682,10 @@ async function pkMustReset(name){
     return !!(cr.length && cr[0].must_reset === true);
   }catch(e){ return false; }
 }
-async function pkDropSession(auth){
+/* scope 'global' ends every device (removed or unlinked staff). 'local' only drops this browser (a lookup that failed says nothing about the account). */
+async function pkDropSession(auth, scope){
   window._sbAuthToken = null;
-  try{ await auth.signOut(); }catch(e){}
+  try{ await auth.signOut({ scope: scope || 'global' }); }catch(e){}
 }
 async function doPasskeyLogin(){
   const err = document.getElementById('loginErr'); err.classList.remove('show');
@@ -714,19 +715,20 @@ async function doPasskeyLogin(){
       else{ console.warn('[auth] passkey sign-in failed:', r.error && (r.error.message || r.error)); say("Couldn't sign you in with a passkey. Use your password, or ask an admin if this keeps happening."); }
       return;
     }
-    window._sbAuthToken = r.data.session.access_token || null;   /* first: the staff_credentials read below uses this token */
-    /* The name comes from the server (staff_credentials), not from profile data the person can edit. Metadata is only the fallback when there is no row. */
-    let name = null;
+    const tok = r.data.session.access_token || null;
+    window._sbAuthToken = tok;   /* first: the staff_credentials read below uses this token */
+    /* The name comes only from the server (staff_credentials). Profile data can be edited by the person, so it is never used here.
+       This is a direct fetch, not sbGet: sbGet turns any HTTP error into "no rows", which would look like "not linked". */
+    let name = null, lookupOk = false;
     try{
-      const rows = await sbGet('staff_credentials','?auth_uid=eq.'+encodeURIComponent(r.data.session.user.id)+'&select=staff_name');
-      if(rows.length) name = rows[0].staff_name;
-    }catch(e){
-      console.warn('[auth] passkey staff lookup failed', e);
-      await pkDropSession(auth);
-      say("Couldn't reach the sign-in service. Check your connection and try again.");
-      return;
-    }
-    if(!name) name = await getAuthIdentity();
+      const lr = await fetch(SB + '/rest/v1/staff_credentials?auth_uid=eq.' + encodeURIComponent(r.data.session.user.id) + '&select=staff_name', { headers: { apikey: KEY, Authorization: 'Bearer ' + (tok || KEY) } });
+      if(lr.ok){
+        const rows = await lr.json();
+        lookupOk = Array.isArray(rows);
+        if(lookupOk && rows.length) name = rows[0].staff_name;
+      }else console.warn('[auth] passkey staff lookup failed', lr.status);
+    }catch(e){ console.warn('[auth] passkey staff lookup failed', e); }
+    if(!lookupOk){ await pkDropSession(auth, 'local'); say("Couldn't check your account. Try again, or use your password."); return; }
     if(!name){ await pkDropSession(auth); say("This passkey isn't linked to a staff account. Use your password."); return; }
     const m = await validateStaffName(name);
     if(!m){ await pkDropSession(auth); say("Name not found. You may have been removed from the system."); return; }
