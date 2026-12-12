@@ -801,6 +801,171 @@ async function loadProfilePage(){
   loadProfileBirthday();
   loadProfilePronouns();
   loadOnboardingChecklist();
+  loadPasskeys().catch(function(){});
+}
+
+/* ---------- Passkeys (Profile) ----------
+   Up to PK_MAX passkeys per person. Adding or removing one needs the same proof as the Nex card: a code from the authenticator app
+   unless this session already had one. Every message shows on the card or in a centred dialog, never as a toast. */
+const PK_MAX=5;
+let _pkList=[], _pkBusy=false;
+function pkSay(kind,msg){
+  const e=document.getElementById('pkErr'), o=document.getElementById('pkOk');
+  if(e){ e.textContent=kind==='err'?msg:''; e.classList.toggle('show',kind==='err'&&!!msg); }
+  if(o){ o.textContent=kind==='ok'?msg:''; o.classList.toggle('show',kind==='ok'&&!!msg); }
+}
+function pkField(p,a,b){ return p?(p[a]!=null?p[a]:p[b]):null; }
+function pkFailText(e,fallback){
+  const k=pkErrKind(e);
+  if(k==='nosession') return 'Your session ended. Sign in again.';
+  if(k==='rate') return 'Too many attempts. Wait a few minutes and try again.';
+  if(k==='network') return "Couldn't reach the sign-in service. Check your connection and try again.";
+  return fallback;
+}
+async function pkFetchList(ac){
+  const r=await pkCall(function(){ return ac.passkey.list(); });
+  if(r.error) return { error:r.error, list:[] };
+  const d=r.data;
+  const arr=Array.isArray(d)?d:((d&&(d.passkeys||d.credentials||d.data))||[]);
+  return { error:null, list:Array.isArray(arr)?arr:[] };
+}
+function pkBusy(on){
+  _pkBusy=on;
+  const b=document.getElementById('pkAddBtn'); if(b) b.disabled=on;
+  const box=document.getElementById('pkList'); if(box) box.querySelectorAll('button').forEach(function(x){ x.disabled=on; });
+}
+async function loadPasskeys(){
+  const box=document.getElementById('pkList'), add=document.getElementById('pkAddBtn');
+  if(!box) return;
+  if(!pkBrowserOk()){
+    box.innerHTML='<div style="font-size:13px;color:var(--ui-ink-3,#64748b);">This browser can\'t use passkeys.</div>';
+    if(add) add.style.display='none'; return;
+  }
+  const ac=getAuthClient();
+  if(!ac||!ac.passkey||typeof ac.registerPasskey!=='function'||!(await pkServiceOn())){
+    box.innerHTML='<div style="font-size:13px;color:var(--ui-ink-3,#64748b);">Passkeys aren\'t available right now.</div>';
+    if(add) add.style.display='none'; return;
+  }
+  if(add) add.style.display='';
+  const r=await pkFetchList(ac);
+  if(r.error){ pkSay('err',pkFailText(r.error,"Couldn't load your passkeys. Try again later.")); return; }
+  _pkList=r.list;
+  if(!r.list.length){
+    box.innerHTML='<div style="font-size:13px;color:var(--ui-ink-3,#64748b);">No passkeys yet.</div>';
+  }else{
+    box.innerHTML=r.list.map(function(p){
+      const id=pkField(p,'id','id'), nm=pkField(p,'friendly_name','friendlyName')||'Passkey';
+      const made=pkField(p,'created_at','createdAt'), used=pkField(p,'last_used_at','lastUsedAt');
+      return '<div class="nx-swapin" style="display:flex;align-items:center;gap:8px;padding:9px 0;border-top:1px solid var(--ui-line,#e2e8f0);">'+
+        '<div style="flex:1;min-width:0;"><div style="font-size:13px;font-weight:600;overflow-wrap:anywhere;">'+esc(nm)+'</div>'+
+        '<div style="font-size:11px;color:var(--ui-ink-4,#94a3b8);">Added '+(made?esc(fmtF(made)):'earlier')+' · '+(used?'last used '+esc(fmtF(used)):'never used')+'</div></div>'+
+        '<button class="btn btn-outline" style="padding:6px 10px;font-size:12px;" data-id="'+escAttr(id)+'" onclick="renamePasskey(this.dataset.id)">Rename</button>'+
+        '<button class="btn btn-outline" style="padding:6px 10px;font-size:12px;" data-id="'+escAttr(id)+'" onclick="removePasskey(this.dataset.id)">Remove</button></div>';
+    }).join('');
+  }
+  if(add) add.disabled=_pkBusy;
+}
+/* '' = this session may change passkeys now; otherwise the message to show. needApp: add also needs an authenticator app (the passkey only counts as the second step for people who have one). */
+async function pkEnsureAal2(ac,what,needApp){
+  let ver=null;
+  try{ const lf=await ac.mfa.listFactors(); ver=((lf&&lf.data&&lf.data.totp)||[])[0]||null; }
+  catch(e){ return "Couldn't check your two-step login. Try again."; }
+  if(!ver){
+    if(!needApp) return '';
+    const ok=await _mfaEnrol(ac,true);
+    return ok===true?'':'Set up your authenticator app first, then add a passkey.';
+  }
+  if(_mfaAal()==='aal2') return '';
+  const ok=await _mfaAskCodeInline(ac,ver.id,'Enter the 6-digit code from your authenticator app to '+what+'.');
+  return ok?'':'Cancelled. Nothing was changed.';
+}
+/* Confirm the password on a separate throwaway client. The main client must not sign in again here: that would replace the session and drop the code check.
+   The throwaway is never signed out (a plain sign-out ends the person's sessions everywhere); it is simply dropped. */
+async function pkCheckPassword(pw){
+  if(!pw) return 'Enter your password.';
+  if(!(window.supabase&&window.supabase.createClient)) return "Couldn't reach the sign-in service. Try again.";
+  const tmp=window.supabase.createClient(SB,KEY,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false,storageKey:'nx_reauth'}});
+  const r=await pkCall(function(){ return tmp.auth.signInWithPassword({email:synthEmailFromName(me),password:pw}); });
+  if(!r.error&&r.data&&r.data.session) return '';
+  const k=pkErrKind(r.error);
+  if(k==='rate') return 'Too many attempts. Wait a few minutes and try again.';
+  if(k==='network') return "Couldn't reach the sign-in service. Check your connection and try again.";
+  return 'That password is incorrect.';
+}
+async function addPasskey(){
+  if(_pkBusy) return;
+  pkSay('',''); pkBusy(true);
+  try{
+    if(!pkBrowserOk()){ pkSay('err',"This browser can't use passkeys."); return; }
+    const ac=getAuthClient();
+    if(!ac||!ac.passkey||typeof ac.registerPasskey!=='function'){ pkSay('err',"Passkeys aren't available right now."); return; }
+    const l=await pkFetchList(ac);
+    if(l.error){ pkSay('err',pkFailText(l.error,"Couldn't load your passkeys. Try again later.")); return; }
+    if(l.list.length>=PK_MAX){ pkSay('err','You have '+PK_MAX+' passkeys. Remove one first.'); return; }
+    const pw=await pkAsk({title:'Confirm your password',text:'Enter your password to add a passkey.',inputType:'password',autocomplete:'current-password',placeholder:'Password',label:'Password',okText:'Continue',check:pkCheckPassword});
+    if(pw===null){ pkSay('err','Cancelled. No passkey was added.'); return; }
+    let msg=await pkEnsureAal2(ac,'add a passkey',true);
+    if(msg){ pkSay('err',msg); return; }
+    let r=await pkCall(function(){ return ac.registerPasskey(); });
+    if(r.error&&pkErrKind(r.error)==='aal'){
+      msg=await pkEnsureAal2(ac,'add a passkey',true);
+      if(msg){ pkSay('err',msg==='Cancelled. Nothing was changed.'?'Enter your code first.':msg); return; }
+      r=await pkCall(function(){ return ac.registerPasskey(); });
+    }
+    if(r.error){
+      const k=pkErrKind(r.error);
+      if(k==='cancel') pkSay('err','Cancelled. No passkey was added.');
+      else if(k==='duplicate') pkSay('err','This device already has a passkey for you.');
+      else if(k==='aal') pkSay('err','Enter your code first.');
+      else{ console.warn('[auth] add passkey failed:',r.error&&(r.error.message||r.error)); pkSay('err',pkFailText(r.error,"Couldn't add the passkey. Try again.")); }
+      return;
+    }
+    await loadPasskeys();
+    pkSay('ok','Passkey added.');
+  }catch(e){ console.warn('[auth] add passkey threw',e); pkSay('err',"Couldn't add the passkey. Try again."); }
+  finally{ pkBusy(false); }
+}
+async function renamePasskey(id){
+  if(_pkBusy||!id) return;
+  pkSay('','');
+  const cur=_pkList.filter(function(p){ return String(pkField(p,'id','id'))===String(id); })[0];
+  const v=await nxPrompt('Give this passkey a name you will recognise, such as "Work laptop".',(cur&&pkField(cur,'friendly_name','friendlyName'))||'',{title:'Rename passkey',okText:'Save',maxLength:120,
+    validate:function(x){ const t=String(x||'').trim(); if(!t) return 'Enter a name.'; if(t.length>120) return 'Use 120 characters or fewer.'; return ''; }});
+  if(v===null||v===undefined) return;
+  const name=String(v).trim();
+  if(!name){ pkSay('err','Enter a name.'); return; }
+  if(name.length>120){ pkSay('err','Use 120 characters or fewer.'); return; }
+  pkBusy(true);
+  try{
+    const ac=getAuthClient();
+    const r=await pkCall(function(){ return ac.passkey.update({passkeyId:id,friendlyName:name}); });
+    if(r.error){ pkSay('err',pkFailText(r.error,"Couldn't rename the passkey. Try again.")); return; }
+    await loadPasskeys();
+    pkSay('ok','Passkey renamed.');
+  }catch(e){ pkSay('err',"Couldn't rename the passkey. Try again."); }
+  finally{ pkBusy(false); }
+}
+async function removePasskey(id){
+  if(_pkBusy||!id) return;
+  pkSay('','');
+  const ok=await nxConfirm('You will no longer be able to sign in with it. You can still sign in with your password.',{title:'Remove this passkey?',okText:'Remove',danger:true});
+  if(!ok) return;
+  pkBusy(true);
+  try{
+    const ac=getAuthClient();
+    let msg=await pkEnsureAal2(ac,'remove a passkey',false);
+    if(msg){ pkSay('err',msg); return; }
+    let r=await pkCall(function(){ return ac.passkey.delete({passkeyId:id}); });
+    if(r.error&&pkErrKind(r.error)==='aal'){
+      msg=await pkEnsureAal2(ac,'remove a passkey',false);
+      if(msg){ pkSay('err',msg==='Cancelled. Nothing was changed.'?'Enter your code first.':msg); return; }
+      r=await pkCall(function(){ return ac.passkey.delete({passkeyId:id}); });
+    }
+    if(r.error){ pkSay('err',pkErrKind(r.error)==='aal'?'Enter your code first.':pkFailText(r.error,"Couldn't remove the passkey. Try again.")); return; }
+    await loadPasskeys();
+    pkSay('ok','Passkey removed. You can still sign in with your password.');
+  }catch(e){ pkSay('err',"Couldn't remove the passkey. Try again."); }
+  finally{ pkBusy(false); }
 }
 
 async function changePassword(){

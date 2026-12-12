@@ -174,6 +174,16 @@ function _mfaCodeAt(){
   return at;
 }
 function _mfaCodeFresh(){ const at=_mfaCodeAt(); return at>0 && Date.now()-at<MFA_RECHECK_MS; }
+/* A passkey sign-in counts as the second step for the whole session (up to 16 hours, the longest a Nexus session lasts).
+   Like the code, it is read from the session token's own amr list, so it cannot be claimed from the page. */
+const PK_FRESH_S=16*60*60;
+function _mfaPasskeyFresh(){
+  try{
+    const c=JSON.parse(atob((window._sbAuthToken||'').split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));
+    const now=Date.now()/1000;
+    return (c.amr||[]).some(function(a){ const t=a&&Number(a.timestamp); return !!(a&&a.method==='passkey'&&t>0&&now-t<PK_FRESH_S); });
+  }catch(e){ return false; }
+}
 async function _nexMfaState(){
   try{
     const r=await fetch(SB+'/rest/v1/rpc/nex_mfa_state',{method:'POST',headers:{apikey:KEY,Authorization:'Bearer '+_sbBearer(),'Content-Type':'application/json'},body:'{}'});
@@ -193,6 +203,70 @@ async function _mfaAskCode(ac,factorId,again){
   }
   return false;
 }
+/* A centred card that asks for one value and keeps any problem on the card (never a toast).
+   opts: title, text, inputType, inputMode, placeholder, maxLength, okText, cancelText, danger, noInput, check(value) -> '' to accept, or a message to show.
+   Resolves with the value (true when noInput) once check accepts it, or null when closed. Shares its look with _mfaEnrol below. */
+function pkAsk(opts){
+  return new Promise(function(resolve){
+    const prev=document.activeElement;
+    const bg=document.createElement('div');
+    bg.style.cssText='position:fixed;inset:0;z-index:100700;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(15,23,42,.55);';
+    const card=document.createElement('div');
+    card.setAttribute('role','dialog'); card.setAttribute('aria-modal','true'); card.setAttribute('aria-label',opts.title||'Confirm');
+    card.style.cssText='width:min(380px,100%);max-height:92vh;overflow:auto;background:var(--ui-surface,#fff);color:var(--ui-ink,#0f172a);border-radius:18px;padding:22px;box-shadow:0 24px 60px rgba(0,0,0,.35);font:14px/1.5 system-ui,sans-serif;text-align:center;';
+    const h=document.createElement('div'); h.textContent=opts.title||''; h.style.cssText='font-size:18px;font-weight:700;margin-bottom:6px;';
+    const p=document.createElement('div'); p.textContent=opts.text||''; p.style.cssText='font-size:13px;color:var(--ui-ink-3,#64748b);margin-bottom:12px;';
+    const inp=document.createElement('input');
+    inp.type=opts.inputType||'text'; if(opts.inputMode) inp.inputMode=opts.inputMode; inp.placeholder=opts.placeholder||''; inp.setAttribute('aria-label',opts.label||opts.title||'Value');
+    if(opts.maxLength) inp.maxLength=opts.maxLength; inp.autocomplete=opts.autocomplete||'off';
+    inp.style.cssText='width:100%;box-sizing:border-box;'+(opts.mono?'text-align:center;font:600 24px ui-monospace,Menlo,monospace;letter-spacing:.3em;':'font:14px system-ui,sans-serif;')+'padding:10px;border-radius:10px;border:1px solid var(--ui-line-hi,#cbd5e1);background:var(--ui-surface,#fff);color:var(--ui-ink,#0f172a);margin-bottom:8px;';
+    if(opts.inputFilter) inp.addEventListener('input',function(){ inp.value=opts.inputFilter(inp.value); });
+    const err=document.createElement('div'); err.setAttribute('role','alert'); err.style.cssText='color:#b3261e;font-size:13px;min-height:18px;margin-bottom:6px;';
+    const go=document.createElement('button'); go.type='button'; go.textContent=opts.okText||'Continue'; go.style.cssText='flex:1;border:0;border-radius:10px;padding:11px;font:600 14px system-ui,sans-serif;color:#fff;cursor:pointer;background:'+(opts.danger?'#b3261e':'var(--accent,#059669)')+';';
+    const no=document.createElement('button'); no.type='button'; no.textContent=opts.cancelText||'Cancel'; no.style.cssText='border:1px solid var(--ui-line-hi,#cbd5e1);background:transparent;color:inherit;border-radius:10px;padding:11px 14px;font:600 14px system-ui,sans-serif;cursor:pointer;';
+    const row=document.createElement('div'); row.style.cssText='display:flex;gap:8px;'; row.appendChild(go); row.appendChild(no);
+    let busy=false;
+    const done=function(v){ document.removeEventListener('keydown',onKey,true); bg.remove(); try{ if(prev&&prev.focus&&document.contains(prev)) prev.focus(); }catch(e){} resolve(v); };
+    function onKey(e){
+      if(e.key==='Escape'&&!busy){ e.preventDefault(); e.stopPropagation(); done(null); return; }
+      if(e.key==='Tab'){
+        const f=[inp,go,no].filter(function(n){ return n.isConnected&&!n.disabled&&n.style.display!=='none'; }); if(!f.length) return;
+        const a=document.activeElement, first=f[0], last=f[f.length-1];
+        if(!card.contains(a)){ e.preventDefault(); first.focus(); }
+        else if(e.shiftKey&&a===first){ e.preventDefault(); last.focus(); }
+        else if(!e.shiftKey&&a===last){ e.preventDefault(); first.focus(); }
+      }
+    }
+    no.onclick=function(){ if(!busy) done(null); };
+    go.onclick=async function(){
+      if(busy) return;
+      const v=opts.noInput?true:inp.value;
+      busy=true; go.disabled=true; no.disabled=true; err.textContent='';
+      let msg='';
+      try{ msg=(opts.check?await opts.check(v):'')||''; }catch(e){ msg='Something went wrong. Try again.'; }
+      busy=false; go.disabled=false; no.disabled=false;
+      if(msg){ err.textContent=msg; if(!opts.noInput){ inp.value=''; inp.focus(); } return; }
+      done(v);
+    };
+    inp.addEventListener('keydown',function(e){ if(e.key==='Enter'){ e.preventDefault(); go.click(); } });
+    bg.addEventListener('mousedown',function(e){ if(e.target===bg&&!busy) done(null); });
+    card.appendChild(h); if(opts.text) card.appendChild(p); if(!opts.noInput) card.appendChild(inp); card.appendChild(err); card.appendChild(row);
+    bg.appendChild(card); document.body.appendChild(bg); document.addEventListener('keydown',onKey,true);
+    setTimeout(function(){ (opts.noInput?(opts.danger?no:go):inp).focus(); },30);
+  });
+}
+/* Like _mfaAskCode, but every problem shows on the card instead of as a toast. Resolves true once the code is accepted, false if closed. */
+async function _mfaAskCodeInline(ac,factorId,text){
+  const r=await pkAsk({title:'Confirm it is you',text:text||'Enter the 6-digit code from your authenticator app.',inputMode:'numeric',autocomplete:'one-time-code',maxLength:7,placeholder:'000000',mono:true,label:'6-digit code',inputFilter:_mfaDigits,okText:'Continue',
+    check:async function(v){
+      const code=_mfaDigits(v);
+      if(code.length!==6) return 'Enter the 6 digits shown in your app.';
+      const { error }=await ac.mfa.challengeAndVerify({factorId:factorId,code:code});
+      if(error) return /rate|too many/i.test(error.message||'')?'Too many tries. Wait a minute and try again.':'That code did not match. Wait for a new one and try again.';
+      _mfaOkAt=Date.now(); await refreshSbAuthToken(); return '';
+    }});
+  return r!==null;
+}
 /* Setup card: QR + key + first code. Resolves true (done), 'skip' (optional offer declined) or false (closed while required). */
 function _mfaEnrol(ac,mandatory){
   return new Promise(async function(resolve){
@@ -204,7 +278,7 @@ function _mfaEnrol(ac,mandatory){
       const r=await ac.mfa.enroll({factorType:'totp',friendlyName:'Nex '+Date.now(),issuer:'Oscars Nex'});
       if(r.error||!r.data) throw (r.error||new Error('Could not start setup'));
       enr=r.data;
-    }catch(e){ console.warn('mfa enrol',e); showToast('Could not start two-step setup. Try again.','error'); resolve(false); return; }
+    }catch(e){ console.warn('mfa enrol',e); nxAlert('Could not start two-step setup. Try again.',{title:'Two-step login',danger:true}); resolve(false); return; }
     const t=enr.totp||{}, secret=String(t.secret||'').replace(/(.{4})/g,'$1 ').trim();
     const bg=document.createElement('div');
     bg.style.cssText='position:fixed;inset:0;z-index:100700;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(15,23,42,.55);';
@@ -252,13 +326,19 @@ async function nexMfaGate(){
   await refreshSbAuthToken();
   const st=await _nexMfaState();
   if(!st||!st.allowed) return true;
+  /* A passkey sign-in counts as the second step. The database only accepts it from people who also have an authenticator app,
+     so without one this falls through to the usual setup below. */
+  const viaPasskey=_mfaPasskeyFresh();
+  if(viaPasskey){
+    try{ const l0=await ac.mfa.listFactors(); if(((l0&&l0.data&&l0.data.totp)||[])[0]) return true; }catch(e){}
+  }
   const verified=_mfaAal()==='aal2';
   if(verified&&_mfaCodeFresh()) return true;
   const lf=await ac.mfa.listFactors();
   const ver=((lf&&lf.data&&lf.data.totp)||[])[0];
   if(ver) return await _mfaAskCode(ac,ver.id,verified);
   if(st.required) return await _mfaEnrol(ac,true);
-  if(typeof myIsAdmin!=='undefined'&&myIsAdmin===true&&!sessionStorage.getItem('nx_mfa_offer_skip')){
+  if(!viaPasskey&&typeof myIsAdmin!=='undefined'&&myIsAdmin===true&&!sessionStorage.getItem('nx_mfa_offer_skip')){
     const r=await _mfaEnrol(ac,false);
     if(r==='skip'){ try{ sessionStorage.setItem('nx_mfa_offer_skip','1'); }catch(e){} return true; }
     return r===true;
@@ -285,12 +365,20 @@ async function openGatedApp(ev,app,url){
     console.warn('openGatedApp',e);
   }
 }
+/* Show the passkey button on the sign-in page only when this browser and the sign-in service both support passkeys. */
+async function pkPaintLoginButton(){
+  const box=document.getElementById('pkLoginBox'); if(!box) return;
+  let on=false;
+  try{ const a=getAuthClient(); on=pkBrowserOk()&&!!a&&typeof a.signInWithPasskey==='function'&&await pkServiceOn(); }catch(e){}
+  box.style.display=on?'':'none';
+}
 function showAuth(s){
   try{ var _bo=document.getElementById('nexusBootOverlay'); if(_bo){ _bo.classList.add('nb-hide'); setTimeout(function(){ _bo.style.display='none'; },400); } }catch(e){}
   ["login","setpass","forgot","setnew"].forEach(p=>{var el=document.getElementById("pg-"+p);if(el)el.style.display="none";});
   const pg=document.getElementById("pg-"+s);
   pg.style.display = (s==="login") ? "" : "block";
   try{ document.getElementById("authLayer").classList.toggle("login-edge", s==="login"); }catch(e){}
+  if(s==="login"){ pkPaintLoginButton().catch(function(){}); }
   /* If the last session ended on its own (not a deliberate sign-out), say so on the sign-in page. */
   try{
     if(s==="login" && sessionStorage.getItem('nx_session_ended')){
