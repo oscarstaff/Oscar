@@ -80,7 +80,7 @@ alter table public.passkey_admin_log enable row level security;
 revoke all on public.passkey_admin_log from anon, public, authenticated;
 grant select on public.passkey_admin_log to authenticated;
 drop policy if exists passkey_admin_log_sel on public.passkey_admin_log;
-create policy passkey_admin_log_sel on public.passkey_admin_log for select to authenticated using ((select public.nex_admin_ok()));
+create policy passkey_admin_log_sel on public.passkey_admin_log for select to authenticated using ((select public.nex_admin_ok()) and (select public.nex_second_step_ok()));
 
 -- Adds `items` to the plan's shape: the admin screen needs each passkey's id and name to pick the lost one.
 drop function if exists public.nex_admin_passkey_roster();
@@ -89,6 +89,8 @@ returns table(staff_name text, passkeys int, last_used_at timestamptz, items jso
 language plpgsql stable security definer set search_path to 'public','pg_temp' as $$
 begin
   if not coalesce(public.nex_admin_ok(), false) then raise exception 'Only admins can see passkeys.' using errcode='42501'; end if;
+  if coalesce(auth.role(),'') not in ('','service_role') and not coalesce(public.nex_second_step_ok(), false) then
+    raise exception 'Confirm your code or passkey first.' using errcode='42501'; end if;
   return query select c.staff_name, count(w.id)::int, max(w.last_used_at),
                       coalesce(jsonb_agg(jsonb_build_object('id', w.id, 'name', w.friendly_name, 'created_at', w.created_at, 'last_used_at', w.last_used_at)
                                          order by w.created_at) filter (where w.id is not null), '[]'::jsonb)
