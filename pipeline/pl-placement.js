@@ -237,36 +237,49 @@ function psPlacementState(o) {
 }
 const psLive = e => e && !e.deleted_at && !PP_ENDED.split(',').includes(e.stage || '');
 const psOne = x => Array.isArray(x) ? x[0] : x;
+/* run a lookup for a long list of student ids, 80 at a time; selAll pages each one, so no row is cut off */
 async function psChunks(ids, fn) {
   let out = [];
   for (let i = 0; i < ids.length; i += 80) out = out.concat(await fn(ids.slice(i, i + 80)));
   return out;
 }
-/* the Overview list: students who are ready (Sydney) or have reached the minimum (outside Sydney). Placement team and admins only; any failure gives an empty list. */
+/* The Overview list: students who are ready (Sydney) or have reached the minimum (outside Sydney). Placement team and admins only.
+   Nothing is cut off: the people are read with selAll (every page, newest first), already limited by the database to those who have paid the minimum, whose
+   enrolment is live and not at an ended stage, and (Sydney) whose Placement Status is Yes. "Already emailed" and "attended" are then looked up for every one of them.
+   It returns [] until the SQL has been run. Any failure throws (the Overview shows "Could not load" with Try again), so a failed check never lists someone twice. */
 async function psMailLoad() {
   if (!(ME.admin || teamIs('Placement'))) return [];
   if (!(await psReady())) return [];
   const [min, two] = await Promise.all([btMin(), ctReady()]);
-  const S = 'id,first_name,last_name,email,outside_sydney' + (two ? ',email2' : ''), E = 'id,stage,plc_status,has_first_aid,course_type,deleted_at';
+  const S = 'id,first_name,last_name,email,outside_sydney,course_type' + (two ? ',email2' : ''), E = 'id,stage,plc_status,has_first_aid,deleted_at';
+  const live = 'nex_enrolments.deleted_at=is.null&nex_enrolments.or=(stage.is.null,stage.not.in.(' + PP_ENDED + '))';   /* the ended stages are left out by the database, a missing stage is not an ended one */
+  const base = '&deleted_at=is.null&nex_student_paid.paid_total=gte.' + min + '&order=created_at.desc,id.asc';
   const [syd, out] = await Promise.all([
-    sel('nex_students', 'select=' + S + ',nex_student_paid!inner(paid_total),nex_enrolments!inner(' + E + ')&deleted_at=is.null&nex_student_paid.paid_total=gte.' + min + '&nex_enrolments.plc_status=eq.yes&nex_enrolments.deleted_at=is.null&or=(outside_sydney.is.null,outside_sydney.eq.false)&limit=500'),
-    sel('nex_students', 'select=' + S + ',nex_student_paid!inner(paid_total),nex_enrolments(' + E + ')&deleted_at=is.null&nex_student_paid.paid_total=gte.' + min + '&outside_sydney=eq.true&limit=500')
+    selAll('nex_students', 'select=' + S + ',nex_student_paid!inner(paid_total),nex_enrolments!inner(' + E + ')' + base + '&nex_enrolments.plc_status=eq.yes&' + live + '&or=(outside_sydney.is.null,outside_sydney.eq.false)'),
+    selAll('nex_students', 'select=' + S + ',nex_student_paid!inner(paid_total),nex_enrolments!inner(' + E + ')' + base + '&outside_sydney=eq.true&' + live)
   ]);
-  const cand = syd.concat(out).filter(s => (s.nex_enrolments || []).some(psLive));
+  const cand = syd.concat(out).filter(s => s.course_type !== 'class_only' && (s.nex_enrolments || []).some(psLive));   /* Class only: not doing placement */
   if (!cand.length) return [];
   const ids = cand.map(s => s.id), attended = new Set(), mailed = new Set();
-  (await psChunks(ids, c => sel('nex_class_bookings', 'select=student_id,nex_class_sessions(kind)&status=eq.attended&student_id=in.' + inList(c)))).forEach(b => { const ses = psOne(b.nex_class_sessions); if (!ses || ses.kind !== 'renewal') attended.add(b.student_id); });
-  /* an email already sent (from the record or the Overview box) or skipped counts as done: nobody is prompted twice */
-  (await psChunks(ids, c => sel('nex_placement_email_log', 'select=student_id&student_id=in.' + inList(c)))).forEach(x => mailed.add(x.student_id));
-  (await psChunks(ids, c => sel('nex_placement_doc_mail', 'select=student_id&student_id=in.' + inList(c)))).forEach(x => mailed.add(x.student_id));
+  (await psChunks(ids, c => selAll('nex_class_bookings', 'select=student_id,nex_class_sessions(kind)&status=eq.attended&student_id=in.' + inList(c)))).forEach(b => { const ses = psOne(b.nex_class_sessions); if (!ses || ses.kind !== 'renewal') attended.add(b.student_id); });
+  /* done = an email sent from the record (nex_placement_email_log, status sent, the same as the record page) or any row in nex_placement_doc_mail (sent or skipped) */
+  (await psChunks(ids, c => selAll('nex_placement_email_log', 'select=student_id&status=eq.sent&student_id=in.' + inList(c)))).forEach(x => mailed.add(x.student_id));
+  (await psChunks(ids, c => selAll('nex_placement_doc_mail', 'select=student_id&student_id=in.' + inList(c)))).forEach(x => mailed.add(x.student_id));
   const rows = [];
   cand.forEach(s => {
     const outside = !!s.outside_sydney, paid = Number((psOne(s.nex_student_paid) || {}).paid_total || 0);
     let best = null;
-    (s.nex_enrolments || []).filter(psLive).forEach(e => { const kind = psPlacementState({ outside, plc: e.plc_status, aid: e.has_first_aid, course: e.course_type, attended: attended.has(s.id), paid, min, sent: mailed.has(s.id) }); if (kind && (!best || kind === 'ready')) best = { kind, plc: e.plc_status, aid: !!e.has_first_aid }; });
+    (s.nex_enrolments || []).filter(psLive).forEach(e => { const kind = psPlacementState({ outside, plc: e.plc_status, aid: e.has_first_aid, course: s.course_type, attended: attended.has(s.id), paid, min, sent: mailed.has(s.id) }); if (kind && (!best || kind === 'ready')) best = { kind, plc: e.plc_status, aid: !!e.has_first_aid }; });
     if (best) rows.push({ id: s.id, name: fullName(s), email: ctTxt(s.email) || ctTxt(s.email2), kind: best.kind, plc: best.plc, aid: best.aid, paid, min });
   });
   return rows.sort((a, b) => a.name.localeCompare(b.name));
+}
+/* A student who is still on the older "Send placement documents email" box (Placement plan = Yes on a booking) is left off this list, so nobody is prompted on both.
+   Sending from either one marks the other done: the edge function nex-send-placement-docs, in student_id mode, logs the send and marks that student's waiting bookings as sent. */
+function psDedupe(rows, waiting) {
+  if (!Array.isArray(rows)) return rows;
+  const w = new Set((waiting || []).map(b => b.student_id).filter(Boolean));
+  return rows.filter(r => !w.has(r.id));
 }
 function psMailCard(rows) {
   if (rows === null) return '<div class="nx-card" id="psBox"><div class="nx-card-h"><h3>Placement email: who to send to</h3></div><div class="nx-card-b nx-btnrow"><span class="nx-muted">Could not load this list. Check your connection and try again.</span><button type="button" class="nx-btn sm" id="psRetry">Try again</button></div></div>';
@@ -302,6 +315,6 @@ function psRecordState(c) {
   const i = c.psInfo; if (!i || !PS.ready || c.s.deleted_at || i.skipped || lastPlacementMail(c)) return '';
   const attended = (c.books || []).some(b => b.status === 'attended' && (b.nex_class_sessions || {}).kind !== 'renewal');
   let best = '';
-  (c.enr || []).filter(psLive).forEach(e => { const k = psPlacementState({ outside: !!c.s.outside_sydney, plc: e.plc_status, aid: e.has_first_aid, course: e.course_type, attended, paid: i.paid, min: i.min, sent: false }); if (k && (!best || k === 'ready')) best = k; });
+  (c.enr || []).filter(psLive).forEach(e => { const k = psPlacementState({ outside: !!c.s.outside_sydney, plc: e.plc_status, aid: e.has_first_aid, course: c.s.course_type, attended, paid: i.paid, min: i.min, sent: false }); if (k && (!best || k === 'ready')) best = k; });
   return best;
 }

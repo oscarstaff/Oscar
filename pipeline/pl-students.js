@@ -35,11 +35,12 @@ route(/^\/$/, async () => {
   let tipsGone = false; try { tipsGone = localStorage.getItem('nex_tips_v1') === '1'; } catch (e) {}
   const tips = tipsGone ? '' : '<div class="nx-card nx-tips"><div class="nx-card-h"><h3>Finding your way around</h3><button class="nx-btn quiet sm" id="tipsHide">Hide this</button></div><ul class="nx-tiplist"><li><b>Search from anywhere.</b> Type a name, email or phone number in the bar at the top.</li><li><b>Everything about a person is on their page.</b> Enrolments, payments, bookings, placement and follow-ups, with a history of every change.</li><li><b>Book First Aid seats from First Aid.</b> Pick the day, press a free seat, and the flags show what is still outstanding.</li><li><b>Leads become students at $200.</b> New people start under Leads and move to Students once their payments reach $200.</li></ul></div>';
   afterRender(() => bindPlacementMail(pmRows));
-  afterRender(() => bindPsMail(psRows));
+  const psShow = psDedupe(psRows, pmRows);   /* a student on the older Placement plan box is not listed twice */
+  afterRender(() => bindPsMail(psShow));
   afterRender(() => { const r = $('#attReady'); if (r) r.addEventListener('click', () => { PL.tab = 'ready'; PL.page = 0; PL.status = ''; }); });
   afterRender(() => { const h = $('#tipsHide'); if (h) h.onclick = () => { try { localStorage.setItem('nex_tips_v1', '1'); } catch (e) {} const c = h.closest('.nx-tips'); if (c) c.remove(); }; });
   return pageHead('home', nStu.toLocaleString('en-AU') + (nStu === 1 ? ' student' : ' students') + ' and ' + nLead.toLocaleString('en-AU') + (nLead === 1 ? ' lead' : ' leads'), 'Welcome back, ' + first, '<a class="nx-btn primary" href="#/leads?new=1" data-w>' + ico('plus') + 'New lead</a>') +
-    tips + placementMailCard(pmRows) + psMailCard(psRows) + '<div class="nx-two"><div class="nx-stack"><div class="nx-card"><div class="nx-card-h"><h3>Needs attention</h3></div><div class="nx-attlist">' +
+    tips + placementMailCard(pmRows) + psMailCard(psShow) + '<div class="nx-two"><div class="nx-stack"><div class="nx-card"><div class="nx-card-h"><h3>Needs attention</h3></div><div class="nx-attlist">' +
     att('#/tasks', nDue, 'My tasks due', 'today or overdue', 'bad') +
     (forTeams('Enrolment') ? att('#/leads?fu=due', nFu, 'Lead follow-ups due', '1st, 2nd or 3rd, today or overdue', 'bad') : '') +
     (forTeams('Accounts', 'Processing') ? att('#/payments?view=unmatched', nUnm, 'Unmatched payments', 'no student linked', 'warn') : '') +
@@ -375,7 +376,9 @@ function studentFields(s) {
     ...(CT.ready ? [{ k: 'email2', label: 'Second email', type: 'email', value: s.email2 }] : []),
     { k: 'phone2', label: 'Second phone', type: 'tel', value: s.phone2 }, { k: 'agent_id', label: 'Agent', type: 'select', options: REF.agents.filter(a => a.active), value: s.agent_id, blank: 'Self / no agent' },
     { k: 'referred_by', label: 'Referred by', value: s.referred_by, placeholder: 'Name of the person who sent them to us' },
-    { k: 'outside_sydney', type: 'check', label: 'Outside Sydney', value: s.outside_sydney, full: true, help: 'Counted in the Outside Sydney row of the Conversion report.' }
+    { k: 'outside_sydney', type: 'check', label: 'Outside Sydney', value: s.outside_sydney, full: true, help: 'Counted in the Outside Sydney row of the Conversion report.' },
+    /* Full course or Class only is about the person, so it is here and not on the enrolment (hidden until scripts/sql/placement-status-enrolment.sql has been run) */
+    ...(PS.ready ? [{ k: 'course_type', label: 'Course type', type: 'select', options: PS_COURSE, value: s.course_type, blank: 'Not set', help: 'Class only means no placement, so Placement is never prompted for them.' }] : [])
   ];
 }
 /* The enrolment's placement fields, on New lead and Edit enrolment. Empty until scripts/sql/placement-status-enrolment.sql has been run (PS.ready). */
@@ -384,7 +387,6 @@ function psFields(e) {
   e = e || {};
   return [
     { k: 'plc_status', label: 'Placement Status', type: 'select', options: PS_YN, value: e.plc_status, blank: 'Not set', help: 'Saving this sends no email. Placement is only prompted once they have paid.' },
-    { k: 'course_type', label: 'Course type', type: 'select', options: PS_COURSE, value: e.course_type, blank: 'Not set', help: 'Class only means no placement, so Placement is never prompted for them.' },
     { k: 'has_first_aid', type: 'check', label: 'Already has First Aid and CPR', value: !!e.has_first_aid, full: true, help: 'They do not need to come to a class.' }
   ];
 }
@@ -437,22 +439,41 @@ function newStudent() {
     { k: 'stage', label: 'Stage', type: 'select', options: stageOpts(false, 'checklist_sent'), value: 'checklist_sent', blank: 'Not set' },
     { k: 'enrolled_on', label: 'Enrolled on', type: 'date', value: sydToday() },
     by('outside_sydney'),
+    ...[by('course_type')].filter(Boolean),
     ...psFields(),
     { k: 'send_welcome', label: 'Send the enrolment email now', type: 'check', value: false, full: true, help: 'Not sent by itself. Tick it to email the steps and documents list to this lead (needs an email address).', locked: canWelcomeMail() ? '' : LOCK.welcome }
   ]);
   let warned = false, existing = null, lk = null;
   const save = async (v, m) => {
     existing = lk ? lk.get() : null;
-    const { qualification_id, fee, stage, enrolled_on, send_welcome, plc_status, has_first_aid, course_type, ...stu } = v;
-    /* Placement Status, First Aid held and Full course / Class only belong to the enrolment (outside_sydney stays on the person). Saving them sends and queues no email:
-       the placement email is only ever offered later, once the student has paid (see psPlacementState in pl-placement.js). */
-    const psx = {}; if (plc_status !== undefined) psx.plc_status = plc_status || null; if (has_first_aid !== undefined) psx.has_first_aid = !!has_first_aid; if (course_type !== undefined) psx.course_type = course_type || null;
-    const psAny = !!(psx.plc_status || psx.has_first_aid || psx.course_type);
+    const { qualification_id, fee, stage, enrolled_on, send_welcome, plc_status, has_first_aid, ...stu } = v;
+    /* Placement Status and First Aid held belong to the enrolment. Outside Sydney and Course type (Full course / Class only) stay on the person, so they are in stu.
+       Saving any of them sends and queues no email: the placement email is only ever offered later, once the student has paid (see psPlacementState in pl-placement.js). */
+    const psx = {}; if (plc_status !== undefined) psx.plc_status = plc_status || null; if (has_first_aid !== undefined) psx.has_first_aid = !!has_first_aid;
+    const psAny = !!(psx.plc_status || psx.has_first_aid);
+    if (stu.course_type == null) delete stu.course_type;
     if (existing) {
-      /* they are already in Yatra: add the new enrolment to them (if one was filled in) and open their record */
-      const add = !!(qualification_id || fee != null || psAny);
-      if (add) await ins('nex_enrolments', Object.assign({ student_id: existing.id, qualification_id, fee, stage, enrolled_on, year: new Date().getFullYear(), created_by: ME.name }, psx), true);
-      toast(add ? 'Added to ' + fullName(existing) : 'Opened ' + fullName(existing)); go('#/students/' + existing.id); return;
+      /* they are already in Yatra. A qualification or fee makes a new enrolment. Without one, what was filled in goes on the person and on their newest live enrolment (a new one only if they have none). */
+      const saved = [], today = sydToday(), yr = new Date().getFullYear();
+      if (qualification_id || fee != null) {
+        await ins('nex_enrolments', Object.assign({ student_id: existing.id, qualification_id, fee, stage, enrolled_on, year: yr, created_by: ME.name }, psx), true);
+        saved.push('a new enrolment');
+      } else if (psAny) {
+        const cur = (await sel('nex_enrolments', 'select=id&student_id=eq.' + existing.id + '&deleted_at=is.null&order=enrolled_on.desc.nullslast,created_at.desc&limit=1'))[0], patch = {};
+        if (psx.plc_status) patch.plc_status = psx.plc_status;
+        if (psx.has_first_aid) patch.has_first_aid = true;   /* an untick is "not filled in", so it never clears what is there */
+        if (cur) await upd('nex_enrolments', 'id=eq.' + cur.id, patch);
+        else await ins('nex_enrolments', Object.assign({ student_id: existing.id, stage, enrolled_on, year: yr, created_by: ME.name }, patch), true);
+        if (patch.plc_status) saved.push('Placement Status'); if (patch.has_first_aid) saved.push('First Aid and CPR');
+      }
+      const pf = []; if (stu.outside_sydney) pf.push('outside_sydney'); if (stu.course_type) pf.push('course_type');
+      if (pf.length) {
+        const cur = (await sel('nex_students', 'select=outside_sydney' + (PS.ready ? ',course_type' : '') + '&id=eq.' + existing.id))[0] || {}, patch = {};
+        if (stu.outside_sydney && !cur.outside_sydney) { patch.outside_sydney = true; saved.push('Outside Sydney'); }
+        if (stu.course_type && !cur.course_type) { patch.course_type = stu.course_type; saved.push('Course type'); }   /* a Course type already on their record is kept */
+        if (Object.keys(patch).length) await upd('nex_students', 'id=eq.' + existing.id, patch);
+      }
+      toast(saved.length ? 'Added to ' + fullName(existing) + ': saved ' + saved.join(', ') + '.' : 'Opened ' + fullName(existing)); go('#/students/' + existing.id); return;
     }
     if (!stu.first_name) { const e = $('#f_first_name', m.el); if (e) { e.setAttribute('aria-invalid', 'true'); try { e.focus(); } catch (x) {} } throw new Error('First name is required.'); }
     tidyStudent(stu); checkEmail2(stu, m);
@@ -704,7 +725,7 @@ function tabDetails(c) {
   const s = c.s, d = c.d;
   const sens = c.limited ? section('Personal and sensitive', '<div class="nx-note">' + ico('lock') + ' You have opened a lot of student records in a short time, so personal details are paused for now. Try again later, or ask an admin.</div>') : section('Personal and sensitive', '<div class="nx-note">' + ico('lock') + ' Visible to all Yatra staff. Every look and every change is logged.</div><dl class="nx-fields">' + field('Date of birth', esc(fmtDate(d.dob))) + field('USI', esc(d.usi)) + field('Address', esc([d.address, d.suburb, d.state, d.postcode].filter(Boolean).join(', '))) +
       field('Emergency contact', esc([d.emergency_name, d.emergency_relation && '(' + d.emergency_relation + ')', fmtPhone(d.emergency_phone)].filter(Boolean).join(' '))) + field('Disability', esc(d.disability)) + field('Indigenous status', esc(d.indigenous_status)) + '</dl><div style="padding:0 16px 16px"><button class="nx-btn sm" data-a="editDet">' + ico('edit') + 'Edit personal details</button></div>');
-  return section('Contact', '<dl class="nx-fields">' + field('First name', esc(s.first_name)) + field('Last name', esc(s.last_name)) + field('Email', esc(s.email)) + (CT.ready ? field('Second email', esc(s.email2)) : '') + field('Phone', esc(fmtPhone(s.phone))) + field('Second phone', esc(fmtPhone(s.phone2))) + field('Agent', esc(agentName(s.agent_id))) + field('Outside Sydney', s.outside_sydney ? 'Yes' : 'No') + '</dl><div style="padding:0 16px 16px"><button class="nx-btn sm" data-a="editStu">' + ico('edit') + 'Edit contact</button></div>') +
+  return section('Contact', '<dl class="nx-fields">' + field('First name', esc(s.first_name)) + field('Last name', esc(s.last_name)) + field('Email', esc(s.email)) + (CT.ready ? field('Second email', esc(s.email2)) : '') + field('Phone', esc(fmtPhone(s.phone))) + field('Second phone', esc(fmtPhone(s.phone2))) + field('Agent', esc(agentName(s.agent_id))) + field('Outside Sydney', s.outside_sydney ? 'Yes' : 'No') + (PS.ready ? field('Course type', esc((PS_COURSE.find(x => x.id === s.course_type) || {}).label || '')) : '') + '</dl><div style="padding:0 16px 16px"><button class="nx-btn sm" data-a="editStu">' + ico('edit') + 'Edit contact</button></div>') +
     sens +
     welcomeSection(c) +
     placementMailSection(c) +
@@ -819,7 +840,7 @@ function tabMoney(c) {
       '<div><div class="nx-lbl">Agreed fee</div><div class="nx-money">' + (fee ? money(fee) : '–') + '</div></div><div><div class="nx-lbl">Paid</div><div class="nx-money">' + money(paid) + '</div>' + (pend ? '<div class="nx-muted" style="font-size:11px">' + money(pend) + ' pending verification</div>' : '') + '</div><div><div class="nx-lbl">Balance</div><div class="nx-money ' + (bal > 0 ? 'nx-neg' : 'nx-pos') + '">' + (fee ? money(bal) : '–') + '</div></div><div class="nx-grow"></div>' +
       '<div class="nx-btnrow">' + (canCash() ? '<button class="nx-btn sm" data-a="addPay" data-id="' + e.id + '">' + ico('plus') + 'Payment</button>' : '') + '<button class="nx-btn sm" data-a="refund" data-id="' + e.id + '">Refund</button>' + (fee > 0 && paid >= fee ? '<button class="nx-btn sm" data-a="invoice" data-id="' + e.id + '" data-tool="slip" style="display:none">' + ico('notebook') + 'Invoice</button>' : '') + '<button class="nx-btn sm" data-a="editEnr" data-id="' + e.id + '">' + ico('edit') + 'Edit</button></div></div>' +
       (e.other_college ? '<div style="padding:0 16px 8px"><span class="nx-pill info">Course at a different college</span> <span class="nx-muted">No form needed.</span></div>' : '') +
-      (PS.ready && (e.plc_status || e.has_first_aid || e.course_type) ? '<div style="padding:0 16px 8px">' + [e.plc_status ? 'Placement Status: ' + (e.plc_status === 'yes' ? 'Yes' : 'No') : '', e.has_first_aid ? 'Already has First Aid and CPR' : '', e.course_type ? (e.course_type === 'full' ? 'Full course' : 'Class only') : ''].filter(Boolean).map(t => '<span class="nx-pill">' + esc(t) + '</span>').join(' ') + '</div>' : '') +
+      (PS.ready && (e.plc_status || e.has_first_aid) ? '<div style="padding:0 16px 8px">' + [e.plc_status ? 'Placement Status: ' + (e.plc_status === 'yes' ? 'Yes' : 'No') : '', e.has_first_aid ? 'Already has First Aid and CPR' : ''].filter(Boolean).map(t => '<span class="nx-pill">' + esc(t) + '</span>').join(' ') + '</div>' : '') +
       (e.notes || e.follow_up_note ? '<div style="padding:0 16px 12px" class="nx-muted">' + esc(e.notes || '') + '</div>' : '') +
       (ps.length || rf.length ? '<div class="nx-tablewrap"><table class="nx-table auto tight nx-paytbl"><thead><tr><th>Date</th><th>Amount</th><th>Instalment</th><th>Method</th><th>Reference</th><th>Status</th><th>Processing</th><th></th></tr></thead><tbody>' +
         ps.map(p => { const q = c.queue.find(x => x.payment_id === p.id); return '<tr><td>' + esc(fmtDate(p.paid_on)) + '</td><td class="nx-money">' + money(p.amount) + '</td><td>' + (x => x ? esc(x.label) : '–')(instalmentOf(e.fee, ps, p.id)) + '</td><td>' + esc(p.method || '–') + '</td><td>' + esc(p.reference || p.payer_name || '–') + '</td><td>' + payStatusHtml(p) + '</td><td>' + (q ? ([q.placement_status && pill('placement_queue', q.placement_status), q.queue_status && pill('payment_queue', q.queue_status), q.processing_step && pill('processing', q.processing_step)].filter(Boolean).join(' ') || '<span class="nx-muted">–</span>') : '<span class="nx-muted">–</span>') + '</td><td>' + '<button class="nx-btn sm' + lockCls(canPay()) + '" data-a="editPay" data-id="' + p.id + '"' + lockIf(canPay(), LOCK.pay) + '>' + lockIco(canPay(), 'edit') + 'Edit</button>' + '</td></tr>'; }).join('') +

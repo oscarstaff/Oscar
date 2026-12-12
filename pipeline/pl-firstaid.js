@@ -470,7 +470,7 @@ function bookingForm(cur, b, books) {
   const e = b.entered || b;
   const top = b.id ? (studentId ? ctLinkBar({ sid: studentId, rec, noun: 'booking', entered: rec ? ctAsEntered([[e.name, b.name], [e.phone, b.phone], [e.email, b.email]]) : '' }) : '') : idBoxHtml('Type the name, phone and email. If they are already a student or lead, they show up here and their details fill in. If they are not in Yatra yet, they are added as a new lead when you save.');
   const m = formModal(b.id ? 'Edit booking' : 'Add booking', f, async v => {
-    const ctype = v.course_type || ''; delete v.course_type;   /* it belongs to the enrolment, never to the booking row */
+    const ctype = v.course_type || ''; delete v.course_type;   /* it belongs to the person, never to the booking row */
     if (runs.length > 1 && OPTS.length) {
       const got = new Set(); OPTS.forEach(o => { if (v['sec_' + o[0]]) o[2].forEach(k => got.add(k)); delete v['sec_' + o[0]]; });
       if (!got.size) throw fieldError('sec_' + OPTS[0][0], 'Tick at least one thing they are attending.');
@@ -505,8 +505,10 @@ function bookingForm(cur, b, books) {
     try {
       if (b.id) { await upd('nex_class_bookings', 'id=eq.' + b.id, v); if (newSt !== (b.status || '') && newSt && (bkOff(newSt) || newSt === 'attended' || (newSt === 'booked' && (bkOff(b.status) || b.status === 'attended')))) { const wasOff = bkOff(b.status); await bkMark(b, newSt); if (newSt === 'booked' && wasOff) await bkSeatBack(b); } }
       else {
-        const eid = needCourse && ctype && studentId ? await psSaveCourse(studentId, ctype) : null;   /* on the record first; a lead with no enrolment gets one to hold it */
-        await ins('nex_class_bookings', Object.assign({ session_id: cur.id, student_id: studentId, created_by: ME.name }, eid ? { enrolment_id: eid } : {}, v), true);
+        /* Course type goes on the person, only when the form was asking (the field was not locked to a value already on their record); no enrolment is made, changed or linked */
+        const cs = $('#f_course_type', m.el);
+        if (needCourse && ctype && studentId && !(cs && cs.disabled)) await psSaveCourse(studentId, ctype);
+        await ins('nex_class_bookings', Object.assign({ session_id: cur.id, student_id: studentId, created_by: ME.name }, v), true);
       }
     } catch (e) { throw e; }
     toast(newLead ? 'Booking saved. ' + v.name + ' was added as a new lead.' : 'Booking saved'); render();

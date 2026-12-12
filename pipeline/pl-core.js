@@ -399,7 +399,8 @@ function ctReady() {
     .then(() => (CT.ready = true), e => { if (!e || e.status !== 400) CT.p = null; return false; }));
 }
 /* ---------- Placement Status, First Aid and CPR already held, Full course / Class only ----------
-   These three live on the enrolment (nex_enrolments.plc_status, has_first_aid, course_type) and need scripts/sql/placement-status-enrolment.sql.
+   Placement Status and First Aid held live on the enrolment (nex_enrolments.plc_status, has_first_aid); Full course / Class only lives on the person (nex_students.course_type).
+   All three need scripts/sql/placement-status-enrolment.sql.
    Until it has been run nothing asks for them, their controls stay hidden and there is no placement prompt, so the app works either way.
    Same pattern as ctReady(): a "not there" answer is asked again after 5 minutes; other failures straight away. */
 const PS = { ready: false, p: null, at: 0 };
@@ -407,7 +408,7 @@ function psReady() {
   if (PS.ready) return Promise.resolve(true);
   if (PS.p && Date.now() - PS.at < 5 * 60000) return PS.p;
   PS.at = Date.now();
-  return (PS.p = sel('nex_enrolments', 'select=plc_status,has_first_aid,course_type&limit=1')
+  return (PS.p = Promise.all([sel('nex_enrolments', 'select=plc_status,has_first_aid&limit=1'), sel('nex_students', 'select=course_type&limit=1')])
     .then(() => (PS.ready = true), e => { if (!e || e.status !== 400) PS.p = null; return false; }));
 }
 const PS_YN = [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'No' }];
