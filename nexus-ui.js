@@ -271,8 +271,8 @@ function _pkShell(title,onEscape,tone){
    Resolves with the value (true when noInput) once check accepts it, or null when closed. */
 function pkAsk(opts){
   return new Promise(function(resolve){
-    let busy=false, sh=null;
-    const finish=function(v){ const gone=sh.close(); if(opts.afterFade) gone.then(function(){ resolve(v); }); else resolve(v); };   /* afterFade: the answer comes once the card has faded, so the page behind changes after it, not under it */
+    let busy=false, sh=null, done=false;
+    const finish=function(v){ if(done) return; done=true; const gone=sh.close(); if(opts.afterFade) gone.then(function(){ resolve(v); }); else resolve(v); };   /* afterFade: the answer comes once the card has faded, so the page behind changes after it, not under it */
     sh=_pkShell(opts.title||'Confirm',function(){ if(!busy) finish(opts.altText&&opts.escapeAlt?'alt':null); },opts.danger?'danger':'ask');
     const card=sh.card;
     if(opts.cancelText) card.classList.add('pkd-stack');   /* a long cancel label gets its own full-width row, never a squeezed two-line button */
@@ -307,6 +307,7 @@ function pkAsk(opts){
       if(inp) inp.removeAttribute('aria-invalid');
       let msg='';
       try{ msg=(opts.check?await opts.check(v):'')||''; }catch(e){ msg='Something went wrong. Try again.'; }
+      if(!msg){ finish(v); return; }   /* accepted: the buttons stay off while the card fades, so a late key press cannot add twice or sign out */
       busy=false; go.disabled=false; no.disabled=false; if(alt) alt.disabled=false; go.textContent=label; go.removeAttribute('aria-busy');
       /* lockedMsg() (optional) returns a message once the caller has seen enough wrong tries: the field and Continue are switched off and only the cancel button is left. */
       const lock=(msg&&opts.lockedMsg&&opts.lockedMsg())||'';
@@ -318,7 +319,6 @@ function pkAsk(opts){
         no.focus(); return;
       }
       if(msg){ err.textContent=msg; err.hidden=false; if(inp){ inp.value=''; inp.setAttribute('aria-invalid','true'); inp.focus(); } else go.focus(); return; }
-      finish(v);
     };
     if(inp) inp.addEventListener('keydown',function(e){ if(e.key==='Enter'&&!e.isComposing){ e.preventDefault(); go.click(); } });
     if(!opts.cancelText) sh.scrim.addEventListener('mousedown',function(){ if(!busy) finish(null); });   /* the sign-in card (cancelText set) is left only by Esc or its button, never by a stray click */
@@ -530,6 +530,7 @@ async function nexPasskeyStep(ac,st,opts){
     const max=typeof PK_MAX!=='undefined'?PK_MAX:5;
     if(l.list.length>=max) return open('already at the most passkeys, none of them current: the person can tidy up in Profile');
     const left=sub?Math.max(0,NEX_PASSKEY_SKIPS-_pkSkipsUsed(sub)):0;
+    if(opts.noCard) return {ok:false,why:'passkey'};   /* a saved session that was left at the card: sign it out, a fresh password sign-in adds the passkey (no card for whoever opens it next) */
     if(opts.beforeCard) try{ opts.beforeCard(); }catch(e){}
     try{ if(sub) localStorage.setItem('nx_pk_due',sub); }catch(e){}   /* closed with the card open: the next load asks again (nexPasskeyResume) */
     let added=false;
@@ -587,17 +588,21 @@ async function nexPasskeyResume(opts){
     const ac=getAuthClient(); if(!ac||!ac.mfa) return {ok:true};
     let st=await _nexMfaState(); if(!st) st=await _nexMfaState();
     if(!st){ console.warn('nex passkey step: could not check who must add a passkey, letting the saved session through'); return {ok:true}; }
-    return await nexPasskeyStep(ac,st,{beforeCard:opts.beforeCard});
+    const r=await nexPasskeyStep(ac,st,{noCard:true});
+    if(!r.ok&&r.why==='error') return {ok:true};   /* a failed lookup never signs a saved session out */
+    return r;
   }catch(e){ console.warn('nexPasskeyResume',e); return {ok:true}; }
 }
 /* What the sign-in callers use: the code step, then the passkey step for a fresh password sign-in. Passkey and restore modes, skipEnrol calls (the check before a forced reset)
    and passkeyIntro (the sign-in came from a passkey) never reach the passkey step, so they behave as the code step alone. */
 async function nexSignInGate(opts){
   opts=opts||{};
+  const fresh=(opts.mode||'password')==='password'&&!opts.skipEnrol&&!opts.passkeyIntro&&NEX_PASSKEY_REQUIRED&&NEX_SIGNIN_CODE;
+  if(fresh){ try{ const s=_gatePassSub(); if(s) localStorage.setItem('nx_pk_due',s); }catch(e){} }   /* due from the moment the password works: a reload at the code card still ends at the passkey step */
   const g=await _nexCodeGate(opts);
   if(!g.ok) return g;
-  if((opts.mode||'password')!=='password'||opts.skipEnrol||opts.passkeyIntro) return {ok:true};
-  if(!NEX_PASSKEY_REQUIRED||!NEX_SIGNIN_CODE||!g.st||!g.st.allowed||!g.st.required) return {ok:true};
+  if(!fresh) return {ok:true};
+  if(!g.st||!g.st.allowed||!g.st.required){ _pkDueClear(); return {ok:true}; }
   let ac=null; try{ ac=getAuthClient(); }catch(e){}
   if(!ac) return {ok:true};
   return await nexPasskeyStep(ac,g.st,{ver:g.ver,beforeCard:opts.beforeCard});

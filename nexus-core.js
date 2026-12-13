@@ -662,7 +662,7 @@ async function doLoginWork(){
     if(!auth){ console.warn('[auth] getAuthClient() returned null — supabase-js not loaded; using legacy login'); }
     if(auth){
       const synthEmail = synthEmailFromName(m);
-      console.log('[auth] attempting Supabase sign-in as', synthEmail);
+      console.log('[auth] attempting Supabase sign-in');
       try{
         const { data, error } = await auth.signInWithPassword({
           email: synthEmail, password: pass
