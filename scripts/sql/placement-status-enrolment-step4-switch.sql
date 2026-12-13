@@ -19,7 +19,8 @@
 --   c. nex_plc_sync_booking()         Evershine's Placement plan flag on a class booking sets the ENROLMENT's placement_status when the person enters class (booking INSERT) and when the flag changes
 --                                     (UPDATE). Yes -> plc_interested, No -> confirmed_no_plc, Done -> plc_done (new helper nex_plc_of_flag; the live nex_plc_of maps No to plc_nyc and is not changed).
 --                                     The flag WINS: if the enrolment's status differs (blank and Not decided included) it is set to match. A flag that is not set does nothing.
---                                     Scope is only the enrolment the booking belongs to. A booking with no enrolment follows only when the student has exactly one live enrolment; otherwise it does nothing
+--                                     Scope is only the enrolment the booking belongs to, and it must be the same student's (a booking cannot set another student's enrolment).
+--                                     A booking with no enrolment follows only when the student has exactly one live enrolment; otherwise it does nothing
 --                                     (the old rule changed every live enrolment of the student, which could change one the booking was never about).
 --                                     It does nothing while the "documents are back" trigger (b) is running (nex.plc_back = on). Every write inside it is wrapped, so a refused write can never fail a booking.
 --   d. nex_plc_on_queue_insert()      a new payment's queue row no longer decides the status: it takes the enrolment's value; a blank enrolment is filled once from the BOOKING FLAG only
@@ -125,7 +126,8 @@ begin
   if eid is null then return new; end if;
   begin
     update public.nex_enrolments e set placement_status = want
-     where e.id = eid and e.deleted_at is null and e.placement_status is distinct from want;
+     where e.id = eid and e.deleted_at is null and e.placement_status is distinct from want
+       and (new.student_id is null or e.student_id = new.student_id);   -- a booking can never set another student's enrolment
   exception when others then null;   -- a refused write must never fail the booking
   end;
   return new;

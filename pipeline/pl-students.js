@@ -97,12 +97,14 @@ function audVal(t, k, v, c) {
 }
 /* An enrolment's Placement status that changed in the same save as the Placement plan flag on one of the student's class bookings (same person, within 5 seconds, and the new status is what the flag
    stands for: Yes = plc_interested, No = confirmed_no_plc, Done = plc_done) is the Evershine class entry rule (database trigger nex_plc_sync_booking). The feed says so. Read from the audit rows
-   already loaded (c.aud, the booking rows included); nothing is stored for it. Returns the flag word or ''. */
+   already loaded (c.aud, the booking rows included); nothing is stored for it. Returns the flag word or ''.
+   A staff member's own change to Yes must not read as a class entry: the "documents are back" trigger writes the booking's flag to yes in the same save. So an UPDATE of the flag only counts when the
+   new status is not Yes (that trigger only fires for a change to Yes); a booking INSERT always counts. The cost: an Evershine flag update TO Yes is not labelled. */
 const PLC_FLAG = { yes: ['Yes', 'plc_interested'], no: ['No', 'confirmed_no_plc'], done: ['Done', 'plc_done'] };
 function plcClassEntry(a, c) {
   const t = Date.parse(a.changed_at); if (!t || !a.new_row) return '';
   const hit = ((c && c.aud) || []).find(x => x.table_name === 'nex_class_bookings' && x.new_row && (x.changed_by || null) === (a.changed_by || null) && Math.abs(Date.parse(x.changed_at) - t) <= 5000
-    && (x.action === 'INSERT' || (x.action === 'UPDATE' && x.old_row && x.old_row.placement_plan !== x.new_row.placement_plan)) && (PLC_FLAG[x.new_row.placement_plan] || [])[1] === a.new_row.placement_status);
+    && (x.action === 'INSERT' || (x.action === 'UPDATE' && x.old_row && x.old_row.placement_plan !== x.new_row.placement_plan && a.new_row.placement_status !== 'plc_interested')) && (PLC_FLAG[x.new_row.placement_plan] || [])[1] === a.new_row.placement_status);
   return hit ? PLC_FLAG[hit.new_row.placement_plan][0] : '';
 }
 function diffHtml(a, c) {
@@ -434,6 +436,12 @@ async function plcWarnLookup(e, value) {
     if (!name && p.facility_id) { try { name = ((await sel('nex_facilities', 'select=name&id=eq.' + p.facility_id))[0] || {}).name || ''; } catch (x) {} }
     return { name: name || 'a facility', stage: statusLabel('placement_stage', p.status) };
   } catch (err) { return null; }
+}
+/* a plain inline note in the dialog, centred (not a toast, not an error): nothing was saved and why */
+function plcNote(m, text) {
+  let b = $('.nx-plcnote', m.el);
+  if (!b) { b = document.createElement('div'); b.className = 'nx-help nx-plcnote'; b.setAttribute('role', 'status'); b.style.cssText = 'text-align:center;margin:12px 0 0'; $('.modal-b', m.el).appendChild(b); }
+  b.textContent = text;
 }
 /* the yellow box and "Save anyway": shown once, inside the dialog. role="alert" so a screen reader reads it; focus goes back to the Save button. */
 function plcWarnBox(m, w, onReset) {
@@ -1074,7 +1082,10 @@ function placementStatusForm(e) {
   return formModal('Placement status', [f], async (v, m) => {
     if (ME.viewOnly) throw new Error(VIEW_ONLY_MSG);
     const now = v.placement_status || null;
-    if (plcSame(e, now)) return;   /* nothing changed (a blank status counts as Not decided): the dialog just closes */
+    if (plcSame(e, now)) {   /* nothing changed. A blank status counts as Not decided: say so in the dialog instead of closing as if it had been saved; an unchanged real value just closes */
+      if (!e.placement_status && now === 'plc_nyc') { plcNote(m, 'No change: this is already Not decided.'); return false; }
+      return;
+    }
     if (!warned) { const w = await plcWarnLookup(e, now); if (w) { warned = true; plcWarnBox(m, w, () => { warned = false; }); return false; } }
     await upd('nex_enrolments', 'id=eq.' + e.id, { placement_status: now });
     PC_SETTLE = e.id; toast('Placement status updated');
