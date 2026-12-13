@@ -14,11 +14,15 @@
 --
 -- What changes:
 --   a. nex_plc_off_enrol(enrolment)   reads nex_enrolments.placement_status (was: the newest queue row)
---   b. zz_plc_back_enrol trigger      replaces t_plc_back: off -> not off on the enrolment puts the booking's Placement plan back to Yes and removes a skipped placement-documents email row
---   c. nex_plc_sync_booking()         Evershine's Placement plan flag on a class booking now sets the ENROLMENT's placement_status (was: every queue row of it).
---                                     A new booking only fills a BLANK enrolment (it never overwrites what staff chose); changing the plan flag on an existing booking overwrites, as today.
---                                     It does nothing while the "documents are back" trigger (b) is running (nex.plc_back = on), so (b) can never rewrite the status staff chose.
---                                     Every write inside it is wrapped, so a refused write can never fail a booking insert or update.
+--   b. zz_plc_back_enrol trigger      replaces t_plc_back: a change from Not decided or No to YES on the enrolment puts the booking's Placement plan back to Yes and removes a skipped placement-documents email row.
+--                                     (The live t_plc_back also fired for a change to Done and wrote the plan 'yes', which would overwrite an Evershine flag of Done; it now acts for Yes only.)
+--   c. nex_plc_sync_booking()         Evershine's Placement plan flag on a class booking sets the ENROLMENT's placement_status when the person enters class (booking INSERT) and when the flag changes
+--                                     (UPDATE). Yes -> plc_interested, No -> confirmed_no_plc, Done -> plc_done (new helper nex_plc_of_flag; the live nex_plc_of maps No to plc_nyc and is not changed).
+--                                     The flag WINS: if the enrolment's status differs (blank and Not decided included) it is set to match. A flag that is not set does nothing.
+--                                     Scope is only the enrolment the booking belongs to, and it must be the same student's (a booking cannot set another student's enrolment).
+--                                     A booking with no enrolment follows only when the student has exactly one live enrolment; otherwise it does nothing
+--                                     (the old rule changed every live enrolment of the student, which could change one the booking was never about).
+--                                     It does nothing while the "documents are back" trigger (b) is running (nex.plc_back = on). Every write inside it is wrapped, so a refused write can never fail a booking.
 --   d. nex_plc_on_queue_insert()      a new payment's queue row no longer decides the status: it takes the enrolment's value; a blank enrolment is filled once from the BOOKING FLAG only
 --                                     (never from a value the client put on the queue row). The write is wrapped, so a refused write never fails a payment.
 --   e. zz_plc_mirror_enrol trigger    TEMPORARY (until step 9): enrolment -> newest queue row, so an OLD open tab (which reads the queue) shows the same value
@@ -28,9 +32,9 @@
 --   i. Activity history               nex_audit records every enrolment change (the app shows "placement status: A -> B" with the staff name). No nex_status_history trigger is added: the live
 --                                     nex_status_log arguments were not read. Old history rows with context placement_queue still show.
 -- One deliberate improvement: a payment no longer resets the status. Today the newest queue row decides, so a new payment's row (derived from the booking flag) could replace what staff chose.
--- Behaviour change on purpose: today (live) moving from an off value to plc_done (not plc_interested) puts the booking's Placement plan back to Yes, and the booking sync then rewrites the
---   status to plc_interested, and a null (cleared) status gets the same treatment. After this step the booking still goes back to Yes (the "documents are back" rule, b), but the sync is
---   switched off while (b) runs, so the FINAL status stays exactly what staff chose (plc_done stays plc_done, cleared stays cleared). Verify: V10 in placement-status-enrolment-verify.sql.
+-- Behaviour change on purpose: today (live) moving from an off value to plc_done puts the booking's Placement plan back to Yes, and the booking sync then rewrites the status to plc_interested.
+--   After this step only a change to Yes does that, and the sync is switched off while it runs, so the FINAL status stays what staff chose (Done stays Done). Verify: V10.
+-- Evershine's flag wins at class entry and on a flag change (c). Staff can change the status again afterwards; it is not locked.
 -- The old-tab gate for step 9 (V9) is a snapshot of every queue row's value taken in this step (zz_placement_queue_snap). Step 9 compares the queue with that snapshot, and for every row that
 --   differs reads who made the last placement_status change in nex_audit: the marker 'Placement status (automatic)' is the mirror (fine); a person's name is a real old-tab save.
 
@@ -42,7 +46,7 @@ begin
   if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'nex_enrolments' and column_name = 'placement_status') then raise exception 'Run step 1 first.'; end if;
   if not exists (select 1 from pg_trigger where tgname = 'zz_plc_mirror' and not tgisinternal) then raise exception 'Run step 3 (the queue -> enrolment mirror) first.'; end if;
   if not exists (select 1 from public.zz_placement_move_fn_bak where sig like 'nex_plc_off_enrol(%') then raise exception 'The backup of the old function bodies is missing (step 1).'; end if;
-  if not (public.nex_plc_off(null, 'plc_nyc') and public.nex_plc_off(null, 'confirmed_no_plc') and public.nex_plc_off(null, 'plc_not_required')
+  if not (public.nex_plc_off(null, 'plc_nyc') and public.nex_plc_off(null, 'confirmed_no_plc') 
           and not public.nex_plc_off(null, 'plc_interested') and not public.nex_plc_off(null, 'plc_done') and not public.nex_plc_off(null, null)) then
     raise exception 'nex_plc_off does not behave as read on 13 Dec 2026. Stop and read it again.';
   end if;
@@ -58,6 +62,12 @@ alter table public.zz_placement_queue_snap enable row level security;
 revoke all on public.zz_placement_queue_snap from anon, authenticated;
 insert into public.zz_placement_queue_snap (id, enrolment_id, placement_status) select id, enrolment_id, placement_status from public.nex_payment_queue on conflict (id) do nothing;
 
+-- the mapping of Evershine's Placement plan flag to the status (null = flag not set, nothing to follow). The live nex_plc_of is not touched.
+create or replace function public.nex_plc_of_flag(pp text) returns text
+language sql immutable set search_path to 'public', 'pg_temp' as $f$
+  select case pp when 'yes' then 'plc_interested' when 'no' then 'confirmed_no_plc' when 'done' then 'plc_done' else null end
+$f$;
+
 -- a. the one rule every document check, the Ready list and the close-cycle trigger use
 create or replace function public.nex_plc_off_enrol(p_enrol uuid) returns boolean
 language sql stable set search_path to 'public', 'pg_temp' as $f$
@@ -71,6 +81,7 @@ declare bid uuid;
 begin
   if coalesce(current_setting('nex.plc_back', true), '') = 'on' then return new; end if;
   if not (public.nex_plc_off(null, old.placement_status) and not public.nex_plc_off(null, new.placement_status)) then return new; end if;
+  if new.placement_status is distinct from 'plc_interested' then return new; end if;   -- Yes only: Done must not rewrite an Evershine flag of Done
   select b.id into bid from public.nex_class_bookings b join public.nex_class_sessions s on s.id = b.session_id and s.kind <> 'renewal'
    where b.status not in ('no_show', 'cancelled', 'rescheduled')
      and (b.enrolment_id = new.id or (b.enrolment_id is null and b.student_id = new.student_id))
@@ -93,25 +104,30 @@ create trigger zz_plc_back_enrol after update of placement_status on public.nex_
   for each row when (old.placement_status is distinct from new.placement_status) execute function public.nex_plc_back_on_enrol();
 drop trigger if exists t_plc_back on public.nex_payment_queue;   -- the old trigger. The function nex_plc_back_on() stays, for the rollback.
 
--- c. Evershine's Placement plan flag on a class booking -> the enrolment's Placement status (yes or blank = plc_interested, no = plc_nyc, done = plc_done: nex_plc_of)
---    INSERT of a booking: fills a blank enrolment only. UPDATE of placement_plan: overwrites, as the live function does.
---    Skipped while nex_plc_back_on_enrol (b) is putting the booking's plan back to Yes, so that cascade cannot rewrite the status staff chose.
+-- c. Evershine's Placement plan flag on a class booking -> the enrolment's Placement status, at class entry (booking INSERT) and when the flag changes (UPDATE). The flag wins.
+--    Scope: only the enrolment the booking belongs to. No enrolment on the booking: only when the student has exactly one live enrolment, else nothing.
+--    Skipped while nex_plc_back_on_enrol (b) is working, so that cascade cannot rewrite what staff chose.
 create or replace function public.nex_plc_sync_booking() returns trigger
 language plpgsql security definer set search_path to 'public', 'pg_temp' as $f$
-declare want text;
+declare want text; eid uuid;
 begin
   if coalesce(current_setting('nex.plc_back', true), '') = 'on' then return new; end if;
   if new.status in ('no_show', 'cancelled', 'rescheduled') then return new; end if;
   if tg_op = 'UPDATE' and new.placement_plan is not distinct from old.placement_plan then return new; end if;
   if not exists (select 1 from public.nex_class_sessions s where s.id = new.session_id and s.kind <> 'renewal') then return new; end if;
-  want := public.nex_plc_of(new.placement_plan);
+  want := public.nex_plc_of_flag(new.placement_plan);
+  if want is null then return new; end if;   -- the flag is not set: nothing to follow
+  eid := new.enrolment_id;
+  if eid is null and new.student_id is not null then
+    select e.id into eid from public.nex_enrolments e
+     where e.student_id = new.student_id and e.deleted_at is null
+       and (select count(*) from public.nex_enrolments x where x.student_id = new.student_id and x.deleted_at is null) = 1;   -- exactly one live enrolment, else eid stays null
+  end if;
+  if eid is null then return new; end if;
   begin
     update public.nex_enrolments e set placement_status = want
-     where e.placement_status is distinct from want
-       and (tg_op = 'UPDATE' or e.placement_status is null)
-       and e.deleted_at is null
-       and ((new.enrolment_id is not null and e.id = new.enrolment_id)
-         or (new.enrolment_id is null and e.student_id = new.student_id));
+     where e.id = eid and e.deleted_at is null and e.placement_status is distinct from want
+       and (new.student_id is null or e.student_id = new.student_id);   -- a booking can never set another student's enrolment
   exception when others then null;   -- a refused write must never fail the booking
   end;
   return new;
@@ -132,7 +148,7 @@ begin
      where b.status not in ('no_show', 'cancelled', 'rescheduled')
        and (b.enrolment_id = new.enrolment_id or (b.enrolment_id is null and b.student_id = sid))
      order by b.created_at desc limit 1;
-    if found_bk then derived := public.nex_plc_of(pp); end if;
+    if found_bk then derived := public.nex_plc_of_flag(pp); end if;
     if derived is not null then
       begin
         update public.nex_enrolments set placement_status = derived where id = new.enrolment_id and placement_status is null;
@@ -178,7 +194,7 @@ commit;
 
 -- VERIFY step 4 (read only):
 --   placement-status-enrolment-verify.sql V3 (0), V7 (zz_plc_mirror, zz_plc_mirror_enrol and zz_plc_back_enrol present; t_plc_back absent).
---   Then, on a TEST enrolment only, with Sanny watching: set its status to plc_nyc, check select public.nex_plc_off_enrol('<id>') is true and nex_placement_ready no longer lists it;
+--   Then, on a TEST enrolment only, with Sanny watching (V10 and V11 in the verify file): set its status to plc_nyc, check select public.nex_plc_off_enrol('<id>') is true and nex_placement_ready no longer lists it;
 --   set it to plc_interested and check it is false again and (if it has a class booking) the booking's placement_plan is 'yes'.
 -- ROLLBACK step 4 (the app must be reverted first if it is live: index.html back to nex.html?v=212).
 --   This rollback uses the verbatim bodies below, so it does not depend on the backup tables. Do NOT run the step 1 rollback or the step 2 rollback after step 4: step 1's drops the only copy
@@ -237,6 +253,7 @@ commit;
 --   create trigger t_plc_back after update of queue_status, placement_status on public.nex_payment_queue for each row execute function public.nex_plc_back_on();
 --      -- compare with the saved definition: select def from public.zz_placement_move_trg_bak where tgname = 't_plc_back';
 --   drop function if exists public.nex_plc_back_on_enrol();
+--   drop function if exists public.nex_plc_of_flag(text);
 --   drop function if exists public.nex_plc_mirror_enrol();
 --   notify pgrst, 'reload schema';
 --   commit;

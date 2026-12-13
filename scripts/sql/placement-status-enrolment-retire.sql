@@ -51,7 +51,7 @@ begin
      where b.status not in ('no_show', 'cancelled', 'rescheduled')
        and (b.enrolment_id = new.enrolment_id or (b.enrolment_id is null and b.student_id = sid))
      order by b.created_at desc limit 1;
-    if found_bk then update public.nex_enrolments set placement_status = public.nex_plc_of(pp) where id = new.enrolment_id and placement_status is null; end if;
+    if found_bk then update public.nex_enrolments set placement_status = public.nex_plc_of_flag(pp) where id = new.enrolment_id and placement_status is null; end if;
   end if;
   return new;
 end $f$;
