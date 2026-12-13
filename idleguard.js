@@ -219,7 +219,7 @@
     if(probeTimer){ clearTimeout(probeTimer); probeTimer = null; }
     flashTitle(false);
     if(phase !== 'expired') phase = 'off';
-    if(ad && !ad.hub) dead = true;   /* an app that signed out does not come back to life: it is opened again from Nexus */
+    if(ad && !ad.hub) probes = 0;   /* an app that signed out can start again if a fresh sign-in pushes it a new token (focus or the probe below picks it up) */
   }
   function run(){
     if(!IDLE_ON || !ad) return;
@@ -342,7 +342,7 @@
     phase = 'expired';
     stopTimer(); lsDel(K_CONF);
     if(ctl && ctl.cancel){ try{ ctl.cancel(); }catch(e){} }
-    if(ad && !ad.hub) dead = true;
+    if(ad && !ad.hub) probes = 0;   /* see stop(): a new token after a fresh sign-in restarts the guard */
     if(trailTimer){ clearTimeout(trailTimer); trailTimer = null; }
     if(askTimer){ clearTimeout(askTimer); askTimer = null; }
     if(confirmCap){ clearTimeout(confirmCap); confirmCap = null; }

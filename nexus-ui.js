@@ -683,7 +683,7 @@ async function nexReconfirm(c){
               return 'This device could not use the passkey. Use your code instead.';
             }
             const uid=(ses.user&&ses.user.id)||'';
-            if(!uid||uid!==sub){ other=true; try{ await pkDropSession(ac,'local'); }catch(e){} return ''; }   /* the library swapped the session for the other person's: drop it here only */
+            if(!uid||uid!==sub){ other=true; window._authExpiredHandled=true; try{ await pkDropSession(ac,'local'); }catch(e){} return ''; }   /* the library swapped the session for the other person's: drop it here only */
             const tok=ses.access_token||''; window._sbAuthToken=tok;
             try{ await refreshSbAuthToken(); }catch(e){}
             if(!window._sbAuthToken) window._sbAuthToken=tok;

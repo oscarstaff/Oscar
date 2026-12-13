@@ -565,7 +565,7 @@ async function restoreAuthSession(){
   try{
     if(window.OscarIdle && OscarIdle.staleOnLoad() && localStorage.getItem('oscars_auth')){
       await doLogout({ scope:'local', why:'idle' });
-      return false;
+      return new Promise(function(){});   /* the page is reloading: nothing may run now, or the sign-in page would drop the reason note */
     }
   }catch(e){}
   const name = await getAuthIdentity();

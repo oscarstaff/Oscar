@@ -57,7 +57,7 @@
 
   /** A restored saved session: keep the marker it already has (so a reload does not restart the 16 hours). Stamps now only when there is none. */
   function keep(){
-    if(!started()) mark();
+    if(!started() || hoursOld() >= MAX_HOURS) mark();   /* one-time grace: a marker already past the limit (first load after this release) starts again, so nobody is signed out mid-work by a stale marker */
   }
 
   function clear(){
