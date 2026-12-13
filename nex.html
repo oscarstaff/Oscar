@@ -1250,6 +1250,35 @@ sub,sup{line-height:0}
 }
 /* Doherty threshold: the response starts at once, and the cursor says the app is working */
 body.nx-busy{cursor:progress}
+/* Call Log page (Calls): header bar with counts, New call on the left, calls as cards grouped by day on the right; one column on a phone */
+.nx-clbar{flex-wrap:wrap;gap:10px 14px;align-items:center}
+.nx-clstats{display:flex;gap:14px;margin-left:6px;font-size:13px;color:var(--nx-ink-3)}
+.nx-clstats b{font-size:20px;font-weight:650;color:var(--nx-ink);font-variant-numeric:tabular-nums;margin-right:3px}
+.nx-clstats .warn b{color:var(--nx-bad)}
+.nx-cl-body{display:grid;grid-template-columns:minmax(300px,380px) minmax(0,1fr);gap:14px;align-items:start}
+.nx-cl-form{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto}
+.nx-cl-form > .nx-card{margin:0}
+.nx-cl-feed{min-width:0}
+.nx-cl-form .nx-form{grid-template-columns:1fr}
+.nx-cl-dir{width:100%;display:flex}.nx-cl-dir button{flex:1}
+.nx-cltools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:6px}
+.nx-cltools .nx-clsearch{width:200px}.nx-cltools .nx-cldate{width:150px}
+.nx-cltools #clToday[aria-pressed="true"]{background:var(--nx-accent);color:#fff;border-color:var(--nx-accent)}
+.nx-cday{margin:16px 0 8px;display:flex;align-items:center;gap:12px;font-size:12px;font-weight:650;letter-spacing:.08em;text-transform:uppercase;color:var(--nx-ink-3)}
+.nx-cday::after{content:"";flex:1;height:1px;background:var(--nx-line)}
+.nx-cfeed .nx-cday:first-child{margin-top:6px}
+.nx-ccard{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;margin:0 0 8px;background:var(--nx-surface);border:1px solid var(--nx-line);border-radius:var(--nx-r-lg)}
+.nx-ccard.is-wait{border-left:3px solid var(--nx-warn)}
+.nx-cava{flex:0 0 36px;height:36px;border-radius:10px;display:grid;place-items:center;background:var(--nx-sunken);border:1px solid var(--nx-line);font-size:12.5px;font-weight:650;color:var(--nx-ink-2)}
+.nx-cmain{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+.nx-chead{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.nx-chead b{font-weight:650}
+.nx-cmeta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-size:13px}
+.nx-cphone{font-variant-numeric:tabular-nums;padding:1px 8px;border:1px solid var(--nx-line);border-radius:var(--nx-r);background:var(--nx-sunken)}
+.nx-creason{padding:1px 9px;border:1px solid var(--nx-line);border-radius:99px;font-weight:550}
+.nx-cnote{font-size:13px;padding:8px 10px;background:var(--nx-sunken);border-radius:var(--nx-r);overflow-wrap:anywhere;white-space:pre-wrap}
+.nx-cacts{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;flex:0 0 auto;max-width:230px}
+@media (max-width:900px){.nx-cl-body{grid-template-columns:1fr}.nx-cl-form{position:static;max-height:none}.nx-ccard{flex-wrap:wrap}.nx-cacts{max-width:none;justify-content:flex-start;width:100%}.nx-cltools .nx-clsearch{flex:1 1 100%;width:auto}}
 /* Contacts dialog (Calls page): details on the left, that contact's calls on the right; stacked on a phone */
 .modal.wide.adb-modal{width:min(1040px,100%)}
 .adb{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:20px;align-items:start;min-height:360px}
