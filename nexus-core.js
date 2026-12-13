@@ -572,6 +572,9 @@ async function restoreAuthSession(){
       return false;
     }
     if(!g.ok){ await signInAbort(getAuthClient(), signInGateMsg(g), signInGateTone(g.why)); return false; }
+    /* A passkey step that was interrupted (tab closed with its card open) is asked again before the hub; a plain reload is not. Nothing is saved until it passes. */
+    const pk = await nexPasskeyResume({ beforeCard:function(){ try{ document.getElementById('authLayer').style.display='flex'; showAuth('login'); nxEndSplash(); }catch(e){} } });
+    if(!pk.ok){ await signInAbort(getAuthClient(), signInGateMsg(pk), signInGateTone(pk.why)); return false; }
     saveMe(name); return true;
   }
   return false;
@@ -586,9 +589,10 @@ function signInGateMsg(g){
   if(why === 'unsure') return "Couldn't check two-step login. Reload to try again.";
   if(why === 'error') return "Couldn't check two-step login. Check your connection and try again.";
   if(why === 'tries') return 'Too many wrong codes. Sign in again.';
+  if(why === 'passkey') return 'You were signed out because no passkey was added. Sign in again to add one.';
   return 'You were signed out because the code was not entered. Sign in again to carry on.';
 }
-function signInGateTone(why){ return why === 'cancel' ? 'note' : 'err'; }   /* a cancel is not a failure; a lockout or a connection problem is */
+function signInGateTone(why){ return (why === 'cancel' || why === 'passkey') ? 'note' : 'err'; }   /* a cancel is not a failure; a lockout or a connection problem is */
 /* Words on the sign-in page. tone: 'err' (red, the default look), 'note' (neutral) or 'ok' (green). Cleared again when the next sign-in starts. */
 function loginNote(message, tone){
   const el = document.getElementById('loginErr'); if(!el) return;
@@ -610,6 +614,7 @@ function signInBusyDone(){
 }
 async function signInAbort(auth, message, tone){
   try{ sessionStorage.removeItem('ou'); sessionStorage.removeItem('nx_gate_pass'); }catch(e){}
+  try{ localStorage.removeItem('nx_pk_due'); }catch(e){}   /* signed out: nothing is left half done */
   me = null; try{ window.me = null; }catch(e){}
   _mustResetPending = false;
   await pkDropSession(auth, 'local');
@@ -1088,6 +1093,7 @@ async function doLogout(){
   if(typeof _clockTickTimer !== 'undefined' && _clockTickTimer){ clearInterval(_clockTickTimer); _clockTickTimer=null; }
   sessionStorage.removeItem("ou");
   try{ sessionStorage.removeItem("nx_gate_pass"); }catch(e){}
+  try{ localStorage.removeItem("nx_pk_due"); }catch(e){}
   window._sbAuthToken = null;
   try{ _authBroadcast({t:'out'}); }catch(e){}
   try{
