@@ -561,6 +561,13 @@ function nxEndSplash(){
   sp.classList.add('nx-done'); setTimeout(function(){ if(sp.parentNode) sp.parentNode.removeChild(sp); }, 520);
 }
 async function restoreAuthSession(){
+  /* Overnight: a saved session whose shared activity stamp (idleguard.js) is more than 4 hours old is signed out on the server, not restored. Only when a saved session exists, so a stale stamp cannot cause a reload loop. */
+  try{
+    if(window.OscarIdle && OscarIdle.staleOnLoad() && localStorage.getItem('oscars_auth')){
+      await doLogout({ scope:'local', why:'idle' });
+      return false;
+    }
+  }catch(e){}
   const name = await getAuthIdentity();
   if(name){
     await refreshSbAuthToken();
@@ -575,7 +582,7 @@ async function restoreAuthSession(){
     /* A passkey step that was interrupted (tab closed with its card open) is asked again before the hub; a plain reload is not. Nothing is saved until it passes. */
     const pk = await nexPasskeyResume({ beforeCard:function(){ try{ document.getElementById('authLayer').style.display='flex'; showAuth('login'); nxEndSplash(); }catch(e){} } });
     if(!pk.ok){ await signInAbort(getAuthClient(), signInGateMsg(pk), signInGateTone(pk.why)); return false; }
-    saveMe(name); return true;
+    saveMe(name); window._nxRestored = true; return true;   /* enterHub keeps the old 16-hour marker and activity stamp for a restored session */
   }
   return false;
 }
@@ -616,6 +623,7 @@ function signInBusyDone(){
 async function signInAbort(auth, message, tone){
   try{ sessionStorage.removeItem('ou'); sessionStorage.removeItem('nx_gate_pass'); }catch(e){}
   try{ localStorage.removeItem('nx_pk_due'); }catch(e){}   /* signed out: nothing is left half done */
+  try{ if(window.OscarIdle) OscarIdle.clearKeys(); }catch(e){}
   try{ if(typeof _pkPhoneCancel==='function') _pkPhoneCancel(); }catch(e){}
   me = null; try{ window.me = null; }catch(e){}
   _mustResetPending = false;
@@ -1089,7 +1097,12 @@ function startSessionExpiryWatch(){
   _checkSessionAlive();
 }
 
-async function doLogout(){
+/* opts (optional): why = 'idle' | 'confirm' | 'other' signs out for inactivity (idleguard.js): only THIS browser ('local' scope, other devices are untouched), and the sign-in page says why.
+   No opts = the Sign Out button and the 16-hour limit: every device, as before. */
+async function doLogout(opts){
+  const idleWhy = (opts && typeof opts === 'object' && typeof opts.why === 'string') ? opts.why : '';
+  const scope = (idleWhy && opts.scope) ? opts.scope : '';
+  if(idleWhy){ try{ window.me = null; }catch(e){} }   /* so the SIGNED_OUT handler does not toast and overwrite the reason */
   try{ if(typeof sessionLimitClear==='function') sessionLimitClear(); }catch(e){}
   try{ teardownRealtime(); }catch(e){}
   if(typeof _clockTickTimer !== 'undefined' && _clockTickTimer){ clearInterval(_clockTickTimer); _clockTickTimer=null; }
@@ -1101,7 +1114,7 @@ async function doLogout(){
   try{ _authBroadcast({t:'out'}); }catch(e){}
   try{
     const a=getAuthClient();
-    if(a && a.signOut){ await a.signOut(); }
+    if(a && a.signOut){ if(scope) await a.signOut({ scope:scope }); else await a.signOut(); }
   }catch(e){}
   try{
     for(let i=localStorage.length-1;i>=0;i--){
@@ -1110,13 +1123,16 @@ async function doLogout(){
     }
   }catch(e){}
   me=null;
+  if(idleWhy){ try{ localStorage.setItem('oscars_idle_out', String(Date.now())); sessionStorage.setItem('nx_session_ended', idleWhy); }catch(e){} }
   window.location.reload();
 }
 
 async function enterHub(){
   /* Read the deep-link hash first: nothing during boot may navigate before this. */
   const _bootHash=window.location.hash.replace('#','');
-  try{ if(typeof sessionLimitMark==='function') sessionLimitMark(); }catch(e){}
+  /* A restored saved session keeps its original 16-hour marker (it used to restart on every reload); every fresh sign-in still marks. */
+  const _restored = !!window._nxRestored; window._nxRestored = false;
+  try{ if(_restored && typeof sessionLimitKeep==='function') sessionLimitKeep(); else if(typeof sessionLimitMark==='function') sessionLimitMark(); }catch(e){}
   try{ localStorage.removeItem('notif_local_anon'); }catch(e){}
   try{ startSessionExpiryWatch(); }catch(e){}
   try{ startAuthBroker(); }catch(e){}
@@ -1129,6 +1145,7 @@ async function enterHub(){
     }
   }catch(e){}
   try{ window.me = me; }catch(e){}
+  try{ if(window.OscarIdle) OscarIdle.start({ keep:_restored }); }catch(e){}   /* 4 hours with no activity signs out (idleguard.js); a fresh sign-in restarts the clock, a restored session keeps it */
 
   if(typeof startNotifSyncWhenReady === 'function') setTimeout(startNotifSyncWhenReady, 1000);
   if(typeof captureMyPushEndpoint === 'function') setTimeout(captureMyPushEndpoint, 1500);
