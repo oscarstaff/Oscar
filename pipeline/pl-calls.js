@@ -61,20 +61,30 @@ function callLoggedAs(r) { return !r.for_other && r.student_id && r.caller_name 
 /* the logged number is not one of the record's two numbers */
 function callOffRecord(r) { const rc = r.student_id && !r.for_other ? ctRec(r) : null; return !!(rc && r.phone_e164 && ![rc.phone, rc.phone2].some(p => callE164(p) === r.phone_e164)); }
 function callMyTeam() { return STAFF.team || ''; }
-const callDay = r => new Date(r.created_at).toLocaleDateString('en-CA', { timeZone: TZ });
+/* Speed: building a date formatter takes longer than formatting with one, and the old code built one per call, several times per redraw
+   (600 calls = thousands of formatters on every keystroke). Each formatter is made once here, and what is worked out for a call (its day,
+   its time, the text searched) is kept in a WeakMap keyed by the call row, so a reload (new row objects) starts fresh and nothing is added to the rows. */
+const CL_F = {}, CL_C = new WeakMap();
+const clFmt = (k, loc, o) => CL_F[k] || (CL_F[k] = new Intl.DateTimeFormat(loc, Object.assign({ timeZone: TZ }, o)));
+const clc = r => { let c = CL_C.get(r); if (!c) CL_C.set(r, c = {}); return c; };
+const callDay = r => { const c = clc(r); return c.day || (c.day = clFmt('day', 'en-CA', {}).format(new Date(r.created_at))); };
+const callWhen = r => { const c = clc(r); return c.when || (c.when = clFmt('when', 'en-AU', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(r.created_at))); };
+const callToday = () => clFmt('day', 'en-CA', {}).format(new Date());
+const callHay = r => { const c = clc(r); return c.hay || (c.hay = [r.caller_name, callName(r), r.for_other ? callStudentName(r) : '', r.phone_e164, callLocal(r.phone_e164), r.reason, r.note, r.logged_by, r.for_team].join(' ').toLowerCase()); };
 /* the calls this person's scope shows (their team, or everyone); the tabs, date and search then narrow these */
 function callScoped() {
   const my = callMyTeam().toLowerCase();
-  return CL.rows.filter(r => !(CL.scope === 'team' && my && String(r.for_team || r.team || '').toLowerCase() !== my));
+  if (CL.scope !== 'team' || !my) return CL.rows;
+  return CL.rows.filter(r => String(r.for_team || r.team || '').toLowerCase() === my);
 }
 function callVisible() {
-  const q = CL.q.trim().toLowerCase();
+  const q = CL.q.trim().toLowerCase(), today = CL.today ? callToday() : '';
   return callScoped().filter(r => {
     if (CL.tab === 'wait' && r.resolved_at) return false;
     if (CL.tab === 'mine' && r.logged_by !== ME.name) return false;
-    if (CL.today && callDay(r) !== sydToday()) return false;
+    if (CL.today && callDay(r) !== today) return false;
     if (CL.date && callDay(r) !== CL.date) return false;
-    if (q && ![r.caller_name, callName(r), r.for_other ? callStudentName(r) : '', r.phone_e164, callLocal(r.phone_e164), r.reason, r.note, r.logged_by, r.for_team].join(' ').toLowerCase().includes(q)) return false;
+    if (q && !callHay(r).includes(q)) return false;
     return true;
   });
 }
@@ -83,47 +93,60 @@ function callCanEdit(r) { return r.logged_by === ME.name && Date.now() - new Dat
    (the database enforces the same rule). Archived calls leave the log, the person's Activity and the number's history. */
 function callCanArchive(r) { return !!ME.admin || callCanEdit(r); }
 
-/* the Call Log feed: one card per call, grouped by day, newest first */
-function callTable() {
-  const rows = callVisible();
+/* the Call Log feed: one card per call, grouped by day, newest first.
+   Only the first CL_PAGE cards are drawn; the rest are added CL_CHUNK at a time as the list is scrolled (see more() below), so a busy
+   week costs the same as a quiet one. The day heading is repeated correctly across the join because it looks at the card before. */
+const CL_PAGE = 30, CL_CHUNK = 40;
+function callCard(r, i) {
+  const link = text => '<a href="#/students/' + esc(r.student_id) + '">' + esc(text) + '</a>';
+  const nm = callName(r) || r.caller_name || '';
+  const who = !r.student_id ? esc(r.caller_name || '–') : r.for_other ? esc(r.caller_name || 'Someone') + ' called for ' + link(callStudentName(r)) : link(callName(r) || 'Open record');
+  const asTyped = callLoggedAs(r);
+  const acts = [];
+  if (!r.resolved_at) acts.push('<button class="nx-btn sm primary" data-cb="' + esc(r.id) + '">' + ico('phone') + 'Called back</button>');
+  acts.push('<button class="nx-btn sm" data-cr="' + esc(r.id) + '" title="Fill the New call form with this caller">' + ico('phone') + 'Relog</button>');
+  if (callCanEdit(r)) acts.push('<button class="nx-btn sm" data-ce="' + esc(r.id) + '">' + ico('edit') + 'Edit</button>');
+  /* admins only: shown locked for everyone else (role-lock pattern), and the label says why */
+  if (r.student_id) acts.push('<button class="nx-btn sm quiet' + lockCls(ME.admin) + '" data-cl="' + esc(r.id) + '" aria-label="' + lockLabel(ME.admin, 'Change or remove the link', LOCK.admin) + '" title="' + lockLabel(ME.admin, 'Change or remove the link', LOCK.admin) + '"' + lockIf(ME.admin, LOCK.admin) + '>' + ico('link') + '</button>');
+  if (callCanArchive(r)) acts.push('<button class="nx-btn sm quiet" data-cd="' + esc(r.id) + '" aria-label="Archive this call" title="' + (ME.admin ? 'Archive this call' : 'Archive this call, for the first ' + CL_EDIT_MIN + ' minutes') + '">' + ico('archive') + '</button>');
+  return '<article class="nx-ccard' + (r.resolved_at ? '' : ' is-wait') + '"><div class="nx-cava" aria-hidden="true">' + esc(adbInit(nm)) + '</div><div class="nx-cmain">' +
+    '<div class="nx-chead"><b>' + who + '</b>' + (r.resolved_at ? '<span class="nx-pill ok">Handled</span>' : '<span class="nx-pill warn">Waiting</span>') + (asTyped ? '<span class="nx-muted">logged as ' + esc(asTyped) + '</span>' : '') + '</div>' +
+    '<div class="nx-cmeta"><span class="nx-dirtag">' + (r.direction === 'out' ? 'Out' : 'In') + '</span><span class="nx-cphone">' + esc(callPhoneFmt(r.phone_e164) || 'No number') + (callOffRecord(r) ? ' · not on their record' : '') + '</span>' +
+    (r.reason ? '<span class="nx-creason">' + esc(r.reason) + '</span>' : '') +
+    '<span class="nx-muted">' + esc(r.logged_by || '–') + ' · ' + esc(r.for_team || r.team || '–') + ' · ' + esc(callWhen(r)) + (r.resolved_at ? ' · Done by ' + esc(r.resolved_by || '') : '') + '</span></div>' +
+    (r.note ? '<div class="nx-cnote">' + esc(r.note) + '</div>' : '') + (r.plc_offered ? '<div class="nx-cnote">PLC offered' + (r.plc_remarks ? ': ' + esc(r.plc_remarks) : '') + '</div>' : '') +
+    '</div><div class="nx-cacts">' + acts.join('') + '</div></article>';
+}
+/* the cards for rows[from..to), with a day heading wherever the day changes */
+function callCards(rows, from, to) {
+  const dayFmt = clFmt('dayLong', 'en-AU', { weekday: 'long', day: 'numeric', month: 'long' });
+  let last = from ? callDay(rows[from - 1]) : '', h = '';
+  for (let i = from; i < to; i++) {
+    const r = rows[i], day = callDay(r);
+    if (day !== last) { h += '<h2 class="nx-cday"><span>' + esc(dayFmt.format(new Date(r.created_at))) + '</span></h2>'; last = day; }
+    h += callCard(r, i);
+  }
+  return h;
+}
+const callMoreHtml = (rows, n) => n >= rows.length ? '' : '<div class="nx-cmore" id="clMore"><button class="nx-btn sm" id="clMoreBtn" type="button">Show ' + Math.min(CL_CHUNK, rows.length - n) + ' more · ' + (rows.length - n) + ' not shown</button></div>';
+function callTable(rows, n) {
+  rows = rows || callVisible(); n = Math.min(rows.length, n || CL_PAGE);
   if (!rows.length) return empty(CL.tab === 'wait' ? 'Nobody is waiting for a call back' : 'No calls to show', 'Change the tabs, date or search above to see more. Calls from the last ' + CL_DAYS + ' days are loaded.');
-  const dayFmt = new Intl.DateTimeFormat('en-AU', { timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long' });
-  let last = '';
-  return '<div class="nx-cfeed">' + rows.map(r => {
-    const day = callDay(r), head = day !== last ? '<h2 class="nx-cday"><span>' + esc(dayFmt.format(new Date(r.created_at))) + '</span></h2>' : '';
-    last = day;
-    const link = text => '<a href="#/students/' + esc(r.student_id) + '">' + esc(text) + '</a>';
-    const nm = callName(r) || r.caller_name || '';
-    const who = !r.student_id ? esc(r.caller_name || '–') : r.for_other ? esc(r.caller_name || 'Someone') + ' called for ' + link(callStudentName(r)) : link(callName(r) || 'Open record');
-    const asTyped = callLoggedAs(r);
-    const acts = [];
-    if (!r.resolved_at) acts.push('<button class="nx-btn sm primary" data-cb="' + esc(r.id) + '">' + ico('phone') + 'Called back</button>');
-    acts.push('<button class="nx-btn sm" data-cr="' + esc(r.id) + '" title="Fill the New call form with this caller">' + ico('phone') + 'Relog</button>');
-    if (callCanEdit(r)) acts.push('<button class="nx-btn sm" data-ce="' + esc(r.id) + '">' + ico('edit') + 'Edit</button>');
-    /* admins only: shown locked for everyone else (role-lock pattern), and the label says why */
-    if (r.student_id) acts.push('<button class="nx-btn sm quiet' + lockCls(ME.admin) + '" data-cl="' + esc(r.id) + '" aria-label="' + lockLabel(ME.admin, 'Change or remove the link', LOCK.admin) + '" title="' + lockLabel(ME.admin, 'Change or remove the link', LOCK.admin) + '"' + lockIf(ME.admin, LOCK.admin) + '>' + ico('link') + '</button>');
-    if (callCanArchive(r)) acts.push('<button class="nx-btn sm quiet" data-cd="' + esc(r.id) + '" aria-label="Archive this call" title="' + (ME.admin ? 'Archive this call' : 'Archive this call, for the first ' + CL_EDIT_MIN + ' minutes') + '">' + ico('archive') + '</button>');
-    return head + '<article class="nx-ccard' + (r.resolved_at ? '' : ' is-wait') + '"><div class="nx-cava" aria-hidden="true">' + esc(adbInit(nm)) + '</div><div class="nx-cmain">' +
-      '<div class="nx-chead"><b>' + who + '</b>' + (r.resolved_at ? '<span class="nx-pill ok">Handled</span>' : '<span class="nx-pill warn">Waiting</span>') + (asTyped ? '<span class="nx-muted">logged as ' + esc(asTyped) + '</span>' : '') + '</div>' +
-      '<div class="nx-cmeta"><span class="nx-dirtag">' + (r.direction === 'out' ? 'Out' : 'In') + '</span><span class="nx-cphone">' + esc(callPhoneFmt(r.phone_e164) || 'No number') + (callOffRecord(r) ? ' · not on their record' : '') + '</span>' +
-      (r.reason ? '<span class="nx-creason">' + esc(r.reason) + '</span>' : '') +
-      '<span class="nx-muted">' + esc(r.logged_by || '–') + ' · ' + esc(r.for_team || r.team || '–') + ' · ' + esc(fmtDT(r.created_at)) + (r.resolved_at ? ' · Done by ' + esc(r.resolved_by || '') : '') + '</span></div>' +
-      (r.note ? '<div class="nx-cnote">' + esc(r.note) + '</div>' : '') + (r.plc_offered ? '<div class="nx-cnote">PLC offered' + (r.plc_remarks ? ': ' + esc(r.plc_remarks) : '') + '</div>' : '') +
-      '</div><div class="nx-cacts">' + acts.join('') + '</div></article>';
-  }).join('') + '</div>';
+  return '<div class="nx-cfeed" id="clFeed">' + callCards(rows, 0, n) + '</div>' + callMoreHtml(rows, n);
 }
 function callCounts() {
-  const sc = callScoped(), today = sydToday();
-  return { today: sc.filter(r => callDay(r) === today).length, wait: sc.filter(r => !r.resolved_at).length, mine: sc.filter(r => r.logged_by === ME.name).length, all: sc.length };
+  const sc = callScoped(), today = callToday(), c = { today: 0, wait: 0, mine: 0, all: sc.length };
+  for (const r of sc) { if (callDay(r) === today) c.today++; if (!r.resolved_at) c.wait++; if (r.logged_by === ME.name) c.mine++; }
+  return c;
 }
 
 route(/^\/calls$/, async () => {
   await loadMe();
-  const two = await ctReady();
-  const teams = await callTeams();
-  CL.gate = await callGate();
+  CL.vis = null; CL.n = 0;   /* nothing is drawn yet on this visit */
+  /* the four things this page needs do not depend on each other, so they are asked together (one wait instead of four in a row) */
   let loadErr = null;
-  try { await callLoad(); } catch (e) { CL.rows = []; if (e.message !== 'session') loadErr = e; }
+  const [two, teams, gate] = await Promise.all([ctReady(), callTeams(), callGate(), callLoad().catch(e => { CL.rows = []; if (e.message !== 'session') loadErr = e; })]);
+  CL.gate = gate;
   afterRender(() => {
     if (loadErr) showError(loadErr);
     const root = $('#clPage'); if (!root) return;
@@ -184,23 +207,57 @@ route(/^\/calls$/, async () => {
     };
     phone.addEventListener('input', archFlag); phone.addEventListener('change', archFlag);
     sync();
-    const reloadTable = async () => { try { await callLoad(); } catch (e) { toast(e.message, true); } paint(); };
-    const paint = () => {
+    /* Refresh: the button shows it is working the moment it is pressed, and the list stays where it is (same cards, same scroll) until the new calls arrive */
+    const reloadTable = async () => {
+      const rb = $('#clRefresh'), tb = $('#clTable');
+      if (rb) rb.classList.add('busy'); if (tb) tb.setAttribute('aria-busy', 'true');
+      try { await callLoad(); } catch (e) { toast(e.message, true); }
+      if (rb) rb.classList.remove('busy'); if (tb) tb.removeAttribute('aria-busy');
+      paint(false, true);
+    };
+    /* What is on screen: the visible calls (CL.vis) and how many of them are drawn (CL.n). A redraw is skipped when nothing about the list changed.
+       anim = the list changed because of a tab, scope or date choice, so the first cards ease in; typing in the search never animates (it must feel instant).
+       keep = a reload: keep as many cards drawn as before so the page does not jump. */
+    let io = null;
+    const paint = (anim, keep) => {
       const c = callCounts();
       $$('#clTabs button').forEach(b => { b.setAttribute('aria-pressed', String(b.dataset.t === CL.tab)); const n = $('.nx-count', b); if (n) n.textContent = c[b.dataset.t]; });
       $$('#clScopeSeg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.s === CL.scope)));
       $$('[data-stat]').forEach(e => { e.textContent = c[e.dataset.stat]; });
       const td = $('#clToday'); if (td) td.setAttribute('aria-pressed', String(CL.today));
-      $('#clTable').innerHTML = callTable();
-      bindRows();
+      const vis = callVisible(), prev = CL.vis;
+      if (!anim && !keep && prev && prev.length === vis.length && vis.every((r, i) => r === prev[i])) return;   /* the same calls are already drawn */
+      CL.vis = vis; CL.n = keep && CL.n ? Math.min(vis.length, Math.max(CL_PAGE, CL.n)) : Math.min(vis.length, CL_PAGE);
+      const box = $('#clTable'); box.innerHTML = callTable(vis, CL.n);
+      const fd = $('#clFeed'); if (fd && anim) fd.classList.add('is-in');
+      watchMore();
     };
-    const bindRows = () => {
-      $$('[data-cr]').forEach(b => b.onclick = () => relog(CL.rows.find(r => String(r.id) === b.dataset.cr)));
-      $$('[data-cb]').forEach(b => b.onclick = () => calledBack(CL.rows.find(r => String(r.id) === b.dataset.cb)));
-      $$('[data-ce]').forEach(b => b.onclick = () => editCall(CL.rows.find(r => String(r.id) === b.dataset.ce)));
-      $$('[data-cd]').forEach(b => b.onclick = () => deleteCall(CL.rows.find(r => String(r.id) === b.dataset.cd)));
-      $$('[data-cl]').forEach(b => b.onclick = () => linkCall(CL.rows.find(r => String(r.id) === b.dataset.cl)));
+    /* the rest of the list arrives as it is scrolled to (or when "Show more" is pressed) */
+    const more = () => {
+      const vis = CL.vis || [], from = CL.n || 0, to = Math.min(vis.length, from + CL_CHUNK), fd = $('#clFeed');
+      if (!fd || from >= to) return;
+      CL.n = to; fd.insertAdjacentHTML('beforeend', callCards(vis, from, to));
+      const m = $('#clMore'); if (m) m.remove();
+      $('#clTable').insertAdjacentHTML('beforeend', callMoreHtml(vis, to));
+      watchMore();
     };
+    const watchMore = () => {
+      if (io) io.disconnect();
+      const m = $('#clMore'); if (!m || !('IntersectionObserver' in window)) return;
+      io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) more(); }, { rootMargin: '800px 0px' });
+      io.observe(m);
+    };
+    /* one listener for every button on every card (the cards are replaced all the time, so nothing is bound per card) */
+    $('#clTable').addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b) return;
+      if (b.id === 'clMoreBtn') { more(); return; }
+      const d = b.dataset, find = id => CL.rows.find(r => String(r.id) === id);
+      if (d.cr !== undefined) relog(find(d.cr));
+      else if (d.cb !== undefined) calledBack(find(d.cb));
+      else if (d.ce !== undefined) editCall(find(d.ce));
+      else if (d.cd !== undefined) deleteCall(find(d.cd));
+      else if (d.cl !== undefined) linkCall(find(d.cl));
+    });
     /* admins only: move a call to another record, or take it off this one. The caller name and number stay as logged. */
     const linkCall = r => {
       if (!r || !ME.admin || !r.student_id) return;
@@ -301,15 +358,19 @@ route(/^\/calls$/, async () => {
       finally { save.disabled = !(CL.gate && CL.gate.ok); save.classList.remove('busy'); }
     };
 
-    $$('#clTabs button').forEach(b => b.onclick = () => { CL.tab = b.dataset.t; paint(); });
-    $$('#clScopeSeg button').forEach(b => b.onclick = () => { CL.scope = b.dataset.s; paint(); });
-    $('#clSearch').oninput = e => { CL.q = e.target.value; paint(); };
-    $('#clToday').onclick = () => { CL.today = !CL.today; if (CL.today) { CL.date = ''; $('#clDate').value = ''; } paint(); };
-    $('#clDate').onchange = e => { CL.date = e.target.value; if (CL.date) CL.today = false; paint(); };
+    /* the tab, scope and Today buttons act when the pointer goes DOWN (a click only arrives on release); the click still works for keyboard use */
+    const onPress = (btn, fn) => { let did = 0; btn.addEventListener('pointerdown', e => { if (e.button === 0 && e.pointerType !== 'touch') { did = Date.now(); fn(); } }); btn.addEventListener('click', () => { if (Date.now() - did > 700) fn(); }); };
+    $$('#clTabs button').forEach(b => onPress(b, () => { if (CL.tab === b.dataset.t) return; CL.tab = b.dataset.t; paint(true); }));
+    $$('#clScopeSeg button').forEach(b => onPress(b, () => { if (CL.scope === b.dataset.s) return; CL.scope = b.dataset.s; paint(true); }));
+    /* typing: the box updates at once and the list is redrawn once per frame, however fast the keys come */
+    let sraf = 0;
+    $('#clSearch').oninput = e => { CL.q = e.target.value; if (!sraf) sraf = requestAnimationFrame(() => { sraf = 0; paint(false); }); };
+    $('#clToday').onclick = () => { CL.today = !CL.today; if (CL.today) { CL.date = ''; $('#clDate').value = ''; } paint(true); };
+    $('#clDate').onchange = e => { CL.date = e.target.value; if (CL.date) CL.today = false; paint(true); };
     $('#clRefresh').onclick = reloadTable;
     $('#clContacts').onclick = adbOpen;
     stuPaint();
-    paint();
+    paint(true);
   });
 
   const c = callCounts(), g = CL.gate || { ok: true }, my = callMyTeam();
