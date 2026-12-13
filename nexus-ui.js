@@ -223,6 +223,7 @@ function _mfaDigits(v){ return String(v||'').replace(/\D/g,'').slice(0,6); }
    a name for screen readers, Escape, a Tab loop inside the card, focus back where it was, and a quick fade out (none with reduced motion).
    Nothing waits on the fade: the caller gets its answer first. onEscape runs on the Escape key (the caller decides if it is allowed right now). */
 let _pkdSeq=0;
+const _pkdOpen=[];   /* the cards that are open, last = on top: only the top card answers keys (the code card can open over the busy passkey card) */
 function _pkShell(title,onEscape,tone){
   try{ if(window.nxDlgCss) window.nxDlgCss(); }catch(e){}
   const id='pkd'+(++_pkdSeq), prev=document.activeElement;
@@ -240,6 +241,7 @@ function _pkShell(title,onEscape,tone){
   bg.appendChild(scrim); bg.appendChild(card);
   let closed=false;
   function key(e){
+    if(_pkdOpen[_pkdOpen.length-1]!==id) return;
     if(e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); if(onEscape) onEscape(); return; }
     if(e.key!=='Tab') return;
     const f=Array.prototype.slice.call(card.querySelectorAll('input,button,select,textarea')).filter(function(n){ return !n.disabled&&n.offsetParent!==null; });
@@ -249,12 +251,13 @@ function _pkShell(title,onEscape,tone){
     else if(e.shiftKey&&a===first){ e.preventDefault(); last.focus(); }
     else if(!e.shiftKey&&a===last){ e.preventDefault(); first.focus(); }
   }
-  document.body.appendChild(bg); document.addEventListener('keydown',key,true);
+  document.body.appendChild(bg); document.addEventListener('keydown',key,true); _pkdOpen.push(id);
   return {
     bg:bg, card:card, scrim:scrim, id:id,
     close:function(){
       if(closed) return Promise.resolve(); closed=true;
       document.removeEventListener('keydown',key,true);
+      const at=_pkdOpen.indexOf(id); if(at!==-1) _pkdOpen.splice(at,1);
       try{ if(prev&&prev.focus&&document.contains(prev)&&!prev.disabled) prev.focus({preventScroll:true}); }catch(e){}
       let still=false; try{ still=window.matchMedia('(prefers-reduced-motion: reduce)').matches; }catch(e){}
       if(still){ bg.remove(); return Promise.resolve(); }

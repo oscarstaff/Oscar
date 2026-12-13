@@ -7294,6 +7294,7 @@ select.f-input{
 .pkd-root .nxd-field input.pkd-code{ text-align:center; font-family:ui-monospace,Menlo,monospace; font-size:24px; font-weight:600; letter-spacing:.3em; }
 .pkd-root .nxd-p{ font-size:13px; line-height:1.5; color:var(--ui-ink-2,#334155); text-align:left; margin:0 0 10px; }
 .pkd-root .nxd-btn:disabled{ opacity:.6; cursor:default; }
+.pkd-root .nxd-btn.ok[aria-busy="true"]:disabled{ opacity:1; cursor:progress; }   /* the button that says what is happening ("Waiting for your passkey...") stays at full strength so the words keep their contrast; the other buttons dim */
 /* errors on the sign-in code card use the themed danger token (the card's fixed red is too dark to read on dark themes) */
 .pkd-root .nxd-err{ color:var(--nx-danger,#c9372c); font-size:13px; line-height:1.4; text-wrap:balance; }
 @supports (color:color-mix(in srgb,red 50%,black)){ .pkd-root .nxd-err{ color:color-mix(in srgb,var(--nx-danger,#c9372c) 80%,var(--ui-ink,#0f172a)); } }   /* a touch toward the text colour so it passes 4.5:1 on the frosted card in every theme */
