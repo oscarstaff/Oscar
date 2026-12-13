@@ -69,6 +69,21 @@ function checkPipeline() {
   for (const n of list) if (!fs.existsSync(path.join(root, 'pipeline', n + '.js'))) fail(`nex.html: ${n}.js is in PL_FILES but missing from the repo`);
   for (const n of fs.existsSync(path.join(root, 'pipeline')) ? fs.readdirSync(path.join(root, 'pipeline')) : []) if (/^pl-.*\.js$/.test(n) && !list.includes(n.slice(0, -3))) fail(`pipeline/${n} is in the repo but not in PL_FILES (it will never load)`);
 }
+// Inactivity sign-out (idleguard.js): all five pages must load it, with the SAME ?v= (a page left on an old copy would sign people out on a different clock).
+function checkIdleGuard() {
+  const pages = ['index.html', 'nex.html', 'shiftops.html', 'formcraft.html', 'slip.html'];
+  const seen = new Map();
+  for (const f of pages) {
+    const p = path.join(root, f);
+    if (!fs.existsSync(p)) { fail(`${f}: page is missing, so it cannot load idleguard.js`); continue; }
+    const m = /<script[^>]*\bsrc\s*=\s*["']idleguard\.js\?v=([^"']+)["']/i.exec(fs.readFileSync(p, 'utf8'));
+    if (!m) { fail(`${f}: no <script src="idleguard.js?v=N"> (every work app must load the inactivity sign-out)`); continue; }
+    seen.set(f, m[1]);
+  }
+  if (new Set(seen.values()).size > 1) fail(`idleguard.js ?v= differs between pages: ${[...seen].map(([f, v]) => f + '=' + v).join(', ')}`);
+  if (!fs.existsSync(path.join(root, 'idleguard.js'))) fail('idleguard.js is missing from the repo root');
+}
+checkIdleGuard();
 checkPipeline();
 if (bad) { console.error(`\n${bad} problem(s)`); process.exit(1); }
 console.log('check: all pages and scripts parse, no conflict markers');

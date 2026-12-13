@@ -157,13 +157,13 @@ setTimeout(function(){
 
 /* ---------- Two-step login for Nex ----------
    The 6-digit code is asked here, in Nexus, because confirming a code swaps the session's refresh token and
-   Nexus is the one app that holds it. It is asked when someone opens the Nex card and no code was entered in the last 2 hours
+   Nexus is the one app that holds it. It is asked when someone opens the Nex card and no code was entered in the last 4 hours
    (never at login, clock-in or any other page). Nex receives the code-verified (aal2) access token and no refresh token. */
 function _mfaAal(){ try{ const t=window._sbAuthToken||''; return JSON.parse(atob(t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).aal||'aal1'; }catch(e){ return 'aal1'; } }
 /* A code stays good for MFA_RECHECK_MS. After that, opening Nex asks for a fresh code (like a uni login timing out).
    When the last code was entered comes from the session token itself (its amr list stamps every sign-in method),
    and from this page's own clock right after a code is accepted, so a token without a stamp can never cause a loop. */
-const MFA_RECHECK_MS=2*60*60*1000;
+const MFA_RECHECK_MS=4*60*60*1000;   /* 4 hours, the same as the inactivity sign-out (idleguard.js) */
 /* Kill switch for the code at sign-in (see nexSignInGate): false = the sign-in works as before. Change it and bump nexus-ui.js ?v= in index.html. */
 const NEX_SIGNIN_CODE=true;
 /* Kill switch for the passkey after a password sign-in (see nexPasskeyStep). false = the sign-in is as the code step leaves it. It is also off whenever NEX_SIGNIN_CODE is false
@@ -194,14 +194,17 @@ function _mfaCodeAt(){
   return at;
 }
 function _mfaCodeFresh(){ const at=_mfaCodeAt(); return at>0 && Date.now()-at<MFA_RECHECK_MS; }
-/* A passkey sign-in counts as the second step for the whole session (up to 16 hours, the longest a Nexus session lasts).
+/* A passkey sign-in counts as the second step for the whole session (up to 16 hours, the longest a Nexus session lasts) at sign-in and on a reload (PK_FRESH_S, same as the database, nex_second_step_ok).
+   Opening Yatra asks sooner: PK_OPEN_FRESH_S is the same 4 hours as a code. The page asks sooner than the database, which is the safe direction; the database stays at 16 hours so Yatra reads never fail mid-session.
    Like the code, it is read from the session token's own amr list, so it cannot be claimed from the page. */
 const PK_FRESH_S=16*60*60;
-function _mfaPasskeyFresh(){
+const PK_OPEN_FRESH_S=MFA_RECHECK_MS/1000;
+function _mfaPasskeyFresh(maxS){
+  const win=maxS||PK_FRESH_S;
   try{
     const c=JSON.parse(atob((window._sbAuthToken||'').split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));
     const now=Date.now()/1000;
-    return (c.amr||[]).some(function(a){ const t=a&&Number(a.timestamp); return !!(a&&a.method==='passkey'&&t>0&&now-t<PK_FRESH_S); });
+    return (c.amr||[]).some(function(a){ const t=a&&Number(a.timestamp); return !!(a&&a.method==='passkey'&&t>0&&now-t<win); });
   }catch(e){ return false; }
 }
 /* The database's own answer to "has this session done the second step?" (nex_second_step_ok). A passkey only counts when the database says so,
@@ -281,9 +284,10 @@ function _pkShell(title,onEscape,tone){
 function pkAsk(opts){
   return new Promise(function(resolve){
     let busy=false, sh=null, done=false;
-    const finish=function(v){ if(done) return; done=true; const gone=sh.close(); if(opts.afterFade) gone.then(function(){ resolve(v); }); else resolve(v); };   /* afterFade: the answer comes once the card has faded, so the page behind changes after it, not under it */
+    const finish=function(v){ if(done) return; done=true; const gone=sh.close(); if(opts.afterFade) gone.then(function(){ resolve(v); }); else resolve(v); };   /* abortToken (optional): the caller can close the card from outside with abortToken.cancel() (the inactivity check has a time limit). afterFade: the answer comes once the card has faded, so the page behind changes after it, not under it */
     sh=_pkShell(opts.title||'Confirm',function(){ if(!busy) finish(opts.altText&&opts.escapeAlt?'alt':null); },opts.danger?'danger':'ask');
     const card=sh.card;
+    if(opts.abortToken) opts.abortToken.cancel=function(){ finish(null); };
     if(opts.idleMs){ const idle=function(){ if(done) return; if(busy){ setTimeout(idle,opts.idleMs); return; } finish(null); }; setTimeout(idle,opts.idleMs); }   /* a card left open is closed (the caller signs out), so a colleague cannot finish someone else's sign-in */
     if(opts.cancelText) card.classList.add('pkd-stack');
     if(opts.noInput) card.classList.add('pkd-plain');   /* no field on the card: its error is centred like the words above it */   /* a long cancel label gets its own full-width row, never a squeezed two-line button */
@@ -341,7 +345,7 @@ function pkAsk(opts){
    A rate-limit or connection problem is never counted as a wrong code. */
 async function _mfaAskCodeInline(ac,factorId,text,o){
   o=o||{}; let wrong=0; o.exhausted=false;
-  const r=await pkAsk({title:'Confirm it is you',text:text||'Enter the 6-digit code from your authenticator app.',note:o.note,afterFade:o.afterFade,cancelText:o.cancelText,lockedCancelText:o.lockedCancelText,inputMode:'numeric',autocomplete:'one-time-code',maxLength:7,placeholder:'000000',mono:true,label:'6-digit code',inputFilter:_mfaDigits,okText:'Continue',
+  const r=await pkAsk({title:'Confirm it is you',text:text||'Enter the 6-digit code from your authenticator app.',note:o.note,afterFade:o.afterFade,abortToken:o.abortToken,cancelText:o.cancelText,lockedCancelText:o.lockedCancelText,inputMode:'numeric',autocomplete:'one-time-code',maxLength:7,placeholder:'000000',mono:true,label:'6-digit code',inputFilter:_mfaDigits,okText:'Continue',
     lockedMsg:o.maxTries?function(){ if(wrong<o.maxTries) return ''; o.exhausted=true; return o.lockedText||'Too many wrong codes. Sign in again.'; }:null,
     check:async function(v){
       const code=_mfaDigits(v);
@@ -427,7 +431,7 @@ async function nexMfaGate(){
   if(!st||!st.allowed) return true;
   /* A passkey sign-in counts as the second step, but only when the person also has an authenticator app AND the database agrees
      (it ignores a passkey registered before the app). Any doubt falls through to the code prompt or setup below. */
-  const viaPasskey=_mfaPasskeyFresh();
+  const viaPasskey=_mfaPasskeyFresh(PK_OPEN_FRESH_S);
   if(viaPasskey){
     try{ const l0=await ac.mfa.listFactors(); if(((l0&&l0.data&&l0.data.totp)||[])[0]&&await _mfaSecondStepOk()) return true; }catch(e){}
   }
@@ -628,6 +632,79 @@ async function _nexPasskeyAsk(ac,st,ver,opts){
     return viaPk?{ok:true}:{code:true};
   }catch(e){ console.warn('nex passkey ask',e); return {code:true}; }
 }
+/* ---------- "Stay signed in" (idleguard.js) ----------
+   The check behind the red 30-second panel. It runs in this (Nexus) tab only, because this tab holds the refresh token. It asks for what the person's own sign-in asks for:
+   a passkey (with "Use code instead") when they have one that counts, else the authenticator code, else the password (people with no authenticator app).
+   c.cancel is set so idleguard.js can close the card when its 2-minute limit runs out. Resolves true (extend), false (sign out) or 'other' (a passkey from a different person).
+   Every problem stays on the card, never in a toast. A success hands the apps the new token. */
+async function nexReconfirm(c){
+  c=c||{};
+  try{
+    const ac=getAuthClient(); if(!ac) return false;
+    await refreshSbAuthToken();
+    const sub=_gatePassSub(); if(!sub) return false;
+    let ver=null, listed=false;
+    if(ac.mfa){
+      for(let i=0;i<2&&!listed;i++){
+        try{ const lf=await ac.mfa.listFactors(); if(lf&&!lf.error&&lf.data){ listed=true; ver=(lf.data.totp||[])[0]||null; } }catch(e){}
+      }
+      if(!listed) return false;   /* could not tell which check this person uses: never fall back to something weaker */
+    }
+    const done=async function(){
+      await refreshSbAuthToken();
+      try{
+        const g=await ac.getSession(), s=g&&g.data&&g.data.session;
+        if(s&&s.access_token) _authBroadcast({t:'tok',at:s.access_token,exp:s.expires_at||0});   /* a passkey check makes a new session: the apps need its token */
+      }catch(e){}
+      return !!window._sbAuthToken;
+    };
+    if(ver){
+      /* passkey first when one counts */
+      let pkOk=false;
+      try{ pkOk=typeof pkBrowserOk==='function'&&pkBrowserOk()&&!!ac.passkey&&typeof ac.signInWithPasskey==='function'&&typeof pkFetchList==='function'&&typeof pkServiceOn==='function'&&await pkServiceOn(); }catch(e){ pkOk=false; }
+      if(pkOk){
+        let l=await pkFetchList(ac); if(l.error) l=await pkFetchList(ac);
+        pkOk=!l.error&&_pkCounts(l.list,ver);
+      }
+      if(pkOk){
+        let other=false;
+        const r=await pkAsk({title:'Confirm it is you',text:'Use your passkey to stay signed in. Your browser will show a prompt, or a code to scan with your phone.',
+          noInput:true,okText:'Use my passkey',busyText:'Waiting for your passkey...',cancelText:'Cancel and sign out',altText:'Use code instead',abortToken:c,
+          check:async function(){
+            let x=await pkCall(function(){ return ac.signInWithPasskey(); });
+            if(x.error&&pkErrKind(x.error)==='expired') x=await pkCall(function(){ return ac.signInWithPasskey(); });
+            const ses=x.data&&x.data.session;
+            if(x.error||!ses){
+              const k=pkErrKind(x.error);
+              if(k==='cancel') return 'No passkey was used. Try again, or use your code instead.';
+              if(k==='rate') return 'Too many attempts. Wait a few minutes and try again.';
+              if(k==='network') return "Couldn't reach the sign-in service. Try again.";
+              console.warn('nex stay signed in: the passkey did not work',x.error&&(x.error.message||x.error));
+              return 'This device could not use the passkey. Use your code instead.';
+            }
+            const uid=(ses.user&&ses.user.id)||'';
+            if(!uid||uid!==sub){ other=true; window._authExpiredHandled=true; try{ await pkDropSession(ac,'local'); }catch(e){} return ''; }   /* the library swapped the session for the other person's: drop it here only */
+            const tok=ses.access_token||''; window._sbAuthToken=tok;
+            try{ await refreshSbAuthToken(); }catch(e){}
+            if(!window._sbAuthToken) window._sbAuthToken=tok;
+            if(!(_mfaPasskeyFresh(PK_OPEN_FRESH_S)&&await _mfaSecondStepOk())) return 'This passkey could not be confirmed. Use your code instead.';
+            return '';
+          }});
+        if(r===true) return other?'other':await done();
+        if(r!=='alt') return false;
+      }
+      const o={maxTries:NEX_SIGNIN_TRIES,clockHint:true,cancelText:'Cancel and sign out',lockedCancelText:'Sign out',abortToken:c,lockedText:'Too many wrong codes. You will be signed out.'};
+      const ok=await _mfaAskCodeInline(ac,ver.id,'Enter the 6-digit code from your authenticator app to stay signed in.',o);
+      return ok?await done():false;
+    }
+    /* password-only sign-in */
+    let wrong=0;
+    const pw=await pkAsk({title:'Confirm it is you',text:'Enter your password to stay signed in.',label:'Password',inputType:'password',autocomplete:'current-password',okText:'Continue',cancelText:'Cancel and sign out',abortToken:c,
+      lockedMsg:function(){ return wrong>=NEX_SIGNIN_TRIES?'Too many wrong passwords. You will be signed out.':''; },lockedCancelText:'Sign out',
+      check:async function(v){ const m=await pkCheckPassword(v); if(m==='That password is incorrect.') wrong++; return m; }});
+    return pw!==null?await done():false;
+  }catch(e){ console.warn('nex stay signed in',e); return false; }
+}
 async function nexPasskeyStep(ac,st,opts){
   opts=opts||{};
   if(!NEX_PASSKEY_REQUIRED||!NEX_SIGNIN_CODE||!st||!st.allowed||!st.required){ _pkDueClear(); return {ok:true}; }
@@ -772,13 +849,18 @@ function showAuth(s){
   if(s==="login"){ pkPaintLoginButton().catch(function(){}); }
   /* If the last session ended on its own (not a deliberate sign-out), say so on the sign-in page. */
   try{
-    if(s==="login" && sessionStorage.getItem('nx_session_ended')){
+    const endedWhy=(s==="login")?sessionStorage.getItem('nx_session_ended'):null;
+    if(endedWhy){
       sessionStorage.removeItem('nx_session_ended');
       if(!document.getElementById('nxEndedNote')){
         const n=document.createElement('div');
         n.id='nxEndedNote'; n.setAttribute('role','alert');
         n.style.cssText='margin:0 0 14px;padding:11px 14px;border-radius:10px;font-size:13px;line-height:1.45;font-weight:600;background:#fff7ed;color:#9a3412;border:1px solid #fdba74;';
-        n.textContent='Your Nexus session ended, so you were signed out. Sign in again to carry on. Any app tabs you had open need to be opened again from here.';
+        /* idleguard.js signs people out for inactivity and says why; any other value is a session that ended on its own */
+        n.textContent=endedWhy==='idle'?'You were signed out after 4 hours with no activity. Sign in again to carry on.'
+          :endedWhy==='confirm'?'You were signed out because the check was not finished. Sign in again to carry on.'
+          :endedWhy==='other'?'You were signed out because that passkey belongs to a different person. Sign in again to carry on.'
+          :'Your Nexus session ended, so you were signed out. Sign in again to carry on. Any app tabs you had open need to be opened again from here.';
         var host=pg.querySelector('.auth-right')||pg; host.insertBefore(n, host.firstChild);   /* inside the form column, not the page grid (it stretched across the left panel) */
       }
     }

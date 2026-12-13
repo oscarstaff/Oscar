@@ -1,6 +1,6 @@
 /* ═══════════════════════════════════════════════════════════════════════
    sessionlimit.js — sessions expire after 16 hours
-   Loaded by index.html:  <script src="sessionlimit.js?v=2"></script>
+   Loaded by index.html:  <script src="sessionlimit.js?v=3"></script>
 
    Separate module by convention — see ARCHITECTURE.md.
 
@@ -55,6 +55,11 @@
     try{ localStorage.setItem(KEY, String(now())); }catch(e){}
   }
 
+  /** A restored saved session: keep the marker it already has (so a reload does not restart the 16 hours). Stamps now only when there is none. */
+  function keep(){
+    if(!started() || hoursOld() >= MAX_HOURS) mark();   /* one-time grace: a marker already past the limit (first load after this release) starts again, so nobody is signed out mid-work by a stale marker */
+  }
+
   function clear(){
     try{ localStorage.removeItem(KEY); }catch(e){}
   }
@@ -95,6 +100,7 @@
   }
 
   window.sessionLimitMark  = mark;
+  window.sessionLimitKeep  = keep;
   window.sessionLimitClear = clear;
   window.sessionLimitCheck = check;
   window.sessionLimitAge   = hoursOld;

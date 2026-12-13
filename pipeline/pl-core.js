@@ -206,8 +206,9 @@ async function bearer() {
   return t;
 }
 /* Ending a session wipes the tokens and everything on screen, so a walk-away or shared computer shows no student data. */
-const IDLE_MS = 60 * 60 * 1000, MAX_SESSION_MS = 12 * 60 * 60 * 1000;
-let locked = false, lastActive = Date.now();
+/* The idle lock is idleguard.js (4 hours with no activity in any Nexus or app tab, with a 30-second warning). MAX_SESSION_MS stays as a backstop. */
+const MAX_SESSION_MS = 12 * 60 * 60 * 1000;
+let locked = false;
 function endSession(why) {
   if (locked) return; locked = true;
   if (typeof lockClear === 'function') lockClear();   /* the opening-hours lock screen gives way to this one */
@@ -219,7 +220,7 @@ function endSession(why) {
   const a = $('#app'); if (a) a.hidden = true;
   const msg = $('#lockMsg'), head = $('#lockHead');
   const M = {
-    idle: ['Yatra locked', 'Yatra locked after 1 hour without activity, so student details are hidden. Open Nexus and launch Yatra again.'],
+    idle: ['Yatra locked', 'You were signed out after 4 hours with no activity, so Yatra hid student details. Sign in to Nexus, then launch Yatra again.'],
     gone: ['Your session ended', 'You were signed out of Nexus, so Yatra closed and hid student details. Sign in to Nexus again, then open Yatra.'],
     old: ['Your session ended', 'For safety Yatra closes after 12 hours. Open Nexus and launch Yatra again.'],
     ran_out: ['Your session ended', 'Your sign-in lasts about an hour and Nexus was not open to renew it. Open Nexus (sign in again if it asks), then launch Yatra.']
@@ -231,12 +232,10 @@ function endSession(why) {
   const l = $('#lock'); if (l) l.hidden = false;
 }
 function watchSession() {
-  ['pointerdown', 'keydown', 'touchstart', 'wheel'].forEach(ev => window.addEventListener(ev, () => { lastActive = Date.now(); }, { passive: true, capture: true }));
   const check = () => {
     if (locked) return;
     const t0 = Number(ss.get('nex_t0')) || 0;
-    if (Date.now() - lastActive > IDLE_MS) endSession('idle');
-    else if (t0 && Date.now() - t0 > MAX_SESSION_MS) endSession('old');
+    if (t0 && Date.now() - t0 > MAX_SESSION_MS) endSession('old');
   };
   setInterval(check, 15000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
