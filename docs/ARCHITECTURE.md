@@ -22,7 +22,7 @@ In load order.
 | `pl-ui` | Reference lists, status pill, toast / modal / `formModal` / `fieldHtml` / `readFields`, student picker, existing-person lookup |
 | `pl-router` | Hash router, tabs, press feedback, `boot()` |
 | `pl-students` | Overview, Leads / Students / Search lists, the student record (tabs including Money) |
-| `pl-payments` | Payments list, payment queue, Edit payment |
+| `pl-payments` | Payments list, Drafts (New, Ready to Process) and Processed queue, Edit payment, the Accounts review of payments a hub admin added |
 | `pl-firstaid` | First Aid and CPR class days and the seat map |
 | `pl-placement` | Placement requests, placements, facilities, blacklist |
 | `pl-map` | Map of aged care facilities |
@@ -118,7 +118,7 @@ Row counts on 25 Nov 2026 (approximate): students 13.5k, enrolments 12.5k, payme
 
 ### `nex_payments`
 
-`id, enrolment_id, student_id, payer_name, amount (required), paid_on, method, reference, note, created_by, created_at, updated_at`, plus `verify_status` (default `confirmed`), `verified_by/at/note` and `handover_status/by/at/note`.
+`id, enrolment_id, student_id, payer_name, amount (required), paid_on, method, reference, note, created_by, created_at, updated_at`, plus `verify_status` (default `confirmed`), `verified_by/at/note` and `handover_status/by/at/note`. Payments routing adds `auto_verified`, `auto_verified_by/at` and `auto_review_by/at` (`scripts/sql/payments-routing-1-schema.sql`, not applied yet), and `nex_payment_queue.instalment_no`.
 
 Methods in the app: Bank transfer, Cash, Card, Agent, Other.
 
@@ -126,6 +126,20 @@ Triggers on the table:
 - `nex_pay_guard`: only the Processing and Accounts teams may change payments (the payment queue no longer holds the Placement status once `placement-status-enrolment-retire.sql` has run; until then it carries a copy for old open tabs).
 - `nex_pay_status`: for normal staff, a bank payment starts as `pending_verification` and cash as awaiting handover. The service role and the SQL editor are trusted and skip this.
 - `nex_guard`, `a_view_only`: the view-only lock.
+- `zz_pay_auto_verify` (before insert), `zz_pay_auto_cols_guard` (before update of the auto_* columns), `zz_pay_route_verify` (after a payment becomes confirmed): Payments routing, see below. They fire after `nex_pay_status` (name order), and are not applied until `payments-routing-2-logic.sql` has been run.
+
+### Payments routing (hub admins, Drafts, instalments)
+
+Files: `pl-payments.js` (tabs, banner, review actions), `pl-core.js` (`payReady()`, `payQueueFilter()`, `payStatusHtml()`), `pl-students.js` (Overview), SQL in `scripts/sql/payments-routing-*.sql` (step 0 read only, step 1 columns, step 2 rules). Nothing is applied yet.
+
+- **Tabs.** Payments has All payments, Drafts, Processed, To verify, Cash receipts (admins) and Unmatched. The old Process tab is gone: **Drafts** has two lists, **New** (`draft_not_made`, `draft_made`) and **Ready to Process** (`ready_to_process`). The Drafts count is New plus Ready. Old links (`view=toprocess`, `view=attention`) open Drafts > Ready to Process; `#/payments?view=drafts&sub=ready` is the direct link and the Overview "Payments to process" row uses it, with the same count function as the tab (`payQueueCount('ready')`).
+- **Drafts and Ready list confirmed payments only** (`nex_payments!inner` and `nex_payments.verify_status=eq.confirmed`). A pending or rejected payment shows only under To verify. Processed is unchanged.
+- **First or repeat payment** (`nex_route_queue`, server side): when a payment is confirmed, count the earlier payments of the SAME ENROLMENT whose queue row is `processed` and whose payment is still confirmed. None: the row stays in Drafts > New with `instalment_no` 1. One or more: `instalment_no` = count + 1 (2nd, 3rd instalment) and the row goes straight to Ready to Process, `updated_by` = `Auto: instalment`. Only a row at `draft_not_made` is ever moved, once per verification. It runs when a payment is verified (`zz_pay_route_verify`), when a queue row is inserted for an already confirmed payment (cash, card, a hub admin's payment: `zz_queue_route_ins`) and when a draft is linked to another enrolment (`zz_queue_route_relink`). The Processing cell shows an "2nd instalment" pill from `instalment_no`; the Amount cell keeps its own date-based line and drops its ordinal when the two numbers differ.
+- **Hub admins are auto-verified.** A payment added by someone with `staff_settings.is_hub_admin` (`is_current_user_hub_admin()`) is confirmed at insert by `zz_pay_auto_verify`, whatever the method: `auto_verified` true, `verified_by` the hub admin, note "Auto-verified: added by a hub admin". Yatra-only admins, Processing, Accounts and Enrolment keep the manual flow. The browser can never set the auto_* columns (the trigger clears them; `zz_pay_auto_cols_guard` refuses edits). The SQL editor and the service role (no login) are trusted and keep their values, so imports are not affected.
+- **Cash by a hub admin skips the handover check** (Sanny's decision, a reduction in control). The database writes `handover_status` `verified` with the note "Not checked by a second person: added by a hub admin"; Yatra shows "Cash handover not checked", never "checked". Accounts still see it in the banner.
+- **Who acknowledges.** Accounts and admins (`canVerify()`). A hub admin who is also on Accounts has the payment stamped reviewed at insert, so it is not counted. The banner on Payments says "n payments added by non-Accounts" (counts `auto_verified` and `auto_review_at` null) with a Review button; the list (`view=autoreview`) has Acknowledge per row, "Acknowledge all shown" (up to 200) and Not found (note required; sets `verify_status` rejected, so it leaves Drafts and the paid totals). All three call `nex_review_auto_verified(p_ids, p_action, p_note)`, which checks the opening-hours lock, the team and the 200 limit. The Overview has a matching "Payments added by non-Accounts to review" row for Accounts and admins.
+- **Until the SQL is run:** `payReady()` asks for the new columns once (again after 5 minutes if they are missing); without them the banner, the Overview row and the Auto-verified tag stay hidden and nothing errors. The Drafts tabs and the confirmed-only filter work without any SQL.
+
 - `t_audit`, `t_live_ping`, `t_paid_payment`, `t_touch`: audit row, live update, student paid total, timestamps.
 
 ### Rules that must not be broken
@@ -155,7 +169,7 @@ Status: the template exists. The importer that reads it (preview, then confirm, 
 
 ## 5. Permissions, Undo and the lock
 
-- Teams: Enrolment, Processing, Placement, Evershine, Accounts, Education, plus admin. Team checks live in `pl-core` (`canPay()` = admin, Processing or Accounts may change a payment; anyone may add one; `canVerify()` = admin or Accounts check bank payments against the statement; `canFlag()` = admin or Evershine for class flags; `canClassNeeded()` = anyone except view-only accounts may change Class needed on an enrolment; Placement status on an enrolment: anyone with Yatra access, no `canX()` and no guard trigger (view-only and the lock still apply); the team guard trigger `zz_enrol_class_needed_guard` is removed by `scripts/sql/class-needed-anyone.sql`, once Sanny approves it). The database enforces the same rules with triggers, so hiding a button is never the only protection.
+- Teams: Enrolment, Processing, Placement, Evershine, Accounts, Education, plus admin. Team checks live in `pl-core` (`canPay()` = admin, Processing or Accounts may change a payment; anyone may add one; `canVerify()` = admin or Accounts check bank payments against the statement and acknowledge the payments a hub admin added; `canFlag()` = admin or Evershine for class flags; `canClassNeeded()` = anyone except view-only accounts may change Class needed on an enrolment; Placement status on an enrolment: anyone with Yatra access, no `canX()` and no guard trigger (view-only and the lock still apply); the team guard trigger `zz_enrol_class_needed_guard` is removed by `scripts/sql/class-needed-anyone.sql`, once Sanny approves it). The database enforces the same rules with triggers, so hiding a button is never the only protection.
 - Undo: writes made through `ins / upd / del` are journaled and the toast offers Undo. **Emails are the one thing Undo cannot take back.**
 - View-only: when `nex_config.view_only` is on, everyone except admins can look but not change anything.
 - Two-step login is in `pl-security`.

@@ -9,11 +9,11 @@ const PATH = ['checklist_sent', 'docs_completed', 'processed', 'placement', 'cer
 /* ---------- Overview ---------- */
 route(/^\/$/, async () => {
   const today = sydToday();
-  const [nStu, nLead, nOpenEnr, nQueue, nUnm, nDue, sessions, pmRows, psRows, nVer, nCash, nFu, nReady] = await Promise.all([
+  const [nStu, nLead, nOpenEnr, nQueue, nUnm, nDue, sessions, pmRows, psRows, nVer, nCash, nFu, nReady, nAuto] = await Promise.all([
     countKind('student'),
     countKind('lead'),
     count('nex_enrolments', 'deleted_at=is.null&stage=not.in.(certificate_issued,not_interested)'),
-    count('nex_payment_queue', 'processing_step=eq.ready_to_process'),
+    payQueueCount('ready'),   /* the same count as Payments > Drafts > Ready to Process (confirmed payments only) */
     count('nex_payments', 'student_id=is.null'),
     count('nex_tasks', 'status=neq.done&due_on=lte.' + today + '&assigned_to=eq.' + encodeURIComponent(ME.name)),
     sel('nex_class_sessions', 'select=*&kind=neq.renewal&class_date=gte.' + today + '&order=class_date&limit=4'),
@@ -22,7 +22,8 @@ route(/^\/$/, async () => {
     canVerify() ? count('nex_payments', 'verify_status=eq.pending_verification') : 0,
     ME.admin ? count('nex_payments', 'handover_status=eq.awaiting') : 0,
     leadFuCount('due').catch(() => 0),
-    (ME.admin || teamIs('Placement')) ? count('nex_placement_queue', 'has_placement=eq.false&hold=eq.false&placement_docs_missing=eq.0&stage=not.in.(' + PP_ENDED + ')', 'enrolment_id').catch(() => 0) : 0
+    (ME.admin || teamIs('Placement')) ? count('nex_placement_queue', 'has_placement=eq.false&hold=eq.false&placement_docs_missing=eq.0&stage=not.in.(' + PP_ENDED + ')', 'enrolment_id').catch(() => 0) : 0,
+    canVerify() ? payReady().then(ok => ok ? count('nex_payments', PAY_AUTO_Q) : 0).catch(() => 0) : 0   /* payments a hub admin added, waiting for Accounts (0 until payments-routing-1-schema.sql has been run) */
   ]);
   let counts = {};
   if (sessions.length) {
@@ -44,8 +45,9 @@ route(/^\/$/, async () => {
     att('#/tasks', nDue, 'My tasks due', 'today or overdue', 'bad') +
     (forTeams('Enrolment') ? att('#/leads?fu=due', nFu, 'Lead follow-ups due', '1st, 2nd or 3rd, today or overdue', 'bad') : '') +
     (forTeams('Accounts', 'Processing') ? att('#/payments?view=unmatched', nUnm, 'Unmatched payments', 'no student linked', 'warn') : '') +
-    (forTeams('Processing', 'Accounts') ? att('#/payments?view=toprocess', nQueue, 'Payments to process', 'marked Ready for Processing', 'accent') : '') +
+    (forTeams('Processing', 'Accounts') ? att('#/payments?view=drafts&sub=ready', nQueue, 'Payments to process', 'marked Ready for Processing', 'accent') : '') +
     (canVerify() ? att('#/payments?view=verify', nVer, 'Bank payments to verify', 'waiting for Accounts', 'warn') : '') +
+    (canVerify() && PAYX.auto ? att('#/payments?view=autoreview', nAuto, 'Payments added by non-Accounts to review', 'verified for a hub admin, waiting for you', 'warn') : '') +
     (ME.admin ? att('#/payments?view=cash', nCash, 'Cash receipts to check', 'handover waiting for an admin', 'warn') : '') +
     (forTeams('Placement') ? att('#/placement', nReady, 'Ready to place', 'placement documents all received', 'accent').replace('<a class="nx-att', '<a id="attReady" class="nx-att') : '') +
     (forTeams('Enrolment', 'Processing', 'Accounts') ? att('#/students', nOpenEnr, 'Open enrolments', 'not yet issued or closed', 'accent') : '') + '</div></div></div>' +
@@ -1100,7 +1102,7 @@ function paymentForm(o) {
     const row = Object.assign({ student_id: o.student ? o.student.id : null, enrolment_id: o.enrolment ? o.enrolment.id : null, created_by: ME.name }, v);
     const p = await ins('nex_payments', row);
     if (o.enrolment && o.addToQueue !== false) await queuePayment(o.enrolment.id, p.id);
-    toast(payDoneMsg(v.method)); if (o.after) o.after(p); else render();
+    toast(payDoneMsg(v.method, p)); if (o.after) o.after(p); else render();
   }, 'Save payment', extra);
 }
 function refundForm(e, pays) {

@@ -34,20 +34,40 @@ function payStatusHtml(p) {
   if (!p) return '';
   let h = p.verify_status === 'pending_verification' ? '<span class="nx-pill warn">Pending verification</span>'
     : p.verify_status === 'rejected' ? '<span class="nx-pill bad" title="' + esc(p.verify_note || '') + '">Not received</span>' : '<span class="nx-pill ok">Confirmed</span>';
-  if (p.handover_status === 'awaiting') h += ' <span class="nx-pill warn" title="An admin checks the cash handover">Cash: admin to check</span>';
+  if (p.auto_verified) h += ' <span class="nx-pill info" title="' + esc(p.auto_review_at ? 'Added by ' + (p.auto_verified_by || 'a hub admin') + ' and checked by ' + (p.auto_review_by || 'Accounts') : 'Added by ' + (p.auto_verified_by || 'a hub admin') + '. Accounts check it later.') + '">Auto-verified</span>';
+  /* a hub admin's cash skips the second-person handover check (the database writes handover_status verified with a note saying so): never show that as "checked" */
+  if (p.auto_verified && p.handover_status === 'verified') h += ' <span class="nx-pill warn" title="' + esc(p.handover_note || 'Added by a hub admin, so no second person checked the handover') + '">Cash handover not checked</span>';
+  else if (p.handover_status === 'awaiting') h += ' <span class="nx-pill warn" title="An admin checks the cash handover">Cash: admin to check</span>';
   else if (p.handover_status === 'verified') h += ' <span class="nx-pill ok" title="' + esc('Checked by ' + (p.handover_by || 'an admin')) + '">Cash handover checked</span>';
   return h;
 }
 const PAY_METHODS = ['Bank transfer', 'Cash', 'Card', 'Agent', 'Other'];
 const payMethodOpts = () => PAY_METHODS;
-const payMethodHelp = () => canPay() ? 'Bank transfer waits as Pending verification until Accounts check it against the bank statement. Cash is confirmed straight away and goes to the admins to check the handover.'
+const payMethodHelp = () => ME.hub && PAYX.auto ? 'A payment you record is verified at once, cash too. Accounts check it later.'   /* ME.hub is only a hint (and only once the columns exist): the database decides, and the message after saving says what happened */
+  : canPay() ? 'Bank transfer waits as Pending verification until Accounts check it against the bank statement. Cash is confirmed straight away and goes to the admins to check the handover.'
   : 'Cash is confirmed straight away and goes to the admins to check the handover. Anything else waits as Pending verification until Accounts check it.';
-function payDoneMsg(method) {
+/* what to tell the person after saving. p is the saved payment as the database returned it, so the words follow what really happened, not who the browser thinks the person is */
+function payDoneMsg(method, p) {
+  if (p && p.auto_verified) return 'Recorded and verified. Accounts will check it later.';
   const m = String(method || '').toLowerCase();
   return m.indexOf('bank') >= 0 || (m && m !== 'cash' && !canPay()) ? 'Payment recorded. It stays Pending verification until Accounts check it.'
     : m === 'cash' ? 'Cash recorded and confirmed. The admins have it in their cash receipts to check the handover.' : 'Payment recorded';
 }
-
+/* Payments routing (scripts/sql/payments-routing-1-schema.sql): the auto-verified marks on a payment and the instalment number on a queue row.
+   Until the columns exist nothing asks for them, the Accounts banner and the Auto-verified tag stay hidden and nothing errors. Same pattern as psReady(): a "not there" answer is asked again after 5 minutes. */
+const PAYX = { auto: false, p: null, at: 0 };
+const PAY_AUTO_Q = 'auto_verified=eq.true&auto_review_at=is.null';   /* payments a hub admin added that Accounts have not acknowledged yet */
+/* The Drafts lists (New, Ready to Process) hold CONFIRMED payments only: a pending or rejected payment shows under To verify or not at all.
+   One place for the filter so the Payments tabs and the Overview count can never disagree. sub: 'new' (draft_not_made, draft_made) or 'ready' (ready_to_process). */
+const PAY_QUEUE_EMBED = 'nex_payments!inner(id)';
+const payQueueFilter = sub => 'processing_step=' + (sub === 'ready' ? 'eq.ready_to_process' : 'in.(draft_not_made,draft_made)') + '&nex_payments.verify_status=eq.confirmed';
+const payQueueCount = sub => count('nex_payment_queue', payQueueFilter(sub), 'id,' + PAY_QUEUE_EMBED);
+function payReady() {
+  if (PAYX.auto) return Promise.resolve(true);
+  if (PAYX.p && Date.now() - PAYX.at < 5 * 60000) return PAYX.p;
+  PAYX.at = Date.now();
+  return (PAYX.p = sel('nex_payments', 'select=auto_verified,auto_review_at&limit=1').then(() => { PAYX.auto = true; return true; }, e => { if (!e || e.status !== 400) { PAYX.p = null; throw e; } return false; }));   /* a 400 = the column is not there; anything else is asked again at once */
+}
 /* ---------- tiny helpers ---------- */
 const $ = (s, r) => (r || document).querySelector(s);
 const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));

@@ -4,27 +4,42 @@
 /* =========================================================
    Payments and First Aid
    ========================================================= */
-const PY = { view: 'all', q: '', qs: '', page: 0, size: 50, sel: null };   /* qs = the Queue status filter ('' = all, '__none' = not set) */
+const PY = { view: 'all', sub: 'new', q: '', qs: '', page: 0, size: 50, sel: null, cn: { new: 0, ready: 0 } };   /* qs = the Queue status filter ('' = all, '__none' = not set); sub = Drafts > New or Ready to Process */
 
 route(/^\/payments(?:\?(.*))?$/, async m => {
   const qs = new URLSearchParams(m[1] || '');
-  if (qs.get('view')) { PY.view = qs.get('view'); PY.page = 0; PY.sel = null; history.replaceState(null, '', '#/payments'); }
-  if (PY.view === 'attention') PY.view = 'toprocess';   /* the old Needs attention tab is now the Queue status filter */
-  if (PY.view === 'cash' && !ME.admin) PY.view = 'toprocess';   /* the cash receipts go to the admins */
-  const [cDr, cTo, cDone, cUnm, cVer, cCash] = await Promise.all([
-    count('nex_payment_queue', 'processing_step=in.(draft_not_made,draft_made)'),
-    count('nex_payment_queue', 'processing_step=eq.ready_to_process'),
+  const vw = qs.get('view') || (qs.get('sub') ? 'drafts' : '');
+  if (vw) {
+    PY.view = vw; PY.page = 0; PY.sel = null; history.replaceState(null, '', '#/payments');
+    PY.sub = qs.get('sub') === 'ready' ? 'ready' : 'new';   /* a link to Drafts opens New unless it says sub=ready */
+  }
+  if (PY.view === 'attention' || PY.view === 'toprocess') { PY.view = 'drafts'; PY.sub = 'ready'; }   /* the old Process tab and the old Needs attention link now open Drafts > Ready to Process */
+  if (PY.view === 'cash' && !ME.admin) PY.view = 'drafts';   /* the cash receipts go to the admins */
+  if (PY.view === 'autoreview' && !canVerify()) PY.view = 'drafts';   /* Accounts and admins review the payments a hub admin added */
+  const autoOn = canVerify() ? payReady().catch(() => false) : Promise.resolve(false);
+  const [cNew, cReady, cDone, cUnm, cVer, cCash, cAuto] = await Promise.all([
+    payQueueCount('new'),
+    payQueueCount('ready'),
     count('nex_payment_queue', 'processing_step=eq.processed'),
     count('nex_payments', 'student_id=is.null'),
     count('nex_payments', 'verify_status=eq.pending_verification'),
-    ME.admin ? count('nex_payments', 'handover_status=eq.awaiting') : 0
+    ME.admin ? count('nex_payments', 'handover_status=eq.awaiting') : 0,
+    autoOn.then(ok => ok ? count('nex_payments', PAY_AUTO_Q) : 0).catch(() => 0)
   ]);
+  PY.cn = { new: cNew, ready: cReady };
   afterRender(() => bindPayments());
-  const seg = [['all', 'All payments', null], ['drafts', 'Drafts', cDr], ['toprocess', 'To process', cTo], ['processed', 'Processed', cDone], ['verify', 'To verify', cVer]].concat(ME.admin ? [['cash', 'Cash receipts', cCash]] : [], [['unmatched', 'Unmatched', cUnm]]);
-  return pageHead('cash', 'Payments', 'Payment queue', '<button class="nx-btn primary" id="pyAdd" data-w>' + ico('plus') + 'Record payment</button>') +
-    '<div class="nx-split"><div class="nx-card"><div class="nx-toolbar" style="border-top:0"><div class="nx-seg" id="pySeg">' + seg.map(([k, l, n]) => '<button data-v="' + k + '" aria-pressed="' + (PY.view === k) + '">' + l + (n != null ? ' <span class="nx-count">' + n + '</span>' : '') + '</button>').join('') + '</div><input class="nx-in sm" id="pyQ" style="min-width:220px" placeholder="Search name or reference" value="' + esc(PY.q) + '"><select class="nx-sel sm" id="pyQs" aria-label="Queue status"' + (['drafts', 'toprocess', 'processed'].indexOf(PY.view) < 0 ? ' hidden' : '') + '><option value="">All queue statuses</option><option value="__none"' + (PY.qs === '__none' ? ' selected' : '') + '>Not set</option>' + selectOpts(opts('payment_queue'), PY.qs) + '</select></div>' +
+  const seg = [['all', 'All payments', null], ['drafts', 'Drafts', cNew + cReady], ['processed', 'Processed', cDone], ['verify', 'To verify', cVer]].concat(ME.admin ? [['cash', 'Cash receipts', cCash]] : [], [['unmatched', 'Unmatched', cUnm]], PY.view === 'autoreview' ? [['autoreview', 'Added by non-Accounts', cAuto]] : []);
+  const banner = canVerify() && cAuto > 0 && PY.view !== 'autoreview' ? '<div class="nx-autobanner" role="status"><span class="t"><b>' + cAuto.toLocaleString('en-AU') + (cAuto === 1 ? ' payment' : ' payments') + ' added by non-Accounts</b><small>Verified for a hub admin. Check each one, then acknowledge it.</small></span><button class="nx-btn sm" id="pyReview">Review</button></div>' : '';
+  return pageHead('cash', 'Payments', 'Payment queue', '<button class="nx-btn primary" id="pyAdd" data-w>' + ico('plus') + 'Record payment</button>') + banner +
+    '<div class="nx-split"><div class="nx-card"><div class="nx-toolbar" style="border-top:0"><div class="nx-seg" id="pySeg">' + seg.map(([k, l, n]) => '<button data-v="' + k + '" aria-pressed="' + (PY.view === k) + '">' + l + (n != null ? ' <span class="nx-count">' + n + '</span>' : '') + '</button>').join('') + '</div><input class="nx-in sm" id="pyQ" style="min-width:220px" placeholder="Search name or reference" value="' + esc(PY.q) + '"><select class="nx-sel sm" id="pyQs" aria-label="Queue status"' + (['drafts', 'processed'].indexOf(PY.view) < 0 ? ' hidden' : '') + '><option value="">All queue statuses</option><option value="__none"' + (PY.qs === '__none' ? ' selected' : '') + '>Not set</option>' + selectOpts(opts('payment_queue'), PY.qs) + '</select></div>' + pySubHtml() +
     '<div id="pyBody"></div><div class="nx-foot" id="pyFoot"><span></span></div></div><div class="nx-drawer" id="pyDrawer" hidden></div></div>';
 });
+
+/* Drafts has two lists: New (draft_not_made, draft_made) and Ready to Process. The second row of tabs exists only while Drafts is open. */
+function pySubHtml() {
+  if (PY.view !== 'drafts') return '';
+  return '<div class="nx-toolbar nx-pysub" id="pySubRow"><div class="nx-seg" id="pySub" role="group" aria-label="Drafts list">' + [['new', 'New', PY.cn.new], ['ready', 'Ready to Process', PY.cn.ready]].map(([k, l, n]) => '<button data-sub="' + k + '" aria-pressed="' + (PY.sub === k) + '">' + l + ' <span class="nx-count">' + n + '</span></button>').join('') + '</div></div>';
+}
 
 /* A payment on an enrolment that already has earlier payments is an instalment, so it goes to the queue as one rather than as a problem. */
 async function queuePayment(enrolmentId, paymentId) {
@@ -43,7 +58,7 @@ async function pySearchFilter(q, view) {
   const enc = encodeURIComponent, list = ids => '(' + ids.join(',') + ')';
   const words = q.split(/\s+/).filter(Boolean).slice(0, 4);
   const who = 'payer_name.ilike.*' + enc(q) + '*,reference.ilike.*' + enc(q) + '*';
-  const tableView = ['unmatched', 'all', 'verify', 'cash'].indexOf(view) >= 0;
+  const tableView = ['unmatched', 'all', 'verify', 'cash', 'autoreview'].indexOf(view) >= 0;
   let capped = false, people = [];
   if (view !== 'unmatched') {   /* an unmatched payment has no student, so only who paid and the reference can match there */
     const two = await ctReady();
@@ -72,22 +87,23 @@ function bindPayments() {
     try {
       const q = safeQ(PY.q); let rows, total, capNote = false;
       const from = PY.page * PY.size, to = from + PY.size - 1;
-      if (['unmatched', 'all', 'verify', 'cash'].indexOf(PY.view) >= 0) {
+      if (['unmatched', 'all', 'verify', 'cash', 'autoreview'].indexOf(PY.view) >= 0) {
         let query = 'select=*&order=paid_on.desc.nullslast,created_at.desc';
         if (PY.view === 'unmatched') query += '&student_id=is.null';
         if (PY.view === 'verify') query += '&verify_status=eq.pending_verification';
         if (PY.view === 'cash') query += '&handover_status=eq.awaiting';
+        if (PY.view === 'autoreview') query += '&' + PAY_AUTO_Q;
         if (q) { const s = await pySearchFilter(q, PY.view); capNote = s.capped; query += s.filter; }
         ({ rows, total } = await selPage('nex_payments', query, from, to));
         if (mine !== seq) return;
         rowsCache = rows;
-        body.innerHTML = rows.length ? '<div class="nx-tablewrap"><table class="nx-table tight"><thead><tr><th>Date</th><th>Paid by</th><th>Amount</th><th>Method</th><th>Reference</th><th>Note</th><th>Student</th><th>Status</th><th></th></tr></thead><tbody>' +
-          rows.map(p => '<tr><td>' + esc(fmtDate(p.paid_on)) + '</td><td>' + esc(p.payer_name || '–') + '</td><td class="nx-money">' + money(p.amount) + '</td><td>' + esc(p.method || '–') + '</td><td>' + esc(p.reference || '–') + '</td><td>' + (p.note ? '<span class="nx-paynote" title="' + esc(p.note) + '">' + esc(p.note) + '</span>' : '–') + '</td><td>' + (p.student_id ? '<a href="#/students/' + p.student_id + '">Open</a>' : '<span class="nx-pill warn">Unmatched</span>') + '</td><td>' + payStatusHtml(p) + '</td><td>' + payActions(p) + '</td></tr>').join('') + '</tbody></table></div>' : empty(PY.view === 'unmatched' ? 'Every payment is linked to a student' : PY.view === 'verify' ? 'Nothing waiting for verification' : PY.view === 'cash' ? 'No cash receipts waiting for a check' : 'No payments found');
+        body.innerHTML = rows.length ? (PY.view === 'autoreview' ? '<div class="nx-autobar"><span>A hub admin added these and they were verified at once. Check each against the bank statement or the cash, then acknowledge it.</span><button class="nx-btn sm primary' + lockCls(canVerify()) + '" id="pyAckAll"' + lockIf(canVerify(), LOCK.verify) + '>' + lockIco(canVerify()) + 'Acknowledge all shown (' + Math.min(rows.length, PY_ACK_MAX) + ')</button></div>' : '') + '<div class="nx-tablewrap"><table class="nx-table tight"><thead><tr><th>Date</th><th>Paid by</th><th>Amount</th><th>Method</th><th>Reference</th><th>Note</th><th>Student</th><th>Status</th><th></th></tr></thead><tbody>' +
+          rows.map(p => '<tr><td>' + esc(fmtDate(p.paid_on)) + '</td><td>' + esc(p.payer_name || '–') + '</td><td class="nx-money">' + money(p.amount) + '</td><td>' + esc(p.method || '–') + '</td><td>' + esc(p.reference || '–') + '</td><td>' + (p.note ? '<span class="nx-paynote" title="' + esc(p.note) + '">' + esc(p.note) + '</span>' : '–') + '</td><td>' + (p.student_id ? '<a href="#/students/' + p.student_id + '">Open</a>' : '<span class="nx-pill warn">Unmatched</span>') + '</td><td>' + payStatusHtml(p) + '</td><td>' + payActions(p, PY.view) + '</td></tr>').join('') + '</tbody></table></div>' : empty(PY.view === 'unmatched' ? 'Every payment is linked to a student' : PY.view === 'verify' ? 'Nothing waiting for verification' : PY.view === 'autoreview' ? 'Nothing to review' : PY.view === 'cash' ? 'No cash receipts waiting for a check' : 'No payments found');
       } else {
         const plcCol = ((await psReady()) && PS.plc) ? ',placement_status' : '';   /* the drawer shows the enrolment's Placement status (read only) */
-        let query = 'select=*,nex_payments(id,amount,paid_on,payer_name,reference,method,student_id),nex_enrolments(id,student_id,qualification_id,fee' + plcCol + ',nex_students(id,first_name,last_name,email),pays:nex_payments(id,amount,paid_on,created_at))&order=nex_payments(paid_on).asc.nullslast,created_at.asc,id.asc';
-        if (PY.view === 'toprocess') query += '&processing_step=eq.ready_to_process';
-        else if (PY.view === 'drafts') query += '&processing_step=in.(draft_not_made,draft_made)';
+        const drafts = PY.view === 'drafts';   /* Drafts: confirmed payments only, so the payment is embedded as !inner and filtered */
+        let query = 'select=*,nex_payments' + (drafts ? '!inner' : '') + '(id,amount,paid_on,payer_name,reference,method,student_id,verify_status),nex_enrolments(id,student_id,qualification_id,fee' + plcCol + ',nex_students(id,first_name,last_name,email),pays:nex_payments(id,amount,paid_on,created_at,verify_status))&order=nex_payments(paid_on).asc.nullslast,created_at.asc,id.asc';
+        if (drafts) query += '&' + payQueueFilter(PY.sub);
         else query += '&processing_step=eq.processed';
         if (PY.qs === '__none') query += '&queue_status=is.null'; else if (PY.qs) query += '&queue_status=eq.' + encodeURIComponent(PY.qs);
         /* the search runs in the database (not on the 50 rows on screen), so the counts and the page buttons stay right */
@@ -99,7 +115,7 @@ function bindPayments() {
         const stepIdx = k => ['draft_not_made', 'draft_made', 'ready_to_process', 'processed'].indexOf(k);
         body.innerHTML = rows.length ? '<div class="nx-tablewrap"><table class="nx-table tight"><thead><tr><th>Student</th><th>Paid</th><th>Amount</th><th>Queue status</th><th>Processing</th><th>Updated</th></tr></thead><tbody>' +
           rows.map(r => { const p = r.nex_payments || {}, e = r.nex_enrolments || {}, s = e.nex_students || null; const si = stepIdx(r.processing_step);
-            return '<tr class="nx-tr ' + (PY.sel === r.id ? 'sel' : '') + '" data-id="' + r.id + '"><td><div class="nx-who"><span class="nx-avatar">' + esc(initials(s ? fullName(s) : p.payer_name)) + '</span><div><b>' + esc(s ? fullName(s) : (p.payer_name || 'Unknown')) + '</b><span>' + esc(s ? s.email || '' : 'Not matched') + '</span></div></div></td><td>' + esc(fmtDate(p.paid_on)) + '</td><td class="nx-money">' + money(p.amount) + (e.fee && p.id ? (x => x ? '<div class="nx-muted nx-inst">' + esc(x.label) + '</div>' : '')(instalmentOf(e.fee, e.pays, p.id)) : '') + '</td><td>' + pill('payment_queue', r.queue_status) + '</td><td>' + '<div class="nx-stagecell">' + pill('processing', r.processing_step) + '<div class="nx-steps">' + [0, 1, 2, 3].map(i => '<i class="' + (i <= si ? 'on' : '') + '"></i>').join('') + '</div></div></td><td>' + esc(fmtDT(r.updated_at)) + '</td></tr>'; }).join('') + '</tbody></table></div>' : empty('Nothing here', q || PY.qs ? 'No entries match your search or filter.' : PY.view === 'toprocess' ? 'The queue is clear.' : 'No entries in this list.');
+            return '<tr class="nx-tr ' + (PY.sel === r.id ? 'sel' : '') + '" data-id="' + r.id + '"><td><div class="nx-who"><span class="nx-avatar">' + esc(initials(s ? fullName(s) : p.payer_name)) + '</span><div><b>' + esc(s ? fullName(s) : (p.payer_name || 'Unknown')) + '</b><span>' + esc(s ? s.email || '' : 'Not matched') + '</span></div></div></td><td>' + esc(fmtDate(p.paid_on)) + '</td><td class="nx-money">' + money(p.amount) + pyInstLine(e, p, r) + '</td><td>' + pill('payment_queue', r.queue_status) + '</td><td>' + '<div class="nx-stagecell"><div>' + pill('processing', r.processing_step) + pyInstBadge(r) + '</div><div class="nx-steps">' + [0, 1, 2, 3].map(i => '<i class="' + (i <= si ? 'on' : '') + '"></i>').join('') + '</div></div></td><td>' + esc(fmtDT(r.updated_at)) + '</td></tr>'; }).join('') + '</tbody></table></div>' : empty('Nothing here', q || PY.qs ? 'No entries match your search or filter.' : PY.view === 'drafts' && PY.sub === 'ready' ? 'Nothing is ready to process.' : PY.view === 'drafts' ? 'No new drafts.' : 'No entries in this list.');
         $$('.nx-tr', body).forEach(tr => tr.onclick = () => openQueueDrawer(rowsCache.find(x => x.id === tr.dataset.id), load));
       }
       const fromN = total ? from + 1 : 0, toN = from + rows.length;
@@ -110,9 +126,22 @@ function bindPayments() {
       $$('[data-vok]', body).forEach(b => b.onclick = () => verifyPayment(rowsCache.find(x => x.id === b.dataset.vok), 'confirmed', load));
       $$('[data-vno]', body).forEach(b => b.onclick = () => verifyPayment(rowsCache.find(x => x.id === b.dataset.vno), 'rejected', load));
       $$('[data-hand]', body).forEach(b => b.onclick = () => handoverCheck(rowsCache.find(x => x.id === b.dataset.hand), load));
+      $$('[data-ack]', body).forEach(b => b.onclick = () => autoAckOne([b.dataset.ack]));
+      $$('[data-nf]', body).forEach(b => b.onclick = () => autoNotFound(rowsCache.find(x => x.id === b.dataset.nf), load));
+      if ($('#pyAckAll')) $('#pyAckAll').onclick = () => autoAckAll(rowsCache.slice(0, PY_ACK_MAX), load);
     } catch (e) { body.innerHTML = empty('Could not load payments', e.message); }
   };
-  $$('#pySeg button').forEach(b => b.onclick = () => { PY.view = b.dataset.v; PY.page = 0; PY.sel = null; $('#pyDrawer').hidden = true; $('#pyQs').hidden = ['drafts', 'toprocess', 'processed'].indexOf(PY.view) < 0; $$('#pySeg button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); load(); });
+  const subRow = () => {   /* the second row of tabs exists only while Drafts is open */
+    const cur = $('#pySubRow');
+    if (PY.view !== 'drafts') { if (cur) cur.remove(); return; }
+    if (cur) return;
+    $('#pyQs').closest('.nx-toolbar').insertAdjacentHTML('afterend', pySubHtml());
+    bindSub();
+  };
+  const bindSub = () => $$('#pySub button').forEach(b => b.onclick = () => { PY.sub = b.dataset.sub; PY.page = 0; PY.sel = null; $('#pyDrawer').hidden = true; $$('#pySub button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); load(); });
+  $$('#pySeg button').forEach(b => b.onclick = () => { PY.view = b.dataset.v; PY.page = 0; PY.sel = null; $('#pyDrawer').hidden = true; $('#pyQs').hidden = ['drafts', 'processed'].indexOf(PY.view) < 0; $$('#pySeg button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); subRow(); load(); });
+  bindSub();
+  if ($('#pyReview')) $('#pyReview').onclick = () => { PY.view = 'autoreview'; PY.page = 0; PY.sel = null; render(); };
   let t = 0; $('#pyQ').addEventListener('input', e => { clearTimeout(t); t = setTimeout(() => { PY.q = e.target.value; PY.page = 0; load(); }, 300); });
   $('#pyQs').onchange = e => { PY.qs = e.target.value; PY.page = 0; load(); };
   if ($('#pyAdd')) $('#pyAdd').onclick = () => globalAddPayment();
@@ -202,7 +231,7 @@ function globalAddPayment() {
     const { phone, email, enrolment_id, ...pay } = v;
     const p = await ins('nex_payments', Object.assign(pay, { payer_name: pay.payer_name || fullName(st), student_id: st ? st.id : null, enrolment_id: enrolmentId, created_by: ME.name }));
     if (enrolmentId) await queuePayment(enrolmentId, p.id);
-    toast(st ? payDoneMsg(v.method).replace(/^Payment recorded/, 'Payment recorded for ' + fullName(st)) : 'Payment recorded. Link it to a student later.'); render();
+    toast(p && p.auto_verified ? payDoneMsg(v.method, p) : st ? payDoneMsg(v.method, p).replace(/^Payment recorded/, 'Payment recorded for ' + fullName(st)) : 'Payment recorded. Link it to a student later.'); render();
   }, 'Save payment', idBoxHtml('Start with the student’s name (or their phone or email). If they are already in Yatra, pick them and their details and enrolment fill in. Otherwise the payment is saved unmatched and can be linked later.'));
   const wrap = $('#f_enrolment_id', m.el).parentElement; wrap.hidden = true;
   lk = identityLookup(m, { ids: { phone: 'f_phone', email: 'f_email', name: 'f_payer_name' }, onChange: async st => {
@@ -217,10 +246,11 @@ function globalAddPayment() {
 }
 
 /* The buttons on a payment row: link it to a student, Accounts verify a bank payment, an admin checks a cash handover. */
-function payActions(p) {
+function payActions(p, view) {
   const b = [];
   /* the state decides which buttons show; the role only greys them (lockIf), so everyone can see what can be done and who does it */
   const pay = canPay(), ver = canVerify(), adm = !!ME.admin;
+  if (view === 'autoreview' && p.auto_verified && !p.auto_review_at) b.push('<button class="nx-btn sm primary' + lockCls(ver) + '" data-ack="' + p.id + '"' + lockIf(ver, LOCK.verify) + '>' + lockIco(ver) + 'Acknowledge</button><button class="nx-btn sm' + lockCls(ver) + '" data-nf="' + p.id + '"' + lockIf(ver, LOCK.verify) + '>' + lockIco(ver) + 'Not found</button>');
   if (!p.student_id) b.push('<button class="nx-btn sm' + lockCls(pay) + '" data-link="' + p.id + '"' + lockIf(pay, LOCK.pay) + '>' + lockIco(pay) + 'Link to student</button>');
   if (p.verify_status === 'pending_verification') b.push('<button class="nx-btn sm primary' + lockCls(ver) + '" data-vok="' + p.id + '"' + lockIf(ver, LOCK.verify) + '>' + lockIco(ver) + 'Verify</button><button class="nx-btn sm' + lockCls(ver) + '" data-vno="' + p.id + '"' + lockIf(ver, LOCK.verify) + '>' + lockIco(ver) + 'Not found</button>');
   b.push('<button class="nx-btn sm' + lockCls(pay) + '" data-editpay="' + p.id + '"' + lockIf(pay, LOCK.pay) + '>' + lockIco(pay, 'edit') + 'Edit</button>');
@@ -249,5 +279,42 @@ function handoverCheck(p, after) {
     buttons: [{ label: 'Cancel', close: true }, { label: 'Handover checked', primary: true, run: async mm => {
       await api('rpc/nex_verify_cash_handover', { method: 'POST', body: { p_payment: p.id, p_note: $('#hoNote', mm.el).value.trim() || null } });
       toast('Cash handover checked'); after();
+    } }] });
+}
+
+/* ---------- payments a hub admin added: Accounts and admins acknowledge them, or say the money was not found ---------- */
+const PY_ACK_MAX = 200;   /* the database takes up to 200 at a time */
+/* the Amount cell's instalment line. When the queue has its own number (instalment_no, counted from the processed payments) and the payment dates give a different one,
+   only what is still owed is shown here, so a row never says two different things. */
+function pyInstLine(e, p, r) {
+  const x = e.fee && p.id ? instalmentOf(e.fee, e.pays, p.id) : null; if (!x) return '';
+  const q = Number(r.instalment_no || 0);
+  const label = q >= 2 && x.n !== q ? (x.full ? 'Paid in full' : x.balance != null ? money(x.balance) + ' to go' : '') : x.label;
+  return label ? '<div class="nx-muted nx-inst">' + esc(label) + '</div>' : '';
+}
+const pyInstBadge = r => Number(r.instalment_no) >= 2 ? ' <span class="nx-pill accent">' + ordinal(Number(r.instalment_no)) + ' instalment</span>' : '';
+async function autoReview(ids, action, note) {
+  if (!canVerify()) { toast('Only Accounts and admins can review these payments.', true); return null; }
+  const r = await api('rpc/nex_review_auto_verified', { method: 'POST', body: { p_ids: ids, p_action: action, p_note: note || null } });
+  const n = Number(await r.json()); return isNaN(n) ? 0 : n;
+}
+async function autoAckOne(ids) {
+  try { const n = await autoReview(ids, 'ok'); if (n == null) return; toast(n === ids.length ? (n === 1 ? 'Acknowledged' : n + ' payments acknowledged') : n + ' of ' + ids.length + ' acknowledged. The rest were already done.'); render(); }
+  catch (e) { toast(e.message, true); }
+}
+function autoAckAll(rows, after) {
+  if (!canVerify()) return toast('Only Accounts and admins can review these payments.', true);
+  const ids = (rows || []).map(x => x.id); if (!ids.length) return;
+  return openModal({ title: 'Acknowledge ' + ids.length + (ids.length === 1 ? ' payment' : ' payments'), body: '<p style="margin:0">You are saying you have checked ' + (ids.length === 1 ? 'this payment' : 'all ' + ids.length + ' payments on this page') + ' against the bank statement or the cash. Anything not found should be marked Not found instead.</p>',
+    buttons: [{ label: 'Cancel', close: true }, { label: 'Acknowledge', primary: true, run: async mm => { const n = await autoReview(ids, 'ok'); toast(n === ids.length ? n + (n === 1 ? ' payment acknowledged' : ' payments acknowledged') : n + ' of ' + ids.length + ' acknowledged. The rest were already done.'); render(); } }] });
+}
+function autoNotFound(p, after) {
+  if (!p) return;
+  if (!canVerify()) return toast('Only Accounts and admins can review these payments.', true);
+  return openModal({ title: 'Money not found', body: '<p style="margin:0 0 12px">Say why ' + money(p.amount) + ' from ' + esc(p.payer_name || 'this payer') + ' (' + esc(fmtDate(p.paid_on)) + ') was not found. It will not count as received and it leaves the Drafts lists.</p><label class="nx-lbl" for="vpNote">Note *</label><input class="nx-in" id="vpNote" autocomplete="off" placeholder="For example: not on the statement yet">',
+    buttons: [{ label: 'Cancel', close: true }, { label: 'Not found', primary: true, run: async mm => {
+      const note = $('#vpNote', mm.el).value.trim();
+      if (!note) throw fieldError('#vpNote', 'Say why the money was not found.');
+      await autoReview([p.id], 'reject', note); toast('Marked as not received'); render();
     } }] });
 }
