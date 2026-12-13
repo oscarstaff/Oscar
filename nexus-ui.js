@@ -320,7 +320,7 @@ function pkAsk(opts){
       finish(v);
     };
     if(inp) inp.addEventListener('keydown',function(e){ if(e.key==='Enter'&&!e.isComposing){ e.preventDefault(); go.click(); } });
-    sh.scrim.addEventListener('mousedown',function(){ if(!busy) finish(null); });
+    if(!opts.cancelText) sh.scrim.addEventListener('mousedown',function(){ if(!busy) finish(null); });   /* the sign-in card (cancelText set) is left only by Esc or its button, never by a stray click */
     setTimeout(function(){ (inp||(opts.danger?no:go)).focus(); },30);
   });
 }
@@ -360,7 +360,7 @@ function _mfaEnrol(ac,mandatory,intro,cancelText){
       const r=await ac.mfa.enroll({factorType:'totp',friendlyName:'Nex '+Date.now(),issuer:'Oscars Nex'});
       if(r.error||!r.data) throw (r.error||new Error('Could not start setup'));
       enr=r.data;
-    }catch(e){ console.warn('mfa enrol',e); nxAlert('Could not start two-step setup. Try again.',{title:'Two-step login',danger:true}); resolve(false); return; }
+    }catch(e){ console.warn('mfa enrol',e); if(mandatory&&cancelText){ resolve('error'); return; } nxAlert('Could not start two-step setup. Try again.',{title:'Two-step login',danger:true}); resolve(false); return; }   /* sign-in use: the caller shows the words on the sign-in page */
     const t=enr.totp||{}, secret=String(t.secret||'').replace(/(.{4})/g,'$1 ').trim();
     let busy=false, sh=null;
     const done=function(v){ const gone=sh.close(); if(mandatory&&cancelText) gone.then(function(){ resolve(v); }); else resolve(v); };
@@ -403,7 +403,7 @@ function _mfaEnrol(ac,mandatory,intro,cancelText){
     };
     inp.addEventListener('keydown',function(e){ if(e.key==='Enter'&&!e.isComposing){ e.preventDefault(); go.click(); } });
     [p,qrBox,keyLbl,key,fld,err,row].forEach(function(n){ card.appendChild(n); });
-    sh.scrim.addEventListener('mousedown',leave);
+    if(!(mandatory&&cancelText)) sh.scrim.addEventListener('mousedown',leave);   /* the sign-in setup card is left only by Esc or its button */
     setTimeout(function(){ inp.focus(); },30);
   });
 }
@@ -423,7 +423,7 @@ async function nexMfaGate(){
   if(verified&&_mfaCodeFresh()) return true;
   const lf=await ac.mfa.listFactors();
   const ver=((lf&&lf.data&&lf.data.totp)||[])[0];
-  if(ver) return await _mfaAskCode(ac,ver.id,verified);
+  if(ver) return await _mfaAskCodeInline(ac,ver.id,verified?'It has been a while since your last code. Enter the 6-digit code from your authenticator app to open Yatra.':'Enter the 6-digit code from your authenticator app.');
   if(st.required) return await _mfaEnrol(ac,true);
   if(!viaPasskey&&typeof myIsAdmin!=='undefined'&&myIsAdmin===true&&!sessionStorage.getItem('nx_mfa_offer_skip')){
     const r=await _mfaEnrol(ac,false);
@@ -442,21 +442,27 @@ async function nexSignInGate(opts){
   opts=opts||{};
   if(!NEX_SIGNIN_CODE) return {ok:true};
   const mode=opts.mode||'password', restore=mode==='restore';
-  const unsure=function(why){ if(restore){ console.warn('nex sign-in code: could not check, letting the saved session through',why); return {ok:true}; } return {ok:false,why:'error'}; };
+  /* Not knowing who must give a code: password and passkey sign-ins go through (as nexMfaGate does; the database still enforces Yatra data), so an outage of the lookup cannot lock everyone out.
+     Not knowing whether a person WITH an app can be asked: password and passkey fail closed; a saved session (aal1) is held back, not signed out, so a reload can try again. */
+  const unsureFactors=function(why){ console.warn('nex sign-in code: could not read the authenticator list',why); return restore?{ok:false,why:'unsure'}:{ok:false,why:'error'}; };
   try{
     const ac=getAuthClient(); if(!ac||!ac.mfa) return {ok:true};
     await refreshSbAuthToken();
-    let st=await _nexMfaState(); if(!st) st=await _nexMfaState();
-    if(!st) return unsure('state');
-    if(!st.allowed) return {ok:true};
     const aal2=_mfaAal()==='aal2';
+    let st=await _nexMfaState(); if(!st) st=await _nexMfaState();
+    if(!st){
+      if(restore&&!aal2){ console.warn('nex sign-in code: state unknown, saved session held back'); return {ok:false,why:'unsure'}; }
+      console.warn('nex sign-in code: could not check who must give a code, letting the person through'); return {ok:true};
+    }
+    if(!st.allowed) return {ok:true};
     if(restore&&aal2) return {ok:true};                       /* a code was entered in this session: never asked again on reload */
     if(!restore&&aal2&&_mfaCodeFresh()) return {ok:true};      /* a code was entered moments ago (second tab, quick sign-in again) */
     let lf=null; try{ lf=await ac.mfa.listFactors(); }catch(e){ lf=null; }
-    if(!lf||lf.error||!lf.data) return unsure('factors');
+    if(!lf||lf.error||!lf.data) return unsureFactors('list');
     const ver=(lf.data.totp||[])[0];
-    /* A fresh passkey counts as the second step, but only when the person has an authenticator app AND the database agrees (same test as nexMfaGate). */
-    if(ver&&_mfaPasskeyFresh()&&await _mfaSecondStepOk()) return {ok:true};
+    /* A fresh passkey counts as the second step, but only when the person has an authenticator app AND the database agrees (same test as nexMfaGate).
+       forceCode skips this: a passkey sign-in that must set a new password is asked the code first (Supabase wants a code-verified session for the change). */
+    if(ver&&!opts.forceCode&&_mfaPasskeyFresh()&&await _mfaSecondStepOk()) return {ok:true};
     if(ver){
       if(opts.beforeCard) try{ opts.beforeCard(); }catch(e){}
       const o={maxTries:NEX_SIGNIN_TRIES,clockHint:true,afterFade:true,note:'Lost your phone? Ask an admin to reset your two-step login.',cancelText:'Cancel and sign out',lockedCancelText:'Sign out'};
@@ -467,10 +473,12 @@ async function nexSignInGate(opts){
       if(opts.beforeCard) try{ opts.beforeCard(); }catch(e){}
       const intro=mode==='password'?'Nexus now asks for a 6-digit code when you sign in with a password.':'Nexus now asks for a 6-digit code when you sign in.';
       const r=await _mfaEnrol(ac,true,intro,'Cancel and sign out');
-      return r===true?{ok:true}:{ok:false,why:'cancel'};
+      if(r===true) return {ok:true};
+      if(r==='error') return {ok:false,why:'error',msg:"Couldn't start two-step setup. Try again."};
+      return {ok:false,why:'cancel'};
     }
     return {ok:true};
-  }catch(e){ console.warn('nexSignInGate',e); return unsure('threw'); }
+  }catch(e){ console.warn('nexSignInGate',e); return unsureFactors('threw'); }
 }
 async function openGatedApp(ev,app,url){
   if(ev)ev.preventDefault();
