@@ -119,7 +119,11 @@ async function bindSec() {
     $$('[data-reset]', box).forEach(b => b.onclick = async () => {
       const who = b.dataset.reset;
       if (!await confirmBox('Reset ' + who + '’s code?', 'Use this when they have lost their phone. They set up a new code the next time they open Yatra from Nexus.', 'Reset', true)) return;
-      try { await api('rpc/nex_admin_reset_mfa', { method: 'POST', body: { p_staff: who } }); toast('Reset'); } catch (e) { toast(e.message, true); }
+      try { await api('rpc/nex_admin_reset_mfa', { method: 'POST', body: { p_staff: who } }); toast('Reset'); }
+      catch (e) {
+        const t = String(e && e.message || '');   /* the database wants the admin's own code check first; say what to do (an error is never a toast) */
+        showError(new Error(/code (or passkey )?first/i.test(t) ? 'Your own sign-in needs its code check first. Open Yatra from the Nexus Nodes page, enter your 6-digit code, then reset ' + who + ' again.' : t));
+      }
       again();
     });
   } catch (e) { if (e.message !== 'session') box.innerHTML = empty('Could not load', e.message); }
