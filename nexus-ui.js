@@ -312,7 +312,7 @@ function pkAsk(opts){
     card.appendChild(row);
     no.onclick=function(){ if(!busy) finish(null); };
     go.onclick=async function(){
-      if(busy) return;
+      if(busy||done) return;   /* the card is fading after Cancel, Escape or Use code instead: a late click must not start a prompt */
       const v=opts.noInput?true:inp.value, label=go.textContent;
       busy=true; go.disabled=true; no.disabled=true; if(alt) alt.disabled=true; go.textContent=opts.busyText||'Checking...'; go.setAttribute('aria-busy','true'); err.hidden=true; err.textContent='';
       if(inp) inp.removeAttribute('aria-invalid');
