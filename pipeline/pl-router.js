@@ -102,6 +102,7 @@ function holdBody(el) {
   } else el.innerHTML = skelRows(6);
 }
 let firstPaint = true;
+const SK_MIN = 450;   /* ms a placeholder stays once it has appeared */
 /* The page redraw that follows a save. Modals wait for it (see openModal), so the screen changes once, behind the closing window,
    instead of showing the old text for half a second and then swapping to the new. */
 let RENDER_P = Promise.resolve();
@@ -115,13 +116,13 @@ async function renderNow() {
   const m = h.match(r.re), same = lastRouteH === h, sk = $('#viewSkel');
   document.body.classList.add('nx-busy'); setNav(h);
   /* the page you are on stays put for a moment; only a slow load swaps to the placeholder. A refresh of the same page never does. */
-  let skShown = false, fin = false;   /* fin: this render is over, so a placeholder that was still waiting its 110ms must not appear */
+  let skShown = false, skAt = 0, fin = false;   /* fin: this render is over, so a placeholder that was still waiting its 110ms must not appear */
   const skT = same ? 0 : setTimeout(() => {
     if (tok !== navToken) return;
     const cur = $$('main.nx-main').filter(el => el !== sk && !el.hidden);
-    const show = () => { if (tok !== navToken || fin) { cur.forEach(el => el.classList.remove('nx-leaving')); return; } skShown = true; sk.innerHTML = skeleton(h); sk.hidden = false; cur.forEach(el => { el.hidden = true; el.classList.remove('nx-leaving'); }); window.scrollTo(0, 0); };
-    if (cur.length && !firstPaint) { cur.forEach(el => el.classList.add('nx-leaving')); setTimeout(show, 70); } else show();
-  }, firstPaint ? 0 : 450);
+    const show = () => { if (tok !== navToken || fin) { cur.forEach(el => el.classList.remove('nx-leaving')); return; } skShown = true; skAt = Date.now(); sk.innerHTML = skeleton(h); sk.hidden = false; cur.forEach(el => { el.hidden = true; el.classList.remove('nx-leaving'); }); window.scrollTo(0, 0); };
+    if (cur.length && !firstPaint) { cur.forEach(el => el.classList.add('nx-leaving')); setTimeout(show, 150); } else show();
+  }, firstPaint ? 0 : 350);
   const done = () => { fin = true; clearTimeout(skT); sk.hidden = true; sk.innerHTML = ''; document.body.classList.remove('nx-busy'); firstPaint = false; };
   try {
     await loadRef();
@@ -138,6 +139,8 @@ async function renderNow() {
     fs.forEach(f => { try { f(); } catch (e) { console.warn('after', e); } });
     const ws = viewWaits; viewWaits = [];
     if (ws.length) await Promise.race([Promise.all(ws), new Promise(res => setTimeout(res, 4000))]);
+    /* a placeholder that has appeared stays for at least SK_MIN, so it reads as the page getting ready and not as a flash */
+    if (skShown && !fin) { const left = SK_MIN - (Date.now() - skAt); if (left > 0) await new Promise(res => setTimeout(res, left)); }
     if (tok !== navToken) { old.classList.remove('nx-leaving'); nv.remove(); if (!$('#view')) { const o = $('#viewOld'); if (o) o.id = 'view'; } return; }
     const y = same ? window.scrollY : 0;
     done();

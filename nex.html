@@ -1813,6 +1813,32 @@ html .hrs-adm .hrs-lk.is-armed,html[data-theme^="glass"] .hrs-adm .hrs-lk.is-arm
 .hrs-modes li.is-now,.hrs-modes li.is-now b{color:var(--nx-ink)}
 .hrs-teams{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:8px}
 @media (max-width:480px){.hrs-modes li{grid-template-columns:minmax(0,1fr)}}
+
+/* ===== v32 motion pass: calm, deliberate, interruptible. One spring-like ease (critically damped: no overshoot), longer travel, a gentle stagger.
+   Pages arrive from 14px below over 360ms, children 45ms apart; Glass pages also materialise (a soft blur clears and the surface settles from 98.5%).
+   A placeholder that has appeared stays at least 450ms and then hands over to the page; content changes inside a page and the drawer move further, slower.
+   Reduced motion keeps the short fades above; reduced transparency drops the blur. ===== */
+:root{--nx-spring:cubic-bezier(.22,1,.36,1)}
+@keyframes nxarrive{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@keyframes nxmaterial{from{opacity:0;transform:translateY(14px) scale(.985);filter:blur(7px)}60%{filter:blur(0)}to{opacity:1;transform:none;filter:none}}
+@keyframes nxswap2{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@keyframes nxdrawer2{from{opacity:0;transform:translateX(28px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:no-preference){
+  .nx-leaving{opacity:0;transform:translateY(-8px) scale(.996);transition:opacity .16s var(--nx-in),transform .16s var(--nx-in)}
+  .nx-main.nx-enter>*,.nx-main.nx-enter>*:not(.nx-pagehead){animation:nxarrive .36s var(--nx-spring) both;animation-delay:calc(var(--i,0)*45ms)}
+  .nx-main.nx-enter>:nth-child(1){--i:0}.nx-main.nx-enter>:nth-child(2){--i:1}.nx-main.nx-enter>:nth-child(3){--i:2}.nx-main.nx-enter>:nth-child(4){--i:3}.nx-main.nx-enter>:nth-child(5){--i:4}.nx-main.nx-enter>:nth-child(n+6){--i:5}
+  .nx-main.nx-enter-sk>.nx-pagehead,.nx-main.nx-enter-sk>.nx-pagehead:not(.x){animation:none}
+  .nx-main.nx-enter-sk>:nth-child(2){--i:0}.nx-main.nx-enter-sk>:nth-child(3){--i:1}.nx-main.nx-enter-sk>:nth-child(4){--i:2}.nx-main.nx-enter-sk>:nth-child(5){--i:3}.nx-main.nx-enter-sk>:nth-child(n+6){--i:4}
+  html[data-theme^="pro"] .nx-main.nx-enter>*{animation:nxfade .28s var(--nx-spring) both;animation-delay:calc(var(--i,0)*30ms)}   /* Pro keeps fading (no rise), only slower and softly staggered */
+  html[data-theme^="pro"] .nx-main.nx-enter-sk>.nx-pagehead{animation:none}
+  .nx-swapin{animation:nxswap2 .26s var(--nx-spring) both}
+  .nx-drawer:not([hidden]){animation:nxdrawer2 .3s var(--nx-spring) both}
+  #viewSkel:not([hidden]){animation:nxfade .24s var(--nx-spring) both}
+  .nx-seg[data-ink=on]::before,.nx-nav[data-ink=on]::after,.nx-tabs[data-ink=on]::after{transition:transform .3s var(--nx-spring),width .3s var(--nx-spring),height .3s var(--nx-spring)}
+}
+@media (prefers-reduced-motion:no-preference) and (prefers-reduced-transparency:no-preference){
+  html[data-theme^="glass"]:not([data-fx="lite"]) .nx-main.nx-enter>*:not(.nx-pagehead){animation-name:nxmaterial;animation-duration:.44s}
+}
 </style>
 </head>
 <body class="nx">
