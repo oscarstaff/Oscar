@@ -566,7 +566,12 @@ async function restoreAuthSession(){
     await refreshSbAuthToken();
     /* A saved session that never gave a code (aal1) is asked for one before the hub opens. The sign-in page is put behind the card so the page is never blank. */
     const g = await nexSignInGate({ mode:'restore', beforeCard:function(){ try{ document.getElementById('authLayer').style.display='flex'; showAuth('login'); nxEndSplash(); }catch(e){} } });
-    if(!g.ok){ await signInAbort(getAuthClient(), signInGateMsg(g.why), signInGateTone(g.why)); return false; }
+    if(!g.ok && g.why === 'unsure'){
+      /* The check could not be made. The saved session is NOT dropped (the person is not signed out, and other devices are untouched); the sign-in page shows with a note and a reload tries again. */
+      try{ me = null; window.me = null; document.getElementById('authLayer').style.display='flex'; showAuth('login'); nxEndSplash(); loginNote(signInGateMsg(g), 'err'); }catch(e){}
+      return false;
+    }
+    if(!g.ok){ await signInAbort(getAuthClient(), signInGateMsg(g), signInGateTone(g.why)); return false; }
     saveMe(name); return true;
   }
   return false;
@@ -575,7 +580,10 @@ async function restoreAuthSession(){
 /* ---- Code at sign-in (see nexSignInGate in nexus-ui.js) ----
    When the gate says no, the person is signed out of THIS browser only ('local', so someone who knows a password and cancels cannot end the owner's other sessions).
    The words go on the sign-in page (#loginErr), never in a toast. 'ou' is removed first so the SIGNED_OUT handler does not toast and reload. */
-function signInGateMsg(why){
+function signInGateMsg(g){
+  const why = g && g.why;
+  if(g && g.msg) return g.msg;
+  if(why === 'unsure') return "Couldn't check two-step login. Reload to try again.";
   if(why === 'error') return "Couldn't check two-step login. Check your connection and try again.";
   if(why === 'tries') return 'Too many wrong codes. Sign in again.';
   return 'You were signed out because the code was not entered. Sign in again to carry on.';
@@ -611,7 +619,13 @@ function nxOfferSaveLogin(){
     }
   }catch(e){}
 }
+let _signInBusy = false;   /* one sign-in at a time: a password sign-in and a passkey sign-in cannot run together */
 async function doLogin(){
+  if(_signInBusy) return;
+  _signInBusy = true;
+  try{ await doLoginWork(); }finally{ _signInBusy = false; }
+}
+async function doLoginWork(){
   const name=document.getElementById("loginName").value.trim();
   const pass=document.getElementById("loginPass").value;
   const err=document.getElementById("loginErr");err.classList.remove("show","alert-note","alert-ok");err.classList.add("alert-err");   /* a neutral note from a cancelled code must not colour the next message */
@@ -651,7 +665,7 @@ async function doLogin(){
           if(mustReset){
             /* Supabase refuses a password change from a session that has not given its code when the person has an authenticator, so ask first (never start setup here). */
             const g0 = await nexSignInGate({ skipEnrol:true });
-            if(!g0.ok){ await signInAbort(auth, signInGateMsg(g0.why), signInGateTone(g0.why)); return; }
+            if(!g0.ok){ await signInAbort(auth, signInGateMsg(g0), signInGateTone(g0.why)); return; }
             _mustResetPending = true;
             saveMe(m);
             btn.disabled=false;btn.textContent="Sign In";
@@ -660,7 +674,7 @@ async function doLogin(){
           }
           /* Nothing is saved (no 'ou', no hub, no broker) until the code step passes. */
           const g = await nexSignInGate();
-          if(!g.ok){ await signInAbort(auth, signInGateMsg(g.why), signInGateTone(g.why)); return; }
+          if(!g.ok){ await signInAbort(auth, signInGateMsg(g), signInGateTone(g.why)); return; }
           saveMe(m); nxOfferSaveLogin(); enterHub(); return;
         }
       }catch(e){ console.error('[auth] signInWithPassword THREW:', e && (e.message||e), e); }
@@ -737,6 +751,11 @@ async function pkDropSession(auth, scope){
   try{ await auth.signOut({ scope: scope || 'global' }); }catch(e){}
 }
 async function doPasskeyLogin(){
+  if(_signInBusy) return;
+  _signInBusy = true;
+  try{ await doPasskeyLoginWork(); }finally{ _signInBusy = false; }
+}
+async function doPasskeyLoginWork(){
   const err = document.getElementById('loginErr'); err.classList.remove('show','alert-note','alert-ok'); err.classList.add('alert-err');
   const btn = document.getElementById('pkLoginBtn'), txt = document.getElementById('pkLoginTxt');
   const hint = document.getElementById('pkLoginHint');
@@ -782,6 +801,9 @@ async function doPasskeyLogin(){
     const m = await validateStaffName(name);
     if(!m){ await pkDropSession(auth); say("Name not found. You may have been removed from the system."); return; }
     if(await pkMustReset(m)){
+      /* The password change needs a code-verified session when the person has an authenticator app, so the code is asked first even though the passkey is fresh (never start setup here). */
+      const g0 = await nexSignInGate({ mode:'passkey', skipEnrol:true, forceCode:true });
+      if(!g0.ok){ await signInAbort(auth, signInGateMsg(g0), signInGateTone(g0.why)); return; }
       _mustResetPending = true;
       saveMe(m);
       idle();
@@ -790,7 +812,7 @@ async function doPasskeyLogin(){
     }
     /* A fresh passkey plus an authenticator app on file passes with no card; someone with no app on file is asked to set one up. */
     const g = await nexSignInGate({ mode:'passkey' });
-    if(!g.ok){ await signInAbort(auth, signInGateMsg(g.why), signInGateTone(g.why)); return; }
+    if(!g.ok){ await signInAbort(auth, signInGateMsg(g), signInGateTone(g.why)); return; }
     saveMe(m); enterHub();
   }catch(e){
     console.warn('[auth] passkey sign-in threw', e);
@@ -835,7 +857,14 @@ async function submitForcedReset(name){
   const btn=document.getElementById('frBtn'); btn.disabled=true; btn.textContent='Saving...';
   try{
     const auth=getAuthClient();
-    const { error } = await auth.updateUser({ password: np });
+    let { error } = await auth.updateUser({ password: np });
+    if(error && /AAL2|insufficient_aal/i.test(String(error.code||'')+' '+String(error.message||''))){
+      /* Supabase wants a code-verified session for a password change when the person has an authenticator app: ask the code here, then try once more. */
+      let ver=null; try{ const lf=await auth.mfa.listFactors(); ver=((lf&&lf.data&&lf.data.totp)||[])[0]; }catch(e){}
+      if(ver && await _mfaAskCodeInline(auth, ver.id, 'Enter the 6-digit code from your authenticator app to save your new password.')){
+        ({ error } = await auth.updateUser({ password: np }));
+      }
+    }
     if(error){ btn.disabled=false; btn.textContent='Save & Continue'; return show(error.message||'Could not update password.'); }
     await refreshSbAuthToken();
     try{
@@ -851,8 +880,11 @@ async function submitForcedReset(name){
     const ov=document.getElementById('forcedResetOverlay'); if(ov) ov.style.display='none';
     if(!g.ok){
       btn.disabled=false; btn.textContent='Save & Continue';
+      /* the next person to use this page must not see the new password that was typed here */
+      if(ov){ Array.prototype.forEach.call(ov.querySelectorAll('input'), function(i){ i.value=''; }); }
+      fe.style.display='none'; fe.textContent='';
       document.getElementById('authLayer').style.display='flex'; showAuth('login');
-      await signInAbort(auth, signInGateMsg(g.why), signInGateTone(g.why));
+      await signInAbort(auth, signInGateMsg(g), signInGateTone(g.why));
       return;
     }
     enterHub();
@@ -949,7 +981,7 @@ async function doSetNewPassword(){
     }
     setTimeout(async function(){
       const g=await nexSignInGate();
-      if(!g.ok){ document.getElementById('authLayer').style.display='flex'; showAuth('login'); await signInAbort(getAuthClient(), signInGateMsg(g.why), signInGateTone(g.why)); return; }
+      if(!g.ok){ document.getElementById('authLayer').style.display='flex'; showAuth('login'); await signInAbort(getAuthClient(), signInGateMsg(g), signInGateTone(g.why)); return; }
       saveMe(staff); enterHub();
     },1500);
   }catch(e){ err.textContent="Network error. Please try again."; err.classList.add("show"); btn.disabled=false; btn.textContent="Set Password & Sign In"; }
