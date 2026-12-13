@@ -1839,6 +1839,21 @@ html .hrs-adm .hrs-lk.is-armed,html[data-theme^="glass"] .hrs-adm .hrs-lk.is-arm
 @media (prefers-reduced-motion:no-preference) and (prefers-reduced-transparency:no-preference){
   html[data-theme^="glass"]:not([data-fx="lite"]) .nx-main.nx-enter>*:not(.nx-pagehead){animation-name:nxmaterial;animation-duration:.44s}
 }
+/* Payments: the banner for payments a hub admin added (Accounts review them) and the second row of tabs inside Drafts (New, Ready to Process) */
+.nx-autobanner{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 12px;padding:10px 14px;border-radius:var(--nx-r);background:var(--nx-warn-weak);color:var(--nx-warn)}
+.nx-autobanner .t{min-width:0;display:flex;flex-direction:column;gap:2px}
+.nx-autobanner small{font-size:12px;opacity:.85}
+.nx-autobanner .nx-btn{flex:none}
+.nx-autobar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 16px;border-top:1px solid var(--nx-line);font-size:12.5px;color:var(--nx-ink-2)}
+.nx-pysub{padding-top:0;border-top:0}
+@media (max-width:760px){
+  .nx-autobanner{flex-direction:column;align-items:stretch}
+  .nx-autobanner .nx-btn{width:100%;min-height:40px}
+  .nx-pysub{padding-top:2px}
+  .nx-pysub .nx-seg{width:100%}
+  .nx-pysub .nx-seg button{flex:1 1 0;justify-content:center;min-height:38px}
+  .nx-autobar .nx-btn{width:100%;min-height:40px}
+}
 </style>
 </head>
 <body class="nx">

@@ -12,7 +12,7 @@
 -- A function written in plain SQL (not plpgsql) has no BEGIN to put a line after; the script says so and leaves it
 -- (nex_lead_open is one: yatra-lock-5-nex-open.sql covers it).
 --
--- THE SCRIPT CHECKS ITSELF: when the loop is done it raises an error, and so changes nothing, if any of the twelve is a plpgsql,
+-- THE SCRIPT CHECKS ITSELF: when the loop is done it raises an error, and so changes nothing, if any of the thirteen is a plpgsql,
 -- security definer, non-trigger function that still has no guard (the NOTICE lines say which and why: for example no line that is
 -- just BEGIN). On success it commits straight away, so read the table it prints afterwards.
 
@@ -38,7 +38,7 @@ declare
   names constant text[] := array[
     'nex_get_details', 'nex_save_details', 'nex_mark_attendance', 'nex_queue_welcome', 'nex_verify_payment',
     'nex_verify_cash_handover', 'nex_lead_open', 'nex_wipe_student', 'nex_recalc_paid', 'nex_tick_enrolment_form',
-    'nex_lead_fu_refresh', 'nex_placement_docs_gate'
+    'nex_lead_fu_refresh', 'nex_placement_docs_gate', 'nex_review_auto_verified'
   ];
 begin
   for r in
@@ -78,7 +78,7 @@ begin
     end;
   end loop;
 
-  -- every plpgsql, security definer, non-trigger one of the twelve must carry the guard now (nex_lead_open is plain SQL: step 5 covers it)
+  -- every plpgsql, security definer, non-trigger one of the thirteen must carry the guard now (nex_lead_open is plain SQL: step 5 covers it)
   select string_agg(p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')', ', ') into missing
     from pg_proc p join pg_language l on l.oid = p.prolang
    where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname = any (names) and p.proname <> 'nex_lead_open'
@@ -89,10 +89,10 @@ begin
   end if;
 end $$;
 
--- Which of the twelve are guarded now, and which names were not found at all:
+-- Which of the thirteen are guarded now, and which names were not found at all:
 select n.name, coalesce(string_agg(pg_get_function_identity_arguments(p.oid) || case when pg_get_functiondef(p.oid) like '%yatra_lock_ok%' then '  GUARDED' else '  NOT guarded' end, '; '), 'NOT FOUND') as state
   from unnest(array['nex_get_details','nex_save_details','nex_mark_attendance','nex_queue_welcome','nex_verify_payment','nex_verify_cash_handover',
-                    'nex_lead_open','nex_wipe_student','nex_recalc_paid','nex_tick_enrolment_form','nex_lead_fu_refresh','nex_placement_docs_gate']) as n(name)
+                    'nex_lead_open','nex_wipe_student','nex_recalc_paid','nex_tick_enrolment_form','nex_lead_fu_refresh','nex_placement_docs_gate','nex_review_auto_verified']) as n(name)
   left join pg_proc p on p.proname = n.name and p.pronamespace = 'public'::regnamespace and p.prokind = 'f'
  group by n.name order by n.name;
 
