@@ -18,10 +18,10 @@ select count(*) as v3 from public.nex_enrolments e
 -- select e.id, e.placement_status, public.nex_plc_off_enrol(e.id) as old_rule from public.nex_enrolments e
 --  where coalesce(public.nex_plc_off_enrol(e.id), false) is distinct from coalesce(public.nex_plc_off(null, e.placement_status), false);
 
--- V4  values valid (only the five keys and null)
+-- V4  values valid (only the four keys and null)
 select placement_status, count(*) from public.nex_enrolments group by 1 order by 2 desc;
 
--- V5  the unlinked queue rows (27 expected). Not touched; the count must be the same before and after.
+-- V5  the unlinked queue rows. Not touched; the count must be the same before and after.
 select count(*) as v5_unlinked from public.nex_payment_queue where enrolment_id is null;
 -- select q.id, q.payment_id, q.placement_status, p.student_id from public.nex_payment_queue q left join public.nex_payments p on p.id = q.payment_id where q.enrolment_id is null order by q.created_at;
 
@@ -32,7 +32,7 @@ select b.enrolment_id, b.queue_id from public.zz_placement_move_bak b
  where b.queue_value is null and exists (select 1 from public.nex_payment_queue q where q.enrolment_id = b.enrolment_id and q.placement_status is not null);
 -- newest row is an "off" value, an older row is interested:
 select b.enrolment_id, b.queue_value from public.zz_placement_move_bak b
- where b.queue_value in ('plc_nyc', 'confirmed_no_plc', 'plc_not_required')
+ where b.queue_value in ('plc_nyc', 'confirmed_no_plc')
    and exists (select 1 from public.nex_payment_queue q where q.enrolment_id = b.enrolment_id and q.placement_status = 'plc_interested');
 -- ties on updated_at and created_at (the tie-break case):
 select q.enrolment_id, count(*) from public.nex_payment_queue q where q.enrolment_id is not null group by q.enrolment_id, q.updated_at, q.created_at having count(*) > 1;
@@ -63,6 +63,21 @@ select count(*) filter (where last_by is distinct from 'Placement status (automa
 -- the rows, for Sanny to look at: the same query ending  select * from changed order by enrolment_id;
 -- and the Payments page and Activity feed showed no errors for the two weeks.
 
--- V10  (after step 4, on a TEST enrolment with a class booking, with Sanny watching) the final status stays what staff chose:
---      set the status to plc_nyc, then to plc_done: expect the booking's placement_plan = 'yes' (documents are back) AND the enrolment's placement_status = 'plc_done' (not plc_interested).
---      Then clear it (blank): expect it stays blank. In the old (live) behaviour the first of these would have ended at plc_interested.
+-- V10  (after step 4, on a TEST enrolment with a class booking, with Sanny watching) the status staff chose stays:
+--      set the status to No (confirmed_no_plc), then to Done (plc_done): expect the enrolment to end at Done, and the booking's placement_plan NOT rewritten to yes (only a change to Yes puts the
+--      plan back to yes and removes a skipped placement-documents email row). Then set it to Yes: expect the booking's plan = yes. Clearing is not possible in the app, but a blank stays blank.
+
+-- V11  after a class entry the enrolment equals what the Evershine flag stands for (Yes = plc_interested, No = confirmed_no_plc, Done = plc_done).
+--      Test: on a TEST enrolment with a blank status, add a class booking tied to it with the Placement plan flag set, e.g. No: the enrolment must read confirmed_no_plc (No) at once.
+--      Change the flag on that booking to Done: plc_done. Do it again with the enrolment at Not decided (plc_nyc) and at Yes: the flag always wins. A booking with the flag NOT set leaves the status alone.
+--      A booking that is not tied to an enrolment only follows when the student has exactly one live enrolment; with several it changes nothing.
+--      The list below is for review: bookings (class kinds other than renewal, not no-show / cancelled / rescheduled) whose flag is set and whose enrolment differs from it. Rows are expected only where
+--      staff changed the status after the class entry; read each one, there is no fixed number to expect.
+select b.id as booking_id, b.enrolment_id, b.placement_plan, e.placement_status as enrolment_status
+  from public.nex_class_bookings b
+  join public.nex_class_sessions s on s.id = b.session_id and s.kind <> 'renewal'
+  join public.nex_enrolments e on e.id = b.enrolment_id and e.deleted_at is null
+ where b.status not in ('no_show', 'cancelled', 'rescheduled') and b.placement_plan in ('yes', 'no', 'done')
+   and e.placement_status is distinct from case b.placement_plan when 'yes' then 'plc_interested' when 'no' then 'confirmed_no_plc' else 'plc_done' end
+ order by b.created_at desc limit 200;
+-- and the Activity tab of that test student reads "placement status: ... (Evershine class entry: placement plan flag No)".

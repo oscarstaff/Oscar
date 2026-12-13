@@ -27,8 +27,8 @@ do $$ begin
     raise exception 'nex_enrolments does not have table-level grants for authenticated. After this step run: grant select, insert, update (placement_status) on public.nex_enrolments to authenticated;  (and read step0 query 4, column grants).';
   end if;
   if exists (select 1 from public.nex_payment_queue where placement_status is not null
-              and placement_status not in ('plc_interested', 'plc_nyc', 'plc_done', 'confirmed_no_plc', 'plc_not_required')) then
-    raise exception 'The payment queue holds a placement_status that is not one of the five keys. Map it with Sanny first (step0 query 5).';
+              and placement_status not in ('plc_interested', 'plc_nyc', 'plc_done', 'confirmed_no_plc')) then
+    raise exception 'The payment queue holds a placement_status that is not one of the four keys (plc_interested, plc_nyc, plc_done, confirmed_no_plc). Map it with Sanny first (step0 query 5).';
   end if;
 end $$;
 
@@ -36,7 +36,7 @@ alter table public.nex_enrolments add column if not exists placement_status text
 do $$ begin
   if not exists (select 1 from pg_constraint where conname = 'nex_enrolments_placement_status_chk') then
     alter table public.nex_enrolments add constraint nex_enrolments_placement_status_chk
-      check (placement_status in ('plc_interested', 'plc_nyc', 'plc_done', 'confirmed_no_plc', 'plc_not_required'));
+      check (placement_status in ('plc_interested', 'plc_nyc', 'plc_done', 'confirmed_no_plc'));   -- shown as Yes, Not decided, Done, No. The old plc_not_required is gone.
   end if;
 end $$;
 comment on column public.nex_enrolments.placement_status is 'Placement status of this enrolment (was nex_payment_queue.placement_status). Set by anyone with Yatra access. NULL = not set.';
@@ -80,7 +80,7 @@ commit;
 -- STEP 2. Backfill. Data is written; behaviour must not change (nex_plc_off_enrol still reads the queue until Step 4).
 -- Rule, copied from the LIVE nex_plc_off_enrol: for each enrolment the NEWEST queue row decides: order by updated_at desc nulls last, created_at desc (the live function has no
 -- tie-break; this adds id desc, and V3 lists any enrolment where that makes a difference). The newest row's value is used even when it is null (null = "not off" today, so "not set").
--- Queue rows with no enrolment (27 expected) are never copied.
+-- Queue rows with no enrolment are never copied.
 -- =====================================================================================================================================================
 -- 2a. Plan table (no change to live rows). Run, then READ the counts and the exception lists with Sanny before 2b.
 -- 2a and 2b belong together: run them in the same session, the same night. The plan is a picture of the queue at that moment; if 2b waits for another night, build 2a again (it starts by emptying
@@ -109,7 +109,7 @@ commit;
 -- READ (2a):
 --   select count(*) as enrolments, count(*) filter (where new_value is not null) as will_get_a_value, count(*) filter (where queue_rows = 0) as no_queue_row,
 --          count(*) filter (where distinct_vals > 1) as disagreeing from public.zz_placement_move_bak;           -- expect the number from step0 query 6
---   select new_value, count(*) from public.zz_placement_move_bak group by 1 order by 2 desc;                      -- only the five keys and null
+--   select new_value, count(*) from public.zz_placement_move_bak group by 1 order by 2 desc;                      -- only the four keys and null
 -- Sheet for Sanny (nothing here is changed beyond "the newest row wins"): the disagreeing ones, the ones where the newest row is blank but an older row has a value, and the ones where the newest
 -- row is an "off" value but an older one is interested:  see placement-status-enrolment-verify.sql V6.
 -- If Sanny says "leave the disagreeing ones blank":   update public.zz_placement_move_bak set new_value = null where distinct_vals > 1;
@@ -158,7 +158,7 @@ commit;
 --         order by q.enrolment_id, q.id;
 --   2. Sanny picks the value for each enrolment (the status the student should really have).
 --   3. set it, one enrolment at a time (replace both placeholders; use null to clear):
---        update public.nex_enrolments set placement_status = '<one of the five keys, or null>' where id = '<enrolment id>';
+--        update public.nex_enrolments set placement_status = '<one of the four keys, or null>' where id = '<enrolment id>';
 --      Also set the SAME value on the queue row the old rule reads, or V3 keeps showing the difference until step 4 (a queue update fires the step 3 mirror, which is harmless):
 --        update public.nex_payment_queue set placement_status = '<same value>' where id = '<queue id Sanny chose as the winner>';
 --   4. run V3 again. It must be 0 before step 4 (the step 4 file stops by itself otherwise).

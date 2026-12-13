@@ -77,6 +77,7 @@ function audRef(k, id, c, t) {
 }
 /* one value in plain words; null means "this is a block of details, say it was updated" */
 function audVal(t, k, v, c) {
+  if ((v == null || v === '') && k === 'placement_status' && t === 'nex_enrolments') return 'Not decided';   /* a blank Placement status is shown as Not decided */
   if (v == null || v === '') return 'blank';
   if (typeof v === 'boolean') return v ? 'Yes' : 'No';
   if (Array.isArray(v)) return v.length ? v.map(audWords).join(', ') : 'blank';
@@ -94,6 +95,18 @@ function audVal(t, k, v, c) {
   if (ctx) return statusLabel(ctx, s);
   return /^[a-z0-9]+(_[a-z0-9]+)+$/.test(s) ? audWords(s) : s;
 }
+/* An enrolment's Placement status that changed in the same save as the Placement plan flag on one of the student's class bookings (same person, within 5 seconds, and the new status is what the flag
+   stands for: Yes = plc_interested, No = confirmed_no_plc, Done = plc_done) is the Evershine class entry rule (database trigger nex_plc_sync_booking). The feed says so. Read from the audit rows
+   already loaded (c.aud, the booking rows included); nothing is stored for it. Returns the flag word or ''.
+   A staff member's own change to Yes must not read as a class entry: the "documents are back" trigger writes the booking's flag to yes in the same save. So an UPDATE of the flag only counts when the
+   new status is not Yes (that trigger only fires for a change to Yes); a booking INSERT always counts. The cost: an Evershine flag update TO Yes is not labelled. */
+const PLC_FLAG = { yes: ['Yes', 'plc_interested'], no: ['No', 'confirmed_no_plc'], done: ['Done', 'plc_done'] };
+function plcClassEntry(a, c) {
+  const t = Date.parse(a.changed_at); if (!t || !a.new_row) return '';
+  const hit = ((c && c.aud) || []).find(x => x.table_name === 'nex_class_bookings' && x.new_row && (x.changed_by || null) === (a.changed_by || null) && Math.abs(Date.parse(x.changed_at) - t) <= 5000
+    && (x.action === 'INSERT' || (x.action === 'UPDATE' && x.old_row && x.old_row.placement_plan !== x.new_row.placement_plan && a.new_row.placement_status !== 'plc_interested')) && (PLC_FLAG[x.new_row.placement_plan] || [])[1] === a.new_row.placement_status);
+  return hit ? PLC_FLAG[hit.new_row.placement_plan][0] : '';
+}
 function diffHtml(a, c) {
   if (a.action !== 'UPDATE' || !a.old_row || !a.new_row) return '';
   const ch = Object.keys(a.new_row).filter(k => !SKIP_KEYS.has(k) && JSON.stringify(a.new_row[k]) !== JSON.stringify(a.old_row[k]));
@@ -102,7 +115,8 @@ function diffHtml(a, c) {
     if (o == null || n == null || o === '' || n === '') return '<div class="nx-diff">' + esc(audLabel(k, a.table_name)) + ' changed</div>';
     /* the one-off move of the value from the payment queue to the enrolment is done by the database: no staff name on the audit row and none in updated_by either */
     const moved = k === 'placement_status' && a.table_name === 'nex_enrolments' && a.old_row[k] == null && !a.changed_by && !a.old_row.updated_by && !a.new_row.updated_by ? ' <span class="nx-muted">(moved from the payment queue)</span>' : '';
-    return '<div class="nx-diff">' + esc(audLabel(k, a.table_name)) + ': <s>' + esc(o) + '</s> → <ins>' + esc(n) + '</ins>' + moved + '</div>';
+    const entry = k === 'placement_status' && a.table_name === 'nex_enrolments' ? plcClassEntry(a, c) : '';
+    return '<div class="nx-diff">' + esc(audLabel(k, a.table_name)) + ': <s>' + esc(o) + '</s> → <ins>' + esc(n) + '</ins>' + (entry ? ' <span class="nx-muted">(Evershine class entry: placement plan flag ' + esc(entry) + ')</span>' : moved) + '</div>';
   });
   if (ch.length > 6) rows.push('<div class="nx-diff">and ' + (ch.length - 6) + ' more changes</div>');
   return rows.join('');
@@ -387,25 +401,29 @@ function studentFields(s) {
    Edit enrolment shows the Placement status in its Class and placement block (classPlacementFields) and only the First Aid field here (firstAidField). */
 function psFields(e) {
   e = e || {};
-  return [...(PS.plc ? [placementStatusField(e)] : []), ...(PS.ready ? [firstAidField(e)] : [])];
+  return [...(PS.plc ? [placementStatusField(e, true)] : []), ...(PS.ready ? [firstAidField(e)] : [])];
 }
 function firstAidField(e) {
   return { k: 'has_first_aid', type: 'check', label: 'Already has First Aid and CPR', value: !!(e && e.has_first_aid), full: true, help: 'They do not need to come to a class.' };
 }
 /* Placement status on an enrolment (nex_enrolments.placement_status). Anyone with Yatra access may change it: no team check, only view-only and the opening-hours lock apply.
-   The enrolment's current value is always in the list, even if Admin has hidden that status since. */
+   Only the four words (Not decided, Yes, No, Done), no empty choice. A blank status is shown as Not decided and STAYS blank unless someone picks something else:
+   plcSame says that picking Not decided on a blank status is no change, so saving an unrelated form never turns a blank into Not decided (which switches documents off).
+   A new record (fresh) starts on Yes. */
+const plcShown = e => (e && e.placement_status) || 'plc_nyc';
+const plcSame = (e, chosen) => (chosen || 'plc_nyc') === plcShown(e);
 function placementStatusOpts(e) {
-  const list = opts('placement_queue', true), cur = e && e.placement_status;
-  if (cur && !list.some(o => o.key === cur)) list.push(opts('placement_queue', false).find(o => o.key === cur) || { key: cur, label: statusLabel('placement_queue', cur) });
+  const list = PLC_STATUS.slice(), cur = e && e.placement_status;
+  if (cur && !list.some(o => o.key === cur)) list.push({ key: cur, label: statusLabel('placement_queue', cur) });   /* a value from before the four words is never lost from the list */
   return list;
 }
-function placementStatusField(e) {
+function placementStatusField(e, fresh) {
   e = e || {};
-  const f = { k: 'placement_status', label: 'Placement status', type: 'select', options: placementStatusOpts(e), value: e.placement_status, blank: 'Not set', full: true, help: 'Saving this sends no email. You can set it before they pay. The Evershine placement plan flag on a class booking also sets it.' };
+  const f = { k: 'placement_status', label: 'Placement status', type: 'select', options: placementStatusOpts(e), value: fresh ? 'plc_interested' : plcShown(e), noBlank: true, full: true, help: 'Saving this sends no email. You can set it before they pay. The Evershine placement plan flag on a class booking also sets it when the person enters class, and wins.' };
   if (ME.viewOnly) f.locked = LOCK.vo;
   return f;
 }
-/* Choosing PLC NYC, Confirmed no PLC or Placement Not Required switches placement documents off. If the student already has a live placement, the first Save press warns and
+/* Choosing Not decided or No switches placement documents off. If the student already has a live placement, the first Save press warns and
    the second saves. A live placement is one that is not withdrawn, cancelled, denied, not accommodated or rejected (btLive). Pure: rows = that enrolment's placements. */
 function plcLivePlacement(value, rows) { return plcOff(value) && Array.isArray(rows) ? (rows.find(btLive) || null) : null; }
 /* the live placement to warn about, or null. A lookup that fails never blocks the save: it just does not warn. */
@@ -418,6 +436,12 @@ async function plcWarnLookup(e, value) {
     if (!name && p.facility_id) { try { name = ((await sel('nex_facilities', 'select=name&id=eq.' + p.facility_id))[0] || {}).name || ''; } catch (x) {} }
     return { name: name || 'a facility', stage: statusLabel('placement_stage', p.status) };
   } catch (err) { return null; }
+}
+/* a plain inline note in the dialog, centred (not a toast, not an error): nothing was saved and why */
+function plcNote(m, text) {
+  let b = $('.nx-plcnote', m.el);
+  if (!b) { b = document.createElement('div'); b.className = 'nx-help nx-plcnote'; b.setAttribute('role', 'status'); b.style.cssText = 'text-align:center;margin:12px 0 0'; $('.modal-b', m.el).appendChild(b); }
+  b.textContent = text;
 }
 /* the yellow box and "Save anyway": shown once, inside the dialog. role="alert" so a screen reader reads it; focus goes back to the Save button. */
 function plcWarnBox(m, w, onReset) {
@@ -492,9 +516,9 @@ function newStudentForm() {
     const stage = 'checklist_sent';   /* every new lead starts here (the form used to ask; Class needed took that place) */
     /* Placement status and First Aid held belong to the enrolment. Outside Sydney and Course type (Full course / Class only) stay on the person, so they are in stu.
        Saving any of them sends and queues no email: the placement email is only ever offered later, once the student has paid (see psPlacementState in pl-placement.js). */
-    const psx = {}; if (placement_status !== undefined) psx.placement_status = placement_status || null; if (has_first_aid !== undefined) psx.has_first_aid = !!has_first_aid;
+    const psx = {}; if (placement_status !== undefined) psx.placement_status = placement_status || 'plc_interested';   /* nothing chosen = Yes */ if (has_first_aid !== undefined) psx.has_first_aid = !!has_first_aid;
     if (class_needed && class_needed !== 'full') psx.class_needed = class_needed;   /* 'full' is the database default */
-    const psAny = !!(psx.placement_status || psx.has_first_aid || psx.class_needed);
+    const psAny = !!((psx.placement_status && psx.placement_status !== 'plc_interested') || psx.has_first_aid || psx.class_needed);   /* for a person already in Yatra, the preselected Yes is "not filled in" */
     if (stu.course_type == null) delete stu.course_type;
     if (existing) {
       /* they are already in Yatra. A qualification or fee makes a new enrolment. Without one, what was filled in goes on the person and on their newest live enrolment (a new one only if they have none). */
@@ -504,7 +528,7 @@ function newStudentForm() {
         saved.push('a new enrolment');
       } else if (psAny) {
         const cur = (await sel('nex_enrolments', 'select=id,placement_status&student_id=eq.' + existing.id + '&deleted_at=is.null&or=(stage.is.null,stage.not.in.(' + PP_ENDED + '))&order=enrolled_on.desc.nullslast,created_at.desc&limit=1'))[0], patch = {};   /* an ended enrolment (certificate issued, not interested...) is never prompted, so the answer goes on a live one, or on a new one */
-        if (psx.placement_status && !(cur && cur.placement_status)) patch.placement_status = psx.placement_status;   /* a Placement status staff already set is kept */
+        if (psx.placement_status && psx.placement_status !== 'plc_interested' && !(cur && cur.placement_status)) patch.placement_status = psx.placement_status;   /* a Placement status staff already set is kept */
         if (psx.class_needed) patch.class_needed = psx.class_needed;
         if (psx.has_first_aid) patch.has_first_aid = true;   /* an untick is "not filled in", so it never clears what is there */
         if (cur) { if (Object.keys(patch).length) await upd('nex_enrolments', 'id=eq.' + cur.id, patch); }
@@ -842,8 +866,8 @@ function courseDocsSection(c, e) {
       return '<li><label class="nx-check"><input type="checkbox" data-doc="' + t.id + '" data-enr="' + e.id + '"' + (g ? ' checked' + lockIf(ME.admin, 'Admins only. Ask an admin to untick it.') : '') + '> <span><b>' + esc(t.name) + '</b>' + (t.note ? '<small>' + esc(t.note) + '</small>' : '') + '</span></label>' +
         (g ? '<span class="nx-muted">' + esc(fmtDate(g.received_on)) + (g.created_by ? ' · ' + esc(g.created_by) : '') + '</span>' : '<span class="nx-pill warn">Missing</span>') + '</li>'; }).join('') + '</ul>');
 }
-/* placement documents are not needed while the enrolment's Placement status is PLC NYC, Confirmed no PLC or Placement Not Required
-   (the same rule as the database function nex_plc_off; PLC_OFF and plcOff are in pl-core.js). Plc Interested or Plc Completed brings them back. */
+/* placement documents are not needed while the enrolment's Placement status is Not decided or No
+   (the same rule as the database function nex_plc_off; PLC_OFF and plcOff are in pl-core.js). Yes or Done brings them back. A blank status does not switch them off. */
 /* the documents needed before placement (doc group 'placement'). Passport and Visa copy also count when ticked in the course list above,
    the same way the database rule counts them */
 function placementDocState(c, e) {
@@ -861,7 +885,7 @@ function placementDocState(c, e) {
 function placementDocsSection(c, e, title) {
   const st = placementDocState(c, e);
   if (st.off) { const why = statusLabel('placement_queue', e.placement_status);
-    return section('Placement documents' + (c.enr.length > 1 ? ' (' + title + ')' : '') + ' · not needed', '<div class="nx-muted" style="padding:16px">Not needed while the Placement status is <b>' + esc(why) + '</b>. If it changes to Placement Interested, the documents come back and the student goes into the placement email box on the Overview.</div>'); }
+    return section('Placement documents' + (c.enr.length > 1 ? ' (' + title + ')' : '') + ' · not needed', '<div class="nx-muted" style="padding:16px">Not needed while the Placement status is <b>' + esc(why) + '</b>. If it changes to Yes, the documents come back and the student goes into the placement email box on the Overview.</div>'); }
   if (!st.rows.length) return '';
   return section('Placement documents' + (c.enr.length > 1 ? ' (' + title + ')' : '') + ' · ' + (st.rows.length - st.miss) + ' of ' + st.rows.length + ' received' + (st.last ? ' · complete ' + fmtDate(st.last) : ''),
     '<div class="nx-help" style="padding:10px 16px 0">All of these are needed before a placement request is sent or a student goes in a batch. The 3-week wait counts from the day the last one arrives.</div>' +
@@ -884,10 +908,10 @@ function classPlacementBlock(c, e) {
     (PS.plc ? plcStatusItem(e) : '') +
     (mine === 'none' ? '<p class="nx-muted nx-cnhint">Send the placement documents email yourself, from the Placement email section on the Details tab.</p>' : '') + '</div>';
 }
-/* the Placement status item of that block: the status as a pill (the word is in the pill) or Not set, and Change. Anyone may change it; a view-only sign-in is locked (data-w). */
+/* the Placement status item of that block: the status as a pill (the word is in the pill) or Not decided (a blank status), and Change. Anyone may change it; a view-only sign-in is locked (data-w). */
 function plcStatusItem(e) {
   const k = e.placement_status, fade = PC_SETTLE === e.id ? ' nx-cnsettle' : '';
-  const val = k ? '<span class="' + fade.trim() + '">' + pill('placement_queue', k) + '</span>' : '<span class="nx-muted' + fade + '">Not set</span>';
+  const val = k ? '<span class="' + fade.trim() + '">' + pill('placement_queue', k) + '</span>' : '<span class="nx-muted' + fade + '">Not decided</span>';
   return '<div class="nx-cnitem"><div class="nx-lbl">Placement status</div><div class="nx-cnval">' + val +
     '<button type="button" class="nx-btn sm' + lockCls(!ME.viewOnly) + '" data-a="plcst" data-id="' + e.id + '" data-w aria-label="' + lockLabel(!ME.viewOnly, 'Change placement status', LOCK.vo) + '"' + lockIf(!ME.viewOnly, LOCK.vo) + '>' + lockIco(!ME.viewOnly, 'edit') + 'Change</button></div></div>';
 }
@@ -1033,7 +1057,7 @@ function classNeedField(e) {
 }
 /* the block of the Edit enrolment form about class and placement: Class needed, then Placement status (once the placement SQL has been run) */
 function classPlacementFields(e) {
-  return [{ k: 'class_head', type: 'head', label: 'Class and placement' }, classNeedField(e), ...(PS.plc ? [placementStatusField(e)] : [])];
+  return [{ k: 'class_head', type: 'head', label: 'Class and placement' }, classNeedField(e), ...(PS.plc ? [placementStatusField(e, !e.id)] : [])];
 }
 /* the Change button on the enrolment card: one select, saved on its own. Errors show inside the dialog (formModal), never in a toast. */
 function classNeededForm(e) {
@@ -1058,7 +1082,10 @@ function placementStatusForm(e) {
   return formModal('Placement status', [f], async (v, m) => {
     if (ME.viewOnly) throw new Error(VIEW_ONLY_MSG);
     const now = v.placement_status || null;
-    if (now === (e.placement_status || null)) return;   /* nothing changed: the dialog just closes */
+    if (plcSame(e, now)) {   /* nothing changed. A blank status counts as Not decided: say so in the dialog instead of closing as if it had been saved; an unchanged real value just closes */
+      if (!e.placement_status && now === 'plc_nyc') { plcNote(m, 'No change: this is already Not decided.'); return false; }
+      return;
+    }
     if (!warned) { const w = await plcWarnLookup(e, now); if (w) { warned = true; plcWarnBox(m, w, () => { warned = false; }); return false; } }
     await upd('nex_enrolments', 'id=eq.' + e.id, { placement_status: now });
     PC_SETTLE = e.id; toast('Placement status updated');
@@ -1080,7 +1107,7 @@ function enrolmentForm(s, e, isStudent) {
   const em = formModal(e.id ? 'Edit enrolment' : 'New enrolment', f, async (v, m) => {
     if (!!v.other_college === !!e.other_college) delete v.other_college;   /* only sent when it changed */
     if ('class_needed' in v && (v.class_needed || 'full') === (e.class_needed || 'full')) delete v.class_needed;   /* same: only sent when it changed (a locked field is never in v) */
-    if ('placement_status' in v && (v.placement_status || null) === (e.placement_status || null)) delete v.placement_status;   /* same: only sent when it changed, so a stale form never undoes a newer value (a locked field is never in v) */
+    if ('placement_status' in v && plcSame(e, v.placement_status)) delete v.placement_status;   /* same: only sent when it changed, so a stale form never undoes a newer value (a locked field is never in v) */
     if (e.id && v.placement_status !== undefined && !warned) { const w = await plcWarnLookup(e, v.placement_status); if (w) { warned = true; plcWarnBox(m, w, () => { warned = false; }); return false; } }
     if (e.id) await upd('nex_enrolments', 'id=eq.' + e.id, v); else await ins('nex_enrolments', Object.assign({ student_id: s.id, created_by: ME.name }, v), true);
     toast('Saved'); render();

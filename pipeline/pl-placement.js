@@ -222,11 +222,11 @@ function bindPlacementMail(rows) {
 
 /* ---------- Placement status: who is ready for the placement email ----------
    Nothing here sends anything. It only tells the Placement team who to email, and the email is still sent by hand (edge function nex-send-placement-docs, student_id mode).
-   Setting Placement status = Plc Interested when a lead is added never counts on its own: the student must also have paid.
+   Setting Placement status = Yes when a lead is added never counts on its own: the student must also have paid.
    The status is nex_enrolments.placement_status. psPlacementState still reads it as Yes / No / unknown through psPlcOf (pl-core.js):
-     plc_interested = yes; plc_nyc, plc_done, plc_not_required, confirmed_no_plc = no; not set = unknown.
+     Yes (plc_interested) = yes; Not decided (plc_nyc), No (confirmed_no_plc), Done (plc_done) = no; blank = unknown.
    Sydney (not outside Sydney): ready only when ALL of these are true, and then the student is on the "Ready to send" list:
-     Placement status is Plc Interested, paid at least the placement minimum (nex_student_paid.paid_total, the same figure as paid_ok in nex_placement_queue; rejected payments do not count),
+     Placement status is Yes, paid at least the placement minimum (nex_student_paid.paid_total, the same figure as paid_ok in nex_placement_queue; rejected payments do not count),
      they attended a class (a non-renewal booking marked attended) or already have First Aid and CPR, and no placement email has been sent or skipped for them.
    Outside Sydney: Placement status is whatever staff chose. At the minimum paid (and not No) the Placement team gets a hint to send the email. Class is not needed.
    Class only students (they are not doing placement), archived students, deleted enrolments and ended stages are never listed.
@@ -247,7 +247,7 @@ async function psChunks(ids, fn) {
 }
 /* The Overview list: students who are ready (Sydney) or have reached the minimum (outside Sydney). Placement team and admins only.
    Nothing is cut off: the people are read with selAll (every page, newest first), already limited by the database to those who have paid the minimum, whose
-   enrolment is live and not at an ended stage, and (Sydney) whose Placement status is Plc Interested. "Already emailed" and "attended" are then looked up for every one of them.
+   enrolment is live and not at an ended stage, and (Sydney) whose Placement status is Yes. "Already emailed" and "attended" are then looked up for every one of them.
    It returns [] until the SQL has been run. Any failure throws (the Overview shows "Could not load" with Try again), so a failed check never lists someone twice. */
 async function psMailLoad() {
   if (!(ME.admin || teamIs('Placement'))) return [];
@@ -299,7 +299,7 @@ function psMailCard(rows) {
       ready.map(r => '<li><span style="min-width:0">' + who(r) + sub([money(r.paid) + ' paid', r.aid ? 'Already has First Aid and CPR' : 'Class done', mail(r)]) + '</span></li>').join('') +
       '</ul><div class="nx-card-b nx-btnrow"><button type="button" class="nx-btn primary" id="psSend">' + ico('mail') + 'Review and send</button></div>' : '') +
     (hint.length ? '<div class="nx-card-b" style="padding-bottom:6px"><b>Outside Sydney: send the placement email</b><div class="nx-muted">They have paid ' + esc(money(hint[0].min)) + ' or more. No class is needed.</div></div><ul class="nx-list">' +
-      hint.map(r => '<li><span style="min-width:0">' + who(r) + sub([money(r.paid) + ' paid', 'Placement status: ' + (r.plc ? statusLabel('placement_queue', r.plc) : 'Not set'), mail(r)]) + '</span>' +
+      hint.map(r => '<li><span style="min-width:0">' + who(r) + sub([money(r.paid) + ' paid', 'Placement status: ' + (r.plc ? statusLabel('placement_queue', r.plc) : 'Not decided'), mail(r)]) + '</span>' +
         '<button type="button" class="nx-btn sm" data-pssend="' + esc(r.id) + '" aria-label="Send the placement email to ' + esc(r.name) + '">' + ico('mail') + 'Send</button></li>').join('') + '</ul>' : '') + '</div>';
 }
 function bindPsMail(rows) {

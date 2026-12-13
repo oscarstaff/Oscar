@@ -26,10 +26,9 @@ select p.oid::regprocedure as sig, pg_get_functiondef(p.oid) as def
    and p.proname in ('nex_plc_off', 'nex_plc_off_enrol', 'nex_plc_back_on', 'nex_plc_on_queue_insert', 'nex_plc_sync_booking',
                      'nex_pay_guard', 'nex_enrol_stage_rules', 'nex_placement_docs', 'nex_placement_docs_gate', 'nex_close_cycle_on_docs')
  order by p.proname;
--- Confirm by reading: nex_plc_off(null, 'plc_nyc' | 'confirmed_no_plc' | 'plc_not_required') is true; (null, 'plc_interested' | 'plc_done' | null) is false.
+-- Confirm by reading: nex_plc_off(null, 'plc_nyc' | 'confirmed_no_plc') is true (the live function also lists plc_not_required, which the app no longer offers; harmless); (null, 'plc_interested' | 'plc_done' | null) is false.
 select public.nex_plc_off(null, 'plc_nyc')          as nyc_true,
        public.nex_plc_off(null, 'confirmed_no_plc') as confirmed_true,
-       public.nex_plc_off(null, 'plc_not_required') as notreq_true,
        public.nex_plc_off(null, 'plc_interested')   as interested_false,
        public.nex_plc_off(null, 'plc_done')         as done_false,
        public.nex_plc_off(null, null)               as null_false;
@@ -58,7 +57,7 @@ select schemaname, tablename, policyname, qual, with_check from pg_policies wher
 select grantee, privilege_type, column_name from information_schema.column_privileges
  where table_schema = 'public' and table_name = 'nex_enrolments' and grantee = 'authenticated' and column_name in ('stage', 'fee', 'plc_status') order by column_name, privilege_type;
 
--- 5. Values on the queue. Every non-null value must be one of the five keys. Anything else (an old key left behind) STOPS the move: map it with Sanny first.
+-- 5. Values on the queue. Every non-null value must be one of the four keys (plc_interested, plc_nyc, plc_done, confirmed_no_plc). Anything else, including plc_not_required (an old key left behind), STOPS the move: map it with Sanny first.
 select placement_status, count(*) from public.nex_payment_queue group by 1 order by 2 desc;
 
 -- 6. Re-count: unlinked queue rows, and enrolments whose queue rows disagree.
