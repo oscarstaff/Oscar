@@ -517,6 +517,7 @@ function _pkWhen(p,a,b){ const v=p?(p[a]!=null?p[a]:p[b]):null; const t=v?Date.p
 /* Phone or security key only: the same ceremony as the library's registerPasskey (options from the server, the browser prompt, the answer back to the server), with the
    options narrowed to cross-platform authenticators. Resolves {data,error} like registerPasskey, and its errors carry the same name and code, so pkCall and pkErrKind read them unchanged. */
 let _pkPhoneAbort=null, _pkPhoneWarned=false;
+function _pkOnPhone(){ try{ const n=navigator; if(n.userAgentData&&typeof n.userAgentData.mobile==='boolean'&&n.userAgentData.mobile) return true; if(/Android|iPhone|iPad|iPod|Mobile/i.test(n.userAgent||'')) return true; return n.platform==='MacIntel'&&n.maxTouchPoints>1; }catch(e){ return false; } }
 function _pkB64ToBuf(str){ let b=String(str||'').replace(/-/g,'+').replace(/_/g,'/'); while(b.length%4) b+='='; const bin=atob(b), u=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i); return u.buffer; }
 function _pkBufToB64(buf){ const u=new Uint8Array(buf); let bin=''; for(let i=0;i<u.length;i++) bin+=String.fromCharCode(u[i]); return btoa(bin).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''); }
 function _pkPhoneErr(err,pub){
@@ -583,7 +584,7 @@ async function nexPasskeyStep(ac,st,opts){
     try{ if(sub) localStorage.setItem('nx_pk_due',sub); }catch(e){}   /* closed with the card open: the next load asks again (nexPasskeyResume) */
     let added=false;
     /* phone or security key only (NEX_PASSKEY_PHONE_ONLY), when this sign-in client can do it; else the library's normal prompt */
-    let phone=NEX_PASSKEY_PHONE_ONLY;
+    let phone=NEX_PASSKEY_PHONE_ONLY&&!_pkOnPhone();   /* only on a computer: on someone's own phone the passkey lives on that phone, which is the safe choice and the only one it can make */
     if(phone&&(typeof ac._startPasskeyRegistration!=='function'||typeof ac._verifyPasskeyRegistration!=='function')){
       phone=false; if(!_pkPhoneWarned){ _pkPhoneWarned=true; console.warn('nex passkey step: phone-only passkeys are not available in this sign-in client, using the normal passkey prompt'); }
     }
