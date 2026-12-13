@@ -438,7 +438,7 @@ function newStudent() {
   const f = [by('first_name'), by('last_name'), by('phone'), by('email'), by('email2'), by('phone2'), by('agent_id'), by('referred_by')].filter(Boolean).concat([
     { k: 'qualification_id', label: 'Qualification', type: 'select', options: REF.quals.filter(q => q.active), blank: 'Add later' },
     { k: 'fee', label: 'Agreed fee ($)', type: 'number' },
-    { k: 'stage', label: 'Stage', type: 'select', options: stageOpts(false, 'checklist_sent'), value: 'checklist_sent', blank: 'Not set' },
+    { k: 'class_needed', label: 'Class needed', type: 'select', options: CLASS_NEED, value: 'full', blank: 'Choose', required: true, help: 'Any class booking they already have stays as it is.' },
     { k: 'enrolled_on', label: 'Enrolled on', type: 'date', value: sydToday() },
     by('outside_sydney'),
     ...[by('course_type')].filter(Boolean),
@@ -448,11 +448,13 @@ function newStudent() {
   let warned = false, existing = null, lk = null;
   const save = async (v, m) => {
     existing = lk ? lk.get() : null;
-    const { qualification_id, fee, stage, enrolled_on, send_welcome, plc_status, has_first_aid, ...stu } = v;
+    const { qualification_id, fee, enrolled_on, send_welcome, plc_status, has_first_aid, class_needed, ...stu } = v;
+    const stage = 'checklist_sent';   /* every new lead starts here (the form used to ask; Class needed took that place) */
     /* Placement Status and First Aid held belong to the enrolment. Outside Sydney and Course type (Full course / Class only) stay on the person, so they are in stu.
        Saving any of them sends and queues no email: the placement email is only ever offered later, once the student has paid (see psPlacementState in pl-placement.js). */
     const psx = {}; if (plc_status !== undefined) psx.plc_status = plc_status || null; if (has_first_aid !== undefined) psx.has_first_aid = !!has_first_aid;
-    const psAny = !!(psx.plc_status || psx.has_first_aid);
+    if (class_needed && class_needed !== 'full') psx.class_needed = class_needed;   /* 'full' is the database default */
+    const psAny = !!(psx.plc_status || psx.has_first_aid || psx.class_needed);
     if (stu.course_type == null) delete stu.course_type;
     if (existing) {
       /* they are already in Yatra. A qualification or fee makes a new enrolment. Without one, what was filled in goes on the person and on their newest live enrolment (a new one only if they have none). */
@@ -463,10 +465,11 @@ function newStudent() {
       } else if (psAny) {
         const cur = (await sel('nex_enrolments', 'select=id&student_id=eq.' + existing.id + '&deleted_at=is.null&or=(stage.is.null,stage.not.in.(' + PP_ENDED + '))&order=enrolled_on.desc.nullslast,created_at.desc&limit=1'))[0], patch = {};   /* an ended enrolment (certificate issued, not interested...) is never prompted, so the answer goes on a live one, or on a new one */
         if (psx.plc_status) patch.plc_status = psx.plc_status;
+        if (psx.class_needed) patch.class_needed = psx.class_needed;
         if (psx.has_first_aid) patch.has_first_aid = true;   /* an untick is "not filled in", so it never clears what is there */
         if (cur) await upd('nex_enrolments', 'id=eq.' + cur.id, patch);
         else await ins('nex_enrolments', Object.assign({ student_id: existing.id, stage, enrolled_on, year: yr, created_by: ME.name }, patch), true);
-        if (patch.plc_status) saved.push('Placement Status'); if (patch.has_first_aid) saved.push('First Aid and CPR');
+        if (patch.plc_status) saved.push('Placement Status'); if (patch.has_first_aid) saved.push('First Aid and CPR'); if (patch.class_needed) saved.push('Class needed');
       }
       const pf = []; if (stu.outside_sydney) pf.push('outside_sydney'); if (stu.course_type) pf.push('course_type');
       if (pf.length) {
