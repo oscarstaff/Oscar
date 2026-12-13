@@ -155,32 +155,41 @@ route(/^\/calls$/, async () => {
     const forBox = $('#clOther');   /* only there once the database has the column */
     let forStu = null;
     const forSomeone = () => !!(forBox && forBox.checked);
-    const lk = identityLookup({ el: f }, { ids: { phone: 'clPhone', name: 'clName', email: 'clEmail' }, off: forSomeone, newMsg: 'Not in Yatra yet. Logging this will start an unfinished lead flagged to you.' });
+    const lk = identityLookup({ el: f }, { ids: { phone: 'clPhone', name: 'clName', email: 'clEmail' }, off: forSomeone, onChange: () => emailPaint(), newMsg: 'Not in Yatra yet. Logging this will start an unfinished lead flagged to you.' });
     const stuErr = msg => {
       const box = $('#clStuErr'); if (!box) return;
       box.textContent = msg || ''; box.hidden = !msg;
     };
     /* a submit error: shown under the Log call button (inline) and in a dialog (modal). Cleared on each new try. */
     const clErr = msg => { const b = $('#clErr', root); if (b) { b.textContent = msg || ''; b.hidden = !msg; } };
-    const stu = $('#clStu'), stuList = $('#clStuList');
+    const stu = $('#clStu'), stuList = $('#clStuList'), stuX = $('#clStuX');
+    /* Email and Note stay folded away until wanted. Email opens by itself when a record's email is filled in by the lookup. */
+    const emailAdd = $('#clEmailAdd'), emailBox = $('#clEmailBox'), noteAdd = $('#clNoteAdd'), noteBox = $('#clNoteBox');
+    const fold = (add, box, input, on, focus) => { box.hidden = !on; add.hidden = on; if (on && focus) input.focus(); };
+    emailAdd.onclick = () => fold(emailAdd, emailBox, email, true, true);
+    noteAdd.onclick = () => fold(noteAdd, noteBox, note, true, true);
+    const emailPaint = () => { if (email.value.trim()) fold(emailAdd, emailBox, email, true); };
     const stuPaint = () => {
       if (!forBox) return;
       const on = forSomeone();
       $('#clStuRow').hidden = !on;
       $('#clWho').classList.toggle('is-other', on);
       $('#clPhoneT').textContent = on ? 'Caller phone' : 'Phone';
-      email.closest('div').hidden = on;   /* the student is chosen by hand, so the caller's email is not used */
+      name.placeholder = on ? 'e.g. Jane (Mother)' : 'e.g. Sarah Jenkins';
+      const bd = $('#clBadge'); bd.textContent = on ? 'Logs to student' : 'Auto-match'; bd.classList.toggle('is-other', on);
+      $('#clEmailRow').hidden = on;   /* the student is chosen by hand, so the caller's email is not used */
       if (on) notStu.checked = false;     /* a call for a student's record can never be "not a student": the option is hidden and off */
       notStu.disabled = on; notStu.closest('label').hidden = on;
       stu.classList.toggle('is-set', !!forStu);
       if (!on) { stu.value = ''; stuShow(''); }
+      stuX.hidden = !stu.value;
     };
     /* the student search: results open in the form (not over it), after a short pause in typing; the person is chosen from the list */
     let stuT = 0, stuTok = 0, stuRows = [];
     const stuShow = html => { stuList.innerHTML = html; stuList.hidden = !html; stu.setAttribute('aria-expanded', String(!!html)); };
     const stuPick = s => {
       forStu = s; stuRows = []; stu.value = fullName(s) + (s.phone ? ' · ' + fmtPhone(s.phone) : '');
-      stuErr(''); stu.removeAttribute('aria-invalid'); stuShow(''); stu.classList.add('is-set');
+      stuErr(''); stu.removeAttribute('aria-invalid'); stuShow(''); stu.classList.add('is-set'); stuX.hidden = false;
       name.focus();
     };
     const stuSearch = () => {
@@ -201,7 +210,8 @@ route(/^\/calls$/, async () => {
     if (forBox) {
       forBox.addEventListener('change', () => { forStu = null; stuErr(''); lk.clear(); stu.value = ''; stuShow(''); if (forSomeone()) email.value = ''; stuPaint(); sync(); if (!forSomeone()) phone.dispatchEvent(new Event('input')); else stu.focus(); });
       /* typing again after choosing someone starts a new search (the earlier choice is dropped, never silently kept) */
-      stu.addEventListener('input', () => { if (forStu) { forStu = null; stu.classList.remove('is-set'); } stuErr(''); stu.removeAttribute('aria-invalid'); stuSearch(); });
+      stu.addEventListener('input', () => { if (forStu) { forStu = null; stu.classList.remove('is-set'); } stuErr(''); stu.removeAttribute('aria-invalid'); stuX.hidden = !stu.value; stuSearch(); });
+      stuX.onclick = () => { forStu = null; stu.value = ''; stu.classList.remove('is-set'); stuShow(''); stuX.hidden = true; stu.focus(); };
       stu.addEventListener('focus', () => { if (forStu) stu.select(); });
       stuList.addEventListener('click', e => { const b = e.target.closest('.nx-pick'); if (b) { const s = stuRows.find(x => String(x.id) === b.dataset.id); if (s) stuPick(s); } });
       /* keys: Enter takes the first match (and never submits the form from this box), Down moves into the list, Up and Down move through it, Escape closes it */
@@ -218,13 +228,20 @@ route(/^\/calls$/, async () => {
         else if (e.key === 'Escape') { e.stopPropagation(); stuShow(''); stu.focus(); }
       });
     }
+    /* back to an empty form (after a call is logged, and for the Reset button) */
+    const resetForm = () => {
+      f.reset(); lk.clear(); forStu = null; stuErr(''); clErr(''); phone.removeAttribute('aria-invalid');
+      fold(emailAdd, emailBox, email, false); fold(noteAdd, noteBox, note, false);
+      stuPaint(); sync(); archFlag();
+    };
     const sync = () => {
       const plc = callIsPlc(forTeam.value);
       plcBox.hidden = !plc;
       $('#clPhoneReq').textContent = plc ? '' : ' *';
       f.classList.toggle('nostu', notStu.checked);
       const n = callWords(reason.value).length;
-      cnt.textContent = n + ' of ' + CL_MAX_WORDS + ' words' + (n > CL_MAX_WORDS ? '. The rest goes into the note.' : '');
+      cnt.hidden = n < 5;   /* the count only appears once the reason is getting long */
+      cnt.textContent = n + ' / ' + CL_MAX_WORDS + ' words' + (n > CL_MAX_WORDS ? ' · the rest goes into the note' : '');
       cnt.classList.toggle('over', n > CL_MAX_WORDS);
       $$('#clDirSeg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.d === $('#clDir').value)));
     };
@@ -393,7 +410,7 @@ route(/^\/calls$/, async () => {
         else msg = 'Call logged.';
         if (j && j.cleared) msg += ' ' + j.cleared + ' earlier call' + (j.cleared === 1 ? '' : 's') + ' from this number cleared.';
         toast(msg);
-        f.reset(); lk.clear(); forStu = null; stuErr(''); stuPaint(); sync(); archFlag();
+        resetForm();
         await reloadTable();
       } catch (err) { const msg = err.message || 'Could not log the call.'; clErr(msg); showError(msg); }
       finally { save.disabled = !(CL.gate && CL.gate.ok); save.classList.remove('busy'); }
@@ -410,6 +427,7 @@ route(/^\/calls$/, async () => {
     $('#clDate').onchange = e => { CL.date = e.target.value; if (CL.date) CL.today = false; paint(true); };
     $('#clRefresh').onclick = reloadTable;
     $('#clContacts').onclick = adbOpen;
+    $('#clReset').onclick = () => { resetForm(); name.focus(); };
     stuPaint();
     paint(true);
   });
@@ -422,24 +440,24 @@ route(/^\/calls$/, async () => {
     '<div class="nx-seg" id="clScopeSeg" role="group" aria-label="Whose calls">' + scopeBtn('team', my ? esc(my) : 'My team') + scopeBtn('all', 'Everyone') + '</div>' +
     '<button class="nx-btn" id="clContacts" type="button">' + ico('users') + 'Contacts</button></div>' +
     '<div class="nx-cl-body"><aside class="nx-cl-form">' +
-    '<div class="nx-card"><div class="nx-card-h"><div><h3>New call</h3><div class="nx-muted">Someone already in Yatra gets the call on their Activity. A new number starts an unfinished lead flagged to you.</div></div></div><div class="nx-card-b">' +
+    '<div class="nx-card"><div class="nx-card-h"><div><h3>New call</h3><div class="nx-muted">Existing Yatra contacts log to their Activity; new numbers start a flagged lead.</div></div><span class="nx-clbadge" id="clBadge">Auto-match</span></div><div class="nx-card-b">' +
     '<div class="nx-note nx-calllock" id="clLock"' + (g.ok ? ' hidden' : '') + ' role="status">' + esc(g.ok ? '' : g.why) + '</div>' +
     '<form id="clForm" class="nx-callform" novalidate><fieldset class="nx-fs" ' + (g.ok ? '' : 'disabled') + '><div class="nx-form">' +
     (two ? '<div class="full"><label class="nx-check"><input type="checkbox" id="clOther"> Calling for someone else</label></div>' : '') +
     '<div class="full nx-clwho" id="clWho">' +
-    (two ? '<div class="full" id="clStuRow" hidden><div class="nx-help nx-clwho-hint">Enter the caller’s details below; the call logs to the selected student.</div><label class="nx-lbl" for="clStu" style="margin-top:12px">Student *</label><input class="nx-in" id="clStu" type="text" role="combobox" aria-expanded="false" aria-controls="clStuList" aria-autocomplete="list" aria-describedby="clStuErr" autocomplete="off" placeholder="Search student by name or phone..."><div class="nx-sel-opt nx-clpick" id="clStuList" role="listbox" aria-label="Matching students" hidden></div><div class="nx-ferr" id="clStuErr" role="alert" hidden></div></div>' : '') +
+    (two ? '<div class="full" id="clStuRow" hidden><div class="nx-help nx-clwho-hint">Enter the caller’s details below; the call logs to the selected student.</div><label class="nx-lbl" for="clStu" style="margin-top:12px">Student *</label><div class="nx-clstu"><span class="nx-clstu-ic" aria-hidden="true">' + ico('search') + '</span><input class="nx-in" id="clStu" type="text" role="combobox" aria-expanded="false" aria-controls="clStuList" aria-autocomplete="list" aria-describedby="clStuErr" autocomplete="off" placeholder="Search student by name or phone..."><button type="button" class="nx-clstu-x" id="clStuX" aria-label="Clear student" hidden>' + ico('x') + '</button></div><div class="nx-sel-opt nx-clpick" id="clStuList" role="listbox" aria-label="Matching students" hidden></div><div class="nx-ferr" id="clStuErr" role="alert" hidden></div></div>' : '') +
     '<div><label class="nx-lbl" for="clName" id="clNameLbl">Caller name *</label><input class="nx-in" id="clName" autocomplete="off"></div>' +
     '<div><label class="nx-lbl" for="clPhone"><span id="clPhoneT">Phone</span><span id="clPhoneReq"> *</span></label><input class="nx-in" id="clPhone" type="tel" inputmode="tel" autocomplete="off" placeholder="0412 345 678"><div class="nx-help nx-callarch" id="clArch" role="note" hidden></div></div>' +
     '</div>' +
-    '<div class="full"><label class="nx-lbl" for="clEmail">Email</label><input class="nx-in" id="clEmail" type="email" autocomplete="off" placeholder="Optional"></div>' +
-    idBoxHtml('') +
+    '<div class="full" id="clEmailRow"><button type="button" class="nx-clmore" id="clEmailAdd">' + ico('plus') + 'Add email</button><div id="clEmailBox" hidden><label class="nx-lbl" for="clEmail">Email <span class="nx-muted">(optional)</span></label><input class="nx-in" id="clEmail" type="email" autocomplete="off" placeholder="sarah@example.com.au"></div></div>' +
+    idBoxHtml('') + '<hr class="nx-clhr">' +
     '<div class="full"><label class="nx-lbl" id="clDirLbl">Direction</label><div class="nx-seg nx-cl-dir" id="clDirSeg" role="group" aria-labelledby="clDirLbl"><button type="button" data-d="in" aria-pressed="true">Incoming</button><button type="button" data-d="out" aria-pressed="false">Outgoing</button></div><select id="clDir" hidden aria-hidden="true" tabindex="-1"><option value="in">Incoming</option><option value="out">Outgoing</option></select></div>' +
-    '<div class="full"><label class="nx-lbl" for="clReason">Reason *</label><input class="nx-in" id="clReason" autocomplete="off" placeholder="Wants to book first aid class"><div class="nx-help" id="clWords" aria-live="polite"></div></div>' +
-    '<div><label class="nx-lbl" for="clFor">For team</label><select class="nx-sel" id="clFor">' + teamOpts + '</select></div>' +
-    '<div><label class="nx-lbl" for="clNote">Note</label><input class="nx-in" id="clNote" autocomplete="off" placeholder="Optional"></div>' +
+    '<div class="full"><div class="nx-lblrow"><label class="nx-lbl" for="clReason">Reason *</label><span class="nx-help nx-clwords" id="clWords" aria-live="polite" hidden></span></div><input class="nx-in" id="clReason" autocomplete="off" placeholder="Wants to book first aid class"></div>' + '<hr class="nx-clhr">' +
+    '<div class="full"><label class="nx-lbl" for="clFor">For team</label><select class="nx-sel" id="clFor">' + teamOpts + '</select></div>' +
+    '<div class="full" id="clNoteRow"><button type="button" class="nx-clmore" id="clNoteAdd">' + ico('plus') + 'Add note</button><div id="clNoteBox" hidden><label class="nx-lbl" for="clNote">Note <span class="nx-muted">(optional)</span></label><input class="nx-in" id="clNote" autocomplete="off" placeholder="Extra context for the team..."></div></div>' +
     '<div class="full" id="clPlc" hidden><div class="nx-form"><div><label class="nx-check"><input type="checkbox" id="clPlcOffered"> PLC offered</label></div><div><label class="nx-lbl" for="clPlcRemarks">PLC remarks</label><input class="nx-in" id="clPlcRemarks"></div></div></div>' +
-    '<div class="full nx-callchecks"><label class="nx-check"><input type="checkbox" id="clCb"> Needs a call back</label><label class="nx-check"><input type="checkbox" id="clNotStu"> Not a student (agent, facility or other). Do not start a lead.</label></div>' +
-    '</div><div class="nx-err" id="clErr" role="alert" hidden></div><div class="nx-btnrow" style="margin-top:14px"><button class="nx-btn primary" id="clSave" type="submit"' + (g.ok ? '' : ' disabled') + '>' + ico('phone') + 'Log call</button></div></fieldset></form></div></div>' +
+    '<div class="full nx-callchecks"><label class="nx-check"><input type="checkbox" id="clCb"> Needs a call back</label><label class="nx-check" title="An agent, facility or anyone else who is not a student"><input type="checkbox" id="clNotStu"> Non-student contact <span class="nx-muted">(don’t start a lead)</span></label></div>' +
+    '</div><div class="nx-err" id="clErr" role="alert" hidden></div><div class="nx-btnrow nx-clfoot"><button class="nx-btn primary" id="clSave" type="submit"' + (g.ok ? '' : ' disabled') + '>' + ico('phone') + 'Log call</button><button class="nx-btn quiet" id="clReset" type="button">Reset</button></div></fieldset></form></div></div>' +
     '</aside><section class="nx-cl-feed" aria-label="Calls"><div class="nx-cltools"><div class="nx-seg" id="clTabs" role="group" aria-label="Show">' + [['wait', 'Waiting'], ['mine', 'Mine'], ['all', 'All']].map(([v, l]) => '<button type="button" data-t="' + v + '" aria-pressed="' + (CL.tab === v) + '">' + l + ' <span class="nx-count">' + c[v] + '</span></button>').join('') + '</div><span class="nx-grow"></span>' +
     '<button class="nx-btn sm" id="clToday" type="button" aria-pressed="' + CL.today + '">Today</button><input class="nx-in sm nx-cldate" id="clDate" type="date" aria-label="Show one day" value="' + esc(CL.date) + '">' +
     '<input class="nx-in sm nx-clsearch" id="clSearch" type="search" placeholder="Search name, number, reason" aria-label="Search calls" value="' + esc(CL.q) + '"><button class="nx-btn sm" id="clRefresh" type="button" aria-label="Refresh">' + ico('refresh') + '</button></div>' +
