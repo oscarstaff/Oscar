@@ -13,7 +13,7 @@ const ss = {
 };
 const ME = { name: '', admin: false, hub: false, team: '', viewOnly: false };   /* admin = Yatra admin (hub admins count too); hub = Nexus hub admin */
 /* team rules (the database enforces these too; hiding the buttons just saves people an error)
-   delete/archive: hub admins only · class flags on a booking (quiz, paid, plans, signature): Evershine · received payments: Processing and Accounts · Class needed on an enrolment: anyone except view-only accounts. Hub admins can do all of it.
+   delete/archive: hub admins only · class flags on a booking (quiz, paid, plans, signature): Evershine · received payments: Processing and Accounts · Class needed on an enrolment: anyone except view-only accounts · Placement status on an enrolment: anyone with Yatra access (view-only and the opening-hours lock still apply; no team check, no canX()). Hub admins can do all of it.
    Class statuses (attended, no show, cancelled, rescheduled) are open to everyone. */
 const teamIs = (...t) => { const mine = String(ME.team || '').trim().toLowerCase(); return t.some(x => x.toLowerCase() === mine); };
 const canFlag = () => !!ME.admin || teamIs('Evershine');
@@ -398,20 +398,31 @@ function ctReady() {
   return (CT.p = Promise.all([sel('nex_students', 'select=email2&limit=1'), sel('nex_class_bookings', 'select=use_email2&limit=1'), sel('call_log', 'select=for_other&limit=1')])
     .then(() => (CT.ready = true), e => { if (!e || e.status !== 400) CT.p = null; return false; }));
 }
-/* ---------- Placement Status, First Aid and CPR already held, Full course / Class only ----------
-   Placement Status and First Aid held live on the enrolment (nex_enrolments.plc_status, has_first_aid); Full course / Class only lives on the person (nex_students.course_type).
-   All three need scripts/sql/placement-status-enrolment.sql.
-   Until it has been run nothing asks for them, their controls stay hidden and there is no placement prompt, so the app works either way.
+/* ---------- Placement status, First Aid and CPR already held, Full course / Class only ----------
+   Placement status (nex_enrolments.placement_status: plc_interested, plc_nyc, plc_done, confirmed_no_plc, plc_not_required) and First Aid held (has_first_aid) live on the enrolment;
+   Full course / Class only lives on the person (nex_students.course_type). The Yes / No plc_status of PR #274 was replaced by placement_status and is not created any more.
+   They need scripts/sql/placement-status-enrolment.sql (First Aid, course type) and scripts/sql/placement-status-enrolment-move.sql (placement_status).
+   Until they have been run nothing asks for them, their controls stay hidden and there is no placement prompt, so the app works either way.
    Same pattern as ctReady(): a "not there" answer is asked again after 5 minutes; other failures straight away. */
-const PS = { ready: false, p: null, at: 0 };
+/* Two flags, asked together. PS.plc: nex_enrolments.placement_status exists (placement-status-enrolment-move.sql). PS.ready: has_first_aid and course_type exist (placement-status-enrolment.sql).
+   The Placement status control needs only PS.plc; First Aid held, Course type and the placement email prompt need PS.ready (the prompt needs both). */
+const PS = { ready: false, plc: false, p: null, at: 0 };
 function psReady() {
-  if (PS.ready) return Promise.resolve(true);
+  if (PS.ready && PS.plc) return Promise.resolve(true);
   if (PS.p && Date.now() - PS.at < 5 * 60000) return PS.p;
   PS.at = Date.now();
-  return (PS.p = Promise.all([sel('nex_enrolments', 'select=plc_status,has_first_aid&limit=1'), sel('nex_students', 'select=course_type&limit=1')])
-    .then(() => (PS.ready = true), e => { if (!e || e.status !== 400) PS.p = null; return false; }));
+  const probe = (set, ...qs) => Promise.all(qs).then(() => { set(); return true; }, e => { if (!e || e.status !== 400) throw e; return false; });   /* a 400 = the column is not there; anything else is asked again at once */
+  return (PS.p = Promise.all([
+    probe(() => { PS.plc = true; }, sel('nex_enrolments', 'select=placement_status&limit=1')),
+    probe(() => { PS.ready = true; }, sel('nex_enrolments', 'select=has_first_aid&limit=1'), sel('nex_students', 'select=course_type&limit=1'))
+  ]).then(() => PS.ready, () => { PS.p = null; return PS.ready; }));
 }
-const PS_YN = [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'No' }];
+/* The three Placement status values that switch placement documents off (the same rule as the database function nex_plc_off). */
+const PLC_OFF = ['plc_nyc', 'confirmed_no_plc', 'plc_not_required'];
+const plcOff = k => PLC_OFF.includes(k || '');
+/* Placement status in the old Yes / No words the placement email rule (psPlacementState) uses: plc_interested = yes; plc_done, plc_not_required, confirmed_no_plc = no
+   (a student who has done placement is never prompted for the email); plc_nyc and not set = unknown (''). */
+function psPlcOf(k) { return k === 'plc_interested' ? 'yes' : (k === 'plc_done' || k === 'plc_not_required' || k === 'confirmed_no_plc') ? 'no' : ''; }
 const PS_COURSE = [{ id: 'full', label: 'Full course' }, { id: 'class_only', label: 'Class only' }];
 /* the record embed for a query on bookings or receipts (await ctReady() first) */
 const ctCols = () => 'nex_students(id,first_name,last_name,email,phone,phone2,deleted_at' + (CT.ready ? ',email2' : '') + ')';

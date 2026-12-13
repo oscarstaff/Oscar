@@ -3,7 +3,7 @@
    One of the Yatra files loaded by nex.html (list and order: PL_FILES in the loader). All of them share one global scope. */
 /* ---------- Admin ---------- */
 const AD = { ctx: 'enrolment' };
-const CTX_NAMES = { enrolment: 'Enrolment stages', payment_queue: 'Payment queue statuses', placement_queue: 'Payment queue placement statuses', processing: 'Processing steps', placement: 'Placement request statuses', placement_stage: 'Placement stages', booking: 'First Aid booking statuses' };
+const CTX_NAMES = { enrolment: 'Enrolment stages', payment_queue: 'Payment queue statuses', placement_queue: 'Placement statuses', processing: 'Processing steps', placement: 'Placement request statuses', placement_stage: 'Placement stages', booking: 'First Aid booking statuses' };
 route(/^\/admin$/, async () => {
   if (!ME.admin) { go('#/'); return null; }   /* Admin is for Yatra admins (hub admins count too) */
   await loadRef(true);
@@ -23,7 +23,8 @@ function bindAdmin() {
     /* every list gets the same column widths and the same height, so switching lists moves nothing (the cards below stay where they are) */
     const most = Math.max(0, ...Object.values(REF.status || {}).map(l => (l || []).length));
     $('#adStatus').style.minHeight = (40 + most * 44) + 'px';
-    $('#adStatus').innerHTML = list.length ? '<div class="nx-tablewrap"><table class="nx-table auto tight fixed"><colgroup><col style="width:72px"><col style="width:27%"><col><col style="width:130px"><col style="width:96px"></colgroup><thead><tr><th>Order</th><th>Status</th><th>What it means</th><th>Closes the item</th><th></th></tr></thead><tbody>' + list.map(o => '<tr><td class="nx-num">' + o.position + '</td><td><b>' + esc(o.label) + '</b>' + (o.active ? '' : ' <span class="nx-tag">Hidden</span>') + '<div class="nx-muted" style="font-size:12px">' + esc(o.key) + '</div></td><td>' + (o.meaning ? esc(o.meaning) : '<span class="nx-muted">Not written yet</span>') + '</td><td>' + (o.is_closed ? 'Yes' : 'No') + '</td><td>' + (ME.admin ? '<button class="nx-btn sm" data-s="' + o.id + '">Edit</button>' : '') + '</td></tr>').join('') + '</tbody></table></div>' : empty('No statuses in this list');
+    const note = AD.ctx === 'placement_queue' ? '<div class="nx-help" style="padding:10px 16px 0">These are the Placement status choices on an enrolment. A new value also needs the database check to be extended (ask a developer).</div>' : '';
+    $('#adStatus').innerHTML = list.length ? note + '<div class="nx-tablewrap"><table class="nx-table auto tight fixed"><colgroup><col style="width:72px"><col style="width:27%"><col><col style="width:130px"><col style="width:96px"></colgroup><thead><tr><th>Order</th><th>Status</th><th>What it means</th><th>Closes the item</th><th></th></tr></thead><tbody>' + list.map(o => '<tr><td class="nx-num">' + o.position + '</td><td><b>' + esc(o.label) + '</b>' + (o.active ? '' : ' <span class="nx-tag">Hidden</span>') + '<div class="nx-muted" style="font-size:12px">' + esc(o.key) + '</div></td><td>' + (o.meaning ? esc(o.meaning) : '<span class="nx-muted">Not written yet</span>') + '</td><td>' + (o.is_closed ? 'Yes' : 'No') + '</td><td>' + (ME.admin ? '<button class="nx-btn sm" data-s="' + o.id + '">Edit</button>' : '') + '</td></tr>').join('') + '</tbody></table></div>' : empty('No statuses in this list');
     $$('[data-s]', $('#adStatus')).forEach(b => b.onclick = () => statusForm(list.find(x => x.id === b.dataset.s)));
   };
   $$('#adCtx button').forEach(b => b.onclick = () => { AD.ctx = b.dataset.v; showStatus(); });
