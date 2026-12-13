@@ -4,7 +4,7 @@
 /* =========================================================
    Payments and First Aid
    ========================================================= */
-const PY = { view: 'all', sub: 'new', q: '', qs: '', page: 0, size: 50, sel: null, cn: { new: 0, ready: 0 } };   /* qs = the Queue status filter ('' = all, '__none' = not set); sub = Drafts > New or Ready to Process */
+const PY = { view: 'all', sub: 'new', plc: '', q: '', qs: '', page: 0, size: 50, sel: null, cn: { new: 0, ready: 0 } };   /* qs = the Queue status filter ('' = all, '__none' = not set); sub = Drafts > New or Ready to Process */
 
 route(/^\/payments(?:\?(.*))?$/, async m => {
   const qs = new URLSearchParams(m[1] || '');
@@ -38,8 +38,13 @@ route(/^\/payments(?:\?(.*))?$/, async m => {
 /* Drafts has two lists: New (draft_not_made, draft_made) and Ready to Process. The second row of tabs exists only while Drafts is open. */
 function pySubHtml() {
   if (PY.view !== 'drafts') return '';
-  return '<div class="nx-toolbar nx-pysub" id="pySubRow"><div class="nx-seg" id="pySub" role="group" aria-label="Drafts list">' + [['new', 'New', PY.cn.new], ['ready', 'Ready to Process', PY.cn.ready]].map(([k, l, n]) => '<button data-sub="' + k + '" aria-pressed="' + (PY.sub === k) + '">' + l + ' <span class="nx-count">' + n + '</span></button>').join('') + '</div></div>';
+  return '<div class="nx-toolbar nx-pysub" id="pySubRow"><div class="nx-seg" id="pySub" role="group" aria-label="Drafts list">' + [['new', 'New', PY.cn.new], ['ready', 'Ready to Process', PY.cn.ready]].map(([k, l, n]) => '<button data-sub="' + k + '" aria-pressed="' + (PY.sub === k) + '">' + l + ' <span class="nx-count">' + n + '</span></button>').join('') + '</div>' +
+    /* Ready to Process can be split by the enrolment's Placement status; shown once the database has the column (see load) */
+    '<div class="nx-seg" id="pyPlc" role="group" aria-label="Placement status"' + (PY.sub === 'ready' && PS.plc ? '' : ' hidden') + '>' + PY_PLC.map(([k, l]) => '<button data-plc="' + k + '" aria-pressed="' + (PY.plc === k) + '">' + l + ' <span class="nx-count" data-pc="' + k + '"></span></button>').join('') + '</div></div>';
 }
+const PY_PLC = [['', 'All placements'], ['plc_interested', 'Yes'], ['confirmed_no_plc', 'No'], ['plc_done', 'Done'], ['plc_nyc', 'Not decided']];
+/* the filter on the enrolment's Placement status; "Not decided" also takes enrolments with no status set */
+const pyPlcQ = k => !k ? '' : '&nex_enrolments.' + (k === 'plc_nyc' ? 'or=(placement_status.is.null,placement_status.eq.plc_nyc)' : 'placement_status=eq.' + k);
 
 /* A payment on an enrolment that already has earlier payments is an instalment, so it goes to the queue as one rather than as a problem. */
 async function queuePayment(enrolmentId, paymentId) {
@@ -102,8 +107,10 @@ function bindPayments() {
       } else {
         const plcCol = ((await psReady()) && PS.plc) ? ',placement_status' : '';   /* the drawer shows the enrolment's Placement status (read only) */
         const drafts = PY.view === 'drafts';   /* Drafts: confirmed payments only, so the payment is embedded as !inner and filtered */
-        let query = 'select=*,nex_payments' + (drafts ? '!inner' : '') + '(id,amount,paid_on,payer_name,reference,method,student_id,verify_status),nex_enrolments(id,student_id,qualification_id,fee' + plcCol + ',nex_students(id,first_name,last_name,email),pays:nex_payments(id,amount,paid_on,created_at,verify_status))&order=nex_payments(paid_on).asc.nullslast,created_at.asc,id.asc';
-        if (drafts) query += '&' + payQueueFilter(PY.sub);
+        const plcOn = drafts && PY.sub === 'ready' && !!plcCol, plcF = plcOn ? PY.plc : '';
+        const pg = $('#pyPlc'); if (pg) pg.hidden = !plcOn;
+        let query = 'select=*,nex_payments' + (drafts ? '!inner' : '') + '(id,amount,paid_on,payer_name,reference,method,student_id,verify_status),nex_enrolments' + (plcF ? '!inner' : '') + '(id,student_id,qualification_id,fee' + plcCol + ',nex_students(id,first_name,last_name,email),pays:nex_payments(id,amount,paid_on,created_at,verify_status))&order=nex_payments(paid_on).asc.nullslast,created_at.asc,id.asc';
+        if (drafts) query += '&' + payQueueFilter(PY.sub) + pyPlcQ(plcF);
         else query += '&processing_step=eq.processed';
         if (PY.qs === '__none') query += '&queue_status=is.null'; else if (PY.qs) query += '&queue_status=eq.' + encodeURIComponent(PY.qs);
         /* the search runs in the database (not on the 50 rows on screen), so the counts and the page buttons stay right */
@@ -111,14 +118,18 @@ function bindPayments() {
         if (q) { const s = await pySearchFilter(q, PY.view); capNote = s.capped; if (s.filter) query += s.filter; else noMatch = true; }
         if (noMatch) { rows = []; total = 0; } else ({ rows, total } = await selPage('nex_payment_queue', query, from, to));
         if (mine !== seq) return;
+        if (plcOn) {   /* the count on each Placement button, for the whole Ready to Process list (not the search) */
+          const base = payQueueFilter('ready');
+          PY_PLC.forEach(([k]) => (k ? count('nex_payment_queue', base + pyPlcQ(k), 'id,' + PAY_QUEUE_EMBED + ',nex_enrolments!inner(id)') : Promise.resolve(PY.cn.ready)).then(n => { const e = $('[data-pc="' + k + '"]'); if (e && mine === seq) e.textContent = n; }).catch(() => {}));
+        }
         const gsz = {};
         if (PY.view === 'drafts' && PY.sub === 'new') { rows = pyGroup(rows); rows.forEach(r => { if (r.enrolment_id) gsz[r.enrolment_id] = (gsz[r.enrolment_id] || 0) + 1; }); }   /* payments of one enrolment sit together: they are processed together */
         rowsCache = rows;
         const stepIdx = k => ['draft_not_made', 'draft_made', 'ready_to_process', 'processed'].indexOf(k);
-        body.innerHTML = rows.length ? '<div class="nx-tablewrap"><table class="nx-table tight"><thead><tr><th>Student</th><th>Paid</th><th>Amount</th><th>Queue status</th><th>Processing</th><th>Updated</th></tr></thead><tbody>' +
+        body.innerHTML = rows.length ? '<div class="nx-tablewrap"><table class="nx-table tight"><thead><tr><th>Student</th><th>Paid</th><th>Amount</th><th>Queue status</th>' + (plcOn ? '<th>Placement</th>' : '') + '<th>Processing</th><th>Updated</th></tr></thead><tbody>' +
           rows.map(r => { const p = r.nex_payments || {}, e = r.nex_enrolments || {}, s = e.nex_students || null; const si = stepIdx(r.processing_step);
             const gn = r.enrolment_id ? gsz[r.enrolment_id] || 0 : 0, gfirst = gn > 1 && rows.findIndex(x => x.enrolment_id === r.enrolment_id) === rows.indexOf(r);
-            return '<tr class="nx-tr ' + (PY.sel === r.id ? 'sel' : '') + (gn > 1 ? ' nx-grp' : '') + '" data-id="' + r.id + '"><td><div class="nx-who"><span class="nx-avatar">' + esc(initials(s ? fullName(s) : p.payer_name)) + '</span><div><b>' + esc(s ? fullName(s) : (p.payer_name || 'Unknown')) + '</b><span>' + esc(s ? s.email || '' : 'Not matched') + '</span>' + (gn > 1 ? '<span class="nx-grpcue">Same enrolment' + (gfirst ? ' · ' + gn + ' payments, processed together' : '') + '</span>' : '') + '</div></div></td><td>' + esc(fmtDate(p.paid_on)) + '</td><td class="nx-money">' + money(p.amount) + pyInstLine(e, p, r) + '</td><td>' + pill('payment_queue', r.queue_status) + '</td><td>' + '<div class="nx-stagecell"><div>' + pill('processing', r.processing_step) + pyInstBadge(r) + '</div><div class="nx-steps">' + [0, 1, 2, 3].map(i => '<i class="' + (i <= si ? 'on' : '') + '"></i>').join('') + '</div></div></td><td>' + esc(fmtDT(r.updated_at)) + '</td></tr>'; }).join('') + '</tbody></table></div>' : empty('Nothing here', q || PY.qs ? 'No entries match your search or filter.' : PY.view === 'drafts' && PY.sub === 'ready' ? 'Nothing is ready to process.' : PY.view === 'drafts' ? 'No new drafts.' : 'No entries in this list.');
+            return '<tr class="nx-tr ' + (PY.sel === r.id ? 'sel' : '') + (gn > 1 ? ' nx-grp' : '') + '" data-id="' + r.id + '"><td><div class="nx-who"><span class="nx-avatar">' + esc(initials(s ? fullName(s) : p.payer_name)) + '</span><div><b>' + esc(s ? fullName(s) : (p.payer_name || 'Unknown')) + '</b><span>' + esc(s ? s.email || '' : 'Not matched') + '</span>' + (gn > 1 ? '<span class="nx-grpcue">Same enrolment' + (gfirst ? ' · ' + gn + ' payments, processed together' : '') + '</span>' : '') + '</div></div></td><td>' + esc(fmtDate(p.paid_on)) + '</td><td class="nx-money">' + money(p.amount) + pyInstLine(e, p, r) + '</td><td>' + pill('payment_queue', r.queue_status) + '</td>' + (plcOn ? '<td>' + (e.placement_status ? pill('placement_queue', e.placement_status) : '<span class="nx-muted">Not decided</span>') + '</td>' : '') + '<td>' + '<div class="nx-stagecell"><div>' + pill('processing', r.processing_step) + pyInstBadge(r) + '</div><div class="nx-steps">' + [0, 1, 2, 3].map(i => '<i class="' + (i <= si ? 'on' : '') + '"></i>').join('') + '</div></div></td><td>' + esc(fmtDT(r.updated_at)) + '</td></tr>'; }).join('') + '</tbody></table></div>' : empty('Nothing here', q || PY.qs ? 'No entries match your search or filter.' : PY.view === 'drafts' && PY.sub === 'ready' ? 'Nothing is ready to process.' : PY.view === 'drafts' ? 'No new drafts.' : 'No entries in this list.');
         $$('.nx-tr', body).forEach(tr => tr.onclick = () => openQueueDrawer(rowsCache.find(x => x.id === tr.dataset.id), load));
       }
       const fromN = total ? from + 1 : 0, toN = from + rows.length;
@@ -141,7 +152,10 @@ function bindPayments() {
     $('#pyQs').closest('.nx-toolbar').insertAdjacentHTML('afterend', pySubHtml());
     bindSub();
   };
-  const bindSub = () => $$('#pySub button').forEach(b => b.onclick = () => { PY.sub = b.dataset.sub; PY.page = 0; PY.sel = null; $('#pyDrawer').hidden = true; $$('#pySub button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); load(); });
+  const bindSub = () => {
+    $$('#pyPlc button').forEach(b => b.onclick = () => { PY.plc = b.dataset.plc; PY.page = 0; PY.sel = null; $('#pyDrawer').hidden = true; $$('#pyPlc button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); load(); });
+    $$('#pySub button').forEach(b => b.onclick = () => { PY.sub = b.dataset.sub; PY.plc = ''; $$('#pyPlc button').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.plc === ''))); PY.page = 0; PY.sel = null; $('#pyDrawer').hidden = true; $$('#pySub button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); load(); });
+  };
   $$('#pySeg button').forEach(b => b.onclick = () => { PY.view = b.dataset.v; PY.page = 0; PY.sel = null; $('#pyDrawer').hidden = true; $('#pyQs').hidden = ['drafts', 'processed'].indexOf(PY.view) < 0; $$('#pySeg button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); subRow(); load(); });
   bindSub();
   if ($('#pyReview')) $('#pyReview').onclick = () => { PY.view = 'autoreview'; PY.page = 0; PY.sel = null; render(); };
