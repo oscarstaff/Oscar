@@ -40,7 +40,7 @@ In load order.
 | `pl-logbooks` | Logbook receipts |
 | `pl-classes` | Class attendance, booking a lead into a class, no-show follow-ups |
 | `pl-pip` | Pip, the pixel Tibetan mastiff |
-| `pl-motion` | Sliding tabs and page arrivals |
+| `pl-motion` | Sliding tabs and page arrivals (the v32 motion pass in `nex.html` sets the timings: pages arrive over 360ms, Glass pages also materialise, a placeholder stays at least 450ms, `SK_MIN` in `pl-router.js`) |
 | `pl-security` | Two-step login check and the Admin security card |
 | `pl-lock` | Opening-hours lock: the lock screen overlay, the checks that decide it (`lockCheck`, `lockPaint`, `lockStart`, `lockMsgFor`), all its wording (`HRS_TEXT`), and the Admin card (`lockCard`, `bindLock`) |
 | `pl-live` | Live updates (listens to `nex_live_ping`) |
