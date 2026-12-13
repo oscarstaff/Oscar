@@ -6,7 +6,7 @@
 -- Run each numbered query on its own and keep the output. Query 2 returns long function bodies: copy them whole.
 --
 -- STATUS (13 Dec 2026): the first run answered queries 1, 2, 3 and 7 (see the build report). Still to be run and read BEFORE Step 4 is applied:
---   query 4 (everything that mentions placement_status, the enrolment merge function, views over nex_enrolments), query 5 (values on the queue), query 6 (the 27 and 676),
+--   query 4 (everything that mentions placement_status, the enrolment merge function, views over nex_enrolments), query 5 (values on the queue), query 6 (unlinked rows and disagreeing enrolments),
 --   and query 9 below (the bodies of nex_guard_row, nex_del_guard, a_view_only, nex_status_log, nex_team_ok, which decide whether Evershine / Education staff may update an
 --   enrolment's placement_status and where the Activity history comes from). Step 4 is written from the live bodies of the functions it replaces, but it cannot be approved until these are read.
 
@@ -61,7 +61,7 @@ select grantee, privilege_type, column_name from information_schema.column_privi
 -- 5. Values on the queue. Every non-null value must be one of the five keys. Anything else (an old key left behind) STOPS the move: map it with Sanny first.
 select placement_status, count(*) from public.nex_payment_queue group by 1 order by 2 desc;
 
--- 6. The numbers Sanny gave (re-count): 27 unlinked queue rows, 676 enrolments whose queue rows disagree.
+-- 6. Re-count: unlinked queue rows, and enrolments whose queue rows disagree.
 select count(*) as unlinked_queue_rows from public.nex_payment_queue where enrolment_id is null;
 select count(*) as enrolments_with_disagreeing_rows from (
   select enrolment_id from public.nex_payment_queue where enrolment_id is not null

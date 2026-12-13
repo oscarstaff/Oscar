@@ -108,9 +108,9 @@ on conflict (enrolment_id) do nothing;
 commit;
 -- READ (2a):
 --   select count(*) as enrolments, count(*) filter (where new_value is not null) as will_get_a_value, count(*) filter (where queue_rows = 0) as no_queue_row,
---          count(*) filter (where distinct_vals > 1) as disagreeing from public.zz_placement_move_bak;           -- expect disagreeing = 676 (step0 query 6)
+--          count(*) filter (where distinct_vals > 1) as disagreeing from public.zz_placement_move_bak;           -- expect the number from step0 query 6
 --   select new_value, count(*) from public.zz_placement_move_bak group by 1 order by 2 desc;                      -- only the five keys and null
--- Sheet for Sanny (nothing here is changed beyond "the newest row wins"): the 676, the ones where the newest row is blank but an older row has a value, and the ones where the newest
+-- Sheet for Sanny (nothing here is changed beyond "the newest row wins"): the disagreeing ones, the ones where the newest row is blank but an older row has a value, and the ones where the newest
 -- row is an "off" value but an older one is interested:  see placement-status-enrolment-verify.sql V6.
 -- If Sanny says "leave the disagreeing ones blank":   update public.zz_placement_move_bak set new_value = null where distinct_vals > 1;
 

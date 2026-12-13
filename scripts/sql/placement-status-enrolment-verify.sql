@@ -25,7 +25,7 @@ select placement_status, count(*) from public.nex_enrolments group by 1 order by
 select count(*) as v5_unlinked from public.nex_payment_queue where enrolment_id is null;
 -- select q.id, q.payment_id, q.placement_status, p.student_id from public.nex_payment_queue q left join public.nex_payments p on p.id = q.payment_id where q.enrolment_id is null order by q.created_at;
 
--- V6  the sheet for Sanny: enrolments whose queue rows disagreed (676 expected). The newest row won; nothing else is changed.
+-- V6  the sheet for Sanny: enrolments whose queue rows disagreed (count from step0 query 6). The newest row won; nothing else is changed.
 select b.* from public.zz_placement_move_bak b where b.distinct_vals > 1 order by b.enrolment_id;
 -- newest row blank, an older row has a value:
 select b.enrolment_id, b.queue_id from public.zz_placement_move_bak b
