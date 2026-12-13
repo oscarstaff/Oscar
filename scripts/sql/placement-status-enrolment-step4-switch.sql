@@ -1,0 +1,218 @@
+-- NOT APPLIED. Do NOT run on the live project (jcfgldqrdbfkgbixszds) until Sanny has said go for THIS step. Run between 19:30 and 8:00 Sydney (the file refuses outside it).
+-- STEP 4 of the Placement status move: the behaviour switch. After it, the database rules (placement documents, the Ready list, the "documents are back" email) follow
+-- nex_enrolments.placement_status instead of the newest payment queue row. Needs Steps 1, 2 and 3 of placement-status-enrolment-move.sql done and verified (V1 to V5).
+--
+-- Written from the LIVE bodies read on 13 Dec 2026 (nex_plc_off, nex_plc_of, nex_plc_off_enrol, nex_pay_guard, nex_plc_back_on, nex_plc_on_queue_insert, nex_plc_sync_booking).
+-- Each function keeps its name and signature (create or replace), so the views, policies and triggers that call them (nex_placement_docs, nex_placement_docs_gate, nex_placement_ready,
+-- nex_close_cycle_on_docs) need no change and none of them is edited. nex_plc_off(queue, plc) and nex_plc_of(text) are not changed.
+--
+-- STILL TO READ BEFORE SANNY SAYS GO (step0 queries 4, 5, 6 and 9, not yet run):
+--   * query 9: the bodies of nex_guard_row, nex_del_guard, a_view_only. They decide whether an Evershine (or any) user may update an enrolment's placement_status from
+--     nex_plc_sync_booking, and a Processing / Accounts / any user from the app. Nothing here adds a team check on nex_enrolments.placement_status. If nex_guard_row has one, this step needs a carve-out.
+--   * query 4: the enrolment MERGE function (19 Nov merge). If it moves queue rows to the surviving enrolment it must also keep the survivor's placement_status (4g below is a contract only).
+--   * query 4: any other function that reads nex_payment_queue.placement_status (this step assumes only the ones named here do; step 9's preflight stops the rename if not).
+--
+-- What changes:
+--   a. nex_plc_off_enrol(enrolment)   reads nex_enrolments.placement_status (was: the newest queue row)
+--   b. zz_plc_back_enrol trigger      replaces t_plc_back: off -> not off on the enrolment puts the booking's Placement plan back to Yes and removes a skipped placement-documents email row
+--   c. nex_plc_sync_booking()         Evershine's Placement plan flag on a class booking now sets the ENROLMENT's placement_status (was: every queue row of it)
+--   d. nex_plc_on_queue_insert()      a new payment's queue row no longer decides the status: it takes the enrolment's value; a blank enrolment is filled once from the booking flag
+--   e. zz_plc_mirror_enrol trigger    TEMPORARY (until step 9): enrolment -> newest queue row, so an OLD open tab (which reads the queue) shows the same value
+--   f. nex_pay_guard                  NOT changed now. Its nex.plc_sync carve-out (live body) is what lets (e) write the queue column for people who are not Processing / Accounts. Step 9 removes it.
+--   g. nex_enrol_stage_rules          NOT changed: it fires only on UPDATE OF stage and returns early when stage is unchanged (step 0), so a placement_status save can never be refused by it.
+--   h. Stage = 'placement'            NOT changed: already set by nex_placement_stage_sync / nex_placement_stage_revert (live).
+--   i. Activity history               nex_audit records every enrolment change (the app shows "placement status: A -> B" with the staff name). No nex_status_history trigger is added: the live
+--                                     nex_status_log arguments were not read. Old history rows with context placement_queue still show.
+-- One deliberate improvement: a payment no longer resets the status. Today the newest queue row decides, so a new payment's row (derived from the booking flag) could replace what staff chose.
+-- Observation, kept as it is today: moving from an off value to plc_done (not plc_interested) also puts the booking's Placement plan back to Yes, and the booking sync then writes plc_interested.
+--   That is how the live t_plc_back works now (it fires on any off -> not off change). Say if plc_done should be left alone; it is a one-line change in (b).
+
+begin;
+do $$
+declare drift int;
+begin
+  if (now() at time zone 'Australia/Sydney')::time between time '08:00' and time '19:30' then raise exception 'Not now: run this between 19:30 and 8:00 Sydney time.'; end if;
+  if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'nex_enrolments' and column_name = 'placement_status') then raise exception 'Run step 1 first.'; end if;
+  if not exists (select 1 from pg_trigger where tgname = 'zz_plc_mirror' and not tgisinternal) then raise exception 'Run step 3 (the queue -> enrolment mirror) first.'; end if;
+  if not exists (select 1 from public.zz_placement_move_fn_bak where sig like 'nex_plc_off_enrol(%') then raise exception 'The backup of the old function bodies is missing (step 1).'; end if;
+  if not (public.nex_plc_off(null, 'plc_nyc') and public.nex_plc_off(null, 'confirmed_no_plc') and public.nex_plc_off(null, 'plc_not_required')
+          and not public.nex_plc_off(null, 'plc_interested') and not public.nex_plc_off(null, 'plc_done') and not public.nex_plc_off(null, null)) then
+    raise exception 'nex_plc_off does not behave as read on 13 Dec 2026. Stop and read it again.';
+  end if;
+  -- parity BEFORE the switch: the old rule (newest queue row) and the new rule (the enrolment's value) must agree on every enrolment
+  select count(*) into drift from public.nex_enrolments e
+   where coalesce(public.nex_plc_off_enrol(e.id), false) is distinct from coalesce(public.nex_plc_off(null, e.placement_status), false);
+  if drift > 0 then raise exception 'V3 parity: % enrolments disagree between the queue and the enrolment. Run V3 in placement-status-enrolment-verify.sql and read them before this step.', drift; end if;
+end $$;
+
+-- a. the one rule every document check, the Ready list and the close-cycle trigger use
+create or replace function public.nex_plc_off_enrol(p_enrol uuid) returns boolean
+language sql stable set search_path to 'public', 'pg_temp' as $f$
+  select coalesce((select public.nex_plc_off(null, e.placement_status) from public.nex_enrolments e where e.id = p_enrol), false)
+$f$;
+
+-- b. "documents are back": same logic as the live nex_plc_back_on(), with the enrolment as the subject
+create or replace function public.nex_plc_back_on_enrol() returns trigger
+language plpgsql security definer set search_path to 'public', 'pg_temp' as $f$
+declare bid uuid;
+begin
+  if coalesce(current_setting('nex.plc_back', true), '') = 'on' then return new; end if;
+  if not (public.nex_plc_off(null, old.placement_status) and not public.nex_plc_off(null, new.placement_status)) then return new; end if;
+  select b.id into bid from public.nex_class_bookings b join public.nex_class_sessions s on s.id = b.session_id and s.kind <> 'renewal'
+   where b.status not in ('no_show', 'cancelled', 'rescheduled')
+     and (b.enrolment_id = new.id or (b.enrolment_id is null and b.student_id = new.student_id))
+   order by b.created_at desc limit 1;
+  if bid is null then return new; end if;
+  perform set_config('nex.plc_back', 'on', true);
+  perform set_config('nex.flag_bypass', 'on', true);
+  update public.nex_class_bookings set placement_plan = 'yes' where id = bid and placement_plan is distinct from 'yes';
+  delete from public.nex_placement_doc_mail where booking_id = bid and status = 'skipped';
+  perform set_config('nex.flag_bypass', 'off', true);
+  perform set_config('nex.plc_back', 'off', true);
+  return new;
+exception when others then
+  perform set_config('nex.flag_bypass', 'off', true); perform set_config('nex.plc_back', 'off', true);
+  return new;   -- it must never stop the status change itself
+end $f$;
+revoke all on function public.nex_plc_back_on_enrol() from public, anon, authenticated;
+drop trigger if exists zz_plc_back_enrol on public.nex_enrolments;
+create trigger zz_plc_back_enrol after update of placement_status on public.nex_enrolments
+  for each row when (old.placement_status is distinct from new.placement_status) execute function public.nex_plc_back_on_enrol();
+drop trigger if exists t_plc_back on public.nex_payment_queue;   -- the old trigger. The function nex_plc_back_on() stays, for the rollback.
+
+-- c. Evershine's Placement plan flag on a class booking -> the enrolment's Placement status (yes or blank = plc_interested, no = plc_nyc, done = plc_done: nex_plc_of)
+create or replace function public.nex_plc_sync_booking() returns trigger
+language plpgsql security definer set search_path to 'public', 'pg_temp' as $f$
+declare want text;
+begin
+  if new.status in ('no_show', 'cancelled', 'rescheduled') then return new; end if;
+  if tg_op = 'UPDATE' and new.placement_plan is not distinct from old.placement_plan then return new; end if;
+  if not exists (select 1 from public.nex_class_sessions s where s.id = new.session_id and s.kind <> 'renewal') then return new; end if;
+  want := public.nex_plc_of(new.placement_plan);
+  update public.nex_enrolments e set placement_status = want
+   where e.placement_status is distinct from want
+     and e.deleted_at is null
+     and ((new.enrolment_id is not null and e.id = new.enrolment_id)
+       or (new.enrolment_id is null and e.student_id = new.student_id));
+  return new;
+end $f$;
+
+-- d. a new payment's queue row. It never decides the status. It carries the enrolment's current value (so an old open tab and the queue column stay in line until step 9).
+--    A blank enrolment is filled once, from the booking flag, exactly as the old body derived it for the queue row. A value is never overwritten.
+create or replace function public.nex_plc_on_queue_insert() returns trigger
+language plpgsql security definer set search_path to 'public', 'pg_temp' as $f$
+declare pp text; found_bk boolean := false; sid uuid; cur text; derived text;
+begin
+  if new.enrolment_id is null then return new; end if;
+  select e.student_id, e.placement_status into sid, cur from public.nex_enrolments e where e.id = new.enrolment_id;
+  if cur is null then
+    if new.placement_status is not null then
+      derived := new.placement_status;   -- an old tab that supplied a value on insert
+    else
+      select b.placement_plan, true into pp, found_bk
+        from public.nex_class_bookings b join public.nex_class_sessions s on s.id = b.session_id and s.kind <> 'renewal'
+       where b.status not in ('no_show', 'cancelled', 'rescheduled')
+         and (b.enrolment_id = new.enrolment_id or (b.enrolment_id is null and b.student_id = sid))
+       order by b.created_at desc limit 1;
+      if found_bk then derived := public.nex_plc_of(pp); end if;
+    end if;
+    if derived is not null then
+      update public.nex_enrolments set placement_status = derived where id = new.enrolment_id and placement_status is null;
+      cur := derived;
+    end if;
+  end if;
+  new.placement_status := cur;
+  return new;
+end $f$;
+
+-- e. TEMPORARY: enrolment -> the enrolment's newest queue row (the row the old rule read), so old open tabs show the same value. Removed by step 9.
+--    It sets nex.plc_sync, the switch the live nex_pay_guard already honours for a change to placement_status alone, so a person who is not Processing / Accounts does not hit the payment guard.
+--    The copy is cosmetic: if it fails the status change itself still stands (when others). It moves that queue row's updated_at (t_touch).
+create or replace function public.nex_plc_mirror_enrol() returns trigger
+language plpgsql security definer set search_path to 'public', 'pg_temp' as $f$
+declare qid uuid;
+begin
+  select q.id into qid from public.nex_payment_queue q where q.enrolment_id = new.id
+   order by q.updated_at desc nulls last, q.created_at desc, q.id desc limit 1;
+  if qid is null then return new; end if;
+  perform set_config('nex.plc_sync', 'on', true);
+  update public.nex_payment_queue set placement_status = new.placement_status where id = qid and placement_status is distinct from new.placement_status;
+  perform set_config('nex.plc_sync', 'off', true);
+  return new;
+exception when others then
+  perform set_config('nex.plc_sync', 'off', true);
+  return new;
+end $f$;
+revoke all on function public.nex_plc_mirror_enrol() from public, anon, authenticated;
+drop trigger if exists zz_plc_mirror_enrol on public.nex_enrolments;
+create trigger zz_plc_mirror_enrol after update of placement_status on public.nex_enrolments
+  for each row when (old.placement_status is distinct from new.placement_status) execute function public.nex_plc_mirror_enrol();
+-- No loop: the queue update fires zz_plc_mirror (step 3), which updates the enrolment only where the value differs, and it does not.
+
+-- 4g. CONTRACT ONLY (not written): the enrolment merge function. See "STILL TO READ" above.
+
+notify pgrst, 'reload schema';
+commit;
+
+-- VERIFY step 4 (read only):
+--   placement-status-enrolment-verify.sql V3 (0), V7 (zz_plc_mirror, zz_plc_mirror_enrol and zz_plc_back_enrol present; t_plc_back absent).
+--   Then, on a TEST enrolment only, with Sanny watching: set its status to plc_nyc, check select public.nex_plc_off_enrol('<id>') is true and nex_placement_ready no longer lists it;
+--   set it to plc_interested and check it is false again and (if it has a class booking) the booking's placement_plan is 'yes'.
+-- ROLLBACK step 4 (the app must be reverted first if it is live: index.html back to nex.html?v=212):
+--   -- 1. copy the enrolment values back to the newest queue row, so the old rule sees what staff set after the switch. Show Sanny this number first:
+--   --    select count(*) from public.nex_payment_queue q join public.nex_enrolments e on e.id = q.enrolment_id
+--   --     where q.id = (select x.id from public.nex_payment_queue x where x.enrolment_id = e.id order by x.updated_at desc nulls last, x.created_at desc, x.id desc limit 1)
+--   --       and q.placement_status is distinct from e.placement_status;
+--   begin;
+--   drop trigger if exists zz_plc_mirror_enrol on public.nex_enrolments;
+--   drop trigger if exists zz_plc_back_enrol on public.nex_enrolments;
+--   select set_config('nex.plc_sync', 'on', true);
+--   update public.nex_payment_queue q set placement_status = e.placement_status from public.nex_enrolments e
+--    where q.enrolment_id = e.id and q.placement_status is distinct from e.placement_status
+--      and q.id = (select x.id from public.nex_payment_queue x where x.enrolment_id = e.id order by x.updated_at desc nulls last, x.created_at desc, x.id desc limit 1);
+--   select set_config('nex.plc_sync', 'off', true);
+--   -- 2. the live bodies as read on 13 Dec 2026 (also saved in zz_placement_move_fn_bak):
+--   create or replace function public.nex_plc_off_enrol(p_enrol uuid) returns boolean
+--   language sql stable set search_path to 'public', 'pg_temp' as $f$
+--     select coalesce((select public.nex_plc_off(q.queue_status, q.placement_status) from public.nex_payment_queue q
+--                       where q.enrolment_id = p_enrol order by q.updated_at desc nulls last, q.created_at desc limit 1), false)
+--   $f$;
+--   create or replace function public.nex_plc_on_queue_insert() returns trigger
+--   language plpgsql security definer set search_path to 'public', 'pg_temp' as $f$
+--   declare pp text; found_bk boolean := false; sid uuid;
+--   begin
+--     if new.placement_status is not null or new.enrolment_id is null then return new; end if;
+--     select e.student_id into sid from public.nex_enrolments e where e.id = new.enrolment_id;
+--     select b.placement_plan, true into pp, found_bk
+--       from public.nex_class_bookings b join public.nex_class_sessions s on s.id = b.session_id and s.kind <> 'renewal'
+--      where b.status not in ('no_show', 'cancelled', 'rescheduled')
+--        and (b.enrolment_id = new.enrolment_id or (b.enrolment_id is null and b.student_id = sid))
+--      order by b.created_at desc limit 1;
+--     if found_bk then new.placement_status := public.nex_plc_of(pp); end if;
+--     return new;
+--   end $f$;
+--   create or replace function public.nex_plc_sync_booking() returns trigger
+--   language plpgsql security definer set search_path to 'public', 'pg_temp' as $f$
+--   declare want text;
+--   begin
+--     if new.status in ('no_show', 'cancelled', 'rescheduled') then return new; end if;
+--     if tg_op = 'UPDATE' and new.placement_plan is not distinct from old.placement_plan then return new; end if;
+--     if not exists (select 1 from public.nex_class_sessions s where s.id = new.session_id and s.kind <> 'renewal') then return new; end if;
+--     want := public.nex_plc_of(new.placement_plan);
+--     perform set_config('nex.plc_sync', 'on', true);
+--     update public.nex_payment_queue q set placement_status = want
+--      where q.placement_status is distinct from want
+--        and q.enrolment_id in (select e.id from public.nex_enrolments e
+--                                where e.deleted_at is null
+--                                  and ((new.enrolment_id is not null and e.id = new.enrolment_id)
+--                                    or (new.enrolment_id is null and e.student_id = new.student_id)));
+--     perform set_config('nex.plc_sync', 'off', true);
+--     return new;
+--   end $f$;
+--   -- 3. the old trigger (nex_plc_back_on() was never dropped):
+--   create trigger t_plc_back after update of queue_status, placement_status on public.nex_payment_queue for each row execute function public.nex_plc_back_on();
+--      -- compare with the saved definition: select def from public.zz_placement_move_trg_bak where tgname = 't_plc_back';
+--   drop function if exists public.nex_plc_back_on_enrol();
+--   drop function if exists public.nex_plc_mirror_enrol();
+--   notify pgrst, 'reload schema';
+--   commit;
