@@ -150,7 +150,7 @@ Status: the template exists. The importer that reads it (preview, then confirm, 
 
 ## 5. Permissions, Undo and the lock
 
-- Teams: Enrolment, Processing, Placement, Evershine, Accounts, Education, plus admin. Team checks live in `pl-core` (`canPay()` = admin, Processing or Accounts may change a payment; anyone may add one; `canVerify()` = admin or Accounts check bank payments against the statement; `canFlag()` = admin or Evershine for class flags; `canClassNeeded()` = admin, Placement, Processing or Evershine may change Class needed on an enrolment, enforced by the trigger `zz_enrol_class_needed_guard` once the SQL is run). The database enforces the same rules with triggers, so hiding a button is never the only protection.
+- Teams: Enrolment, Processing, Placement, Evershine, Accounts, Education, plus admin. Team checks live in `pl-core` (`canPay()` = admin, Processing or Accounts may change a payment; anyone may add one; `canVerify()` = admin or Accounts check bank payments against the statement; `canFlag()` = admin or Evershine for class flags; `canClassNeeded()` = anyone except view-only accounts may change Class needed on an enrolment; the team guard trigger `zz_enrol_class_needed_guard` is removed by `scripts/sql/class-needed-anyone.sql`, once Sanny approves it). The database enforces the same rules with triggers, so hiding a button is never the only protection.
 - Undo: writes made through `ins / upd / del` are journaled and the toast offers Undo. **Emails are the one thing Undo cannot take back.**
 - View-only: when `nex_config.view_only` is on, everyone except admins can look but not change anything.
 - Two-step login is in `pl-security`.

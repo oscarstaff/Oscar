@@ -990,7 +990,7 @@ function classNeededForm(e) {
   const f = classNeedField(e); delete f.locked;
   const who = '<div class="nx-help" style="margin:0 0 12px">' + esc((qualName(e.qualification_id) || 'Enrolment') + (e.year ? ' \u00b7 ' + e.year : '')) + '</div>';
   return formModal('Class needed', [f], async v => {
-    if (!canClassNeeded()) throw new Error('Only the Placement, Processing and Evershine teams (and admins) can change Class needed.');
+    if (!canClassNeeded()) throw new Error('View-only accounts cannot change Class needed.');
     const now = v.class_needed || 'full';
     if (now === (e.class_needed || 'full')) return;   /* nothing changed: the dialog just closes */
     await upd('nex_enrolments', 'id=eq.' + e.id, { class_needed: now });
