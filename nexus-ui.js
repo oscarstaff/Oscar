@@ -166,6 +166,11 @@ function _mfaAal(){ try{ const t=window._sbAuthToken||''; return JSON.parse(atob
 const MFA_RECHECK_MS=2*60*60*1000;
 /* Kill switch for the code at sign-in (see nexSignInGate): false = the sign-in works as before. Change it and bump nexus-ui.js ?v= in index.html. */
 const NEX_SIGNIN_CODE=true;
+/* Kill switch for the passkey after a password sign-in (see nexPasskeyStep). false = the sign-in is as the code step leaves it. It is also off whenever NEX_SIGNIN_CODE is false
+   (without the code step the session is aal1 and adding a passkey would be refused). NEX_PASSKEY_SKIPS = how many times a person may press "Not now" (0 = never, no skip button).
+   Change either and bump nexus-ui.js ?v= in index.html. */
+const NEX_PASSKEY_REQUIRED=true;
+const NEX_PASSKEY_SKIPS=0;
 const NEX_SIGNIN_TRIES=5;
 /* The tab flag nx_gate_pass is tied to the person (token sub) and to the last hour, so a restored tab or a second person on the same tab cannot reuse it. */
 function _gatePassSub(){ try{ return JSON.parse(atob((window._sbAuthToken||'').split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).sub||''; }catch(e){ return ''; } }
@@ -259,13 +264,13 @@ function _pkShell(title,onEscape,tone){
   };
 }
 /* A centred card that asks for one value and keeps any problem on the card (never a toast).
-   opts: title, text, label, inputType, inputMode, placeholder, maxLength, okText, cancelText, danger, noInput, mono, check(value) -> '' to accept, or a message to show, note (a small line under the text), lockedMsg() -> '' or a message that locks the card, lockedCancelText.
+   opts: title, text, label, inputType, inputMode, placeholder, maxLength, okText, cancelText, busyText (the Continue button while check runs), altText (a third button that resolves 'alt'), escapeAlt (Escape does the same as altText), danger, noInput, mono, check(value) -> '' to accept, or a message to show, note (a small line under the text), lockedMsg() -> '' or a message that locks the card, lockedCancelText.
    Resolves with the value (true when noInput) once check accepts it, or null when closed. */
 function pkAsk(opts){
   return new Promise(function(resolve){
     let busy=false, sh=null;
     const finish=function(v){ const gone=sh.close(); if(opts.afterFade) gone.then(function(){ resolve(v); }); else resolve(v); };   /* afterFade: the answer comes once the card has faded, so the page behind changes after it, not under it */
-    sh=_pkShell(opts.title||'Confirm',function(){ if(!busy) finish(null); },opts.danger?'danger':'ask');
+    sh=_pkShell(opts.title||'Confirm',function(){ if(!busy) finish(opts.altText&&opts.escapeAlt?'alt':null); },opts.danger?'danger':'ask');
     const card=sh.card;
     if(opts.cancelText) card.classList.add('pkd-stack');   /* a long cancel label gets its own full-width row, never a squeezed two-line button */
     if(opts.text){ const p=document.createElement('div'); p.className='nxd-msg'; p.textContent=opts.text; card.appendChild(p); }
@@ -287,23 +292,25 @@ function pkAsk(opts){
     const row=document.createElement('div'); row.className='nxd-btns';
     const no=document.createElement('button'); no.type='button'; no.className='nxd-btn cancel'; no.textContent=opts.cancelText||'Cancel';
     const go=document.createElement('button'); go.type='button'; go.className='nxd-btn ok'+(opts.danger?' danger':''); go.textContent=opts.okText||'Continue';
-    if(opts.cancelText){ row.appendChild(go); row.appendChild(no); } else { row.appendChild(no); row.appendChild(go); }   /* stacked card: main button first, so Tab goes down the screen */
+    let alt=null;
+    if(opts.altText){ alt=document.createElement('button'); alt.type='button'; alt.className='nxd-btn cancel'; alt.textContent=opts.altText; alt.onclick=function(){ if(!busy) finish('alt'); }; }
+    if(opts.cancelText){ row.appendChild(go); if(alt) row.appendChild(alt); row.appendChild(no); } else { row.appendChild(no); if(alt) row.appendChild(alt); row.appendChild(go); }   /* stacked card: main button first, so Tab goes down the screen */
     card.appendChild(row);
     no.onclick=function(){ if(!busy) finish(null); };
     go.onclick=async function(){
       if(busy) return;
       const v=opts.noInput?true:inp.value, label=go.textContent;
-      busy=true; go.disabled=true; no.disabled=true; go.textContent='Checking...'; go.setAttribute('aria-busy','true'); err.hidden=true; err.textContent='';
+      busy=true; go.disabled=true; no.disabled=true; if(alt) alt.disabled=true; go.textContent=opts.busyText||'Checking...'; go.setAttribute('aria-busy','true'); err.hidden=true; err.textContent='';
       if(inp) inp.removeAttribute('aria-invalid');
       let msg='';
       try{ msg=(opts.check?await opts.check(v):'')||''; }catch(e){ msg='Something went wrong. Try again.'; }
-      busy=false; go.disabled=false; no.disabled=false; go.textContent=label; go.removeAttribute('aria-busy');
+      busy=false; go.disabled=false; no.disabled=false; if(alt) alt.disabled=false; go.textContent=label; go.removeAttribute('aria-busy');
       /* lockedMsg() (optional) returns a message once the caller has seen enough wrong tries: the field and Continue are switched off and only the cancel button is left. */
       const lock=(msg&&opts.lockedMsg&&opts.lockedMsg())||'';
       if(lock){
         err.textContent=lock; err.hidden=false;
         if(inp){ inp.value=''; inp.disabled=true; inp.setAttribute('aria-invalid','true'); }
-        go.disabled=true; go.hidden=true; no.classList.add('ok');   /* the only way out is now the main button */
+        go.disabled=true; go.hidden=true; if(alt) alt.hidden=true; no.classList.add('ok');   /* the only way out is now the main button */
         if(opts.lockedCancelText) no.textContent=opts.lockedCancelText;
         no.focus(); return;
       }
@@ -432,8 +439,10 @@ async function nexMfaGate(){
    msg (optional) is the exact sentence to show on the sign-in page. The caller signs the person out (locally) on any other ok:false and shows the words on the sign-in page.
    opts.mode: 'password' (default), 'passkey' or 'restore' (a reload with a saved session). opts.skipEnrol: ask for a code if one exists, never start setup
    (used before a forced password reset). opts.passkeyIntro: use the passkey wording on the setup card (the sign-in came from a passkey, but mode is 'password' after a reset). opts.beforeCard: called just before any card is shown. Errors stay on the card, never in a toast.
-   NEX_SIGNIN_CODE (above) turns the step off. The database still enforces the second step for Yatra data. */
-async function nexSignInGate(opts){
+   NEX_SIGNIN_CODE (above) turns the step off. The database still enforces the second step for Yatra data.
+   _nexCodeGate is this code step on its own. On ok it also hands back st (allowed, required) and ver (the verified authenticator, when it listed one) for the passkey step below.
+   nexSignInGate (after nexPasskeyStep) is what the callers use: the code step, then, for a fresh password sign-in only, the passkey step. */
+async function _nexCodeGate(opts){
   opts=opts||{};
   if(!NEX_SIGNIN_CODE) return {ok:true};
   const mode=opts.mode||'password', restore=mode==='restore';
@@ -458,33 +467,137 @@ async function nexSignInGate(opts){
     try{ sessionStorage.removeItem('nx_gate_pass'); }catch(e){}   /* the state is readable again: the outage pass is spent */
     if(!st.allowed) return {ok:true};
     if(restore&&aal2) return {ok:true};                       /* a code was entered in this session: never asked again on reload */
-    if(!restore&&aal2&&_mfaCodeFresh()) return {ok:true};      /* a code was entered moments ago (second tab, quick sign-in again) */
+    if(!restore&&aal2&&_mfaCodeFresh()) return {ok:true,st:st};      /* a code was entered moments ago (second tab, quick sign-in again) */
     let lf=null; try{ lf=await ac.mfa.listFactors(); }catch(e){ lf=null; }
     if(!lf||lf.error||!lf.data) return unsureFactors('list');
     const ver=(lf.data.totp||[])[0];
     /* A fresh passkey counts as the second step, but only when the person has an authenticator app AND the database agrees (same test as nexMfaGate).
        forceCode skips this: a passkey sign-in that must set a new password is asked the code first (Supabase wants a code-verified session for the change). */
-    if(ver&&!opts.forceCode&&_mfaPasskeyFresh()&&await _mfaSecondStepOk()) return {ok:true};
+    if(ver&&!opts.forceCode&&_mfaPasskeyFresh()&&await _mfaSecondStepOk()) return {ok:true,st:st,ver:ver};
     if(ver){
       if(opts.beforeCard) try{ opts.beforeCard(); }catch(e){}
       const o={maxTries:NEX_SIGNIN_TRIES,clockHint:true,afterFade:true,note:'Lost your phone? Ask an admin to reset your two-step login.',cancelText:'Cancel and sign out',lockedCancelText:'Sign out'};
       const ok=await _mfaAskCodeInline(ac,ver.id,restore?'Enter the 6-digit code from your authenticator app to carry on.':'Enter the 6-digit code from your authenticator app to finish signing in.',o);
-      return ok?{ok:true}:{ok:false,why:o.exhausted?'tries':'cancel'};
+      return ok?{ok:true,st:st,ver:ver}:{ok:false,why:o.exhausted?'tries':'cancel'};
     }
     if(st.required&&!opts.skipEnrol){
       if(opts.beforeCard) try{ opts.beforeCard(); }catch(e){}
       const intro=(mode==='password'&&!opts.passkeyIntro)?'Nexus now asks for a 6-digit code when you sign in with a password.':'Nexus now asks for a 6-digit code when you sign in.';
       const r=await _mfaEnrol(ac,true,intro,'Cancel and sign out');
-      if(r===true) return {ok:true};
+      if(r===true) return {ok:true,st:st};
       if(r==='error') return {ok:false,why:'error',msg:"Couldn't start two-step setup. Try again."};
       return {ok:false,why:'cancel'};
     }
-    return {ok:true};
+    return {ok:true,st:st};
   }catch(e){
     console.warn('nexSignInGate',e);
     if(restore&&_mfaAal()==='aal2') return {ok:true};   /* a code was already entered in this session: a failed lookup must not hold it back */
     return unsureFactors('threw');
   }
+}
+/* ---------- Passkey after a password sign-in ----------
+   Someone the code step covers (nex_mfa_state: allowed AND required) must have a passkey before the hub opens. It is asked only after a fresh password sign-in
+   (the password form, the end of a forced password reset, the reset-link page); a passkey sign-in is never asked, and a saved session is not asked either,
+   except to finish a step that was interrupted (nx_pk_due, see nexPasskeyResume). The order is forced by the database: the code or authenticator set-up first, then the passkey
+   (a passkey added before the app does not count as the second step). The password and code stay as the fallback way in.
+   The step lets the person through (console.warn) only when this browser or the sign-in service cannot do passkeys, or the passkey list fails twice.
+   A device that merely refuses is not exempt, so NEX_PASSKEY_REQUIRED (above) is the way out for everyone. This is a rule of this page: the database does not require a passkey.
+   Does not use addPasskey / pkEnsureAal2 (they write to the Profile page, and pkCheckPassword needs `me`, which is not set yet).
+   Resolves {ok:true}, or {ok:false, why:'passkey'} when the person cancels (the caller signs out locally), or {ok:false, why:'error', msg}. Errors stay on the card, never in a toast. */
+function _pkDueClear(){ try{ localStorage.removeItem('nx_pk_due'); }catch(e){} }
+function _pkSkipsUsed(sub){ try{ return Math.max(0,parseInt(localStorage.getItem('nx_pk_skip_'+sub),10)||0); }catch(e){ return 0; } }
+function _pkWhen(p,a,b){ const v=p?(p[a]!=null?p[a]:p[b]):null; const t=v?Date.parse(v):NaN; return t>0?t:0; }
+async function nexPasskeyStep(ac,st,opts){
+  opts=opts||{};
+  if(!NEX_PASSKEY_REQUIRED||!NEX_SIGNIN_CODE||!st||!st.allowed||!st.required){ _pkDueClear(); return {ok:true}; }
+  const open=function(why){ console.warn('nex passkey step: letting the person through:',why); _pkDueClear(); return {ok:true}; };
+  try{
+    const sub=_gatePassSub();
+    if(typeof pkBrowserOk!=='function'||!pkBrowserOk()) return open('this browser cannot use passkeys');
+    if(!ac||!ac.passkey||typeof ac.registerPasskey!=='function'||typeof pkFetchList!=='function') return open('passkeys are not available in this sign-in client');
+    if(typeof pkServiceOn!=='function'||!(await pkServiceOn())) return open('the sign-in service has passkeys off');
+    let ver=opts.ver||null;
+    if(!ver){ try{ const lf=await ac.mfa.listFactors(); ver=((lf&&lf.data&&lf.data.totp)||[])[0]||null; }catch(e){ console.warn('nex passkey step: could not read the authenticator list',e); } }
+    let l=await pkFetchList(ac); if(l.error) l=await pkFetchList(ac);
+    if(l.error) return open('the passkey list failed twice');
+    /* A passkey counts when it is not older than the verified authenticator app: the database ignores one added before the app (for example after an admin reset). A missing date counts. */
+    const appAt=_pkWhen(ver,'created_at','createdAt');
+    const counts=l.list.some(function(p){ const t=_pkWhen(p,'created_at','createdAt'); return !appAt||!t||t>=appAt; });
+    if(counts){ _pkDueClear(); return {ok:true}; }
+    const max=typeof PK_MAX!=='undefined'?PK_MAX:5;
+    if(l.list.length>=max) return open('already at the most passkeys, none of them current: the person can tidy up in Profile');
+    const left=sub?Math.max(0,NEX_PASSKEY_SKIPS-_pkSkipsUsed(sub)):0;
+    if(opts.beforeCard) try{ opts.beforeCard(); }catch(e){}
+    try{ if(sub) localStorage.setItem('nx_pk_due',sub); }catch(e){}   /* closed with the card open: the next load asks again (nexPasskeyResume) */
+    let added=false;
+    const r=await pkAsk({title:'Add a passkey',
+      text:'A passkey lets you sign in with your fingerprint, face or screen lock instead of your password. Use your own phone or your own fingerprint. On a shared computer, choose your phone, never a PIN other people know.',
+      note:'A passkey is needed to open Nexus.',
+      noInput:true,afterFade:true,okText:'Add a passkey',busyText:'Waiting for your passkey...',cancelText:'Cancel and sign out',
+      altText:left>0?'Not now ('+left+' left)':'',escapeAlt:left>0,
+      check:async function(){
+        let x=await pkCall(function(){ return ac.registerPasskey(); });
+        if(x.error&&pkErrKind(x.error)==='aal'){
+          /* this session is not code-verified yet: refresh the token and try once more, else ask the code on the spot */
+          try{ await refreshSbAuthToken(); }catch(e){}
+          if(_mfaAal()!=='aal2'){
+            if(!ver) return "Couldn't confirm your sign-in. Cancel and sign in again.";
+            const ok=await _mfaAskCodeInline(ac,ver.id,'Enter the 6-digit code from your authenticator app to add your passkey.',{maxTries:NEX_SIGNIN_TRIES,clockHint:true});
+            if(!ok) return 'Enter your code to add a passkey. Try again.';
+          }
+          x=await pkCall(function(){ return ac.registerPasskey(); });
+        }
+        if(!x.error){ added=true; return ''; }
+        const k=pkErrKind(x.error);
+        if(k==='duplicate') return '';   /* this device already holds one for the person: that is a passkey */
+        if(k==='cancel') return 'No passkey was added. Try again, or ask an admin for help.';
+        if(k==='rate') return 'Too many attempts. Wait a few minutes and try again.';
+        if(k==='network') return "Couldn't reach the sign-in service. Try again.";
+        if(k==='nosession') return 'Your session ended. Cancel and sign in again.';
+        if(k==='aal') return "Couldn't confirm your sign-in. Cancel and sign in again.";
+        console.warn('nex passkey step: add failed',x.error&&(x.error.message||x.error));
+        return 'This device could not add a passkey. Try your phone.';
+      }});
+    if(r==='alt'){
+      try{ localStorage.setItem('nx_pk_skip_'+sub,String(_pkSkipsUsed(sub)+1)); }catch(e){}
+      _pkDueClear(); return {ok:true};
+    }
+    if(r!==true) return {ok:false,why:'passkey'};   /* the marker stays until the caller signs out (signInAbort / doLogout clear it) */
+    _pkDueClear(); try{ localStorage.removeItem('nx_pk_skip_'+sub); }catch(e){}
+    if(added) setTimeout(function(){ try{ showToast('Passkey added.','success'); }catch(e){} },900);   /* success only; after the hub is open */
+    return {ok:true};
+  }catch(e){
+    console.warn('nexPasskeyStep',e);
+    return {ok:false,why:'error',msg:"Couldn't check your passkey. Check your connection and try again."};
+  }
+}
+/* A saved session whose passkey step was interrupted (the tab was closed with the card open, nx_pk_due = the person's id) is asked again before the hub opens.
+   Only that: a plain reload with no marker is not asked. Needs a code-verified session (adding a passkey is refused otherwise); any lookup that fails leaves the marker and lets the load go on. */
+async function nexPasskeyResume(opts){
+  opts=opts||{};
+  try{
+    let due=''; try{ due=localStorage.getItem('nx_pk_due')||''; }catch(e){}
+    if(!due) return {ok:true};
+    if(!NEX_PASSKEY_REQUIRED||!NEX_SIGNIN_CODE){ _pkDueClear(); return {ok:true}; }
+    const sub=_gatePassSub();
+    if(!sub||due!==sub||_mfaAal()!=='aal2') return {ok:true};   /* someone else's marker, or not a code-verified session: leave it alone */
+    const ac=getAuthClient(); if(!ac||!ac.mfa) return {ok:true};
+    let st=await _nexMfaState(); if(!st) st=await _nexMfaState();
+    if(!st){ console.warn('nex passkey step: could not check who must add a passkey, letting the saved session through'); return {ok:true}; }
+    return await nexPasskeyStep(ac,st,{beforeCard:opts.beforeCard});
+  }catch(e){ console.warn('nexPasskeyResume',e); return {ok:true}; }
+}
+/* What the sign-in callers use: the code step, then the passkey step for a fresh password sign-in. Passkey and restore modes, skipEnrol calls (the check before a forced reset)
+   and passkeyIntro (the sign-in came from a passkey) never reach the passkey step, so they behave as the code step alone. */
+async function nexSignInGate(opts){
+  opts=opts||{};
+  const g=await _nexCodeGate(opts);
+  if(!g.ok) return g;
+  if((opts.mode||'password')!=='password'||opts.skipEnrol||opts.passkeyIntro) return {ok:true};
+  if(!NEX_PASSKEY_REQUIRED||!NEX_SIGNIN_CODE||!g.st||!g.st.allowed||!g.st.required) return {ok:true};
+  let ac=null; try{ ac=getAuthClient(); }catch(e){}
+  if(!ac) return {ok:true};
+  return await nexPasskeyStep(ac,g.st,{ver:g.ver,beforeCard:opts.beforeCard});
 }
 async function openGatedApp(ev,app,url){
   if(ev)ev.preventDefault();
