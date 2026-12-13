@@ -167,10 +167,15 @@ const MFA_RECHECK_MS=2*60*60*1000;
 /* Kill switch for the code at sign-in (see nexSignInGate): false = the sign-in works as before. Change it and bump nexus-ui.js ?v= in index.html. */
 const NEX_SIGNIN_CODE=true;
 /* Kill switch for the passkey after a password sign-in (see nexPasskeyStep). false = the sign-in is as the code step leaves it. It is also off whenever NEX_SIGNIN_CODE is false
-   (without the code step the session is aal1 and adding a passkey would be refused). NEX_PASSKEY_SKIPS = how many times a person may press "Not now" (0 = never, no skip button).
+   (without the code step the session is aal1 and adding a passkey would be refused). NEX_PASSKEY_SKIPS = how many times a person may press "Not now" on the add card (0 = never, no skip button; 100 or more = any number of times, not counted).
    Change either and bump nexus-ui.js ?v= in index.html. */
 const NEX_PASSKEY_REQUIRED=true;
-const NEX_PASSKEY_SKIPS=1;
+const NEX_PASSKEY_SKIPS=1000;
+/* true = a person who has a passkey is asked for it right after the password ("Confirm it is you"), with the authenticator code as the way round it; a person without one gives the code and is only OFFERED a passkey
+   (NEX_PASSKEY_SKIPS is now just "Not now, any number of times"; from 100 up the button says plain "Not now"). false = the sign-in is the code, then the add card, as before this change. Needs NEX_PASSKEY_REQUIRED and NEX_SIGNIN_CODE on.
+   NEX_PASSKEY_BUTTON: true = show the separate "Sign in with a passkey" button on the sign-in page; false = password then passkey is the only way in. Change any of these and bump nexus-ui.js ?v= in index.html. */
+const NEX_PASSKEY_SECOND=true;
+const NEX_PASSKEY_BUTTON=false;
 /* true = the required-passkey card asks the browser for a phone or a security key only, so a shared office PC's own Windows Hello or PIN is not offered (a passkey saved with a PIN other people know
    would let them sign in as that person). false = the library's normal prompt (registerPasskey), whatever this device offers. Used by nexPasskeyStep only, not by the Profile page. Needs the sign-in client's
    _startPasskeyRegistration and _verifyPasskeyRegistration; without them the step warns once and uses the normal prompt. Change it and bump nexus-ui.js ?v= in index.html. */
@@ -482,6 +487,12 @@ async function _nexCodeGate(opts){
     /* A fresh passkey counts as the second step, but only when the person has an authenticator app AND the database agrees (same test as nexMfaGate).
        forceCode skips this: a passkey sign-in that must set a new password is asked the code first (Supabase wants a code-verified session for the change). */
     if(ver&&!opts.forceCode&&_mfaPasskeyFresh()&&await _mfaSecondStepOk()) return {ok:true,st:st,ver:ver};
+    /* A person who has a counting passkey gives it as the second step, with the code as the way round it (see _nexPasskeyAsk). Only a fresh password sign-in; never the pre-reset check, a forced code, a passkey sign-in or a reload. */
+    if(ver&&!opts.skipEnrol&&!opts.forceCode&&!opts.passkeyIntro&&mode==='password'&&NEX_PASSKEY_SECOND&&NEX_PASSKEY_REQUIRED){
+      const pk=await _nexPasskeyAsk(ac,st,ver,opts);
+      if(pk.ok) return {ok:true,st:st,ver:ver,viaPasskey:true};
+      if(!pk.code) return pk;
+    }
     if(ver){
       if(opts.beforeCard) try{ opts.beforeCard(); }catch(e){}
       const o={maxTries:NEX_SIGNIN_TRIES,clockHint:true,afterFade:true,note:'Lost your phone? Ask an admin to reset your two-step login.',cancelText:'Cancel and sign out',lockedCancelText:'Sign out'};
@@ -564,6 +575,57 @@ async function _pkRegisterPhone(ac){
   };
   return await ac._verifyPasskeyRegistration({challengeId:s.data.challenge_id,credential:ser});
 }
+/* A passkey counts when it is not older than the verified authenticator app: the database ignores one added before the app (for example after an admin reset). A missing date counts. */
+function _pkCounts(list,ver){
+  const appAt=_pkWhen(ver,'created_at','createdAt');
+  return (list||[]).some(function(p){ const t=_pkWhen(p,'created_at','createdAt'); return !appAt||!t||t>=appAt; });
+}
+/* The passkey as the second step after a password. Called from _nexCodeGate just before the code card. Resolves
+   {ok:true} (the passkey was used and the database agrees), {code:true} (carry on to the code card: no counting passkey, the person chose the code, the list or the prompt failed, or the database did not agree)
+   or {ok:false, why, msg} (cancelled or left idle, or the passkey belonged to somebody else). It never locks anyone out: any doubt goes to the code. */
+async function _nexPasskeyAsk(ac,st,ver,opts){
+  try{
+    if(typeof pkBrowserOk!=='function'||!pkBrowserOk()) return {code:true};
+    if(!ac||!ac.passkey||typeof ac.signInWithPasskey!=='function'||typeof pkFetchList!=='function') return {code:true};
+    if(typeof pkServiceOn!=='function'||!(await pkServiceOn())) return {code:true};
+    let l=await pkFetchList(ac); if(l.error) l=await pkFetchList(ac);
+    if(l.error){ console.warn('nex passkey ask: the passkey list failed twice, asking the code'); return {code:true}; }
+    if(!_pkCounts(l.list,ver)) return {code:true};
+    const sub=_gatePassSub();
+    if(opts&&opts.beforeCard) try{ opts.beforeCard(); }catch(e){}
+    let other=false, viaPk=false;
+    const r=await pkAsk({title:'Confirm it is you',
+      text:'Use your passkey to finish signing in. Your browser will show a prompt, or a code to scan with your phone.',
+      noInput:true,afterFade:true,okText:'Use my passkey',busyText:'Waiting for your passkey...',cancelText:'Cancel and sign out',altText:'Use code instead',idleMs:180000,
+      check:async function(){
+        let x=await pkCall(function(){ return ac.signInWithPasskey(); });
+        if(x.error&&pkErrKind(x.error)==='expired') x=await pkCall(function(){ return ac.signInWithPasskey(); });
+        const ses=x.data&&x.data.session;
+        if(x.error||!ses){
+          const k=pkErrKind(x.error);
+          if(k==='cancel') return 'No passkey was used. Try again, or use your code instead.';
+          if(k==='rate') return 'Too many attempts. Wait a few minutes and try again.';
+          if(k==='network') return "Couldn't reach the sign-in service. Try again.";
+          console.warn('nex passkey ask: the passkey did not work',x.error&&(x.error.message||x.error));
+          return 'This device could not use the passkey. Use your code instead.';
+        }
+        /* The library has now swapped the sign-in for the passkey's own. It must be the same person who gave the password. */
+        const uid=(ses.user&&ses.user.id)||'';
+        if(!sub||!uid||uid!==sub){ other=true; try{ await pkDropSession(ac,'local'); }catch(e){} return ''; }
+        const tok=ses.access_token||'';
+        window._sbAuthToken=tok;   /* first: every lookup below uses this token */
+        try{ await refreshSbAuthToken(); }catch(e){}
+        if(!window._sbAuthToken) window._sbAuthToken=tok;
+        viaPk=_mfaPasskeyFresh()&&await _mfaSecondStepOk();
+        if(!viaPk) console.warn('nex passkey ask: the passkey worked but the database does not count it, asking the code');
+        return '';
+      }});
+    if(r==='alt') return {code:true};
+    if(r!==true) return {ok:false,why:'cancel',msg:'You were signed out because the sign-in was not finished. Sign in again to carry on.'};
+    if(other) return {ok:false,why:'otherperson',msg:'That passkey belongs to a different person. Sign in again.'};
+    return viaPk?{ok:true}:{code:true};
+  }catch(e){ console.warn('nex passkey ask',e); return {code:true}; }
+}
 async function nexPasskeyStep(ac,st,opts){
   opts=opts||{};
   if(!NEX_PASSKEY_REQUIRED||!NEX_SIGNIN_CODE||!st||!st.allowed||!st.required){ _pkDueClear(); return {ok:true}; }
@@ -577,13 +639,10 @@ async function nexPasskeyStep(ac,st,opts){
     if(!ver){ try{ const lf=await ac.mfa.listFactors(); ver=((lf&&lf.data&&lf.data.totp)||[])[0]||null; }catch(e){ console.warn('nex passkey step: could not read the authenticator list',e); } }
     let l=await pkFetchList(ac); if(l.error) l=await pkFetchList(ac);
     if(l.error) return open('the passkey list failed twice');
-    /* A passkey counts when it is not older than the verified authenticator app: the database ignores one added before the app (for example after an admin reset). A missing date counts. */
-    const appAt=_pkWhen(ver,'created_at','createdAt');
-    const counts=l.list.some(function(p){ const t=_pkWhen(p,'created_at','createdAt'); return !appAt||!t||t>=appAt; });
-    if(counts){ _pkDueClear(); return {ok:true}; }
+    if(_pkCounts(l.list,ver)){ _pkDueClear(); return {ok:true}; }
     const max=typeof PK_MAX!=='undefined'?PK_MAX:5;
     if(l.list.length>=max) return open('already at the most passkeys, none of them current: the person can tidy up in Profile');
-    const left=sub?Math.max(0,NEX_PASSKEY_SKIPS-_pkSkipsUsed(sub)):0;
+    const left=sub?(NEX_PASSKEY_SKIPS>=100?NEX_PASSKEY_SKIPS:Math.max(0,NEX_PASSKEY_SKIPS-_pkSkipsUsed(sub))):0;   /* 100 or more = any number of times, whatever was counted before */
     if(opts.noCard) return {ok:false,why:'passkey'};   /* a saved session that was left at the card: sign it out, a fresh password sign-in adds the passkey (no card for whoever opens it next) */
     if(opts.beforeCard) try{ opts.beforeCard(); }catch(e){}
     try{ if(sub) localStorage.setItem('nx_pk_due',sub); }catch(e){}   /* closed with the card open: the next load asks again (nexPasskeyResume) */
@@ -595,11 +654,10 @@ async function nexPasskeyStep(ac,st,opts){
     }
     const reg=function(){ return phone?_pkRegisterPhone(ac):ac.registerPasskey(); };   /* same rule as _pkRegister; kept inline so the card text and the call cannot disagree */
     const r=await pkAsk({title:'Add a passkey',
-      text:phone?'A passkey lets you sign in without typing your password. Use your own phone or a security key. Your browser may show a code to scan with your phone.'
-        :'A passkey lets you sign in with your fingerprint, face or screen lock instead of your password. Use your own phone or your own fingerprint. On a shared computer, choose your phone, never a PIN other people know.',
-      note:'A passkey is needed to open Nexus.',
+      text:phone?'Add a passkey to sign in with it instead of the 6-digit code from now on. Use your own phone or a security key. Your browser may show a code to scan with your phone.'
+        :'Add a passkey to sign in with it instead of the 6-digit code from now on. Use your own phone or your own fingerprint. On a shared computer, choose your phone, never a PIN other people know.',
       noInput:true,afterFade:true,okText:'Add a passkey',busyText:'Waiting for your passkey...',cancelText:'Cancel and sign out',
-      altText:left>0?'Not now ('+left+' left)':'',escapeAlt:left>0,idleMs:180000,
+      altText:left>0?(NEX_PASSKEY_SKIPS>=100?'Not now':'Not now ('+left+' left)'):'',escapeAlt:left>0,idleMs:180000,
       check:async function(){
         let x=await pkCall(reg);
         if(x.error&&pkErrKind(x.error)==='aal'){
@@ -624,7 +682,7 @@ async function nexPasskeyStep(ac,st,opts){
         return 'This device could not add a passkey. Try your phone.';
       }});
     if(r==='alt'){
-      try{ localStorage.setItem('nx_pk_skip_'+sub,String(_pkSkipsUsed(sub)+1)); }catch(e){}
+      if(NEX_PASSKEY_SKIPS<100){ try{ localStorage.setItem('nx_pk_skip_'+sub,String(_pkSkipsUsed(sub)+1)); }catch(e){} }   /* a limited number of skips is counted; "any number" is not */
       _pkDueClear(); return {ok:true};
     }
     if(r!==true){ _pkPhoneCancel(); return {ok:false,why:'passkey'}; }   /* the marker stays until the caller signs out (signInAbort / doLogout clear it) */
@@ -662,6 +720,7 @@ async function nexSignInGate(opts){
   if(fresh){ try{ const s=_gatePassSub(); if(s) localStorage.setItem('nx_pk_due',s); }catch(e){} }   /* due from the moment the password works: a reload at the code card still ends at the passkey step */
   const g=await _nexCodeGate(opts);
   if(!g.ok) return g;
+  if(g.viaPasskey){ _pkDueClear(); return {ok:true}; }   /* the passkey was the second step: the person has a counting passkey, so nothing to add */
   if(!fresh) return {ok:true};
   if(!g.st||!g.st.allowed||!g.st.required){ _pkDueClear(); return {ok:true}; }
   let ac=null; try{ ac=getAuthClient(); }catch(e){}
@@ -691,6 +750,7 @@ async function openGatedApp(ev,app,url){
 /* Show the passkey button on the sign-in page only when this browser and the sign-in service both support passkeys. */
 async function pkPaintLoginButton(){
   const box=document.getElementById('pkLoginBox'); if(!box) return;
+  if(!NEX_PASSKEY_BUTTON){ box.style.display='none'; return; }   /* password then passkey is the only way in */
   let on=false;
   try{ const a=getAuthClient(); on=pkBrowserOk()&&!!a&&typeof a.signInWithPasskey==='function'&&await pkServiceOn(); }catch(e){}
   const wasHidden=box.style.display==='none';

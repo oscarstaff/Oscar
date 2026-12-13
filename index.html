@@ -4384,7 +4384,7 @@ html .notif-drop .notif-drop-actions{ background:none !important; border:0 !impo
           <input class="f-input" type="password" id="loginPass" name="password" autocomplete="current-password" placeholder="Enter your password">
         </div>
         <button type="submit" class="btn btn-green btn-block" id="loginBtn">Sign In</button>
-        <div class="pk-note" style="margin-top:10px;">You may be asked for a 6-digit code after your password, then to add a passkey.</div>
+        <div class="pk-note" style="margin-top:10px;">You will be asked for your passkey, or a 6-digit code, after your password.</div>
         </form>
         <!-- Passkey sign-in sits outside the form so it never submits it. Shown only when this browser and the sign-in service both support passkeys. -->
         <div id="pkLoginBox" style="display:none;">
@@ -5565,7 +5565,7 @@ html .notif-drop .notif-drop-actions{ background:none !important; border:0 !impo
         </div>
         <div class="card" style="margin-bottom:12px" id="profPasskeyCard">
           <div class="card-hd"><div class="card-title">Passkeys</div></div>
-          <div class="pk-note" style="margin-bottom:10px;">Sign in with your fingerprint, face or screen lock. A passkey replaces the 6-digit code, and your password still works.</div>
+          <div class="pk-note" style="margin-bottom:10px;">A passkey is asked for after your password, instead of the 6-digit code. It uses your phone or security key, or this device's fingerprint, face or screen lock.</div>
           <div class="alert alert-err" id="pkErr" style="margin-bottom:10px;" role="alert"></div>
           <div class="alert alert-ok" id="pkOk" style="margin-bottom:10px;" role="status"></div>
           <div id="pkList" aria-live="polite" aria-busy="true"><div class="pk-note">Loading your passkeys...</div></div>

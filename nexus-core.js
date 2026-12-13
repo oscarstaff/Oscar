@@ -589,6 +589,7 @@ function signInGateMsg(g){
   if(why === 'unsure') return "Couldn't check two-step login. Reload to try again.";
   if(why === 'error') return "Couldn't check two-step login. Check your connection and try again.";
   if(why === 'tries') return 'Too many wrong codes. Sign in again.';
+  if(why === 'otherperson') return 'That passkey belongs to a different person. Sign in again.';   /* a refusal, so red (signInGateTone) */
   if(why === 'passkey') return 'You were signed out because no passkey was added. Sign in again to add one.';
   return 'You were signed out because the code was not entered. Sign in again to carry on.';
 }
