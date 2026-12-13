@@ -555,10 +555,70 @@ async function getAuthIdentity(){
     return null;
   }catch(e){ return null; }
 }
+/* On a cold load the logo splash covers the page for about 3 seconds; the code card must not sit on top of it, so fade it out now (it fades itself with its own CSS; the page's own timer later finds it gone). */
+function nxEndSplash(){
+  const sp = document.getElementById('nxSplash'); if(!sp) return;
+  sp.classList.add('nx-done'); setTimeout(function(){ if(sp.parentNode) sp.parentNode.removeChild(sp); }, 520);
+}
 async function restoreAuthSession(){
   const name = await getAuthIdentity();
-  if(name){ await refreshSbAuthToken(); saveMe(name); return true; }
+  if(name){
+    await refreshSbAuthToken();
+    /* A saved session that never gave a code (aal1) is asked for one before the hub opens. The sign-in page is put behind the card so the page is never blank. */
+    const g = await nexSignInGate({ mode:'restore', beforeCard:function(){ try{ document.getElementById('authLayer').style.display='flex'; showAuth('login'); nxEndSplash(); }catch(e){} } });
+    if(!g.ok && g.why === 'unsure'){
+      /* The check could not be made. The saved session is NOT dropped (the person is not signed out, and other devices are untouched); the sign-in page shows with a note and a reload tries again. */
+      try{ me = null; window.me = null; document.getElementById('authLayer').style.display='flex'; showAuth('login'); nxEndSplash(); loginNote(signInGateMsg(g), 'err'); }catch(e){}
+      return false;
+    }
+    if(!g.ok){ await signInAbort(getAuthClient(), signInGateMsg(g), signInGateTone(g.why)); return false; }
+    saveMe(name); return true;
+  }
   return false;
+}
+
+/* ---- Code at sign-in (see nexSignInGate in nexus-ui.js) ----
+   When the gate says no, the person is signed out of THIS browser only ('local', so someone who knows a password and cancels cannot end the owner's other sessions).
+   The words go on the sign-in page (#loginErr), never in a toast. 'ou' is removed first so the SIGNED_OUT handler does not toast and reload. */
+function signInGateMsg(g){
+  const why = g && g.why;
+  if(g && g.msg) return g.msg;
+  if(why === 'unsure') return "Couldn't check two-step login. Reload to try again.";
+  if(why === 'error') return "Couldn't check two-step login. Check your connection and try again.";
+  if(why === 'tries') return 'Too many wrong codes. Sign in again.';
+  return 'You were signed out because the code was not entered. Sign in again to carry on.';
+}
+function signInGateTone(why){ return why === 'cancel' ? 'note' : 'err'; }   /* a cancel is not a failure; a lockout or a connection problem is */
+/* Words on the sign-in page. tone: 'err' (red, the default look), 'note' (neutral) or 'ok' (green). Cleared again when the next sign-in starts. */
+function loginNote(message, tone){
+  const el = document.getElementById('loginErr'); if(!el) return;
+  el.classList.remove('alert-err','alert-note','alert-ok');
+  el.classList.add(tone === 'note' ? 'alert-note' : tone === 'ok' ? 'alert-ok' : 'alert-err');
+  el.textContent = message || ''; el.classList.add('show'); delete el.dataset.busy;
+}
+/* A second sign-in attempt while one is running gets a plain note. The running sign-in keeps the line afterwards only if it wrote its own words there. */
+function signInBusyNote(){
+  const msg = _signInKind === 'passkey' ? 'Finish or cancel the passkey prompt first.' : 'A sign-in is already in progress.';
+  loginNote(msg, 'note');
+  const el = document.getElementById('loginErr'); if(el) el.dataset.busy = msg;
+}
+function signInBusyDone(){
+  const el = document.getElementById('loginErr'); if(!el || !el.dataset.busy) return;
+  if(el.textContent === el.dataset.busy){ el.classList.remove('show'); el.textContent = ''; }   /* the note is stale now */
+  else{ el.classList.remove('alert-note','alert-ok'); el.classList.add('alert-err'); }          /* the sign-in wrote its own error: it is not a neutral note */
+  delete el.dataset.busy;
+}
+async function signInAbort(auth, message, tone){
+  try{ sessionStorage.removeItem('ou'); sessionStorage.removeItem('nx_gate_pass'); }catch(e){}
+  me = null; try{ window.me = null; }catch(e){}
+  _mustResetPending = false;
+  await pkDropSession(auth, 'local');
+  try{
+    loginNote(message, tone || 'err');
+    const pw = document.getElementById('loginPass'); if(pw) pw.value = '';
+    const b = document.getElementById('loginBtn'); if(b){ b.disabled = false; b.textContent = 'Sign In'; }
+    if(pw) pw.focus({ preventScroll:true });
+  }catch(e){}
 }
 
 /* Ask the browser to offer "Save password?" after a good sign-in. Chrome, Edge and Android use this;
@@ -571,13 +631,22 @@ function nxOfferSaveLogin(){
     }
   }catch(e){}
 }
+let _signInBusy = false;   /* one sign-in at a time: a password sign-in and a passkey sign-in cannot run together */
+let _signInKind = '';   /* what holds _signInBusy: 'password' or 'passkey' */
 async function doLogin(){
+  if(_signInBusy){ signInBusyNote(); return; }
+  _signInBusy = true; _signInKind = 'password';
+  try{ await doLoginWork(); }finally{ _signInBusy = false; _signInKind = ''; signInBusyDone(); }
+}
+async function doLoginWork(){
   const name=document.getElementById("loginName").value.trim();
   const pass=document.getElementById("loginPass").value;
-  const err=document.getElementById("loginErr");err.classList.remove("show");
+  const err=document.getElementById("loginErr");err.classList.remove("show","alert-note","alert-ok");err.classList.add("alert-err");   /* a neutral note from a cancelled code must not colour the next message */
   if(!name){err.textContent="Please enter your name.";err.classList.add("show");return;}
   if(!pass){err.textContent="Please enter your password.";err.classList.add("show");return;}
-  const btn=document.getElementById("loginBtn");btn.disabled=true;btn.innerHTML='<span class="sp"></span> Signing in...';
+  const btn=document.getElementById("loginBtn");
+  if(btn.disabled) return;   /* a second submit while the code card is open */
+  btn.disabled=true;btn.innerHTML='<span class="sp"></span> Signing in...';
   try{
     const m=await validateStaffName(name);
     if(!m){err.textContent="Name not found. You may have been removed from the system.";err.classList.add("show");btn.disabled=false;btn.textContent="Sign In";return;}
@@ -607,12 +676,18 @@ async function doLogin(){
             mustReset = cr.length && cr[0].must_reset === true;
           }catch(e){}
           if(mustReset){
+            /* Supabase refuses a password change from a session that has not given its code when the person has an authenticator, so ask first (never start setup here). */
+            const g0 = await nexSignInGate({ skipEnrol:true });
+            if(!g0.ok){ await signInAbort(auth, signInGateMsg(g0), signInGateTone(g0.why)); return; }
             _mustResetPending = true;
             saveMe(m);
             btn.disabled=false;btn.textContent="Sign In";
             showForcedReset(m);
             return;
           }
+          /* Nothing is saved (no 'ou', no hub, no broker) until the code step passes. */
+          const g = await nexSignInGate();
+          if(!g.ok){ await signInAbort(auth, signInGateMsg(g), signInGateTone(g.why)); return; }
           saveMe(m); nxOfferSaveLogin(); enterHub(); return;
         }
       }catch(e){ console.error('[auth] signInWithPassword THREW:', e && (e.message||e), e); }
@@ -640,8 +715,9 @@ async function doLogin(){
 }
 
 /* ---- Passkey sign-in ----
-   A passkey is a second way in next to the password. A passkey sign-in counts as the second step, so it is not asked for the 6-digit code.
-   Every message on this path goes in #loginErr (never a toast). doLogin above is left exactly as it was. */
+   A passkey is a second way in next to the password. A passkey sign-in counts as the second step, so it is not asked for the 6-digit code
+   (unless the person has no authenticator app on file, or the database does not count the passkey: then the sign-in code step applies).
+   Every message on this path goes in #loginErr (never a toast). */
 const PK_HINT_IDLE = 'Use your fingerprint, face or screen lock instead of a password.';
 let _pkEnabled = null;
 function pkBrowserOk(){ return !!(window.PublicKeyCredential && navigator.credentials); }
@@ -688,7 +764,12 @@ async function pkDropSession(auth, scope){
   try{ await auth.signOut({ scope: scope || 'global' }); }catch(e){}
 }
 async function doPasskeyLogin(){
-  const err = document.getElementById('loginErr'); err.classList.remove('show');
+  if(_signInBusy){ signInBusyNote(); return; }
+  _signInBusy = true; _signInKind = 'passkey';
+  try{ await doPasskeyLoginWork(); }finally{ _signInBusy = false; _signInKind = ''; signInBusyDone(); }
+}
+async function doPasskeyLoginWork(){
+  const err = document.getElementById('loginErr'); err.classList.remove('show','alert-note','alert-ok'); err.classList.add('alert-err');
   const btn = document.getElementById('pkLoginBtn'), txt = document.getElementById('pkLoginTxt');
   const hint = document.getElementById('pkLoginHint');
   let failed = false;
@@ -733,12 +814,18 @@ async function doPasskeyLogin(){
     const m = await validateStaffName(name);
     if(!m){ await pkDropSession(auth); say("Name not found. You may have been removed from the system."); return; }
     if(await pkMustReset(m)){
+      /* The password change needs a code-verified session when the person has an authenticator app, so the code is asked first even though the passkey is fresh (never start setup here). */
+      const g0 = await nexSignInGate({ mode:'passkey', skipEnrol:true, forceCode:true });
+      if(!g0.ok){ await signInAbort(auth, signInGateMsg(g0), signInGateTone(g0.why)); return; }
       _mustResetPending = true;
       saveMe(m);
       idle();
-      showForcedReset(m);
+      showForcedReset(m, true);
       return;
     }
+    /* A fresh passkey plus an authenticator app on file passes with no card; someone with no app on file is asked to set one up. */
+    const g = await nexSignInGate({ mode:'passkey' });
+    if(!g.ok){ await signInAbort(auth, signInGateMsg(g), signInGateTone(g.why)); return; }
     saveMe(m); enterHub();
   }catch(e){
     console.warn('[auth] passkey sign-in threw', e);
@@ -753,7 +840,7 @@ async function doPasskeyLogin(){
   }
 }
 
-function showForcedReset(name){
+function showForcedReset(name, viaPasskey){
   let ov = document.getElementById('forcedResetOverlay');
   if(!ov){
     ov = document.createElement('div');
@@ -769,11 +856,12 @@ function showForcedReset(name){
       '<button id="frBtn" style="width:100%;padding:13px;border:none;border-radius:12px;background:linear-gradient(100deg,#ffd23d,#ff6b3d);color:#1a1205;font-weight:800;font-size:15px;cursor:pointer;">Save & Continue</button>'+
       '</div>';
     document.body.appendChild(ov);
-    document.getElementById('frBtn').onclick = ()=>submitForcedReset(name);
   }
+  /* bound on every call, not only when the overlay is made: a second person on the same page load must get their own name */
+  document.getElementById('frBtn').onclick = ()=>submitForcedReset(name, !!viaPasskey);
   ov.style.display='flex';
 }
-async function submitForcedReset(name){
+async function submitForcedReset(name, viaPasskey){
   const np=document.getElementById('frNew').value;
   const cp=document.getElementById('frConfirm').value;
   const fe=document.getElementById('frErr');
@@ -783,7 +871,19 @@ async function submitForcedReset(name){
   const btn=document.getElementById('frBtn'); btn.disabled=true; btn.textContent='Saving...';
   try{
     const auth=getAuthClient();
-    const { error } = await auth.updateUser({ password: np });
+    let { error } = await auth.updateUser({ password: np });
+    if(error && /AAL2|insufficient_aal/i.test(String(error.code||'')+' '+String(error.message||''))){
+      /* Supabase wants a code-verified session for a password change when the person has an authenticator app: ask the code here, then try once more. */
+      let ver=null; try{ const lf=await auth.mfa.listFactors(); ver=((lf&&lf.data&&lf.data.totp)||[])[0]; }catch(e){}
+      if(ver){
+        if(await _mfaAskCodeInline(auth, ver.id, 'Enter the 6-digit code from your authenticator app to save your new password.')){
+          ({ error } = await auth.updateUser({ password: np }));
+        }else{
+          btn.disabled=false; btn.textContent='Save & Continue';
+          return show('Enter your code to save a new password.');   /* the code card was closed: say what to do, not the raw error */
+        }
+      }
+    }
     if(error){ btn.disabled=false; btn.textContent='Save & Continue'; return show(error.message||'Could not update password.'); }
     await refreshSbAuthToken();
     try{
@@ -794,7 +894,18 @@ async function submitForcedReset(name){
       });
     }catch(e){}
     _mustResetPending=false;
+    /* The code step comes after the new password: someone with an app passes at once (the code was asked before this screen); someone with none sets one up now. */
+    const g = await nexSignInGate(viaPasskey ? { passkeyIntro:true } : undefined);
     const ov=document.getElementById('forcedResetOverlay'); if(ov) ov.style.display='none';
+    if(!g.ok){
+      btn.disabled=false; btn.textContent='Save & Continue';
+      /* the next person to use this page must not see the new password that was typed here */
+      if(ov){ Array.prototype.forEach.call(ov.querySelectorAll('input'), function(i){ i.value=''; }); }
+      fe.style.display='none'; fe.textContent='';
+      document.getElementById('authLayer').style.display='flex'; showAuth('login');
+      await signInAbort(auth, signInGateMsg(g), signInGateTone(g.why));
+      return;
+    }
     enterHub();
   }catch(e){ btn.disabled=false; btn.textContent='Save & Continue'; show('Something went wrong. Try again.'); }
 }
@@ -870,14 +981,28 @@ async function doSetNewPassword(){
     }
     const staff=j.staff;
     ok.textContent="Password set! Signing you in..."; ok.classList.add("show");
+    let signedIn=false;
     try{
       const auth=getAuthClient();
-      if(auth&&staff){ await auth.signInWithPassword({ email:synthEmailFromName(staff), password:pass }); await refreshSbAuthToken(); }
+      if(auth&&staff){
+        const sr=await auth.signInWithPassword({ email:synthEmailFromName(staff), password:pass });
+        signedIn=!!(sr&&!sr.error&&sr.data&&sr.data.session);
+        await refreshSbAuthToken();
+      }
     }catch(e){}
     try{ history.replaceState(null,'',_resetLinkBase()); }catch(e){}
     window._resetToken=null;
-    if(staff) saveMe(staff);
-    setTimeout(enterHub,1500);
+    if(!signedIn){
+      /* The password is set but the sign-in did not work: send the person to the sign-in page, not half into the hub. */
+      document.getElementById('authLayer').style.display='flex'; showAuth('login');
+      loginNote('Password set. Sign in with your new password.','ok');
+      return;
+    }
+    setTimeout(async function(){
+      const g=await nexSignInGate();
+      if(!g.ok){ document.getElementById('authLayer').style.display='flex'; showAuth('login'); await signInAbort(getAuthClient(), signInGateMsg(g), signInGateTone(g.why)); return; }
+      saveMe(staff); enterHub();
+    },1500);
   }catch(e){ err.textContent="Network error. Please try again."; err.classList.add("show"); btn.disabled=false; btn.textContent="Set Password & Sign In"; }
 }
 
@@ -962,6 +1087,7 @@ async function doLogout(){
   try{ teardownRealtime(); }catch(e){}
   if(typeof _clockTickTimer !== 'undefined' && _clockTickTimer){ clearInterval(_clockTickTimer); _clockTickTimer=null; }
   sessionStorage.removeItem("ou");
+  try{ sessionStorage.removeItem("nx_gate_pass"); }catch(e){}
   window._sbAuthToken = null;
   try{ _authBroadcast({t:'out'}); }catch(e){}
   try{

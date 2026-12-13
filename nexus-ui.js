@@ -164,6 +164,12 @@ function _mfaAal(){ try{ const t=window._sbAuthToken||''; return JSON.parse(atob
    When the last code was entered comes from the session token itself (its amr list stamps every sign-in method),
    and from this page's own clock right after a code is accepted, so a token without a stamp can never cause a loop. */
 const MFA_RECHECK_MS=2*60*60*1000;
+/* Kill switch for the code at sign-in (see nexSignInGate): false = the sign-in works as before. Change it and bump nexus-ui.js ?v= in index.html. */
+const NEX_SIGNIN_CODE=true;
+const NEX_SIGNIN_TRIES=5;
+/* The tab flag nx_gate_pass is tied to the person (token sub) and to the last hour, so a restored tab or a second person on the same tab cannot reuse it. */
+function _gatePassSub(){ try{ return JSON.parse(atob((window._sbAuthToken||'').split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).sub||''; }catch(e){ return ''; } }
+function _gatePassOk(){ try{ const v=String(sessionStorage.getItem('nx_gate_pass')||'').split('|'), sub=_gatePassSub(); return !!sub && v[0]===sub && Date.now()-Number(v[1])<60*60*1000 && Date.now()>=Number(v[1]); }catch(e){ return false; } }
 let _mfaOkAt=0;
 function _mfaCodeAt(){
   let at=_mfaOkAt;
@@ -208,18 +214,6 @@ async function _nexMfaState(){
   }catch(e){ return null; }
 }
 function _mfaDigits(v){ return String(v||'').replace(/\D/g,'').slice(0,6); }
-async function _mfaAskCode(ac,factorId,again){
-  for(let i=0;i<5;i++){
-    const v=await window.nxPrompt(again?'It has been a while since your last code. Enter the 6-digit code from your authenticator app to open Yatra.':'Enter the 6-digit code from your authenticator app.','',{title:again?'Confirm it is you':'Open Nex',okText:'Continue',inputType:'text',placeholder:'000000'});
-    if(v===null||v===undefined) return false;
-    const code=_mfaDigits(v);
-    if(code.length!==6){ showToast('Enter the 6 digits shown in your app.','warning'); continue; }
-    const { error }=await ac.mfa.challengeAndVerify({factorId:factorId,code:code});
-    if(!error){ _mfaOkAt=Date.now(); await refreshSbAuthToken(); return true; }
-    showToast(/rate|too many/i.test(error.message||'')?'Too many tries. Wait a minute and try again.':'That code did not match. Wait for a new one and try again.','error');
-  }
-  return false;
-}
 /* Shared shell for the centred passkey / two-step cards. It reuses the nxDialog card look (.nxd-*), so these match the other dialogs, and gives each card
    a name for screen readers, Escape, a Tab loop inside the card, focus back where it was, and a quick fade out (none with reduced motion).
    Nothing waits on the fade: the caller gets its answer first. onEscape runs on the Escape key (the caller decides if it is allowed right now). */
@@ -254,25 +248,28 @@ function _pkShell(title,onEscape,tone){
   return {
     bg:bg, card:card, scrim:scrim, id:id,
     close:function(){
-      if(closed) return; closed=true;
+      if(closed) return Promise.resolve(); closed=true;
       document.removeEventListener('keydown',key,true);
       try{ if(prev&&prev.focus&&document.contains(prev)&&!prev.disabled) prev.focus({preventScroll:true}); }catch(e){}
       let still=false; try{ still=window.matchMedia('(prefers-reduced-motion: reduce)').matches; }catch(e){}
-      if(still){ bg.remove(); return; }
-      bg.classList.add('pkd-out'); setTimeout(function(){ bg.remove(); },130);
+      if(still){ bg.remove(); return Promise.resolve(); }
+      bg.classList.add('pkd-out');
+      return new Promise(function(r){ setTimeout(function(){ bg.remove(); r(); },130); });   /* resolves once the card is gone (sign-in cards wait for it) */
     }
   };
 }
 /* A centred card that asks for one value and keeps any problem on the card (never a toast).
-   opts: title, text, label, inputType, inputMode, placeholder, maxLength, okText, cancelText, danger, noInput, mono, check(value) -> '' to accept, or a message to show.
+   opts: title, text, label, inputType, inputMode, placeholder, maxLength, okText, cancelText, danger, noInput, mono, check(value) -> '' to accept, or a message to show, note (a small line under the text), lockedMsg() -> '' or a message that locks the card, lockedCancelText.
    Resolves with the value (true when noInput) once check accepts it, or null when closed. */
 function pkAsk(opts){
   return new Promise(function(resolve){
     let busy=false, sh=null;
-    const finish=function(v){ sh.close(); resolve(v); };
+    const finish=function(v){ const gone=sh.close(); if(opts.afterFade) gone.then(function(){ resolve(v); }); else resolve(v); };   /* afterFade: the answer comes once the card has faded, so the page behind changes after it, not under it */
     sh=_pkShell(opts.title||'Confirm',function(){ if(!busy) finish(null); },opts.danger?'danger':'ask');
     const card=sh.card;
+    if(opts.cancelText) card.classList.add('pkd-stack');   /* a long cancel label gets its own full-width row, never a squeezed two-line button */
     if(opts.text){ const p=document.createElement('div'); p.className='nxd-msg'; p.textContent=opts.text; card.appendChild(p); }
+    if(opts.note){ const nt=document.createElement('div'); nt.className='pk-note'; nt.style.marginTop='8px'; nt.textContent=opts.note; card.appendChild(nt); }
     let inp=null, fld=null;
     if(!opts.noInput){
       fld=document.createElement('div'); fld.className='nxd-field';
@@ -290,7 +287,8 @@ function pkAsk(opts){
     const row=document.createElement('div'); row.className='nxd-btns';
     const no=document.createElement('button'); no.type='button'; no.className='nxd-btn cancel'; no.textContent=opts.cancelText||'Cancel';
     const go=document.createElement('button'); go.type='button'; go.className='nxd-btn ok'+(opts.danger?' danger':''); go.textContent=opts.okText||'Continue';
-    row.appendChild(no); row.appendChild(go); card.appendChild(row);
+    if(opts.cancelText){ row.appendChild(go); row.appendChild(no); } else { row.appendChild(no); row.appendChild(go); }   /* stacked card: main button first, so Tab goes down the screen */
+    card.appendChild(row);
     no.onclick=function(){ if(!busy) finish(null); };
     go.onclick=async function(){
       if(busy) return;
@@ -300,29 +298,50 @@ function pkAsk(opts){
       let msg='';
       try{ msg=(opts.check?await opts.check(v):'')||''; }catch(e){ msg='Something went wrong. Try again.'; }
       busy=false; go.disabled=false; no.disabled=false; go.textContent=label; go.removeAttribute('aria-busy');
+      /* lockedMsg() (optional) returns a message once the caller has seen enough wrong tries: the field and Continue are switched off and only the cancel button is left. */
+      const lock=(msg&&opts.lockedMsg&&opts.lockedMsg())||'';
+      if(lock){
+        err.textContent=lock; err.hidden=false;
+        if(inp){ inp.value=''; inp.disabled=true; inp.setAttribute('aria-invalid','true'); }
+        go.disabled=true; go.hidden=true; no.classList.add('ok');   /* the only way out is now the main button */
+        if(opts.lockedCancelText) no.textContent=opts.lockedCancelText;
+        no.focus(); return;
+      }
       if(msg){ err.textContent=msg; err.hidden=false; if(inp){ inp.value=''; inp.setAttribute('aria-invalid','true'); inp.focus(); } else go.focus(); return; }
       finish(v);
     };
     if(inp) inp.addEventListener('keydown',function(e){ if(e.key==='Enter'&&!e.isComposing){ e.preventDefault(); go.click(); } });
-    sh.scrim.addEventListener('mousedown',function(){ if(!busy) finish(null); });
+    if(!opts.cancelText) sh.scrim.addEventListener('mousedown',function(){ if(!busy) finish(null); });   /* the sign-in card (cancelText set) is left only by Esc or its button, never by a stray click */
     setTimeout(function(){ (inp||(opts.danger?no:go)).focus(); },30);
   });
 }
-/* Like _mfaAskCode, but every problem shows on the card instead of as a toast. Resolves true once the code is accepted, false if closed. */
-async function _mfaAskCodeInline(ac,factorId,text){
-  const r=await pkAsk({title:'Confirm it is you',text:text||'Enter the 6-digit code from your authenticator app.',inputMode:'numeric',autocomplete:'one-time-code',maxLength:7,placeholder:'000000',mono:true,label:'6-digit code',inputFilter:_mfaDigits,okText:'Continue',
+/* Asks for the 6-digit code on a centred card; every problem shows on the card, never as a toast. Resolves true once the code is accepted, false if closed.
+   o (optional, used by the sign-in step): maxTries wrong codes lock the card (o.exhausted is set), note, cancelText, lockedText, lockedCancelText, clockHint.
+   A rate-limit or connection problem is never counted as a wrong code. */
+async function _mfaAskCodeInline(ac,factorId,text,o){
+  o=o||{}; let wrong=0; o.exhausted=false;
+  const r=await pkAsk({title:'Confirm it is you',text:text||'Enter the 6-digit code from your authenticator app.',note:o.note,afterFade:o.afterFade,cancelText:o.cancelText,lockedCancelText:o.lockedCancelText,inputMode:'numeric',autocomplete:'one-time-code',maxLength:7,placeholder:'000000',mono:true,label:'6-digit code',inputFilter:_mfaDigits,okText:'Continue',
+    lockedMsg:o.maxTries?function(){ if(wrong<o.maxTries) return ''; o.exhausted=true; return o.lockedText||'Too many wrong codes. Sign in again.'; }:null,
     check:async function(v){
       const code=_mfaDigits(v);
       if(code.length!==6) return 'Enter the 6 digits shown in your app.';
-      const { error }=await ac.mfa.challengeAndVerify({factorId:factorId,code:code});
-      if(error) return /rate|too many/i.test(error.message||'')?'Too many tries. Wait a minute and try again.':'That code did not match. Wait for a new one and try again.';
+      let error=null;
+      try{ const x=await ac.mfa.challengeAndVerify({factorId:factorId,code:code}); error=x&&x.error; }catch(e){ error=e||new Error('failed'); }
+      if(error){
+        const msg=String(error.message||''), nm=String(error.name||'');
+        if(/rate|too many/i.test(msg)||error.status===429) return 'Too many tries. Wait a minute and try again.';
+        if(/fetch|network/i.test(msg+' '+nm)) return "Couldn't reach the sign-in service. Try again.";
+        wrong++;
+        /* kept to two lines on a 320 px phone; the clock is the usual reason a right-looking code fails */
+        return o.clockHint?"That code did not match. Check your phone's clock is set automatically.":'That code did not match. Wait for the next one and try again.';
+      }
       _mfaOkAt=Date.now(); await refreshSbAuthToken(); return '';
     }});
   return r!==null;
 }
 /* Setup card: QR + key + first code. Resolves true (done), 'skip' (optional offer declined) or false (closed while required).
    intro (optional) replaces the sentence at the start of the text when the card is opened for something else, such as adding a passkey. */
-function _mfaEnrol(ac,mandatory,intro){
+function _mfaEnrol(ac,mandatory,intro,cancelText){
   return new Promise(async function(resolve){
     let enr;
     try{
@@ -332,15 +351,17 @@ function _mfaEnrol(ac,mandatory,intro){
       const r=await ac.mfa.enroll({factorType:'totp',friendlyName:'Nex '+Date.now(),issuer:'Oscars Nex'});
       if(r.error||!r.data) throw (r.error||new Error('Could not start setup'));
       enr=r.data;
-    }catch(e){ console.warn('mfa enrol',e); nxAlert('Could not start two-step setup. Try again.',{title:'Two-step login',danger:true}); resolve(false); return; }
+    }catch(e){ console.warn('mfa enrol',e); if(mandatory&&cancelText){ resolve('error'); return; } nxAlert('Could not start two-step setup. Try again.',{title:'Two-step login',danger:true}); resolve(false); return; }   /* sign-in use: the caller shows the words on the sign-in page */
     const t=enr.totp||{}, secret=String(t.secret||'').replace(/(.{4})/g,'$1 ').trim();
     let busy=false, sh=null;
-    const done=function(v){ sh.close(); resolve(v); };
+    const done=function(v){ const gone=sh.close(); if(mandatory&&cancelText) gone.then(function(){ resolve(v); }); else resolve(v); };
     const leave=function(){ if(!busy) done(mandatory?false:'skip'); };
     sh=_pkShell('Set up two-step login',leave,'');
     const card=sh.card;
     const p=document.createElement('div'); p.className='nxd-p';
-    p.textContent=(intro?intro+' ':(mandatory?'Nex now asks for a 6-digit code as well as your password. ':''))+'1. Install an authenticator app (Google Authenticator, Microsoft Authenticator or Authy). 2. Scan the picture, or type the key. 3. Enter the 6 digits it shows.';
+    /* the reason on its own line, then the three steps one per line (one run-on paragraph was hard to follow on a phone) */
+    p.style.whiteSpace='pre-line';
+    p.textContent=(intro?intro:(mandatory?'Nex now asks for a 6-digit code as well as your password.':''))+(intro||mandatory?'\n':'')+'1. Install an authenticator app (Google Authenticator, Microsoft Authenticator or Authy).\n2. Scan the picture, or type the key.\n3. Enter the 6 digits it shows.';
     const qrBox=document.createElement('div'); qrBox.style.cssText='background:#fff;border:1px solid var(--ui-line,#e2e8f0);border-radius:12px;padding:8px;width:176px;margin:0 auto 8px;';
     const img=document.createElement('img'); img.alt='QR code for your authenticator app'; img.width=160; img.height=160; img.style.display='block';
     const qr=String(t.qr_code||'').trim(), at=qr.search(/<svg[\s>]/i);
@@ -355,9 +376,10 @@ function _mfaEnrol(ac,mandatory,intro){
     fld.appendChild(lb); fld.appendChild(inp);
     const err=document.createElement('div'); err.className='nxd-err'; err.id=sh.id+'e'; err.setAttribute('role','alert'); err.hidden=true; inp.setAttribute('aria-describedby',err.id);
     const row=document.createElement('div'); row.className='nxd-btns';
-    const later=document.createElement('button'); later.type='button'; later.className='nxd-btn cancel'; later.textContent=mandatory?'Cancel':'Not now';
+    const later=document.createElement('button'); later.type='button'; later.className='nxd-btn cancel'; later.textContent=mandatory?(cancelText||'Cancel'):'Not now';
+    if(mandatory&&cancelText) card.classList.add('pkd-stack');
     const go=document.createElement('button'); go.type='button'; go.className='nxd-btn ok'; go.textContent='Turn on';
-    row.appendChild(later); row.appendChild(go);
+    if(mandatory&&cancelText){ row.appendChild(go); row.appendChild(later); } else { row.appendChild(later); row.appendChild(go); }
     later.onclick=leave;
     go.onclick=async function(){
       if(busy) return;
@@ -367,12 +389,12 @@ function _mfaEnrol(ac,mandatory,intro){
       let error=null;
       try{ const r=await ac.mfa.challengeAndVerify({factorId:enr.id,code:code}); error=r&&r.error; }catch(e){ error=e||new Error('failed'); }
       busy=false; go.disabled=false; later.disabled=false; go.textContent='Turn on';
-      if(error){ err.textContent=/rate|too many/i.test(error.message||'')?'Too many tries. Wait a minute and try again.':'That code did not match. Wait for a new one and try again.'; err.hidden=false; inp.setAttribute('aria-invalid','true'); inp.value=''; inp.focus(); return; }
+      if(error){ err.textContent=/rate|too many/i.test(error.message||'')||error.status===429?'Too many tries. Wait a minute and try again.':(/fetch|network/i.test(String(error.message||'')+' '+String(error.name||''))?"Couldn't reach the sign-in service. Try again.":'That code did not match. Wait for the next one and try again.'); err.hidden=false; inp.setAttribute('aria-invalid','true'); inp.value=''; inp.focus(); return; }
       _mfaOkAt=Date.now(); await refreshSbAuthToken(); showToast('Two-step login is on','success'); done(true);
     };
     inp.addEventListener('keydown',function(e){ if(e.key==='Enter'&&!e.isComposing){ e.preventDefault(); go.click(); } });
     [p,qrBox,keyLbl,key,fld,err,row].forEach(function(n){ card.appendChild(n); });
-    sh.scrim.addEventListener('mousedown',leave);
+    if(!(mandatory&&cancelText)) sh.scrim.addEventListener('mousedown',leave);   /* the sign-in setup card is left only by Esc or its button */
     setTimeout(function(){ inp.focus(); },30);
   });
 }
@@ -392,7 +414,10 @@ async function nexMfaGate(){
   if(verified&&_mfaCodeFresh()) return true;
   const lf=await ac.mfa.listFactors();
   const ver=((lf&&lf.data&&lf.data.totp)||[])[0];
-  if(ver) return await _mfaAskCode(ac,ver.id,verified);
+  if(ver){
+    /* 5 wrong codes lock the card (same as the sign-in card); a rate-limit or connection problem is not counted */
+    return await _mfaAskCodeInline(ac,ver.id,verified?'It has been a while since your last code. Enter the 6-digit code from your authenticator app to open Yatra.':'Enter the 6-digit code from your authenticator app.',{maxTries:NEX_SIGNIN_TRIES,lockedText:'Too many wrong codes. Close this and try again.',lockedCancelText:'Close'});
+  }
   if(st.required) return await _mfaEnrol(ac,true);
   if(!viaPasskey&&typeof myIsAdmin!=='undefined'&&myIsAdmin===true&&!sessionStorage.getItem('nx_mfa_offer_skip')){
     const r=await _mfaEnrol(ac,false);
@@ -400,6 +425,66 @@ async function nexMfaGate(){
     return r===true;
   }
   return true;
+}
+/* ---------- Code at Nexus sign-in ----------
+   Asked after the password (or passkey) is accepted and before the hub opens. Same rules as nexMfaGate for who is asked (nex_mfa_state).
+   Returns {ok:true} or {ok:false, why:'cancel'|'tries'|'error'|'unsure', msg?}: why 'unsure' is a saved session that could not be checked (restore only: the caller keeps the session and holds the person back);
+   msg (optional) is the exact sentence to show on the sign-in page. The caller signs the person out (locally) on any other ok:false and shows the words on the sign-in page.
+   opts.mode: 'password' (default), 'passkey' or 'restore' (a reload with a saved session). opts.skipEnrol: ask for a code if one exists, never start setup
+   (used before a forced password reset). opts.passkeyIntro: use the passkey wording on the setup card (the sign-in came from a passkey, but mode is 'password' after a reset). opts.beforeCard: called just before any card is shown. Errors stay on the card, never in a toast.
+   NEX_SIGNIN_CODE (above) turns the step off. The database still enforces the second step for Yatra data. */
+async function nexSignInGate(opts){
+  opts=opts||{};
+  if(!NEX_SIGNIN_CODE) return {ok:true};
+  const mode=opts.mode||'password', restore=mode==='restore';
+  /* Not knowing who must give a code: password and passkey sign-ins go through (as nexMfaGate does; the database still enforces Yatra data), so an outage of the lookup cannot lock everyone out.
+     Not knowing whether a person WITH an app can be asked: password and passkey fail closed; a saved session (aal1) is held back, not signed out, so a reload can try again. */
+  const unsureFactors=function(why){ console.warn('nex sign-in code: could not read the authenticator list',why); return restore?{ok:false,why:'unsure'}:{ok:false,why:'error'}; };
+  try{
+    const ac=getAuthClient(); if(!ac||!ac.mfa) return {ok:true};
+    await refreshSbAuthToken();
+    const aal2=_mfaAal()==='aal2';
+    let st=await _nexMfaState(); if(!st) st=await _nexMfaState();
+    if(!st){
+      if(restore&&!aal2){
+        /* A password or passkey sign-in already went through on this same unknown state in this tab: hold the person back once is enough, so a reload does not trap them. */
+        const passed=_gatePassOk();
+        if(passed){ console.warn('nex sign-in code: state unknown, but this tab already signed in on it: letting the saved session through'); return {ok:true}; }
+        console.warn('nex sign-in code: state unknown, saved session held back'); return {ok:false,why:'unsure'};
+      }
+      if(!restore){ try{ const sub=_gatePassSub(); if(sub) sessionStorage.setItem('nx_gate_pass',sub+'|'+Date.now()); }catch(e){} }   /* tab-scoped; cleared on sign-out (signInAbort, doLogout) */
+      console.warn('nex sign-in code: could not check who must give a code, letting the person through'); return {ok:true};
+    }
+    try{ sessionStorage.removeItem('nx_gate_pass'); }catch(e){}   /* the state is readable again: the outage pass is spent */
+    if(!st.allowed) return {ok:true};
+    if(restore&&aal2) return {ok:true};                       /* a code was entered in this session: never asked again on reload */
+    if(!restore&&aal2&&_mfaCodeFresh()) return {ok:true};      /* a code was entered moments ago (second tab, quick sign-in again) */
+    let lf=null; try{ lf=await ac.mfa.listFactors(); }catch(e){ lf=null; }
+    if(!lf||lf.error||!lf.data) return unsureFactors('list');
+    const ver=(lf.data.totp||[])[0];
+    /* A fresh passkey counts as the second step, but only when the person has an authenticator app AND the database agrees (same test as nexMfaGate).
+       forceCode skips this: a passkey sign-in that must set a new password is asked the code first (Supabase wants a code-verified session for the change). */
+    if(ver&&!opts.forceCode&&_mfaPasskeyFresh()&&await _mfaSecondStepOk()) return {ok:true};
+    if(ver){
+      if(opts.beforeCard) try{ opts.beforeCard(); }catch(e){}
+      const o={maxTries:NEX_SIGNIN_TRIES,clockHint:true,afterFade:true,note:'Lost your phone? Ask an admin to reset your two-step login.',cancelText:'Cancel and sign out',lockedCancelText:'Sign out'};
+      const ok=await _mfaAskCodeInline(ac,ver.id,restore?'Enter the 6-digit code from your authenticator app to carry on.':'Enter the 6-digit code from your authenticator app to finish signing in.',o);
+      return ok?{ok:true}:{ok:false,why:o.exhausted?'tries':'cancel'};
+    }
+    if(st.required&&!opts.skipEnrol){
+      if(opts.beforeCard) try{ opts.beforeCard(); }catch(e){}
+      const intro=(mode==='password'&&!opts.passkeyIntro)?'Nexus now asks for a 6-digit code when you sign in with a password.':'Nexus now asks for a 6-digit code when you sign in.';
+      const r=await _mfaEnrol(ac,true,intro,'Cancel and sign out');
+      if(r===true) return {ok:true};
+      if(r==='error') return {ok:false,why:'error',msg:"Couldn't start two-step setup. Try again."};
+      return {ok:false,why:'cancel'};
+    }
+    return {ok:true};
+  }catch(e){
+    console.warn('nexSignInGate',e);
+    if(restore&&_mfaAal()==='aal2') return {ok:true};   /* a code was already entered in this session: a failed lookup must not hold it back */
+    return unsureFactors('threw');
+  }
 }
 async function openGatedApp(ev,app,url){
   if(ev)ev.preventDefault();

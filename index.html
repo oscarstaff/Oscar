@@ -4384,6 +4384,7 @@ html .notif-drop .notif-drop-actions{ background:none !important; border:0 !impo
           <input class="f-input" type="password" id="loginPass" name="password" autocomplete="current-password" placeholder="Enter your password">
         </div>
         <button type="submit" class="btn btn-green btn-block" id="loginBtn">Sign In</button>
+        <div class="pk-note" style="margin-top:10px;">You may be asked for a 6-digit code after your password.</div>
         </form>
         <!-- Passkey sign-in sits outside the form so it never submits it. Shown only when this browser and the sign-in service both support passkeys. -->
         <div id="pkLoginBox" style="display:none;">
@@ -6100,8 +6101,8 @@ function hideNexusBoot(){
 <button id="dmToggle" style="display:none;"></button>
 </div>
 
-<script src="nexus-core.js?v=25"></script>
-<script src="nexus-ui.js?v=14"></script>
+<script src="nexus-core.js?v=26"></script>
+<script src="nexus-ui.js?v=15"></script>
 <script src="nexus-profile.js?v=7"></script>
 <script src="nexus-clock.js?v=9"></script>
 <script src="nexus-xmas.js?v=5"></script>
@@ -7248,6 +7249,8 @@ select.f-input{
 .alert{ border-radius:var(--nx-r-sm); font-weight:500; line-height:1.45; }
 .alert-err{ background:var(--nx-danger-dim); border:1px solid var(--nx-danger-bd); color:var(--nx-danger); }
 .alert-ok{ background:var(--accent-dim); border:1px solid var(--accent-bd); color:var(--accent-text); }
+/* neutral note on the sign-in page (signed out after a cancelled code): not a failure, so not red */
+.alert-note{ background:var(--ui-surface-2,#f8fafc); border:1px solid var(--ui-line-hi,#cbd5e1); color:var(--ui-ink-2,#334155); }
 
 /* ── Passkeys: sign-in button, Profile card, dialogs ───────────── */
 .pk-note{ font-size:12.5px; line-height:1.45; color:var(--ui-ink-3,#64748b); }
@@ -7291,6 +7294,14 @@ select.f-input{
 .pkd-root .nxd-field input.pkd-code{ text-align:center; font-family:ui-monospace,Menlo,monospace; font-size:24px; font-weight:600; letter-spacing:.3em; }
 .pkd-root .nxd-p{ font-size:13px; line-height:1.5; color:var(--ui-ink-2,#334155); text-align:left; margin:0 0 10px; }
 .pkd-root .nxd-btn:disabled{ opacity:.6; cursor:default; }
+/* errors on the sign-in code card use the themed danger token (the card's fixed red is too dark to read on dark themes) */
+.pkd-root .nxd-err{ color:var(--nx-danger,#c9372c); font-size:13px; line-height:1.4; text-wrap:balance; }
+@supports (color:color-mix(in srgb,red 50%,black)){ .pkd-root .nxd-err{ color:color-mix(in srgb,var(--nx-danger,#c9372c) 80%,var(--ui-ink,#0f172a)); } }   /* a touch toward the text colour so it passes 4.5:1 on the frosted card in every theme */
+.pkd-root .pk-note{ text-wrap:balance; color:var(--ui-ink-2,#334155); }
+#pg-login .pk-note{ color:var(--ui-ink-2,#334155); }   /* the hints under Sign In: darker than the default note colour, which is 3.9:1 on the page's cream in the Warm theme */
+/* a long cancel label ("Cancel and sign out") sits on its own full-width row under the main button */
+.pkd-root .nxd-card.pkd-stack .nxd-btns{ flex-direction:column; flex-wrap:nowrap; }
+.pkd-root .nxd-card.pkd-stack .nxd-btn{ flex:0 0 auto; width:100%; }
 @media (prefers-reduced-motion:reduce){
   #pkLoginBtn.pk-wait .pk-spin{ animation:none; border-right-color:currentColor; opacity:.6; }
   .pk-swapin,.pkd-root .nxd-scrim,.pkd-root .nxd-card{ animation:none; }
