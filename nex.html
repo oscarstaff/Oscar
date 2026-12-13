@@ -1250,6 +1250,33 @@ sub,sup{line-height:0}
 }
 /* Doherty threshold: the response starts at once, and the cursor says the app is working */
 body.nx-busy{cursor:progress}
+/* Contacts dialog (Calls page): details on the left, that contact's calls on the right; stacked on a phone */
+.modal.wide.adb-modal{width:min(1040px,100%)}
+.adb{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:20px;align-items:start;min-height:360px}
+.adb-l,.adb-r{min-width:0}
+.adb-r{border-left:1px solid var(--nx-line);padding-left:20px;min-height:300px}
+.adb-h{margin:0 0 10px;font-size:14px;font-weight:650;color:var(--nx-ink);display:flex;gap:8px;align-items:baseline}
+.adb-tools{display:flex;gap:8px;margin-bottom:10px}
+.adb-tools .nx-in{flex:1;min-width:0}
+.adb-list{display:flex;flex-direction:column;max-height:min(52vh,460px);overflow:auto;margin:0 -4px;padding:0 4px}
+.adb-row{display:flex;align-items:center;gap:10px;width:100%;padding:8px 6px;border:0;border-bottom:1px solid var(--nx-line);background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;border-radius:var(--nx-r)}
+.adb-row:hover{background:var(--nx-hover)}
+.adb-ava{flex:0 0 32px;height:32px;border-radius:50%;display:grid;place-items:center;background:var(--nx-sunken);border:1px solid var(--nx-line);font-size:12px;font-weight:650;color:var(--nx-ink-2)}
+.adb-main{flex:1;min-width:0;display:flex;flex-direction:column}
+.adb-main b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.adb-main span{font-size:12.5px;color:var(--nx-ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.adb-type{font-size:11.5px;font-weight:600;color:var(--nx-ink-3);text-transform:capitalize;border:1px solid var(--nx-line);border-radius:99px;padding:1px 8px}
+.adb-more{padding:8px 4px}
+.adb-back{margin:0 0 6px -6px}
+.adb-back .nx-ico,.adb-back svg{transform:rotate(90deg)}
+.adb-form textarea{height:auto;padding:8px 10px;resize:vertical}
+.adb-act{margin-top:14px}
+.adb-calls{list-style:none;margin:0;padding:0;max-height:min(52vh,460px);overflow:auto}
+.adb-calls li{padding:10px 0;border-bottom:1px solid var(--nx-line);display:flex;flex-direction:column;gap:3px;font-size:13px}
+.adb-call-top{display:flex;align-items:center;gap:8px}
+.adb-call-why{font-size:14px;color:var(--nx-ink);overflow-wrap:anywhere}
+.adb-call-note{overflow-wrap:anywhere}
+@media (max-width:760px){.adb{grid-template-columns:1fr}.adb-r{border-left:0;padding-left:0;border-top:1px solid var(--nx-line);padding-top:16px;min-height:0}}
 /* Calls: long notes wrap inside their own cell instead of running into the next columns */
 .nx-calltable td{height:auto;min-height:32px;padding-top:6px;padding-bottom:6px}
 .nx-calltable td:nth-child(3){white-space:normal;min-width:240px;max-width:460px;overflow-wrap:anywhere}
