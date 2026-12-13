@@ -111,7 +111,8 @@ function callCard(r, i) {
   if (callCanArchive(r)) acts.push('<button class="nx-btn sm quiet" data-cd="' + esc(r.id) + '" aria-label="Archive this call" title="' + (ME.admin ? 'Archive this call' : 'Archive this call, for the first ' + CL_EDIT_MIN + ' minutes') + '">' + ico('archive') + '</button>');
   return '<article class="nx-ccard' + (r.resolved_at ? '' : ' is-wait') + '"><div class="nx-cava" aria-hidden="true">' + esc(adbInit(nm)) + '</div><div class="nx-cmain">' +
     '<div class="nx-chead"><b>' + who + '</b>' + (r.resolved_at ? '<span class="nx-pill ok">Handled</span>' : '<span class="nx-pill warn">Waiting</span>') + (asTyped ? '<span class="nx-muted">logged as ' + esc(asTyped) + '</span>' : '') + '</div>' +
-    '<div class="nx-cmeta"><span class="nx-dirtag">' + (r.direction === 'out' ? 'Out' : 'In') + '</span><span class="nx-cphone">' + esc(callPhoneFmt(r.phone_e164) || 'No number') + (callOffRecord(r) ? ' · not on their record' : '') + '</span>' +
+    '<div class="nx-cmeta"><span class="nx-dirtag ' + (r.direction === 'out' ? 'is-out' : 'is-in') + '">' + (r.direction === 'out' ? '↗ Outgoing' : '↙ Incoming') + '</span><span class="nx-cphone">' + esc(callPhoneFmt(r.phone_e164) || 'No number') + (callOffRecord(r) ? ' · not on their record' : '') + '</span>' +
+    (r.phone_e164 ? '<button type="button" class="nx-ccopy" data-cp="' + esc(r.id) + '" aria-label="Copy the number" title="Copy the number">' + ico('clipboard') + '</button>' : '') +
     (r.reason ? '<span class="nx-creason">' + esc(r.reason) + '</span>' : '') +
     '<span class="nx-muted">' + esc(r.logged_by || '–') + ' · ' + esc(r.for_team || r.team || '–') + ' · ' + esc(callWhen(r)) + (r.resolved_at ? ' · Done by ' + esc(r.resolved_by || '') : '') + '</span></div>' +
     (r.note ? '<div class="nx-cnote">' + esc(r.note) + '</div>' : '') + (r.plc_offered ? '<div class="nx-cnote">PLC offered' + (r.plc_remarks ? ': ' + esc(r.plc_remarks) : '') + '</div>' : '') +
@@ -131,7 +132,7 @@ function callCards(rows, from, to) {
 const callMoreHtml = (rows, n) => n >= rows.length ? '' : '<div class="nx-cmore" id="clMore"><button class="nx-btn sm" id="clMoreBtn" type="button">Show ' + Math.min(CL_CHUNK, rows.length - n) + ' more · ' + (rows.length - n) + ' not shown</button></div>';
 function callTable(rows, n) {
   rows = rows || callVisible(); n = Math.min(rows.length, n || CL_PAGE);
-  if (!rows.length) return empty(CL.tab === 'wait' ? 'Nobody is waiting for a call back' : 'No calls to show', 'Change the tabs, date or search above to see more. Calls from the last ' + CL_DAYS + ' days are loaded.');
+  if (!rows.length) return empty(CL.tab === 'wait' ? 'Nobody is waiting for a call back' : 'No calls to show', 'Change the tabs, date or search above to see more. Calls from the last ' + CL_DAYS + ' days are loaded.', CL.tab === 'all' ? '' : '<button type="button" class="nx-btn sm" id="clAllBtn">View all recent calls</button>');
   return '<div class="nx-cfeed" id="clFeed">' + callCards(rows, 0, n) + '</div>' + callMoreHtml(rows, n);
 }
 function callCounts() {
@@ -284,6 +285,7 @@ route(/^\/calls$/, async () => {
       $$('[data-stat]').forEach(e => { e.textContent = c[e.dataset.stat]; });
       const td = $('#clToday'); if (td) td.setAttribute('aria-pressed', String(CL.today));
       const vis = callVisible(), prev = CL.vis;
+      const sm = $('#clSum'); if (sm) sm.textContent = 'Showing ' + vis.length + (vis.length === 1 ? ' call' : ' calls') + (CL.tab === 'wait' ? ' waiting for a call back' : CL.tab === 'mine' ? ' you logged' : '') + (CL.today ? ' today' : CL.date ? ' on ' + CL.date.split('-').reverse().join('/') : '');
       if (!anim && !keep && prev && prev.length === vis.length && vis.every((r, i) => r === prev[i])) return;   /* the same calls are already drawn */
       CL.vis = vis; CL.n = keep && CL.n ? Math.min(vis.length, Math.max(CL_PAGE, CL.n)) : Math.min(vis.length, CL_PAGE);
       const box = $('#clTable'); box.innerHTML = callTable(vis, CL.n);
@@ -309,13 +311,21 @@ route(/^\/calls$/, async () => {
     $('#clTable').addEventListener('click', e => {
       const b = e.target.closest('button'); if (!b) return;
       if (b.id === 'clMoreBtn') { more(); return; }
+      if (b.id === 'clAllBtn') { CL.tab = 'all'; paint(true); return; }
       const d = b.dataset, find = id => CL.rows.find(r => String(r.id) === id);
-      if (d.cr !== undefined) relog(find(d.cr));
+      if (d.cp !== undefined) copyNum(find(d.cp));
+      else if (d.cr !== undefined) relog(find(d.cr));
       else if (d.cb !== undefined) calledBack(find(d.cb));
       else if (d.ce !== undefined) editCall(find(d.ce));
       else if (d.cd !== undefined) deleteCall(find(d.cd));
       else if (d.cl !== undefined) linkCall(find(d.cl));
     });
+    /* copy a caller's number as it is shown; if the browser refuses, say so in a dialog (an error is never a toast) */
+    const copyNum = async r => {
+      if (!r || !r.phone_e164) return;
+      try { await navigator.clipboard.writeText(callPhoneFmt(r.phone_e164)); toast('Number copied', false, false); }
+      catch (e) { showError(new Error('Your browser did not allow copying. Select the number on the card and press Ctrl+C (Command+C on a Mac).')); }
+    };
     /* admins only: move a call to another record, or take it off this one. The caller name and number stay as logged. */
     const linkCall = r => {
       if (!r || !ME.admin || !r.student_id) return;
@@ -371,6 +381,17 @@ route(/^\/calls$/, async () => {
       toast('Call archived'); await reloadTable();
     };
 
+    /* quick reasons fill the Reason box; the word counter and anything else listening sees it as typed */
+    $('#clChips').addEventListener('click', e => {
+      const b = e.target.closest('.nx-clchip'); if (!b) return;
+      reason.value = b.textContent; reason.dispatchEvent(new Event('input', { bubbles: true })); reason.focus();
+    });
+    /* Ctrl+Enter (Command+Return on a Mac) logs the call from any box */
+    if (/Mac|iPhone|iPad/.test(navigator.platform || '')) $('#clKbd').textContent = '⌘↵ to log';
+    f.addEventListener('keydown', e => {
+      if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey) || e.isComposing) return;
+      e.preventDefault(); if (!save.disabled) f.requestSubmit();
+    });
     f.onsubmit = async e => {
       e.preventDefault();
       if (save.disabled) return;
@@ -452,16 +473,16 @@ route(/^\/calls$/, async () => {
     '<div class="full" id="clEmailRow"><button type="button" class="nx-clmore" id="clEmailAdd">' + ico('plus') + 'Add email</button><div id="clEmailBox" hidden><label class="nx-lbl" for="clEmail">Email <span class="nx-muted">(optional)</span></label><input class="nx-in" id="clEmail" type="email" autocomplete="off" placeholder="sarah@example.com.au"></div></div>' +
     idBoxHtml('') + '<hr class="nx-clhr">' +
     '<div class="full"><label class="nx-lbl" id="clDirLbl">Direction</label><div class="nx-seg nx-cl-dir" id="clDirSeg" role="group" aria-labelledby="clDirLbl"><button type="button" data-d="in" aria-pressed="true">Incoming</button><button type="button" data-d="out" aria-pressed="false">Outgoing</button></div><select id="clDir" hidden aria-hidden="true" tabindex="-1"><option value="in">Incoming</option><option value="out">Outgoing</option></select></div>' +
-    '<div class="full"><div class="nx-lblrow"><label class="nx-lbl" for="clReason">Reason *</label><span class="nx-help nx-clwords" id="clWords" aria-live="polite" hidden></span></div><input class="nx-in" id="clReason" autocomplete="off" placeholder="Wants to book first aid class"></div>' + '<hr class="nx-clhr">' +
+    '<div class="full"><div class="nx-lblrow"><label class="nx-lbl" for="clReason">Reason *</label><span class="nx-help nx-clwords" id="clWords" aria-live="polite" hidden></span></div><input class="nx-in" id="clReason" autocomplete="off" placeholder="Wants to book first aid class"><div class="nx-clchips" id="clChips" role="group" aria-label="Quick reasons">' + ['Book first aid class', 'Reschedule class', 'Certificate or USI', 'Payment or invoice'].map(t => '<button type="button" class="nx-clchip">' + esc(t) + '</button>').join('') + '</div></div>' + '<hr class="nx-clhr">' +
     '<div class="full"><label class="nx-lbl" for="clFor">For team</label><select class="nx-sel" id="clFor">' + teamOpts + '</select></div>' +
     '<div class="full" id="clNoteRow"><button type="button" class="nx-clmore" id="clNoteAdd">' + ico('plus') + 'Add note</button><div id="clNoteBox" hidden><label class="nx-lbl" for="clNote">Note <span class="nx-muted">(optional)</span></label><input class="nx-in" id="clNote" autocomplete="off" placeholder="Extra context for the team..."></div></div>' +
     '<div class="full" id="clPlc" hidden><div class="nx-form"><div><label class="nx-check"><input type="checkbox" id="clPlcOffered"> PLC offered</label></div><div><label class="nx-lbl" for="clPlcRemarks">PLC remarks</label><input class="nx-in" id="clPlcRemarks"></div></div></div>' +
     '<div class="full nx-callchecks"><label class="nx-check"><input type="checkbox" id="clCb"> Needs a call back</label><label class="nx-check" title="An agent, facility or anyone else who is not a student"><input type="checkbox" id="clNotStu"> Non-student contact <span class="nx-muted">(don’t start a lead)</span></label></div>' +
-    '</div><div class="nx-err" id="clErr" role="alert" hidden></div><div class="nx-btnrow nx-clfoot"><button class="nx-btn primary" id="clSave" type="submit"' + (g.ok ? '' : ' disabled') + '>' + ico('phone') + 'Log call</button><button class="nx-btn quiet" id="clReset" type="button">Reset</button></div></fieldset></form></div></div>' +
+    '</div><div class="nx-err" id="clErr" role="alert" hidden></div><div class="nx-btnrow nx-clfoot"><button class="nx-btn primary" id="clSave" type="submit"' + (g.ok ? '' : ' disabled') + '>' + ico('phone') + 'Log call</button><button class="nx-btn quiet" id="clReset" type="button">Reset</button><span class="nx-help nx-clkbd" id="clKbd">Ctrl+Enter to log</span></div></fieldset></form></div></div>' +
     '</aside><section class="nx-cl-feed" aria-label="Calls"><div class="nx-cltools"><div class="nx-seg" id="clTabs" role="group" aria-label="Show">' + [['wait', 'Waiting'], ['mine', 'Mine'], ['all', 'All']].map(([v, l]) => '<button type="button" data-t="' + v + '" aria-pressed="' + (CL.tab === v) + '">' + l + ' <span class="nx-count">' + c[v] + '</span></button>').join('') + '</div><span class="nx-grow"></span>' +
     '<button class="nx-btn sm" id="clToday" type="button" aria-pressed="' + CL.today + '">Today</button><input class="nx-in sm nx-cldate" id="clDate" type="date" aria-label="Show one day" value="' + esc(CL.date) + '">' +
     '<input class="nx-in sm nx-clsearch" id="clSearch" type="search" placeholder="Search name, number, reason" aria-label="Search calls" value="' + esc(CL.q) + '"><button class="nx-btn sm" id="clRefresh" type="button" aria-label="Refresh">' + ico('refresh') + '</button></div>' +
-    '<div id="clTable"></div></section></div></div>';
+    '<div class="nx-clsum" id="clSum" aria-live="polite"></div><div id="clTable"></div></section></div></div>';
 });
 
 
