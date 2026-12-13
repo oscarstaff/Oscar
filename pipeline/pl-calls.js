@@ -162,20 +162,61 @@ route(/^\/calls$/, async () => {
     };
     /* a submit error: shown under the Log call button (inline) and in a dialog (modal). Cleared on each new try. */
     const clErr = msg => { const b = $('#clErr', root); if (b) { b.textContent = msg || ''; b.hidden = !msg; } };
+    const stu = $('#clStu'), stuList = $('#clStuList');
     const stuPaint = () => {
       if (!forBox) return;
       const on = forSomeone();
       $('#clStuRow').hidden = !on;
+      $('#clWho').classList.toggle('is-other', on);
+      $('#clPhoneT').textContent = on ? 'Caller phone' : 'Phone';
       email.closest('div').hidden = on;   /* the student is chosen by hand, so the caller's email is not used */
-      if (on) notStu.checked = false;
-      notStu.disabled = on;
-      $('#clStuName').textContent = forStu ? fullName(forStu) + (forStu.phone ? ' · ' + fmtPhone(forStu.phone) : '') : 'No student chosen.';
-      $('#clStuPick').textContent = forStu ? 'Change student' : 'Choose student';
+      if (on) notStu.checked = false;     /* a call for a student's record can never be "not a student": the option is hidden and off */
+      notStu.disabled = on; notStu.closest('label').hidden = on;
+      stu.classList.toggle('is-set', !!forStu);
+      if (!on) { stu.value = ''; stuShow(''); }
+    };
+    /* the student search: results open in the form (not over it), after a short pause in typing; the person is chosen from the list */
+    let stuT = 0, stuTok = 0, stuRows = [];
+    const stuShow = html => { stuList.innerHTML = html; stuList.hidden = !html; stu.setAttribute('aria-expanded', String(!!html)); };
+    const stuPick = s => {
+      forStu = s; stuRows = []; stu.value = fullName(s) + (s.phone ? ' · ' + fmtPhone(s.phone) : '');
+      stuErr(''); stu.removeAttribute('aria-invalid'); stuShow(''); stu.classList.add('is-set');
+      name.focus();
+    };
+    const stuSearch = () => {
+      clearTimeout(stuT);
+      const q = safeQ(stu.value), tok = ++stuTok;
+      if (q.length < 2) { stuShow(q.length ? '<div class="nx-help" role="status">Type at least 2 letters.</div>' : ''); return; }
+      stuShow('<div class="nx-help" role="status">Searching…</div>');
+      stuT = setTimeout(async () => {
+        try {
+          const two2 = await ctReady(), parts = personSearchParts(q, cleanPhone(q));
+          const rows = await sel('nex_students', 'select=id,first_name,last_name,email,phone' + (two2 ? ',email2' : '') + '&deleted_at=is.null&or=(' + parts.join(',') + ')&order=first_name&limit=8');
+          if (tok !== stuTok) return;
+          stuRows = rows;
+          stuShow(rows.length ? rows.map(s => '<button type="button" role="option" class="nx-pick" data-id="' + esc(s.id) + '"><span><b>' + esc(fullName(s)) + '</b><small>' + esc([s.email, s.email2, fmtPhone(s.phone)].filter(Boolean).join(' · ') || 'No contact details') + '</small></span></button>').join('') : '<div class="nx-help" role="status">No student found. Try their phone number or email.</div>');
+        } catch (err) { if (tok === stuTok) stuShow('<div class="nx-ferr">' + esc(err.message || 'Search failed.') + '</div>'); }
+      }, 220);
     };
     if (forBox) {
-      forBox.addEventListener('change', () => { forStu = null; stuErr(''); lk.clear(); if (forSomeone()) email.value = ''; stuPaint(); sync(); if (!forSomeone()) phone.dispatchEvent(new Event('input')); });
-      /* picking the student never touches the typed caller name or number */
-      $('#clStuPick').onclick = () => pickStudent('Who is the call about?', s => { forStu = s; stuErr(''); stuPaint(); });
+      forBox.addEventListener('change', () => { forStu = null; stuErr(''); lk.clear(); stu.value = ''; stuShow(''); if (forSomeone()) email.value = ''; stuPaint(); sync(); if (!forSomeone()) phone.dispatchEvent(new Event('input')); else stu.focus(); });
+      /* typing again after choosing someone starts a new search (the earlier choice is dropped, never silently kept) */
+      stu.addEventListener('input', () => { if (forStu) { forStu = null; stu.classList.remove('is-set'); } stuErr(''); stu.removeAttribute('aria-invalid'); stuSearch(); });
+      stu.addEventListener('focus', () => { if (forStu) stu.select(); });
+      stuList.addEventListener('click', e => { const b = e.target.closest('.nx-pick'); if (b) { const s = stuRows.find(x => String(x.id) === b.dataset.id); if (s) stuPick(s); } });
+      /* keys: Enter takes the first match (and never submits the form from this box), Down moves into the list, Up and Down move through it, Escape closes it */
+      stu.addEventListener('keydown', e => {
+        const items = $$('.nx-pick', stuList);
+        if (e.key === 'Enter') { e.preventDefault(); if (items[0] && !forStu) items[0].click(); }
+        else if (e.key === 'ArrowDown' && items[0]) { e.preventDefault(); items[0].focus(); }
+        else if (e.key === 'Escape' && !stuList.hidden) { e.stopPropagation(); stuShow(''); }
+      });
+      stuList.addEventListener('keydown', e => {
+        const items = $$('.nx-pick', stuList), i = items.indexOf(document.activeElement);
+        if (e.key === 'ArrowDown' && i < items.length - 1) { e.preventDefault(); items[i + 1].focus(); }
+        else if (e.key === 'ArrowUp') { e.preventDefault(); (i > 0 ? items[i - 1] : stu).focus(); }
+        else if (e.key === 'Escape') { e.stopPropagation(); stuShow(''); stu.focus(); }
+      });
     }
     const sync = () => {
       const plc = callIsPlc(forTeam.value);
@@ -330,7 +371,7 @@ route(/^\/calls$/, async () => {
         if (!ws.length) { reason.focus(); throw new Error('Reason is required.'); }
         if (em && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) { email.focus(); throw new Error('That email does not look right.'); }
         const other = forSomeone();
-        if (other && !forStu) { stuErr('Choose the student this call is about.'); showError('Choose the student this call is about.'); $('#clStuPick').focus(); return; }
+        if (other && !forStu) { stuErr('Choose the student this call is about.'); stu.setAttribute('aria-invalid', 'true'); showError('Choose the student this call is about.'); stu.focus(); return; }
         const rest = ws.slice(CL_MAX_WORDS).join(' ');
         const noteTxt = [rest, note.value.trim()].filter(Boolean).join(' · ') || null;
         const body = { p_name: nm, p_phone: e164, p_reason: ws.slice(0, CL_MAX_WORDS).join(' '), p_note: noteTxt, p_direction: $('#clDir').value, p_for_team: forTeam.value || null, p_callback: $('#clCb').checked,
@@ -384,15 +425,18 @@ route(/^\/calls$/, async () => {
     '<div class="nx-card"><div class="nx-card-h"><div><h3>New call</h3><div class="nx-muted">Someone already in Yatra gets the call on their Activity. A new number starts an unfinished lead flagged to you.</div></div></div><div class="nx-card-b">' +
     '<div class="nx-note nx-calllock" id="clLock"' + (g.ok ? ' hidden' : '') + ' role="status">' + esc(g.ok ? '' : g.why) + '</div>' +
     '<form id="clForm" class="nx-callform" novalidate><fieldset class="nx-fs" ' + (g.ok ? '' : 'disabled') + '><div class="nx-form">' +
-    (two ? '<div class="full"><label class="nx-check"><input type="checkbox" id="clOther"> Calling for someone else</label><div id="clStuRow" hidden style="margin-top:8px"><div class="nx-help" style="margin:0 0 6px">Type the caller’s own name and number below. The call goes on the student’s record.</div><div class="nx-btnrow"><button type="button" class="nx-btn sm" id="clStuPick" aria-describedby="clStuName clStuErr">Choose student</button><span id="clStuName" aria-live="polite">No student chosen.</span></div><div class="nx-ferr" id="clStuErr" role="alert" hidden></div></div></div>' : '') +
-    '<div><label class="nx-lbl" for="clName">Caller name *</label><input class="nx-in" id="clName" autocomplete="off"></div>' +
-    '<div><label class="nx-lbl" for="clPhone">Phone<span id="clPhoneReq"> *</span></label><input class="nx-in" id="clPhone" type="tel" inputmode="tel" autocomplete="off" placeholder="0412 345 678"><div class="nx-help nx-callarch" id="clArch" role="note" hidden></div></div>' +
+    (two ? '<div class="full"><label class="nx-check"><input type="checkbox" id="clOther"> Calling for someone else</label></div>' : '') +
+    '<div class="full nx-clwho" id="clWho">' +
+    (two ? '<div class="full" id="clStuRow" hidden><div class="nx-help nx-clwho-hint">Enter the caller’s details below; the call logs to the selected student.</div><label class="nx-lbl" for="clStu" style="margin-top:12px">Student *</label><input class="nx-in" id="clStu" type="text" role="combobox" aria-expanded="false" aria-controls="clStuList" aria-autocomplete="list" aria-describedby="clStuErr" autocomplete="off" placeholder="Search student by name or phone..."><div class="nx-sel-opt nx-clpick" id="clStuList" role="listbox" aria-label="Matching students" hidden></div><div class="nx-ferr" id="clStuErr" role="alert" hidden></div></div>' : '') +
+    '<div><label class="nx-lbl" for="clName" id="clNameLbl">Caller name *</label><input class="nx-in" id="clName" autocomplete="off"></div>' +
+    '<div><label class="nx-lbl" for="clPhone"><span id="clPhoneT">Phone</span><span id="clPhoneReq"> *</span></label><input class="nx-in" id="clPhone" type="tel" inputmode="tel" autocomplete="off" placeholder="0412 345 678"><div class="nx-help nx-callarch" id="clArch" role="note" hidden></div></div>' +
+    '</div>' +
     '<div class="full"><label class="nx-lbl" for="clEmail">Email</label><input class="nx-in" id="clEmail" type="email" autocomplete="off" placeholder="Optional"></div>' +
     idBoxHtml('') +
+    '<div class="full"><label class="nx-lbl" id="clDirLbl">Direction</label><div class="nx-seg nx-cl-dir" id="clDirSeg" role="group" aria-labelledby="clDirLbl"><button type="button" data-d="in" aria-pressed="true">Incoming</button><button type="button" data-d="out" aria-pressed="false">Outgoing</button></div><select id="clDir" hidden aria-hidden="true" tabindex="-1"><option value="in">Incoming</option><option value="out">Outgoing</option></select></div>' +
     '<div class="full"><label class="nx-lbl" for="clReason">Reason *</label><input class="nx-in" id="clReason" autocomplete="off" placeholder="Wants to book first aid class"><div class="nx-help" id="clWords" aria-live="polite"></div></div>' +
-    '<div><label class="nx-lbl" id="clDirLbl">Direction</label><div class="nx-seg nx-cl-dir" id="clDirSeg" role="group" aria-labelledby="clDirLbl"><button type="button" data-d="in" aria-pressed="true">Incoming</button><button type="button" data-d="out" aria-pressed="false">Outgoing</button></div><select id="clDir" hidden aria-hidden="true" tabindex="-1"><option value="in">Incoming</option><option value="out">Outgoing</option></select></div>' +
     '<div><label class="nx-lbl" for="clFor">For team</label><select class="nx-sel" id="clFor">' + teamOpts + '</select></div>' +
-    '<div class="full"><label class="nx-lbl" for="clNote">Note</label><input class="nx-in" id="clNote" autocomplete="off" placeholder="Optional"></div>' +
+    '<div><label class="nx-lbl" for="clNote">Note</label><input class="nx-in" id="clNote" autocomplete="off" placeholder="Optional"></div>' +
     '<div class="full" id="clPlc" hidden><div class="nx-form"><div><label class="nx-check"><input type="checkbox" id="clPlcOffered"> PLC offered</label></div><div><label class="nx-lbl" for="clPlcRemarks">PLC remarks</label><input class="nx-in" id="clPlcRemarks"></div></div></div>' +
     '<div class="full nx-callchecks"><label class="nx-check"><input type="checkbox" id="clCb"> Needs a call back</label><label class="nx-check"><input type="checkbox" id="clNotStu"> Not a student (agent, facility or other). Do not start a lead.</label></div>' +
     '</div><div class="nx-err" id="clErr" role="alert" hidden></div><div class="nx-btnrow" style="margin-top:14px"><button class="nx-btn primary" id="clSave" type="submit"' + (g.ok ? '' : ' disabled') + '>' + ico('phone') + 'Log call</button></div></fieldset></form></div></div>' +
