@@ -257,12 +257,13 @@ function _pkShell(title,onEscape,tone){
   return {
     bg:bg, card:card, scrim:scrim, id:id,
     close:function(){
-      if(closed) return; closed=true;
+      if(closed) return Promise.resolve(); closed=true;
       document.removeEventListener('keydown',key,true);
       try{ if(prev&&prev.focus&&document.contains(prev)&&!prev.disabled) prev.focus({preventScroll:true}); }catch(e){}
       let still=false; try{ still=window.matchMedia('(prefers-reduced-motion: reduce)').matches; }catch(e){}
-      if(still){ bg.remove(); return; }
-      bg.classList.add('pkd-out'); setTimeout(function(){ bg.remove(); },130);
+      if(still){ bg.remove(); return Promise.resolve(); }
+      bg.classList.add('pkd-out');
+      return new Promise(function(r){ setTimeout(function(){ bg.remove(); r(); },130); });   /* resolves once the card is gone (sign-in cards wait for it) */
     }
   };
 }
@@ -272,9 +273,10 @@ function _pkShell(title,onEscape,tone){
 function pkAsk(opts){
   return new Promise(function(resolve){
     let busy=false, sh=null;
-    const finish=function(v){ sh.close(); resolve(v); };
+    const finish=function(v){ const gone=sh.close(); if(opts.afterFade) gone.then(function(){ resolve(v); }); else resolve(v); };   /* afterFade: the answer comes once the card has faded, so the page behind changes after it, not under it */
     sh=_pkShell(opts.title||'Confirm',function(){ if(!busy) finish(null); },opts.danger?'danger':'ask');
     const card=sh.card;
+    if(opts.cancelText) card.classList.add('pkd-stack');   /* a long cancel label gets its own full-width row, never a squeezed two-line button */
     if(opts.text){ const p=document.createElement('div'); p.className='nxd-msg'; p.textContent=opts.text; card.appendChild(p); }
     if(opts.note){ const nt=document.createElement('div'); nt.className='pk-note'; nt.style.marginTop='8px'; nt.textContent=opts.note; card.appendChild(nt); }
     let inp=null, fld=null;
@@ -294,7 +296,8 @@ function pkAsk(opts){
     const row=document.createElement('div'); row.className='nxd-btns';
     const no=document.createElement('button'); no.type='button'; no.className='nxd-btn cancel'; no.textContent=opts.cancelText||'Cancel';
     const go=document.createElement('button'); go.type='button'; go.className='nxd-btn ok'+(opts.danger?' danger':''); go.textContent=opts.okText||'Continue';
-    row.appendChild(no); row.appendChild(go); card.appendChild(row);
+    if(opts.cancelText){ row.appendChild(go); row.appendChild(no); } else { row.appendChild(no); row.appendChild(go); }   /* stacked card: main button first, so Tab goes down the screen */
+    card.appendChild(row);
     no.onclick=function(){ if(!busy) finish(null); };
     go.onclick=async function(){
       if(busy) return;
@@ -309,7 +312,7 @@ function pkAsk(opts){
       if(lock){
         err.textContent=lock; err.hidden=false;
         if(inp){ inp.value=''; inp.disabled=true; inp.setAttribute('aria-invalid','true'); }
-        go.disabled=true; go.hidden=true;
+        go.disabled=true; go.hidden=true; no.classList.add('ok');   /* the only way out is now the main button */
         if(opts.lockedCancelText) no.textContent=opts.lockedCancelText;
         no.focus(); return;
       }
@@ -326,7 +329,7 @@ function pkAsk(opts){
    A rate-limit or connection problem is never counted as a wrong code. */
 async function _mfaAskCodeInline(ac,factorId,text,o){
   o=o||{}; let wrong=0; o.exhausted=false;
-  const r=await pkAsk({title:'Confirm it is you',text:text||'Enter the 6-digit code from your authenticator app.',note:o.note,cancelText:o.cancelText,lockedCancelText:o.lockedCancelText,inputMode:'numeric',autocomplete:'one-time-code',maxLength:7,placeholder:'000000',mono:true,label:'6-digit code',inputFilter:_mfaDigits,okText:'Continue',
+  const r=await pkAsk({title:'Confirm it is you',text:text||'Enter the 6-digit code from your authenticator app.',note:o.note,afterFade:o.afterFade,cancelText:o.cancelText,lockedCancelText:o.lockedCancelText,inputMode:'numeric',autocomplete:'one-time-code',maxLength:7,placeholder:'000000',mono:true,label:'6-digit code',inputFilter:_mfaDigits,okText:'Continue',
     lockedMsg:o.maxTries?function(){ if(wrong<o.maxTries) return ''; o.exhausted=true; return o.lockedText||'Too many wrong codes. Sign in again.'; }:null,
     check:async function(v){
       const code=_mfaDigits(v);
@@ -338,7 +341,8 @@ async function _mfaAskCodeInline(ac,factorId,text,o){
         if(/rate|too many/i.test(msg)||error.status===429) return 'Too many tries. Wait a minute and try again.';
         if(/fetch|network/i.test(msg+' '+nm)) return "Couldn't reach the sign-in service. Try again.";
         wrong++;
-        return 'That code did not match. Wait for a new one and try again.'+(o.clockHint?" Check your phone's clock is set automatically.":'');
+        /* kept to two lines on a 320 px phone; the clock is the usual reason a right-looking code fails */
+        return o.clockHint?"That code did not match. Check your phone's clock is set automatically.":'That code did not match. Wait for the next one and try again.';
       }
       _mfaOkAt=Date.now(); await refreshSbAuthToken(); return '';
     }});
@@ -359,12 +363,14 @@ function _mfaEnrol(ac,mandatory,intro,cancelText){
     }catch(e){ console.warn('mfa enrol',e); nxAlert('Could not start two-step setup. Try again.',{title:'Two-step login',danger:true}); resolve(false); return; }
     const t=enr.totp||{}, secret=String(t.secret||'').replace(/(.{4})/g,'$1 ').trim();
     let busy=false, sh=null;
-    const done=function(v){ sh.close(); resolve(v); };
+    const done=function(v){ const gone=sh.close(); if(mandatory&&cancelText) gone.then(function(){ resolve(v); }); else resolve(v); };
     const leave=function(){ if(!busy) done(mandatory?false:'skip'); };
     sh=_pkShell('Set up two-step login',leave,'');
     const card=sh.card;
     const p=document.createElement('div'); p.className='nxd-p';
-    p.textContent=(intro?intro+' ':(mandatory?'Nex now asks for a 6-digit code as well as your password. ':''))+'1. Install an authenticator app (Google Authenticator, Microsoft Authenticator or Authy). 2. Scan the picture, or type the key. 3. Enter the 6 digits it shows.';
+    /* the reason on its own line, then the three steps one per line (one run-on paragraph was hard to follow on a phone) */
+    p.style.whiteSpace='pre-line';
+    p.textContent=(intro?intro:(mandatory?'Nex now asks for a 6-digit code as well as your password.':''))+(intro||mandatory?'\n':'')+'1. Install an authenticator app (Google Authenticator, Microsoft Authenticator or Authy).\n2. Scan the picture, or type the key.\n3. Enter the 6 digits it shows.';
     const qrBox=document.createElement('div'); qrBox.style.cssText='background:#fff;border:1px solid var(--ui-line,#e2e8f0);border-radius:12px;padding:8px;width:176px;margin:0 auto 8px;';
     const img=document.createElement('img'); img.alt='QR code for your authenticator app'; img.width=160; img.height=160; img.style.display='block';
     const qr=String(t.qr_code||'').trim(), at=qr.search(/<svg[\s>]/i);
@@ -380,8 +386,9 @@ function _mfaEnrol(ac,mandatory,intro,cancelText){
     const err=document.createElement('div'); err.className='nxd-err'; err.id=sh.id+'e'; err.setAttribute('role','alert'); err.hidden=true; inp.setAttribute('aria-describedby',err.id);
     const row=document.createElement('div'); row.className='nxd-btns';
     const later=document.createElement('button'); later.type='button'; later.className='nxd-btn cancel'; later.textContent=mandatory?(cancelText||'Cancel'):'Not now';
+    if(mandatory&&cancelText) card.classList.add('pkd-stack');
     const go=document.createElement('button'); go.type='button'; go.className='nxd-btn ok'; go.textContent='Turn on';
-    row.appendChild(later); row.appendChild(go);
+    if(mandatory&&cancelText){ row.appendChild(go); row.appendChild(later); } else { row.appendChild(later); row.appendChild(go); }
     later.onclick=leave;
     go.onclick=async function(){
       if(busy) return;
@@ -391,7 +398,7 @@ function _mfaEnrol(ac,mandatory,intro,cancelText){
       let error=null;
       try{ const r=await ac.mfa.challengeAndVerify({factorId:enr.id,code:code}); error=r&&r.error; }catch(e){ error=e||new Error('failed'); }
       busy=false; go.disabled=false; later.disabled=false; go.textContent='Turn on';
-      if(error){ err.textContent=/rate|too many/i.test(error.message||'')?'Too many tries. Wait a minute and try again.':'That code did not match. Wait for a new one and try again.'; err.hidden=false; inp.setAttribute('aria-invalid','true'); inp.value=''; inp.focus(); return; }
+      if(error){ err.textContent=/rate|too many/i.test(error.message||'')||error.status===429?'Too many tries. Wait a minute and try again.':(/fetch|network/i.test(String(error.message||'')+' '+String(error.name||''))?"Couldn't reach the sign-in service. Try again.":'That code did not match. Wait for the next one and try again.'); err.hidden=false; inp.setAttribute('aria-invalid','true'); inp.value=''; inp.focus(); return; }
       _mfaOkAt=Date.now(); await refreshSbAuthToken(); showToast('Two-step login is on','success'); done(true);
     };
     inp.addEventListener('keydown',function(e){ if(e.key==='Enter'&&!e.isComposing){ e.preventDefault(); go.click(); } });
@@ -452,7 +459,7 @@ async function nexSignInGate(opts){
     if(ver&&_mfaPasskeyFresh()&&await _mfaSecondStepOk()) return {ok:true};
     if(ver){
       if(opts.beforeCard) try{ opts.beforeCard(); }catch(e){}
-      const o={maxTries:NEX_SIGNIN_TRIES,clockHint:true,note:'Lost your phone? Ask an admin to reset your two-step login.',cancelText:'Cancel and sign out',lockedCancelText:'Sign out'};
+      const o={maxTries:NEX_SIGNIN_TRIES,clockHint:true,afterFade:true,note:'Lost your phone? Ask an admin to reset your two-step login.',cancelText:'Cancel and sign out',lockedCancelText:'Sign out'};
       const ok=await _mfaAskCodeInline(ac,ver.id,restore?'Enter the 6-digit code from your authenticator app to carry on.':'Enter the 6-digit code from your authenticator app to finish signing in.',o);
       return ok?{ok:true}:{ok:false,why:o.exhausted?'tries':'cancel'};
     }
