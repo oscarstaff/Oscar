@@ -441,6 +441,19 @@ function ctBookingFields(b, rec) {
   }
   return f;
 }
+/* Class needed is none on every live enrolment of the person picked: a small note above the form. A failed lookup shows nothing and never blocks the booking. */
+let BK_NOTE_SEQ = 0;
+async function bkNoneNote(m, st) {
+  const my = ++BK_NOTE_SEQ, old = $('#faNoneNote', m.el); if (old) old.remove();
+  if (!st || !st.id) return;
+  let en; try { en = await sel('nex_enrolments', 'select=id,class_needed&student_id=eq.' + st.id + '&deleted_at=is.null'); } catch (e) { return; }
+  if (my !== BK_NOTE_SEQ || m.gone || !en.length || !en.every(x => x.class_needed === 'none')) return;
+  const form = $('.nx-form', m.el); if (!form || $('#faNoneNote', m.el)) return;
+  const n = document.createElement('div'); n.className = 'nx-note nx-note-in'; n.id = 'faNoneNote'; n.setAttribute('role', 'status');
+  n.innerHTML = ico('info') + '<span>Every enrolment they have is set to No class needed. You can still book them.</span>';
+  form.parentNode.insertBefore(n, form);
+  if (typeof swapIn === 'function') swapIn(n, true);   /* arrives with a short fade (none with reduced motion) */
+}
 function bookingForm(cur, b, books) {
   b = b || {}; let studentId = b.student_id || null, lk = null;
   const askCourse = !b.id && cur.kind !== 'renewal' && PS.ready;   /* Full course / Class only, for a new booking on a full class day (not renewals) */
@@ -545,7 +558,7 @@ function bookingForm(cur, b, books) {
     }
     if (cur.kind !== 'renewal' && !bkOff(b.status)) { const eb = iconBtn('mail', 'Email confirmation'); if (!canFlag()) lockEl(eb, LOCK.flag); eb.onclick = () => { if (!canFlag()) return; m.close(); confirmEmail(cur, books, b); }; foot.prepend(eb); }
   } else {
-    lk = identityLookup(m, { ids: { name: 'f_name', phone: 'f_phone', email: 'f_email' }, lock: true, second: true, onChange: st => { studentId = st ? st.id : null; if (st) { const bt = $('#f_booking_type', m.el); if (bt) bt.value = 'student'; } if (askCourse) { psCourseLock(m, studentId, 'f_course_type'); psCourseHide(m); } } });
+    lk = identityLookup(m, { ids: { name: 'f_name', phone: 'f_phone', email: 'f_email' }, lock: true, second: true, onChange: st => { studentId = st ? st.id : null; if (st) { const bt = $('#f_booking_type', m.el); if (bt) bt.value = 'student'; } bkNoneNote(m, st); if (askCourse) { psCourseLock(m, studentId, 'f_course_type'); psCourseHide(m); } } });
     if (askCourse) { const bt = $('#f_booking_type', m.el), cs = $('#f_course_type', m.el); if (bt) bt.addEventListener('change', () => psCourseHide(m)); if (cs) cs.setAttribute('aria-required', 'true'); }
   }
 }
