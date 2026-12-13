@@ -1,6 +1,6 @@
 # Yatra architecture
 
-Last updated: 13 Dec 2026. Yatra is the student tracker for Oscars Training Centre (leads, students, enrolments, payments, classes, placement). It is one web page, `nex.html`, plus plain JavaScript files in `pipeline/`, talking straight to Supabase (project `jcfgldqrdbfkgbixszds`). There is no build step and no server of our own.
+Last updated: 14 Dec 2026. Yatra is the student tracker for Oscars Training Centre (leads, students, enrolments, payments, classes, placement). It is one web page, `nex.html`, plus plain JavaScript files in `pipeline/`, talking straight to Supabase (project `jcfgldqrdbfkgbixszds`). There is no build step and no server of our own.
 
 **Keep this file current.** If a change adds a file, a table or a column, or changes a rule below, update this file in the same PR.
 
@@ -89,13 +89,18 @@ A student can have several enrolments. A payment belongs to an enrolment (and al
 - SQL: `scripts/sql/contact-single-source.sql`. Until it is run, the app hides the second email and "Calling for someone else" (`ctReady()`).
 - Release order: the SQL first, then deploy the three edge functions (`nex-send-class-confirm`, `nex-send-placement-docs`, `nex-send-welcome`) and merge the app close together, outside opening hours.
 
-### Placement Status on the enrolment
+### Placement status on the enrolment
 
-- `nex_enrolments.plc_status` ('yes' / 'no', null = not set) and `has_first_aid` (already holds First Aid and CPR, so no class is needed). Not to be confused with `nex_payment_queue.placement_status`, which is a separate list.
-- `nex_students.course_type` ('full' / 'class_only', null = not set) is about the person, not one enrolment. It is set on New lead or Edit contact, and asked once when a class is booked (`psCourseOf`, `psSaveCourse` in `pl-classes.js`). Booking a class never creates or changes an enrolment, and never overwrites a value already on the record.
-- Rule (`psPlacementState` in `pl-placement.js`): the placement email is only ever a prompt for the Placement team, never sent by itself, and saving Yes on a new lead never triggers it. Sydney: ready when Placement Status is Yes, paid at least `placement_min_paid`, attended a non-renewal class or has First Aid held, and no email sent or skipped yet. Outside Sydney (`nex_students.outside_sydney`): a hint once paid at least the minimum and Placement Status is not No, no class needed. `class_only` students are never prompted, however many enrolments they have.
-- Shown on the Overview (`psMailLoad`, `psMailCard`; a student already on the older Placement plan box is left off it) and on the student's placement email section. Sending uses `nex-send-placement-docs` in `student_id` mode, which logs the send and marks that student's waiting bookings as sent.
-- SQL: `scripts/sql/placement-status-enrolment.sql`. Until it is run the app hides all of this (`psReady()`).
+- **`nex_enrolments.placement_status`** (text, null = not set; check: `plc_interested`, `plc_nyc`, `plc_done`, `confirmed_no_plc`, `plc_not_required`) is the one Placement status. It belongs to the enrolment, not to a payment, and can be set before any payment. The words come from the Admin list "Placement statuses" (`nex_status_options` context `placement_queue`).
+- **Who can change it: anyone with Yatra access.** No team check, no `canX()`, no guard trigger. Only view-only (`LOCK.vo`) and the opening-hours lock apply. Saving it sends no email.
+- Where it is set: the enrolment card on the student's Enrolments and payments tab (Placement status, Change, beside Class needed), Edit enrolment (Class and placement block) and New lead. The Payments drawer shows it read only. The Payments list has no Placement column any more.
+- **Placement documents off:** `plc_nyc`, `confirmed_no_plc` and `plc_not_required` switch placement documents off (`PLC_OFF` / `plcOff` in `pl-core`, the same rule as the database function `nex_plc_off`). The student leaves the Placement Ready list. If the student already has a live placement (not withdrawn, cancelled, denied, not accommodated or rejected), choosing one of these shows a warning on the first Save and saves on the second ("Save anyway"); the placement itself is not touched.
+- **Stage stays the path.** Stage `placement` is set by the database when a placement gets a batch (trigger `nex_placement_stage_sync`, skips certificate issued, hold and blended) and put back by `nex_placement_stage_revert` when the last live batch placement ends. Placement status never changes Stage, and `nex_enrol_stage_rules` fires only on a change of stage.
+- **Placement email rule** (#274, unchanged, `psPlacementState` in `pl-placement.js`) reads the status through `psPlcOf`: `plc_interested` = yes; `plc_done`, `plc_not_required`, `confirmed_no_plc` = no; `plc_nyc` or not set = unknown. Sydney: ready when the status is Plc Interested, paid at least `placement_min_paid`, attended a non-renewal class or has First Aid held, and no email sent or skipped yet. Outside Sydney: a hint once paid at least the minimum and the status is not "no". `class_only` students are never prompted. Nothing is sent by itself: the Placement team presses Review and send (`nex-send-placement-docs`, `student_id` mode).
+- `nex_enrolments.has_first_aid` (already holds First Aid and CPR) and `nex_students.course_type` ('full' / 'class_only', about the person) come from `scripts/sql/placement-status-enrolment.sql`, which no longer creates the old Yes / No `plc_status` (replaced by `placement_status`, never applied). Booking a class never creates or changes an enrolment and never overwrites a Course type already on the record (`psCourseOf`, `psSaveCourse` in `pl-classes.js`).
+- **Readiness flags** (`psReady()` in `pl-core.js`, asked once, again after 5 minutes if the column was missing): `PS.plc` = `placement_status` exists (shows the Placement status control); `PS.ready` = `has_first_aid` and `course_type` exist (First Aid held, Course type; the placement email prompt needs both). Until the SQL is run the app hides the controls and shows no error.
+- **Database side** (SQL files in `scripts/sql/`, all NOT APPLIED until Sanny says go, each step at night 19:30 to 8:00 Sydney): `placement-status-enrolment-step0-read-only.sql`, `-move.sql` (step 1 column and backups, step 2 backfill from each enrolment's newest queue row, step 3 temporary queue-to-enrolment mirror for old open tabs), `-step4-switch.sql` (`nex_plc_off_enrol` reads the enrolment, `zz_plc_back_enrol` replaces `t_plc_back`, `nex_plc_sync_booking` and `nex_plc_on_queue_insert` write the enrolment, temporary enrolment-to-queue mirror), `-verify.sql`, `-retire.sql` (about two weeks after the app is live: mirrors removed, `nex_payment_queue.placement_status` renamed to `placement_status_retired`, not dropped). Release: SQL steps 1 to 4 first, then merge the app.
+- Shown on the Overview (`psMailLoad`, `psMailCard`; a student already on the older Placement plan box is left off it) and on the student's placement email section.
 
 ### Other tables worth knowing
 
@@ -118,7 +123,7 @@ Row counts on 25 Nov 2026 (approximate): students 13.5k, enrolments 12.5k, payme
 Methods in the app: Bank transfer, Cash, Card, Agent, Other.
 
 Triggers on the table:
-- `nex_pay_guard`: only the Processing and Accounts teams may change payments.
+- `nex_pay_guard`: only the Processing and Accounts teams may change payments (the payment queue no longer holds the Placement status once `placement-status-enrolment-retire.sql` has run; until then it carries a copy for old open tabs).
 - `nex_pay_status`: for normal staff, a bank payment starts as `pending_verification` and cash as awaiting handover. The service role and the SQL editor are trusted and skip this.
 - `nex_guard`, `a_view_only`: the view-only lock.
 - `t_audit`, `t_live_ping`, `t_paid_payment`, `t_touch`: audit row, live update, student paid total, timestamps.
@@ -150,7 +155,7 @@ Status: the template exists. The importer that reads it (preview, then confirm, 
 
 ## 5. Permissions, Undo and the lock
 
-- Teams: Enrolment, Processing, Placement, Evershine, Accounts, Education, plus admin. Team checks live in `pl-core` (`canPay()` = admin, Processing or Accounts may change a payment; anyone may add one; `canVerify()` = admin or Accounts check bank payments against the statement; `canFlag()` = admin or Evershine for class flags; `canClassNeeded()` = anyone except view-only accounts may change Class needed on an enrolment; the team guard trigger `zz_enrol_class_needed_guard` is removed by `scripts/sql/class-needed-anyone.sql`, once Sanny approves it). The database enforces the same rules with triggers, so hiding a button is never the only protection.
+- Teams: Enrolment, Processing, Placement, Evershine, Accounts, Education, plus admin. Team checks live in `pl-core` (`canPay()` = admin, Processing or Accounts may change a payment; anyone may add one; `canVerify()` = admin or Accounts check bank payments against the statement; `canFlag()` = admin or Evershine for class flags; `canClassNeeded()` = anyone except view-only accounts may change Class needed on an enrolment; Placement status on an enrolment: anyone with Yatra access, no `canX()` and no guard trigger (view-only and the lock still apply); the team guard trigger `zz_enrol_class_needed_guard` is removed by `scripts/sql/class-needed-anyone.sql`, once Sanny approves it). The database enforces the same rules with triggers, so hiding a button is never the only protection.
 - Undo: writes made through `ins / upd / del` are journaled and the toast offers Undo. **Emails are the one thing Undo cannot take back.**
 - View-only: when `nex_config.view_only` is on, everyone except admins can look but not change anything.
 - Two-step login is in `pl-security`.
@@ -191,6 +196,7 @@ Status: the template exists. The importer that reads it (preview, then confirm, 
 
 ## 7. Known gaps
 
+- Placement status: until step 4 of the move SQL has run, the database documents rule still follows the payment queue, so the app must be merged only after it. The 27 payment queue rows with no enrolment keep their old value in the queue column and are never copied. Steps 0 queries 4, 5, 6 and 9 (merge function, other readers of the column, values, guard bodies) are still to be read before step 4.
 - Class needed, chase: the book-a-class chase (`nex_lead_open`) does not know about Class needed yet. Part 2 of `scripts/sql/class-needed.sql` would end the chase for a student whose live enrolments are all `none`, but it must not be run until the live body of `nex_lead_open` and the triggers on `nex_enrolments` and `nex_class_bookings` have been read. `fcpr_mh` students leave the chase when they book, like `full`. Only the report waits for attendance.
 - Importer for the standard template is not built.
 - `nex_find_or_create_lead`, `nex_log_call` and `nex_form_intake` match on `email2` once `scripts/sql/contact-single-source.sql` is applied; `nex_enrolment_form_intake` does not.
