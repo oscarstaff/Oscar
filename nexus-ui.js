@@ -211,18 +211,6 @@ async function _nexMfaState(){
   }catch(e){ return null; }
 }
 function _mfaDigits(v){ return String(v||'').replace(/\D/g,'').slice(0,6); }
-async function _mfaAskCode(ac,factorId,again){
-  for(let i=0;i<5;i++){
-    const v=await window.nxPrompt(again?'It has been a while since your last code. Enter the 6-digit code from your authenticator app to open Yatra.':'Enter the 6-digit code from your authenticator app.','',{title:again?'Confirm it is you':'Open Nex',okText:'Continue',inputType:'text',placeholder:'000000'});
-    if(v===null||v===undefined) return false;
-    const code=_mfaDigits(v);
-    if(code.length!==6){ showToast('Enter the 6 digits shown in your app.','warning'); continue; }
-    const { error }=await ac.mfa.challengeAndVerify({factorId:factorId,code:code});
-    if(!error){ _mfaOkAt=Date.now(); await refreshSbAuthToken(); return true; }
-    showToast(/rate|too many/i.test(error.message||'')?'Too many tries. Wait a minute and try again.':'That code did not match. Wait for a new one and try again.','error');
-  }
-  return false;
-}
 /* Shared shell for the centred passkey / two-step cards. It reuses the nxDialog card look (.nxd-*), so these match the other dialogs, and gives each card
    a name for screen readers, Escape, a Tab loop inside the card, focus back where it was, and a quick fade out (none with reduced motion).
    Nothing waits on the fade: the caller gets its answer first. onEscape runs on the Escape key (the caller decides if it is allowed right now). */
@@ -324,7 +312,7 @@ function pkAsk(opts){
     setTimeout(function(){ (inp||(opts.danger?no:go)).focus(); },30);
   });
 }
-/* Like _mfaAskCode, but every problem shows on the card instead of as a toast. Resolves true once the code is accepted, false if closed.
+/* Asks for the 6-digit code on a centred card; every problem shows on the card, never as a toast. Resolves true once the code is accepted, false if closed.
    o (optional, used by the sign-in step): maxTries wrong codes lock the card (o.exhausted is set), note, cancelText, lockedText, lockedCancelText, clockHint.
    A rate-limit or connection problem is never counted as a wrong code. */
 async function _mfaAskCodeInline(ac,factorId,text,o){
@@ -423,7 +411,10 @@ async function nexMfaGate(){
   if(verified&&_mfaCodeFresh()) return true;
   const lf=await ac.mfa.listFactors();
   const ver=((lf&&lf.data&&lf.data.totp)||[])[0];
-  if(ver) return await _mfaAskCodeInline(ac,ver.id,verified?'It has been a while since your last code. Enter the 6-digit code from your authenticator app to open Yatra.':'Enter the 6-digit code from your authenticator app.');
+  if(ver){
+    /* 5 wrong codes lock the card (same as the sign-in card); a rate-limit or connection problem is not counted */
+    return await _mfaAskCodeInline(ac,ver.id,verified?'It has been a while since your last code. Enter the 6-digit code from your authenticator app to open Yatra.':'Enter the 6-digit code from your authenticator app.',{maxTries:NEX_SIGNIN_TRIES,lockedText:'Too many wrong codes. Close this and try again.'});
+  }
   if(st.required) return await _mfaEnrol(ac,true);
   if(!viaPasskey&&typeof myIsAdmin!=='undefined'&&myIsAdmin===true&&!sessionStorage.getItem('nx_mfa_offer_skip')){
     const r=await _mfaEnrol(ac,false);
@@ -434,9 +425,10 @@ async function nexMfaGate(){
 }
 /* ---------- Code at Nexus sign-in ----------
    Asked after the password (or passkey) is accepted and before the hub opens. Same rules as nexMfaGate for who is asked (nex_mfa_state).
-   Returns {ok:true} or {ok:false, why:'cancel'|'tries'|'error'}; the caller signs the person out (locally) on ok:false and shows the words on the sign-in page.
+   Returns {ok:true} or {ok:false, why:'cancel'|'tries'|'error'|'unsure', msg?}: why 'unsure' is a saved session that could not be checked (restore only: the caller keeps the session and holds the person back);
+   msg (optional) is the exact sentence to show on the sign-in page. The caller signs the person out (locally) on any other ok:false and shows the words on the sign-in page.
    opts.mode: 'password' (default), 'passkey' or 'restore' (a reload with a saved session). opts.skipEnrol: ask for a code if one exists, never start setup
-   (used before a forced password reset). opts.beforeCard: called just before any card is shown. Errors stay on the card, never in a toast.
+   (used before a forced password reset). opts.passkeyIntro: use the passkey wording on the setup card (the sign-in came from a passkey, but mode is 'password' after a reset). opts.beforeCard: called just before any card is shown. Errors stay on the card, never in a toast.
    NEX_SIGNIN_CODE (above) turns the step off. The database still enforces the second step for Yatra data. */
 async function nexSignInGate(opts){
   opts=opts||{};
@@ -451,7 +443,13 @@ async function nexSignInGate(opts){
     const aal2=_mfaAal()==='aal2';
     let st=await _nexMfaState(); if(!st) st=await _nexMfaState();
     if(!st){
-      if(restore&&!aal2){ console.warn('nex sign-in code: state unknown, saved session held back'); return {ok:false,why:'unsure'}; }
+      if(restore&&!aal2){
+        /* A password or passkey sign-in already went through on this same unknown state in this tab: hold the person back once is enough, so a reload does not trap them. */
+        let passed=false; try{ passed=sessionStorage.getItem('nx_gate_pass')==='1'; }catch(e){}
+        if(passed){ console.warn('nex sign-in code: state unknown, but this tab already signed in on it: letting the saved session through'); return {ok:true}; }
+        console.warn('nex sign-in code: state unknown, saved session held back'); return {ok:false,why:'unsure'};
+      }
+      if(!restore){ try{ sessionStorage.setItem('nx_gate_pass','1'); }catch(e){} }   /* tab-scoped; cleared on sign-out (signInAbort, doLogout) */
       console.warn('nex sign-in code: could not check who must give a code, letting the person through'); return {ok:true};
     }
     if(!st.allowed) return {ok:true};
@@ -471,14 +469,18 @@ async function nexSignInGate(opts){
     }
     if(st.required&&!opts.skipEnrol){
       if(opts.beforeCard) try{ opts.beforeCard(); }catch(e){}
-      const intro=mode==='password'?'Nexus now asks for a 6-digit code when you sign in with a password.':'Nexus now asks for a 6-digit code when you sign in.';
+      const intro=(mode==='password'&&!opts.passkeyIntro)?'Nexus now asks for a 6-digit code when you sign in with a password.':'Nexus now asks for a 6-digit code when you sign in.';
       const r=await _mfaEnrol(ac,true,intro,'Cancel and sign out');
       if(r===true) return {ok:true};
       if(r==='error') return {ok:false,why:'error',msg:"Couldn't start two-step setup. Try again."};
       return {ok:false,why:'cancel'};
     }
     return {ok:true};
-  }catch(e){ console.warn('nexSignInGate',e); return unsureFactors('threw'); }
+  }catch(e){
+    console.warn('nexSignInGate',e);
+    if(restore&&_mfaAal()==='aal2') return {ok:true};   /* a code was already entered in this session: a failed lookup must not hold it back */
+    return unsureFactors('threw');
+  }
 }
 async function openGatedApp(ev,app,url){
   if(ev)ev.preventDefault();
