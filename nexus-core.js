@@ -594,10 +594,22 @@ function loginNote(message, tone){
   const el = document.getElementById('loginErr'); if(!el) return;
   el.classList.remove('alert-err','alert-note','alert-ok');
   el.classList.add(tone === 'note' ? 'alert-note' : tone === 'ok' ? 'alert-ok' : 'alert-err');
-  el.textContent = message || ''; el.classList.add('show');
+  el.textContent = message || ''; el.classList.add('show'); delete el.dataset.busy;
+}
+/* A second sign-in attempt while one is running gets a plain note. The running sign-in keeps the line afterwards only if it wrote its own words there. */
+function signInBusyNote(){
+  const msg = _signInKind === 'passkey' ? 'Finish or cancel the passkey prompt first.' : 'A sign-in is already in progress.';
+  loginNote(msg, 'note');
+  const el = document.getElementById('loginErr'); if(el) el.dataset.busy = msg;
+}
+function signInBusyDone(){
+  const el = document.getElementById('loginErr'); if(!el || !el.dataset.busy) return;
+  if(el.textContent === el.dataset.busy){ el.classList.remove('show'); el.textContent = ''; }   /* the note is stale now */
+  else{ el.classList.remove('alert-note','alert-ok'); el.classList.add('alert-err'); }          /* the sign-in wrote its own error: it is not a neutral note */
+  delete el.dataset.busy;
 }
 async function signInAbort(auth, message, tone){
-  try{ sessionStorage.removeItem('ou'); }catch(e){}
+  try{ sessionStorage.removeItem('ou'); sessionStorage.removeItem('nx_gate_pass'); }catch(e){}
   me = null; try{ window.me = null; }catch(e){}
   _mustResetPending = false;
   await pkDropSession(auth, 'local');
@@ -620,10 +632,11 @@ function nxOfferSaveLogin(){
   }catch(e){}
 }
 let _signInBusy = false;   /* one sign-in at a time: a password sign-in and a passkey sign-in cannot run together */
+let _signInKind = '';   /* what holds _signInBusy: 'password' or 'passkey' */
 async function doLogin(){
-  if(_signInBusy) return;
-  _signInBusy = true;
-  try{ await doLoginWork(); }finally{ _signInBusy = false; }
+  if(_signInBusy){ signInBusyNote(); return; }
+  _signInBusy = true; _signInKind = 'password';
+  try{ await doLoginWork(); }finally{ _signInBusy = false; _signInKind = ''; signInBusyDone(); }
 }
 async function doLoginWork(){
   const name=document.getElementById("loginName").value.trim();
@@ -752,8 +765,8 @@ async function pkDropSession(auth, scope){
 }
 async function doPasskeyLogin(){
   if(_signInBusy) return;
-  _signInBusy = true;
-  try{ await doPasskeyLoginWork(); }finally{ _signInBusy = false; }
+  _signInBusy = true; _signInKind = 'passkey';
+  try{ await doPasskeyLoginWork(); }finally{ _signInBusy = false; _signInKind = ''; signInBusyDone(); }
 }
 async function doPasskeyLoginWork(){
   const err = document.getElementById('loginErr'); err.classList.remove('show','alert-note','alert-ok'); err.classList.add('alert-err');
@@ -807,7 +820,7 @@ async function doPasskeyLoginWork(){
       _mustResetPending = true;
       saveMe(m);
       idle();
-      showForcedReset(m);
+      showForcedReset(m, true);
       return;
     }
     /* A fresh passkey plus an authenticator app on file passes with no card; someone with no app on file is asked to set one up. */
@@ -827,7 +840,7 @@ async function doPasskeyLoginWork(){
   }
 }
 
-function showForcedReset(name){
+function showForcedReset(name, viaPasskey){
   let ov = document.getElementById('forcedResetOverlay');
   if(!ov){
     ov = document.createElement('div');
@@ -843,11 +856,12 @@ function showForcedReset(name){
       '<button id="frBtn" style="width:100%;padding:13px;border:none;border-radius:12px;background:linear-gradient(100deg,#ffd23d,#ff6b3d);color:#1a1205;font-weight:800;font-size:15px;cursor:pointer;">Save & Continue</button>'+
       '</div>';
     document.body.appendChild(ov);
-    document.getElementById('frBtn').onclick = ()=>submitForcedReset(name);
   }
+  /* bound on every call, not only when the overlay is made: a second person on the same page load must get their own name */
+  document.getElementById('frBtn').onclick = ()=>submitForcedReset(name, !!viaPasskey);
   ov.style.display='flex';
 }
-async function submitForcedReset(name){
+async function submitForcedReset(name, viaPasskey){
   const np=document.getElementById('frNew').value;
   const cp=document.getElementById('frConfirm').value;
   const fe=document.getElementById('frErr');
@@ -861,8 +875,13 @@ async function submitForcedReset(name){
     if(error && /AAL2|insufficient_aal/i.test(String(error.code||'')+' '+String(error.message||''))){
       /* Supabase wants a code-verified session for a password change when the person has an authenticator app: ask the code here, then try once more. */
       let ver=null; try{ const lf=await auth.mfa.listFactors(); ver=((lf&&lf.data&&lf.data.totp)||[])[0]; }catch(e){}
-      if(ver && await _mfaAskCodeInline(auth, ver.id, 'Enter the 6-digit code from your authenticator app to save your new password.')){
-        ({ error } = await auth.updateUser({ password: np }));
+      if(ver){
+        if(await _mfaAskCodeInline(auth, ver.id, 'Enter the 6-digit code from your authenticator app to save your new password.')){
+          ({ error } = await auth.updateUser({ password: np }));
+        }else{
+          btn.disabled=false; btn.textContent='Save & Continue';
+          return show('Enter your code to save a new password.');   /* the code card was closed: say what to do, not the raw error */
+        }
       }
     }
     if(error){ btn.disabled=false; btn.textContent='Save & Continue'; return show(error.message||'Could not update password.'); }
@@ -876,7 +895,7 @@ async function submitForcedReset(name){
     }catch(e){}
     _mustResetPending=false;
     /* The code step comes after the new password: someone with an app passes at once (the code was asked before this screen); someone with none sets one up now. */
-    const g = await nexSignInGate();
+    const g = await nexSignInGate(viaPasskey ? { passkeyIntro:true } : undefined);
     const ov=document.getElementById('forcedResetOverlay'); if(ov) ov.style.display='none';
     if(!g.ok){
       btn.disabled=false; btn.textContent='Save & Continue';
@@ -1068,6 +1087,7 @@ async function doLogout(){
   try{ teardownRealtime(); }catch(e){}
   if(typeof _clockTickTimer !== 'undefined' && _clockTickTimer){ clearInterval(_clockTickTimer); _clockTickTimer=null; }
   sessionStorage.removeItem("ou");
+  try{ sessionStorage.removeItem("nx_gate_pass"); }catch(e){}
   window._sbAuthToken = null;
   try{ _authBroadcast({t:'out'}); }catch(e){}
   try{
