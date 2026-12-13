@@ -435,8 +435,8 @@ route(/^\/calls$/, async () => {
   const c = callCounts(), g = CL.gate || { ok: true }, my = callMyTeam();
   const teamOpts = ['<option value=""' + (my ? '' : ' selected') + '>Not sure</option>'].concat(teams.map(t => '<option' + (t.toLowerCase() === my.toLowerCase() ? ' selected' : '') + '>' + esc(t) + '</option>')).join('');
   const scopeBtn = (v, l) => '<button type="button" data-s="' + v + '" aria-pressed="' + (CL.scope === v) + '">' + l + '</button>';
-  return '<div id="clPage" class="nx-cl"><div class="nx-card nx-pagehead nx-clbar"><div class="nx-objico">' + ico('phone') + '</div><div><div class="nx-eyebrow">Staff</div><h1 class="nx-title">Call Log</h1></div>' +
-    '<div class="nx-clstats"><span><b data-stat="today">' + c.today + '</b> today</span><span class="warn"><b data-stat="wait">' + c.wait + '</b> waiting</span><span><b data-stat="mine">' + c.mine + '</b> mine</span></div><div class="nx-grow"></div>' +
+  /* no title block or totals here: the page name is in the menu, and the counts are on the Waiting / Mine / All tabs; the heading stays for screen readers */
+  return '<div id="clPage" class="nx-cl"><h1 class="nx-sr">Call Log</h1><div class="nx-clbar"><div class="nx-grow"></div>' +
     '<div class="nx-seg" id="clScopeSeg" role="group" aria-label="Whose calls">' + scopeBtn('team', my ? esc(my) : 'My team') + scopeBtn('all', 'Everyone') + '</div>' +
     '<button class="nx-btn" id="clContacts" type="button">' + ico('users') + 'Contacts</button></div>' +
     '<div class="nx-cl-body"><aside class="nx-cl-form">' +
