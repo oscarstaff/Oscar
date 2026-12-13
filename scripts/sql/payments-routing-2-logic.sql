@@ -1,6 +1,6 @@
 -- NOT APPLIED. Do NOT run on the live project (jcfgldqrdbfkgbixszds) until Sanny has said go. Needs payments-routing-1-schema.sql first (it refuses without it).
 -- Payments verification routing, STEP 2 of 2: the rules. Run between 19:30 and 8:00 Sydney (the file refuses outside it). Safe to run twice. One transaction.
--- Written from the plan and from the nex_pay_guard body read on 13 Dec 2026. The other live bodies (nex_pay_status, nex_verify_payment, nex_team_ok ...) were NOT read:
+-- Written from the plan and from the nex_pay_guard body read on 13 Dec 2026. The live bodies of nex_pay_status, nex_verify_payment, nex_team_ok were read on 13 Dec 2026 (nex_team_ok is true for every admin, so the 'also on Accounts' test reads staff_credentials.team directly). Earlier note:
 -- read payments-routing-step0-read-only.sql and paste its answers back before this step is approved.
 --
 -- WHAT IT DOES
@@ -158,7 +158,7 @@ begin
   if lower(btrim(coalesce(new.method, ''))) = 'cash' then   -- Sanny's decision: a hub admin's cash skips the second-person handover check (see the header)
     new.handover_status := 'verified'; new.handover_by := nm; new.handover_at := now(); new.handover_note := 'Not checked by a second person: added by a hub admin';
   end if;
-  if coalesce(public.nex_team_ok(array['Accounts']), false) then new.auto_review_by := nm; new.auto_review_at := now(); end if;   -- also on Accounts: not counted in the banner
+  if exists (select 1 from public.staff_credentials c where c.auth_uid = auth.uid() and lower(c.team) = 'accounts') then new.auto_review_by := nm; new.auto_review_at := now(); end if;   /* team check only: nex_team_ok() is true for every admin, which would stamp every hub-admin payment as reviewed */   -- also on Accounts: not counted in the banner
   return new;
 end $f$;
 revoke all on function public.nex_pay_auto_verify() from public, anon, authenticated;
