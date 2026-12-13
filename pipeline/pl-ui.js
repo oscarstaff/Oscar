@@ -13,7 +13,7 @@ async function loadRef(force) {
     sel('nex_doc_types', 'select=*&active=eq.true&order=group_key,position').catch(() => []),
     sel('nex_trainers', 'select=*&order=name').catch(() => []),
     ctReady(),   /* so the forms know whether the second email exists */
-    psReady()    /* ...and whether Placement Status, First Aid held and Full course / Class only exist */
+    psReady()    /* ...and whether Placement status (on the enrolment), First Aid held and Full course / Class only exist */
   ]);
   REF.status = {}; st.forEach(o => { (REF.status[o.context] = REF.status[o.context] || []).push(o); });
   REF.quals = q; REF.agents = a; REF.staff = s.map(x => x.name); REF.docTypes = dt; REF.trainers = tr; REF.loaded = true;
@@ -48,7 +48,7 @@ function pill(ctx, key) {
 }
 /* Stages a person can be moved to by hand.
    Leads (paid under $200) can be at Checklist sent or Docs completed (documents can come in before any payment), with Hold and Lost as ways out.
-   Incomplete docs (payment sheet Issues) and Placement (booked into a batch) are set by the system, so they are only listed
+   Incomplete docs (payment sheet Issues) and Placement (the database sets it when a placement gets a batch, trigger nex_placement_stage_sync, and puts it back when the last live one ends) are set by the system, so they are only listed
    while a record is already on them. Retired stages stay listed only on records that still have them. */
 const STAGE_LEAD_OK = new Set(['checklist_sent', 'docs_completed', 'hold', 'blended']);
 const STAGE_AUTO = new Set(['incomplete_docs', 'placement']);

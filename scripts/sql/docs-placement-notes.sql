@@ -1,6 +1,8 @@
 -- YatraLine: (1) placement documents are not needed when the payment queue says Confirmed no PLC / PLC NYC,
 -- (2) going back to Placement Interested puts the student in the "Send placement documents email" review box again,
 -- (3) staff notes on a student (Activity tab), (4) the enrolment email is no longer sent automatically for a new lead (a tick on the New lead form instead).
+-- NOTE (13 Dec 2026): the function bodies below are STALE (the live nex_plc_off and nex_plc_off_enrol were rewritten since). Do not rebuild from this file. The Placement status now lives on
+-- nex_enrolments.placement_status: see placement-status-enrolment-move.sql and placement-status-enrolment-step4-switch.sql.
 -- Already applied to the live database as the migration "docs_placement_notes". Kept here so the setup can be rebuilt. Safe to run more than once.
 
 -- 1. who does not need placement documents

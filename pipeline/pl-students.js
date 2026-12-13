@@ -18,7 +18,7 @@ route(/^\/$/, async () => {
     count('nex_tasks', 'status=neq.done&due_on=lte.' + today + '&assigned_to=eq.' + encodeURIComponent(ME.name)),
     sel('nex_class_sessions', 'select=*&kind=neq.renewal&class_date=gte.' + today + '&order=class_date&limit=4'),
     placementMailLoad().catch(() => []),
-    psMailLoad().catch(() => null),   /* Placement Status: Sydney ready to send, outside Sydney reached the minimum (empty until the SQL has been run) */
+    psMailLoad().catch(() => null),   /* Placement status: Sydney ready to send, outside Sydney reached the minimum (empty until the SQL has been run) */
     canVerify() ? count('nex_payments', 'verify_status=eq.pending_verification') : 0,
     ME.admin ? count('nex_payments', 'handover_status=eq.awaiting') : 0,
     leadFuCount('due').catch(() => 0),
@@ -59,7 +59,7 @@ const SKIP_KEYS = new Set(['updated_at', 'created_at', 'created_by', 'id', 'upda
 /* The Activity feed is read by staff, so it never shows a column name, an id or a code. Each change reads as "course: Cert III → Cert IV".
    An id that cannot be turned into a name is not shown; the line just says that the field changed. */
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const AUD_LABEL = { qualification_id: 'course', class_needed: 'class needed', other_college: 'doing the course at a different college', agent_id: 'agent', doc_type_id: 'document type', session_id: 'class', facility_id: 'facility', want_facility_id: 'wanted facility', batch_id: 'batch', batch_facility_id: 'batch facility', enrolment_id: 'enrolment', student_id: 'student', payment_id: 'payment', booking_id: 'booking', rescheduled_to: 'rescheduled to', rescheduled_from: 'rescheduled from', usi: 'USI', dob: 'date of birth', phone2: 'second phone', email2: 'second email', use_email2: 'use the second email', for_other: 'calling for someone else', student_no: 'student number', outside_sydney: 'outside Sydney', stage: 'stage', queue_status: 'payment status', processing_step: 'processing step', placement_status: 'placement status', plc_status: 'placement status (enrolment)', has_first_aid: 'already has First Aid and CPR', course_type: 'course type', verify_status: 'verification', handover_status: 'handover', deleted_at: 'deleted on', archived_at: 'archived on', fee_note: 'fee note', pref_shifts: 'preferred shifts', english_check: 'English check', english_note: 'English note', english_by: 'English checked by', english_on: 'English checked on', is_others: 'others confirmed', geo_exact: 'exact location', form_url: 'form link', form_info: 'form answers', storage_path: 'file', size_bytes: 'file size', content_type: 'file type', to_email: 'email to', last_error: 'last error', quota_am: 'morning places', quota_pm: 'afternoon places', quota_night: 'night places', sent_qualification_id: 'logbook given', enrolled_qualification_id: 'enrolled course', qualification_mismatch: 'not the logbook given', sent_source: 'logbook checked against' };
+const AUD_LABEL = { qualification_id: 'course', class_needed: 'class needed', other_college: 'doing the course at a different college', agent_id: 'agent', doc_type_id: 'document type', session_id: 'class', facility_id: 'facility', want_facility_id: 'wanted facility', batch_id: 'batch', batch_facility_id: 'batch facility', enrolment_id: 'enrolment', student_id: 'student', payment_id: 'payment', booking_id: 'booking', rescheduled_to: 'rescheduled to', rescheduled_from: 'rescheduled from', usi: 'USI', dob: 'date of birth', phone2: 'second phone', email2: 'second email', use_email2: 'use the second email', for_other: 'calling for someone else', student_no: 'student number', outside_sydney: 'outside Sydney', stage: 'stage', queue_status: 'payment status', processing_step: 'processing step', placement_status: 'placement status', has_first_aid: 'already has First Aid and CPR', course_type: 'course type', verify_status: 'verification', handover_status: 'handover', deleted_at: 'deleted on', archived_at: 'archived on', fee_note: 'fee note', pref_shifts: 'preferred shifts', english_check: 'English check', english_note: 'English note', english_by: 'English checked by', english_on: 'English checked on', is_others: 'others confirmed', geo_exact: 'exact location', form_url: 'form link', form_info: 'form answers', storage_path: 'file', size_bytes: 'file size', content_type: 'file type', to_email: 'email to', last_error: 'last error', quota_am: 'morning places', quota_pm: 'afternoon places', quota_night: 'night places', sent_qualification_id: 'logbook given', enrolled_qualification_id: 'enrolled course', qualification_mismatch: 'not the logbook given', sent_source: 'logbook checked against' };
 const AUD_STATUS = { stage: 'enrolment', queue_status: 'payment_queue', processing_step: 'processing', placement_status: 'placement_queue', 'nex_placement_requests.status': 'placement', 'nex_placements.status': 'placement_stage', 'nex_class_bookings.status': 'booking' };
 function audWords(t) { const x = String(t).replace(/_/g, ' ').trim(); return x ? x.charAt(0).toUpperCase() + x.slice(1) : x; }
 /* on a logbook receipt the course is the logbook it is for, not an enrolment's course */
@@ -85,7 +85,6 @@ function audVal(t, k, v, c) {
   if (k === 'class_needed') return classNeedLabel(s);
   if (UUID_RE.test(s)) return audRef(k, s, c, t);
   if (k === 'fee' || k === 'amount') return money(s);
-  if (k === 'plc_status') return s === 'yes' ? 'Yes' : s === 'no' ? 'No' : audWords(s);   /* the enrolment's own Yes / No, not the payment queue's placement_status list */
   if (k === 'course_type') return s === 'full' ? 'Full course' : s === 'class_only' ? 'Class only' : audWords(s);
   if (k === 'sent_source') return s === 'handed_out' ? 'the logbook handed out' : s === 'enrolled' ? 'the enrolled course' : audWords(s);
   if (/^\d{4}-\d{2}-\d{2}T/.test(s)) return fmtDT(s);
@@ -101,7 +100,9 @@ function diffHtml(a, c) {
   const rows = ch.slice(0, 6).map(k => {
     const o = audVal(a.table_name, k, a.old_row[k], c), n = audVal(a.table_name, k, a.new_row[k], c);
     if (o == null || n == null || o === '' || n === '') return '<div class="nx-diff">' + esc(audLabel(k, a.table_name)) + ' changed</div>';
-    return '<div class="nx-diff">' + esc(audLabel(k, a.table_name)) + ': <s>' + esc(o) + '</s> → <ins>' + esc(n) + '</ins></div>';
+    /* the one-off move of the value from the payment queue to the enrolment is done by the database: no staff name on the audit row and none in updated_by either */
+    const moved = k === 'placement_status' && a.table_name === 'nex_enrolments' && a.old_row[k] == null && !a.changed_by && !a.old_row.updated_by && !a.new_row.updated_by ? ' <span class="nx-muted">(moved from the payment queue)</span>' : '';
+    return '<div class="nx-diff">' + esc(audLabel(k, a.table_name)) + ': <s>' + esc(o) + '</s> → <ins>' + esc(n) + '</ins>' + moved + '</div>';
   });
   if (ch.length > 6) rows.push('<div class="nx-diff">and ' + (ch.length - 6) + ' more changes</div>');
   return rows.join('');
@@ -382,14 +383,51 @@ function studentFields(s) {
     ...(PS.ready ? [{ k: 'course_type', label: 'Course type', type: 'select', options: PS_COURSE, value: s.course_type, blank: 'Not set', help: 'Class only means no placement, so Placement is never prompted for them.' }] : [])
   ];
 }
-/* The enrolment's placement fields, on New lead and Edit enrolment. Empty until scripts/sql/placement-status-enrolment.sql has been run (PS.ready). */
+/* The enrolment's placement fields on New lead: Placement status (once placement_status exists, PS.plc) and First Aid held (once the First Aid SQL has been run, PS.ready).
+   Edit enrolment shows the Placement status in its Class and placement block (classPlacementFields) and only the First Aid field here (firstAidField). */
 function psFields(e) {
-  if (!PS.ready) return [];
   e = e || {};
-  return [
-    { k: 'plc_status', label: 'Placement Status', type: 'select', options: PS_YN, value: e.plc_status, blank: 'Not set', help: 'Saving this sends no email. Placement is only prompted once they have paid.' },
-    { k: 'has_first_aid', type: 'check', label: 'Already has First Aid and CPR', value: !!e.has_first_aid, full: true, help: 'They do not need to come to a class.' }
-  ];
+  return [...(PS.plc ? [placementStatusField(e)] : []), ...(PS.ready ? [firstAidField(e)] : [])];
+}
+function firstAidField(e) {
+  return { k: 'has_first_aid', type: 'check', label: 'Already has First Aid and CPR', value: !!(e && e.has_first_aid), full: true, help: 'They do not need to come to a class.' };
+}
+/* Placement status on an enrolment (nex_enrolments.placement_status). Anyone with Yatra access may change it: no team check, only view-only and the opening-hours lock apply.
+   The enrolment's current value is always in the list, even if Admin has hidden that status since. */
+function placementStatusOpts(e) {
+  const list = opts('placement_queue', true), cur = e && e.placement_status;
+  if (cur && !list.some(o => o.key === cur)) list.push(opts('placement_queue', false).find(o => o.key === cur) || { key: cur, label: statusLabel('placement_queue', cur) });
+  return list;
+}
+function placementStatusField(e) {
+  e = e || {};
+  const f = { k: 'placement_status', label: 'Placement status', type: 'select', options: placementStatusOpts(e), value: e.placement_status, blank: 'Not set', full: true, help: 'Saving this sends no email. You can set it before they pay. The Evershine placement plan flag on a class booking also sets it.' };
+  if (ME.viewOnly) f.locked = LOCK.vo;
+  return f;
+}
+/* Choosing PLC NYC, Confirmed no PLC or Placement Not Required switches placement documents off. If the student already has a live placement, the first Save press warns and
+   the second saves. A live placement is one that is not withdrawn, cancelled, denied, not accommodated or rejected (btLive). Pure: rows = that enrolment's placements. */
+function plcLivePlacement(value, rows) { return plcOff(value) && Array.isArray(rows) ? (rows.find(btLive) || null) : null; }
+/* the live placement to warn about, or null. A lookup that fails never blocks the save: it just does not warn. */
+async function plcWarnLookup(e, value) {
+  if (!plcOff(value) || !e || !e.id) return null;
+  try {
+    const p = plcLivePlacement(value, await sel('nex_placements', 'select=id,status,facility_text,facility_id&enrolment_id=eq.' + e.id));
+    if (!p) return null;
+    let name = p.facility_text || '';
+    if (!name && p.facility_id) { try { name = ((await sel('nex_facilities', 'select=name&id=eq.' + p.facility_id))[0] || {}).name || ''; } catch (x) {} }
+    return { name: name || 'a facility', stage: statusLabel('placement_stage', p.status) };
+  } catch (err) { return null; }
+}
+/* the yellow box and "Save anyway": shown once, inside the dialog. role="alert" so a screen reader reads it; focus goes back to the Save button. */
+function plcWarnBox(m, w, onReset) {
+  let b = $('.nx-plcwarn', m.el);
+  if (!b) { b = document.createElement('div'); b.className = 'nx-warnbox nx-plcwarn'; b.setAttribute('role', 'alert'); b.style.margin = '0 0 12px'; b.style.display = 'none'; $('.modal-b', m.el).prepend(b); }
+  b.textContent = 'This student already has a placement at ' + w.name + ' (' + w.stage + '). Documents will stop being asked for and they leave the Ready list, but the placement stays. Press Save anyway to continue.';
+  boxToggle(b, true);
+  const sv = $('.modal-f .primary', m.el), pick = $('#f_placement_status', m.el);
+  if (sv) { sv.textContent = 'Save anyway'; setTimeout(() => { try { sv.focus({ preventScroll: true }); } catch (x) {} }, 60); }   /* the button is off while it saves, so focus moves just after */
+  if (pick) pick.addEventListener('change', () => { boxToggle(b, false); if (sv) sv.textContent = 'Save'; onReset(); }, { once: true });   /* a different choice starts again */
 }
 function tidyStudent(v) {
   if (v.email) v.email = v.email.toLowerCase();
@@ -433,7 +471,9 @@ function editContact(s) {
       await upd('nex_students', 'id=eq.' + s.id, v); toast('Saved'); render();
     } }] });
 }
-function newStudent() {
+/* the readiness probe is asked again first, so a one-off failure of the first probe does not hide the Placement status field */
+async function newStudent() { await psReady(); return newStudentForm(); }
+function newStudentForm() {
   const base = studentFields(), by = k => base.find(x => x.k === k);
   const f = [by('first_name'), by('last_name'), by('phone'), by('email'), by('email2'), by('phone2'), by('agent_id'), by('referred_by')].filter(Boolean).concat([
     { k: 'qualification_id', label: 'Qualification', type: 'select', options: REF.quals.filter(q => q.active), blank: 'Add later' },
@@ -448,13 +488,13 @@ function newStudent() {
   let warned = false, existing = null, lk = null;
   const save = async (v, m) => {
     existing = lk ? lk.get() : null;
-    const { qualification_id, fee, enrolled_on, send_welcome, plc_status, has_first_aid, class_needed, ...stu } = v;
+    const { qualification_id, fee, enrolled_on, send_welcome, placement_status, has_first_aid, class_needed, ...stu } = v;
     const stage = 'checklist_sent';   /* every new lead starts here (the form used to ask; Class needed took that place) */
-    /* Placement Status and First Aid held belong to the enrolment. Outside Sydney and Course type (Full course / Class only) stay on the person, so they are in stu.
+    /* Placement status and First Aid held belong to the enrolment. Outside Sydney and Course type (Full course / Class only) stay on the person, so they are in stu.
        Saving any of them sends and queues no email: the placement email is only ever offered later, once the student has paid (see psPlacementState in pl-placement.js). */
-    const psx = {}; if (plc_status !== undefined) psx.plc_status = plc_status || null; if (has_first_aid !== undefined) psx.has_first_aid = !!has_first_aid;
+    const psx = {}; if (placement_status !== undefined) psx.placement_status = placement_status || null; if (has_first_aid !== undefined) psx.has_first_aid = !!has_first_aid;
     if (class_needed && class_needed !== 'full') psx.class_needed = class_needed;   /* 'full' is the database default */
-    const psAny = !!(psx.plc_status || psx.has_first_aid || psx.class_needed);
+    const psAny = !!(psx.placement_status || psx.has_first_aid || psx.class_needed);
     if (stu.course_type == null) delete stu.course_type;
     if (existing) {
       /* they are already in Yatra. A qualification or fee makes a new enrolment. Without one, what was filled in goes on the person and on their newest live enrolment (a new one only if they have none). */
@@ -463,13 +503,13 @@ function newStudent() {
         await ins('nex_enrolments', Object.assign({ student_id: existing.id, qualification_id, fee, stage, enrolled_on, year: yr, created_by: ME.name }, psx), true);
         saved.push('a new enrolment');
       } else if (psAny) {
-        const cur = (await sel('nex_enrolments', 'select=id&student_id=eq.' + existing.id + '&deleted_at=is.null&or=(stage.is.null,stage.not.in.(' + PP_ENDED + '))&order=enrolled_on.desc.nullslast,created_at.desc&limit=1'))[0], patch = {};   /* an ended enrolment (certificate issued, not interested...) is never prompted, so the answer goes on a live one, or on a new one */
-        if (psx.plc_status) patch.plc_status = psx.plc_status;
+        const cur = (await sel('nex_enrolments', 'select=id,placement_status&student_id=eq.' + existing.id + '&deleted_at=is.null&or=(stage.is.null,stage.not.in.(' + PP_ENDED + '))&order=enrolled_on.desc.nullslast,created_at.desc&limit=1'))[0], patch = {};   /* an ended enrolment (certificate issued, not interested...) is never prompted, so the answer goes on a live one, or on a new one */
+        if (psx.placement_status && !(cur && cur.placement_status)) patch.placement_status = psx.placement_status;   /* a Placement status staff already set is kept */
         if (psx.class_needed) patch.class_needed = psx.class_needed;
         if (psx.has_first_aid) patch.has_first_aid = true;   /* an untick is "not filled in", so it never clears what is there */
-        if (cur) await upd('nex_enrolments', 'id=eq.' + cur.id, patch);
+        if (cur) { if (Object.keys(patch).length) await upd('nex_enrolments', 'id=eq.' + cur.id, patch); }
         else await ins('nex_enrolments', Object.assign({ student_id: existing.id, stage, enrolled_on, year: yr, created_by: ME.name }, patch), true);
-        if (patch.plc_status) saved.push('Placement Status'); if (patch.has_first_aid) saved.push('First Aid and CPR'); if (patch.class_needed) saved.push('Class needed');
+        if (patch.placement_status) saved.push('Placement status'); if (patch.has_first_aid) saved.push('First Aid and CPR'); if (patch.class_needed) saved.push('Class needed');
       }
       const pf = []; if (stu.outside_sydney) pf.push('outside_sydney'); if (stu.course_type) pf.push('course_type');
       if (pf.length) {
@@ -510,7 +550,7 @@ function newStudent() {
 const SR = { tab: 'details' };
 route(/^\/students\/([0-9a-f-]{36})$/, async m => {
   const id = m[1];
-  const two = await ctReady();
+  const [two] = await Promise.all([ctReady(), psReady()]);   /* psReady: the Placement status item on the enrolment card shows for everyone, not only the Placement team */
   const [stu, det, enr, pays, books, followups, tasks, calls, logs, ppRows, facs, hands] = await Promise.all([
     sel('nex_students', 'select=*&id=eq.' + id), api('rpc/nex_get_details', { method: 'POST', body: { p_student: id } }).then(r => r.json()),
     sel('nex_enrolments', 'select=*&student_id=eq.' + id + '&deleted_at=is.null&order=enrolled_on.desc.nullslast'),
@@ -695,7 +735,7 @@ function bindStudent(c) {
     $$('.nx-tab', view).forEach(t => { t.setAttribute('aria-selected', String(t.dataset.tab === SR.tab)); if (t.dataset.tab === 'money') t.textContent = 'Enrolments and payments' + docsBadge(c); if (t.dataset.tab === 'placement') t.textContent = 'Placement' + ppBadge(c); });
     tabBody.innerHTML = SR.tab === 'details' ? tabDetails(c) : SR.tab === 'money' ? tabMoney(c) : SR.tab === 'placement' ? tabPlacement(c) : tabActivity(c);
     if (SR.tab === 'placement') ppBindTab(c, tabBody, showTab);
-    if (ME.viewOnly) $$('[data-a="cneed"]', tabBody).forEach(b => lockEl(b, LOCK.vo));   /* tidyView only locks the first page draw, not a tab drawn later */
+    if (ME.viewOnly) $$('[data-a="cneed"],[data-a="plcst"]', tabBody).forEach(b => lockEl(b, LOCK.vo));   /* tidyView only locks the first page draw, not a tab drawn later */
     revealTools(tabBody);
   };
   SR_REDRAW = showTab;
@@ -761,10 +801,10 @@ function placementMailSection(c) {
   const s = c.s, last = lastPlacementMail(c), mine = canPlacementMail(), by = last && (last.updated_by || last.created_by);
   const state = last ? '<span class="nx-pill ok">Sent</span> <span class="nx-muted">' + esc(fmtDT(last.updated_at)) + ' to ' + esc(last.to_email || s.email || '') + ' from placement' + (by ? ' · by ' + esc(by) : '') + '</span>'
     : s.email ? '<span class="nx-pill">Not sent</span>' : '<span class="nx-muted">Add an email address to this person to send it.</span>';
-  /* Placement Status: a prompt for the Placement team only (psRecordState is empty for everyone else, before the SQL has been run, and once the email is sent) */
+  /* Placement status: a prompt for the Placement team only (psRecordState is empty for everyone else, before the SQL has been run, and once the email is sent) */
   const ps = psRecordState(c), pm = c.psInfo ? money(c.psInfo.min) : '';
   const noMail = s.email ? '' : ' Add an email address first.';
-  const prompt = ps === 'ready' ? '<div class="nx-note">' + ico('bell') + '<span><b>Ready to send.</b> Placement Status is Yes, they have paid ' + esc(pm) + ' or more and finished class (or already have First Aid and CPR).' + noMail + '</span></div>'
+  const prompt = ps === 'ready' ? '<div class="nx-note">' + ico('bell') + '<span><b>Ready to send.</b> Placement status is ' + esc(statusLabel('placement_queue', 'plc_interested')) + ', they have paid ' + esc(pm) + ' or more and finished class (or already have First Aid and CPR).' + noMail + '</span></div>'
     : ps === 'hint' ? '<div class="nx-note">' + ico('bell') + '<span><b>Paid ' + esc(pm) + ' or more: send the placement email.</b> They are outside Sydney, so no class is needed.' + noMail + '</span></div>' : '';
   return section('Placement email', prompt + '<div style="padding:16px">' + state + '</div>' +
     (s.email ? '<div style="padding:0 16px 16px"><button class="nx-btn sm' + lockCls(mine) + '" data-a="plcSend"' + lockIf(mine, LOCK.placement) + '>' + lockIco(mine, 'mail') + (last ? 'Send again' : 'Send placement email') + '</button></div>' : ''));
@@ -802,15 +842,12 @@ function courseDocsSection(c, e) {
       return '<li><label class="nx-check"><input type="checkbox" data-doc="' + t.id + '" data-enr="' + e.id + '"' + (g ? ' checked' + lockIf(ME.admin, 'Admins only. Ask an admin to untick it.') : '') + '> <span><b>' + esc(t.name) + '</b>' + (t.note ? '<small>' + esc(t.note) + '</small>' : '') + '</span></label>' +
         (g ? '<span class="nx-muted">' + esc(fmtDate(g.received_on)) + (g.created_by ? ' · ' + esc(g.created_by) : '') + '</span>' : '<span class="nx-pill warn">Missing</span>') + '</li>'; }).join('') + '</ul>');
 }
-/* placement documents are not needed while the newest payment queue row has Placement status PLC NYC, Confirmed no PLC or Placement Not Required
-   (the same rule as the database function nex_plc_off). Plc Interested or Plc Completed brings them back. */
-const PLC_OFF = ['plc_nyc', 'confirmed_no_plc', 'plc_not_required'];
-function plcOffRow(q) { return !!q && PLC_OFF.includes(q.placement_status || ''); }
-function plcOffRowOf(c, e) { const rows = (c.queue || []).filter(q => q.enrolment_id === e.id).sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')) || String(b.created_at || '').localeCompare(String(a.created_at || ''))); return plcOffRow(rows[0]) ? rows[0] : null; }
+/* placement documents are not needed while the enrolment's Placement status is PLC NYC, Confirmed no PLC or Placement Not Required
+   (the same rule as the database function nex_plc_off; PLC_OFF and plcOff are in pl-core.js). Plc Interested or Plc Completed brings them back. */
 /* the documents needed before placement (doc group 'placement'). Passport and Visa copy also count when ticked in the course list above,
    the same way the database rule counts them */
 function placementDocState(c, e) {
-  if (plcOffRowOf(c, e)) return { rows: [], miss: 0, last: null, off: true };
+  if (plcOff(e.placement_status)) return { rows: [], miss: 0, last: null, off: true };
   const types = (REF.docTypes || []).filter(t => t.group_key === 'placement');
   const nameOf = id => { const t = (REF.docTypes || []).find(x => x.id === id); return t ? t.name.trim().toLowerCase() : ''; };
   const mine = c.docs.filter(d => d.enrolment_id === e.id);
@@ -823,7 +860,7 @@ function placementDocState(c, e) {
 }
 function placementDocsSection(c, e, title) {
   const st = placementDocState(c, e);
-  if (st.off) { const q = plcOffRowOf(c, e), why = statusLabel('placement_queue', q.placement_status);
+  if (st.off) { const why = statusLabel('placement_queue', e.placement_status);
     return section('Placement documents' + (c.enr.length > 1 ? ' (' + title + ')' : '') + ' · not needed', '<div class="nx-muted" style="padding:16px">Not needed while the Placement status is <b>' + esc(why) + '</b>. If it changes to Placement Interested, the documents come back and the student goes into the placement email box on the Overview.</div>'); }
   if (!st.rows.length) return '';
   return section('Placement documents' + (c.enr.length > 1 ? ' (' + title + ')' : '') + ' · ' + (st.rows.length - st.miss) + ' of ' + st.rows.length + ' received' + (st.last ? ' · complete ' + fmtDate(st.last) : ''),
@@ -833,16 +870,26 @@ function placementDocsSection(c, e, title) {
       return '<li><label class="nx-check"><input type="checkbox" data-doc="' + r.t.id + '" data-enr="' + e.id + '"' + (r.on ? ' checked' : '') + (r.other ? ' disabled title="Ticked in the course list above"' : r.own ? lockIf(ME.admin, 'Admins only. Ask an admin to untick it.') : '') + '> <span><b>' + esc(r.t.name) + '</b>' + (r.t.note ? '<small>' + esc(r.t.note) + '</small>' : '') + '</span></label>' +
         (r.on ? '<span class="nx-muted">' + esc(fmtDate(r.on)) + (r.own && r.own.created_by ? ' · ' + esc(r.own.created_by) : (r.other ? ' · from the course list' : '')) + '</span>' : '<span class="nx-pill warn">Missing</span>') + '</li>'; }).join('') + '</ul>');
 }
-/* Class needed on an enrolment: the setting and who may change it. The block is a row of label-and-value items (.nx-cnitem), so the placement status can be added later as a second item with no layout change.
+/* Class needed and Placement status on an enrolment. The block is a row of label-and-value items (.nx-cnitem).
+   Class needed: the setting and who may change it.
    The value shows once: plain text for Full class, a pill for the other two (the word is in the pill, so it never relies on colour). The Change button sits beside the value.
    Everyone sees it; Change is locked (padlock, reason on tap) for roles that may not use it, and for a view-only sign-in (data-w). */
 let CN_SETTLE = null;   /* the enrolment whose value was just saved: its value fades in once (CSS .nx-cnsettle) */
+let PC_SETTLE = null;   /* the same for Placement status */
 function classPlacementBlock(c, e) {
   const ok = canClassNeeded(), mine = e.class_needed || 'full', word = esc(classNeedLabel(mine)), fade = CN_SETTLE === e.id ? ' nx-cnsettle' : '';
   const val = mine === 'full' ? '<span' + (fade ? ' class="nx-cnsettle"' : '') + '>' + word + '</span>' : '<span class="nx-pill info nx-cnpill' + fade + '">' + word + '</span>';
   return '<div class="nx-cnblock"><div class="nx-cnitem"><div class="nx-lbl">Class needed</div><div class="nx-cnval">' + val +
     '<button type="button" class="nx-btn sm' + lockCls(ok) + '" data-a="cneed" data-id="' + e.id + '" data-w aria-label="' + lockLabel(ok, 'Change class needed', LOCK.classNeed) + '"' + lockIf(ok, LOCK.classNeed) + '>' + lockIco(ok, 'edit') + 'Change</button></div></div>' +
+    (PS.plc ? plcStatusItem(e) : '') +
     (mine === 'none' ? '<p class="nx-muted nx-cnhint">Send the placement documents email yourself, from the Placement email section on the Details tab.</p>' : '') + '</div>';
+}
+/* the Placement status item of that block: the status as a pill (the word is in the pill) or Not set, and Change. Anyone may change it; a view-only sign-in is locked (data-w). */
+function plcStatusItem(e) {
+  const k = e.placement_status, fade = PC_SETTLE === e.id ? ' nx-cnsettle' : '';
+  const val = k ? '<span class="' + fade.trim() + '">' + pill('placement_queue', k) + '</span>' : '<span class="nx-muted' + fade + '">Not set</span>';
+  return '<div class="nx-cnitem"><div class="nx-lbl">Placement status</div><div class="nx-cnval">' + val +
+    '<button type="button" class="nx-btn sm' + lockCls(!ME.viewOnly) + '" data-a="plcst" data-id="' + e.id + '" data-w aria-label="' + lockLabel(!ME.viewOnly, 'Change placement status', LOCK.vo) + '"' + lockIf(!ME.viewOnly, LOCK.vo) + '>' + lockIco(!ME.viewOnly, 'edit') + 'Change</button></div></div>';
 }
 function tabMoney(c) {
   if (!c.enr.length) return empty('No enrolments', 'Add an enrolment to track the fee, stage and payments.') + '<div style="padding:0 16px 16px;text-align:center"><button class="nx-btn primary" data-a="addEnr">' + ico('plus') + 'Add enrolment</button></div>';
@@ -858,10 +905,10 @@ function tabMoney(c) {
       '<div class="nx-btnrow">' + (canCash() ? '<button class="nx-btn sm" data-a="addPay" data-id="' + e.id + '">' + ico('plus') + 'Payment</button>' : '') + '<button class="nx-btn sm" data-a="refund" data-id="' + e.id + '">Refund</button>' + (fee > 0 && paid >= fee ? '<button class="nx-btn sm" data-a="invoice" data-id="' + e.id + '" data-tool="slip" style="display:none">' + ico('notebook') + 'Invoice</button>' : '') + '<button class="nx-btn sm" data-a="editEnr" data-id="' + e.id + '">' + ico('edit') + 'Edit</button></div></div>' +
       (e.other_college ? '<div style="padding:0 16px 8px"><span class="nx-pill info">Course at a different college</span> <span class="nx-muted">No form needed.</span></div>' : '') +
       classPlacementBlock(c, e) +
-      (PS.ready && (e.plc_status || e.has_first_aid) ? '<div style="padding:0 16px 8px">' + [e.plc_status ? 'Placement Status: ' + (e.plc_status === 'yes' ? 'Yes' : 'No') : '', e.has_first_aid ? 'Already has First Aid and CPR' : ''].filter(Boolean).map(t => '<span class="nx-pill">' + esc(t) + '</span>').join(' ') + '</div>' : '') +
+      (PS.ready && e.has_first_aid ? '<div style="padding:0 16px 8px"><span class="nx-pill">Already has First Aid and CPR</span></div>' : '') +
       (e.notes || e.follow_up_note ? '<div style="padding:0 16px 12px" class="nx-muted">' + esc(e.notes || '') + '</div>' : '') +
       (ps.length || rf.length ? '<div class="nx-tablewrap"><table class="nx-table auto tight nx-paytbl"><thead><tr><th>Date</th><th>Amount</th><th>Instalment</th><th>Method</th><th>Reference</th><th>Status</th><th>Processing</th><th></th></tr></thead><tbody>' +
-        ps.map(p => { const q = c.queue.find(x => x.payment_id === p.id); return '<tr><td>' + esc(fmtDate(p.paid_on)) + '</td><td class="nx-money">' + money(p.amount) + '</td><td>' + (x => x ? esc(x.label) : '–')(instalmentOf(e.fee, ps, p.id)) + '</td><td>' + esc(p.method || '–') + '</td><td>' + esc(p.reference || p.payer_name || '–') + '</td><td>' + payStatusHtml(p) + '</td><td>' + (q ? ([q.placement_status && pill('placement_queue', q.placement_status), q.queue_status && pill('payment_queue', q.queue_status), q.processing_step && pill('processing', q.processing_step)].filter(Boolean).join(' ') || '<span class="nx-muted">–</span>') : '<span class="nx-muted">–</span>') + '</td><td>' + '<button class="nx-btn sm' + lockCls(canPay()) + '" data-a="editPay" data-id="' + p.id + '"' + lockIf(canPay(), LOCK.pay) + '>' + lockIco(canPay(), 'edit') + 'Edit</button>' + '</td></tr>'; }).join('') +
+        ps.map(p => { const q = c.queue.find(x => x.payment_id === p.id); return '<tr><td>' + esc(fmtDate(p.paid_on)) + '</td><td class="nx-money">' + money(p.amount) + '</td><td>' + (x => x ? esc(x.label) : '–')(instalmentOf(e.fee, ps, p.id)) + '</td><td>' + esc(p.method || '–') + '</td><td>' + esc(p.reference || p.payer_name || '–') + '</td><td>' + payStatusHtml(p) + '</td><td>' + (q ? ([q.queue_status && pill('payment_queue', q.queue_status), q.processing_step && pill('processing', q.processing_step)].filter(Boolean).join(' ') || '<span class="nx-muted">–</span>') : '<span class="nx-muted">–</span>') + '</td><td>' + '<button class="nx-btn sm' + lockCls(canPay()) + '" data-a="editPay" data-id="' + p.id + '"' + lockIf(canPay(), LOCK.pay) + '>' + lockIco(canPay(), 'edit') + 'Edit</button>' + '</td></tr>'; }).join('') +
         rf.map(r => '<tr><td>' + esc(fmtDate(r.refunded_on)) + '</td><td class="nx-money nx-neg">-' + money(r.amount).replace('-', '') + '</td><td></td><td>Refund</td><td>' + esc(r.reason || '–') + '</td><td></td><td>Approved by ' + esc(r.approved_by || '–') + '</td><td></td></tr>').join('') + '</tbody></table></div>' : '<div style="padding:0 16px 16px" class="nx-muted">No payments recorded.</div>')) + courseDocsSection(c, e);
   }).join('');
   const orphan = c.pays.filter(p => !linked.has(p.id));
@@ -955,6 +1002,7 @@ async function studentAction(a, ds, c) {
   if (a === 'addEnr') { await psReady(); return enrolmentForm(s, null, c.isStudent); }
   if (a === 'editEnr') { await psReady(); return enrolmentForm(s, c.enr.find(e => e.id === ds.id), c.isStudent); }
   if (a === 'cneed') return classNeededForm(c.enr.find(e => e.id === ds.id));
+  if (a === 'plcst') return placementStatusForm(c.enr.find(e => e.id === ds.id));
   if (a === 'addPay') return paymentForm({ student: s, enrolment: c.enr.find(e => e.id === ds.id) });
   if (a === 'editPay') { if (!canPay()) return toast('Only the Processing and Accounts teams can edit a payment.', true); return editPayment(c.pays.find(p => p.id === ds.id), () => render()); }
   if (a === 'refund') return refundForm(c.enr.find(e => e.id === ds.id), c.pays);
@@ -983,9 +1031,9 @@ function classNeedField(e) {
   if (ME.viewOnly) { f.locked = LOCK.vo; f.required = false; } else if (!canClassNeeded()) { f.locked = LOCK.classNeed; f.required = false; } else f.help = 'Any class booking they already have stays as it is.';
   return f;
 }
-/* the block of the Edit enrolment form about class and placement (the placement status will be added here later) */
+/* the block of the Edit enrolment form about class and placement: Class needed, then Placement status (once the placement SQL has been run) */
 function classPlacementFields(e) {
-  return [{ k: 'class_head', type: 'head', label: 'Class and placement' }, classNeedField(e)];
+  return [{ k: 'class_head', type: 'head', label: 'Class and placement' }, classNeedField(e), ...(PS.plc ? [placementStatusField(e)] : [])];
 }
 /* the Change button on the enrolment card: one select, saved on its own. Errors show inside the dialog (formModal), never in a toast. */
 function classNeededForm(e) {
@@ -1001,6 +1049,22 @@ function classNeededForm(e) {
     Promise.resolve(render()).catch(() => {}).then(() => setTimeout(() => { if (CN_SETTLE === e.id) CN_SETTLE = null; }, 120));
   }, 'Save', who);
 }
+/* the Change button on the enrolment card for Placement status: one select, saved on its own. Anyone with Yatra access may save (no team check). Errors show inside the dialog. */
+function placementStatusForm(e) {
+  if (!e) return;
+  let warned = false;
+  const f = placementStatusField(e); delete f.locked;
+  const who = '<div class="nx-help" style="margin:0 0 12px">' + esc((qualName(e.qualification_id) || 'Enrolment') + (e.year ? ' \u00b7 ' + e.year : '')) + '</div>';
+  return formModal('Placement status', [f], async (v, m) => {
+    if (ME.viewOnly) throw new Error(VIEW_ONLY_MSG);
+    const now = v.placement_status || null;
+    if (now === (e.placement_status || null)) return;   /* nothing changed: the dialog just closes */
+    if (!warned) { const w = await plcWarnLookup(e, now); if (w) { warned = true; plcWarnBox(m, w, () => { warned = false; }); return false; } }
+    await upd('nex_enrolments', 'id=eq.' + e.id, { placement_status: now });
+    PC_SETTLE = e.id; toast('Placement status updated');
+    Promise.resolve(render()).catch(() => {}).then(() => setTimeout(() => { if (PC_SETTLE === e.id) PC_SETTLE = null; }, 120));
+  }, 'Save', who);
+}
 function enrolmentForm(s, e, isStudent) {
   e = e || {};
   const f = [{ k: 'qualification_id', label: 'Qualification', type: 'select', options: REF.quals.filter(q => q.active || q.id === e.qualification_id), value: e.qualification_id, blank: 'Not set' },
@@ -1010,11 +1074,14 @@ function enrolmentForm(s, e, isStudent) {
     { k: 'owner', label: 'Looked after by', type: 'select', options: REF.staff, value: e.owner, blank: 'Nobody yet' }, { k: 'fee_note', label: 'Fee note', value: e.fee_note },
     { k: 'other_college', label: 'Doing the course at a different college (no form needed)', type: 'check', value: !!e.other_college, full: true },
     ...classPlacementFields(e),
-    ...psFields(e),
+    ...(PS.ready ? [firstAidField(e)] : []),
     { k: 'notes', label: 'Notes', type: 'textarea', value: e.notes, full: true }];
-  const em = formModal(e.id ? 'Edit enrolment' : 'New enrolment', f, async v => {
+  let warned = false;
+  const em = formModal(e.id ? 'Edit enrolment' : 'New enrolment', f, async (v, m) => {
     if (!!v.other_college === !!e.other_college) delete v.other_college;   /* only sent when it changed */
     if ('class_needed' in v && (v.class_needed || 'full') === (e.class_needed || 'full')) delete v.class_needed;   /* same: only sent when it changed (a locked field is never in v) */
+    if ('placement_status' in v && (v.placement_status || null) === (e.placement_status || null)) delete v.placement_status;   /* same: only sent when it changed, so a stale form never undoes a newer value (a locked field is never in v) */
+    if (e.id && v.placement_status !== undefined && !warned) { const w = await plcWarnLookup(e, v.placement_status); if (w) { warned = true; plcWarnBox(m, w, () => { warned = false; }); return false; } }
     if (e.id) await upd('nex_enrolments', 'id=eq.' + e.id, v); else await ins('nex_enrolments', Object.assign({ student_id: s.id, created_by: ME.name }, v), true);
     toast('Saved'); render();
   });
