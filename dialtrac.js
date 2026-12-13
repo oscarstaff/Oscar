@@ -446,7 +446,7 @@ select.cl-in{appearance:none;-webkit-appearance:none;cursor:pointer;padding-righ
 .cl-date{border:none;background:transparent;font-family:inherit;
   font-size:12px;color:var(--m-ink);outline:none;padding:2px 3px;
   color-scheme:light;width:118px;cursor:pointer;}
-:is([data-theme="dark"],[data-theme="midnight"]) .cl-date{color-scheme:dark;}
+:is([data-theme="nexus"],[data-theme="dark"],[data-theme="midnight"]) .cl-date{color-scheme:dark;}
 .cl-date::-webkit-calendar-picker-indicator{opacity:.5;cursor:pointer;}
 .cl-date::-webkit-calendar-picker-indicator:hover{opacity:.9;}
 .cl-date-dash{color:var(--m-ink-3);font-size:12px;flex-shrink:0;}

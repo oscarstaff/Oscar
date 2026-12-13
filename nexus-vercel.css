@@ -1,0 +1,270 @@
+/* ════════════════════════════════════════════════════════════════════
+   NEXUS · "NEXUS" THEME  (dark, Vercel-style: full screen, hairlines, no cards)
+   Applies only to <html data-theme="nexus">. Every other theme is untouched.
+   Loaded last, so it wins over the older theme layers.
+   Page #071D0E · accent #34D399 · Geist + Geist Mono · 6 px corners · 1 px lines.
+   REVERT: remove the <link> in index.html (and the 'nexus' entry in nexus-ui.js).
+   ════════════════════════════════════════════════════════════════════ */
+
+html[data-theme="nexus"]{
+  color-scheme:dark;
+  --bg:#071D0E; --sidebar:#071D0E; --card:transparent;
+  --border:rgba(255,255,255,.08); --border-hi:rgba(255,255,255,.16);
+  --accent:#34D399; --accent-dim:rgba(52,211,153,.12); --accent-bd:rgba(52,211,153,.32); --accent-text:#34D399;
+  --text:#ECF4EE; --text2:#9DB3A3; --text3:#6B8573;
+  --ui-ink:#ECF4EE; --ui-ink-1b:#E2EEE5; --ui-ink-2:#C5D6CA; --ui-ink-2b:#C5D6CA; --ui-ink-3:#9DB3A3; --ui-ink-4:#6B8573;
+  --ui-surface:#0A2412; --ui-surface-2:#08200F; --ui-surface-3:#0F2E19; --ui-surface-4:#163A22;
+  --ui-line-soft:rgba(255,255,255,.05); --ui-line:rgba(255,255,255,.08); --ui-line-hi:rgba(255,255,255,.16);
+  --nx-font-ui:'Geist',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+  --nx-font-display:'Geist',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+  --nx-font-mono:'Geist Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --nx-r-xs:6px; --nx-r-sm:6px; --nx-r:6px; --nx-r-lg:8px;
+  --m-r-sm:6px; --m-r:6px; --m-r-lg:8px;
+}
+
+/* ── Page ───────────────────────────────────────────────────────── */
+html[data-theme="nexus"] body{
+  background:#071D0E !important; color:var(--ui-ink) !important;
+  font-family:var(--nx-font-ui) !important; font-size:16px; line-height:1.5;
+  -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility;
+}
+html[data-theme="nexus"] body::before{ display:none !important; }
+html[data-theme="nexus"] .shell,
+html[data-theme="nexus"] .main{ background:#071D0E !important; }
+html[data-theme="nexus"] ::selection{ background:rgba(52,211,153,.28); color:#fff; }
+
+/* Headings: tight tracking, calm weight */
+html[data-theme="nexus"] .page-title,
+html[data-theme="nexus"] h1{
+  font-family:var(--nx-font-display) !important; font-size:32px !important; font-weight:600 !important;
+  letter-spacing:-.035em !important; line-height:1.15 !important; color:var(--ui-ink) !important;
+}
+html[data-theme="nexus"] h2{ letter-spacing:-.025em; font-weight:600; }
+html[data-theme="nexus"] .page-sub{ font-size:14px !important; color:var(--ui-ink-3) !important; margin-top:8px; }
+html[data-theme="nexus"] .card-title,
+html[data-theme="nexus"] .card-hd,
+html[data-theme="nexus"] .sec-title{
+  font-size:16px !important; font-weight:600 !important; letter-spacing:-.015em !important; color:var(--ui-ink) !important;
+}
+
+/* Numbers, codes and times in the mono face */
+html[data-theme="nexus"] .stat-val,
+html[data-theme="nexus"] .task-stat-value,
+html[data-theme="nexus"] .ts-total,
+html[data-theme="nexus"] #clockNow,
+html[data-theme="nexus"] .cc-now,
+html[data-theme="nexus"] .tr-table td,
+html[data-theme="nexus"] .bn-badge,
+html[data-theme="nexus"] code, html[data-theme="nexus"] kbd, html[data-theme="nexus"] pre{
+  font-family:var(--nx-font-mono) !important; font-variant-numeric:tabular-nums;
+}
+html[data-theme="nexus"] .stat-val{ font-weight:500 !important; letter-spacing:-.03em !important; }
+html[data-theme="nexus"] .stat-label{ letter-spacing:.06em !important; color:var(--ui-ink-4) !important; }
+
+/* ── Full screen, no cards or boxes: hairline dividers and whitespace ── */
+html[data-theme="nexus"] .card,
+html[data-theme="nexus"] .stat-box,
+html[data-theme="nexus"] .roster-card{
+  background:transparent !important; border:0 !important; border-bottom:1px solid var(--ui-line) !important;
+  border-radius:0 !important; box-shadow:none !important; backdrop-filter:none !important; -webkit-backdrop-filter:none !important;
+  padding:24px 0 !important; margin:0 !important; transform:none !important;
+}
+html[data-theme="nexus"] .card:hover,
+html[data-theme="nexus"] .stat-box:hover,
+html[data-theme="nexus"] .roster-card:hover{ border-color:var(--ui-line) !important; box-shadow:none !important; transform:none !important; }
+html[data-theme="nexus"] .card:last-child{ border-bottom:0 !important; }
+
+/* ── Sidebar: left, hairline edge, quiet items ───────────────────── */
+html[data-theme="nexus"] .sidebar{
+  background:#071D0E !important; border-right:1px solid var(--ui-line) !important; box-shadow:none !important;
+  backdrop-filter:none !important; -webkit-backdrop-filter:none !important;
+}
+html[data-theme="nexus"] .nav-item{
+  border-radius:6px !important; font-size:14px !important; font-weight:500 !important; color:var(--ui-ink-3) !important;
+  box-shadow:none !important;
+}
+html[data-theme="nexus"] .nav-item:hover{ background:rgba(255,255,255,.05) !important; color:var(--ui-ink) !important; }
+html[data-theme="nexus"] .nav-item.active{ background:rgba(255,255,255,.07) !important; color:var(--ui-ink) !important; box-shadow:none !important; }
+html[data-theme="nexus"] .nav-item.active::before{ background:var(--accent) !important; }
+html[data-theme="nexus"] .signout{ border:1px solid var(--ui-line-hi) !important; border-radius:6px !important; color:var(--ui-ink-2) !important; }
+html[data-theme="nexus"] .signout:hover{ background:rgba(255,255,255,.05) !important; }
+
+/* ── Buttons ─────────────────────────────────────────────────────── */
+html[data-theme="nexus"] .btn{ border-radius:6px !important; font-family:var(--nx-font-ui) !important; font-weight:500 !important; box-shadow:none !important; }
+html[data-theme="nexus"] .btn-green,
+html[data-theme="nexus"] .btn.btn-green{
+  background:var(--accent) !important; background-image:none !important; color:#04130A !important; border:1px solid var(--accent) !important;
+}
+html[data-theme="nexus"] .btn-green:hover{ background:#5BE0AE !important; border-color:#5BE0AE !important; filter:none !important; }
+html[data-theme="nexus"] .btn-outline{ background:transparent !important; border:1px solid var(--ui-line-hi) !important; color:var(--ui-ink-2) !important; }
+html[data-theme="nexus"] .btn-outline:hover{ background:rgba(255,255,255,.05) !important; border-color:rgba(255,255,255,.28) !important; color:var(--ui-ink) !important; }
+
+/* ── Inputs ──────────────────────────────────────────────────────── */
+html[data-theme="nexus"] .f-input,
+html[data-theme="nexus"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+html[data-theme="nexus"] select,
+html[data-theme="nexus"] textarea{
+  background:transparent !important; color:var(--ui-ink) !important;
+  border:1px solid rgba(255,255,255,.12) !important; border-radius:6px !important; box-shadow:none !important;
+  font-family:var(--nx-font-ui) !important;
+}
+html[data-theme="nexus"] select option{ background:#0A2412; color:#ECF4EE; }
+html[data-theme="nexus"] .f-input::placeholder,
+html[data-theme="nexus"] input::placeholder,
+html[data-theme="nexus"] textarea::placeholder{ color:var(--ui-ink-4) !important; }
+html[data-theme="nexus"] .f-input:focus,
+html[data-theme="nexus"] input:focus,
+html[data-theme="nexus"] select:focus,
+html[data-theme="nexus"] textarea:focus{
+  outline:none !important; border-color:var(--accent) !important; box-shadow:0 0 0 3px rgba(52,211,153,.22) !important;
+}
+html[data-theme="nexus"] .field-label{ color:var(--ui-ink-2) !important; font-weight:500 !important; }
+html[data-theme="nexus"] :where(button,a,input,select,textarea,summary,[tabindex]):focus-visible{ outline:2px solid var(--accent); outline-offset:2px; }
+
+/* ── Tables: hairline rows, no zebra ─────────────────────────────── */
+html[data-theme="nexus"] table{ border-collapse:collapse; }
+html[data-theme="nexus"] th{
+  background:transparent !important; color:var(--ui-ink-4) !important; font-weight:500 !important; font-size:12px !important;
+  letter-spacing:.04em; text-transform:uppercase; border-bottom:1px solid var(--ui-line-hi) !important;
+}
+html[data-theme="nexus"] td{ border-bottom:1px solid var(--ui-line) !important; background:transparent !important; }
+html[data-theme="nexus"] tbody tr:nth-child(even) td,
+html[data-theme="nexus"] tr:nth-child(even) td{ background:transparent !important; }
+html[data-theme="nexus"] tbody tr:hover td{ background:rgba(255,255,255,.03) !important; }
+
+/* ── Modals and popovers keep one quiet raised surface so text stays legible ── */
+html[data-theme="nexus"] .modal{
+  background:#0A2412 !important; border:1px solid var(--ui-line-hi) !important; border-radius:8px !important;
+  box-shadow:0 24px 64px rgba(0,0,0,.55) !important;
+}
+html[data-theme="nexus"] .modal-overlay{ background:rgba(3,12,6,.72) !important; }
+html[data-theme="nexus"] .tab-bar{ border-bottom:1px solid var(--ui-line) !important; background:transparent !important; }
+html[data-theme="nexus"] hr{ border:0; border-top:1px solid var(--ui-line); }
+
+/* ── Sign-in page: one centred column, logo mark, title, quiet footer ── */
+html[data-theme="nexus"] #authLayer.login-edge{
+  background:radial-gradient(700px 360px at 50% -80px,rgba(52,211,153,.10),transparent 70%),#071D0E !important;
+}
+html[data-theme="nexus"] #authLayer.login-edge{ overflow-y:auto; }
+html[data-theme="nexus"] #authLayer.login-edge #pg-login::before{ display:none !important; }
+html[data-theme="nexus"] #authLayer.login-edge #loginNet{ display:none !important; }
+html[data-theme="nexus"] #authLayer.login-edge #pg-login{
+  position:relative; display:flex !important; flex-direction:column; align-items:center; justify-content:center;
+  grid-template-columns:none; padding:48px 24px;
+}
+/* wordmark with the N mark above it */
+html[data-theme="nexus"] #authLayer.login-edge .auth-logo{
+  order:1; display:flex; flex-direction:column; align-items:center; gap:14px;
+  font-family:var(--nx-font-display) !important; font-size:15px !important; font-weight:600 !important;
+  letter-spacing:.02em !important; text-align:center !important; line-height:1 !important;
+  width:auto !important; max-width:none !important; padding:0 !important; margin:0 0 36px !important;
+  -webkit-text-fill-color:var(--ui-ink-2) !important; color:var(--ui-ink-2) !important;
+}
+html[data-theme="nexus"] #authLayer.login-edge .auth-logo::before{
+  content:""; width:44px; height:44px; border-radius:10px;
+  border:1px solid var(--accent-bd); background-color:rgba(52,211,153,.08);
+  background-repeat:no-repeat; background-position:center; background-size:22px 22px;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2334D399' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 20V4l14 16V4'/%3E%3C/svg%3E");
+}
+html[data-theme="nexus"] #authLayer.login-edge .auth-tagline{ display:none !important; }
+html[data-theme="nexus"] #authLayer.login-edge #loginFoot{ display:none !important; }
+html[data-theme="nexus"] #authLayer.login-edge #pg-login::after{
+  content:"Oscars Training Centre"; order:3; margin-top:40px; text-align:center;
+  font-size:12px; letter-spacing:.04em; color:var(--ui-ink-4);
+}
+html[data-theme="nexus"] #authLayer.login-edge .auth-right{
+  order:2; width:100% !important; max-width:360px !important; padding:0 !important; align-self:center !important; justify-self:center !important;
+}
+html[data-theme="nexus"] #authLayer.login-edge .auth-greet{ display:block; text-align:center; margin:0 0 28px !important; }
+html[data-theme="nexus"] #authLayer.login-edge .auth-greet h2{
+  color:var(--ui-ink) !important; font-size:24px !important; font-weight:600 !important; letter-spacing:-.03em !important; margin:0 0 8px !important;
+}
+html[data-theme="nexus"] #authLayer.login-edge .auth-greet p{ color:var(--ui-ink-3) !important; font-size:14px !important; }
+html[data-theme="nexus"] #authLayer.login-edge .field{ margin-bottom:16px; }
+html[data-theme="nexus"] #authLayer.login-edge .field-label{ font-size:13px !important; margin-bottom:6px; display:block; }
+html[data-theme="nexus"] #authLayer.login-edge .f-input{
+  background:rgba(255,255,255,.03) !important; border:1px solid rgba(255,255,255,.12) !important; color:var(--ui-ink) !important;
+  height:44px; font-size:15px !important; padding:0 14px;
+}
+html[data-theme="nexus"] #authLayer.login-edge .f-input:hover{ border-color:rgba(255,255,255,.2) !important; }
+html[data-theme="nexus"] #authLayer.login-edge .f-input:focus{ border-color:var(--accent) !important; background:rgba(255,255,255,.04) !important; }
+html[data-theme="nexus"] #authLayer.login-edge .auth-card .btn-green,
+html[data-theme="nexus"] #authLayer.login-edge .btn-green{
+  background:var(--accent) !important; background-image:none !important; color:#04130A !important;
+  border-radius:6px !important; height:44px; font-size:14.5px !important; font-weight:600 !important; box-shadow:none !important;
+}
+html[data-theme="nexus"] #authLayer.login-edge .btn-outline{ height:44px; font-size:14.5px !important; }
+html[data-theme="nexus"] #authLayer.login-edge .auth-link{
+  color:var(--ui-ink-3) !important; text-align:center !important; width:100%; font-size:13px !important; font-weight:500 !important; margin-top:20px !important;
+}
+html[data-theme="nexus"] #authLayer.login-edge .auth-link:hover{ color:var(--ui-ink) !important; }
+html[data-theme="nexus"] #authLayer.login-edge .pk-note{ color:var(--ui-ink-4) !important; font-size:12.5px !important; text-align:center; line-height:1.5; }
+html[data-theme="nexus"] #authLayer.login-edge .pk-or{ color:var(--ui-ink-4) !important; }
+html[data-theme="nexus"] #authLayer.login-edge .alert.alert-err,
+html[data-theme="nexus"] #authLayer.login-edge .alert-err.show{
+  background:rgba(248,113,113,.10) !important; border:1px solid rgba(248,113,113,.35) !important; color:#FCA5A5 !important;
+  border-radius:6px !important; font-size:13px !important; opacity:1 !important; margin-bottom:16px;
+}
+html[data-theme="nexus"] #authLayer.login-edge .alert.alert-err *{ color:#FCA5A5 !important; }
+@media (max-width:900px){
+  html[data-theme="nexus"] #authLayer.login-edge{ padding:0 !important; }
+  html[data-theme="nexus"] #authLayer.login-edge #pg-login{ min-height:100dvh; padding:56px 24px 40px; }
+  html[data-theme="nexus"] .page-title, html[data-theme="nexus"] h1{ font-size:28px !important; }
+}
+
+/* ── Cold-load splash on the page colour ─────────────────────────── */
+html[data-theme="nexus"] #nxSplash{ background:#071D0E !important; }
+html[data-theme="nexus"] #nxWord{ color:var(--ui-ink) !important; }
+html[data-theme="nexus"] .nx-edge{ stroke:#34D399; }
+html[data-theme="nexus"] .nx-node{ fill:#6EE7B7; }
+html[data-theme="nexus"] #nxSweep{ stroke:rgba(255,255,255,.35); }
+html[data-theme="nexus"] #splash{ background:#071D0E !important; }
+
+/* ── Profile row, skeletons, clock button ────────────────────────── */
+html[data-theme="nexus"] .sb-user{
+  background:transparent !important; border:1px solid var(--ui-line) !important; border-radius:6px !important; box-shadow:none !important;
+}
+html[data-theme="nexus"] .sb-user:hover{ background:rgba(255,255,255,.04) !important; border-color:var(--ui-line-hi) !important; box-shadow:none !important; }
+html[data-theme="nexus"] .skeleton,
+html[data-theme="nexus"] [class*="skeleton"]{
+  background:linear-gradient(90deg,rgba(255,255,255,.04) 25%,rgba(255,255,255,.09) 50%,rgba(255,255,255,.04) 75%) !important;
+  background-size:400px 100% !important; border-radius:6px;
+}
+html[data-theme="nexus"] .cc-btn{ border-radius:6px !important; box-shadow:none !important; }
+html[data-theme="nexus"] .cc-btn.cc-loading,
+html[data-theme="nexus"] .cc-btn.cc-syncing{ background:rgba(255,255,255,.05) !important; border:1px solid var(--ui-line) !important; color:var(--ui-ink-3) !important; }
+
+/* Leftovers: .skel bars and the clock card gradient (phone) */
+html[data-theme="nexus"] .skel,
+html[data-theme="nexus"] .skel-convo{
+  background:linear-gradient(90deg,rgba(255,255,255,.04) 25%,rgba(255,255,255,.09) 50%,rgba(255,255,255,.04) 75%) !important;
+  background-size:400px 100% !important;
+}
+html[data-theme="nexus"] #clockCard,
+html[data-theme="nexus"] #clockCard.card{ background:transparent !important; background-image:none !important; border:0 !important; border-bottom:1px solid var(--ui-line) !important; box-shadow:none !important; }
+html[data-theme="nexus"] .nav-item.active{ background:rgba(255,255,255,.07) !important; }
+
+/* Phone: the clock card and its buttons follow the flat style too */
+html[data-theme="nexus"]:root #page-home #clockCard,
+html[data-theme="nexus"]:root #page-home #clockCard[data-nx-state="in"]{
+  background-image:none !important; background:transparent !important; border-radius:0 !important; padding:20px 0 12px !important;
+}
+html[data-theme="nexus"]:root #clockCard .cc-actions .cc-btn,
+html[data-theme="nexus"]:root #clockCard .cc-actions :is(.cc-btn2,.cc-btn3){
+  border-radius:6px !important; box-shadow:none !important; min-height:48px;
+}
+html[data-theme="nexus"]:root #clockCard .cc-actions :is(.cc-btn2,.cc-btn3){ background:transparent !important; border:1px solid var(--ui-line-hi) !important; }
+
+/* Calendar and other segmented controls / small icon buttons */
+html[data-theme="nexus"] .cal-nav-btn,
+html[data-theme="nexus"] .cal-today-btn{ background:transparent !important; border:1px solid var(--ui-line-hi) !important; border-radius:6px !important; color:var(--ui-ink-2) !important; box-shadow:none !important; }
+html[data-theme="nexus"] .cal-nav-btn:hover{ background:rgba(255,255,255,.06) !important; }
+html[data-theme="nexus"] .cal-today-btn{ color:var(--accent) !important; border-color:var(--accent-bd) !important; }
+html[data-theme="nexus"] .cal-views{ background:transparent !important; border:1px solid var(--ui-line) !important; border-radius:6px !important; box-shadow:none !important; }
+html[data-theme="nexus"] .cal-view-btn{ border-radius:4px !important; background:transparent !important; box-shadow:none !important; }
+html[data-theme="nexus"] .cal-view-btn.active{ background:rgba(255,255,255,.08) !important; color:var(--accent) !important; }
+
+/* Stat tiles become plain figures with a hairline between them */
+html[data-theme="nexus"] .roster-stat{ background:transparent !important; border:0 !important; border-bottom:1px solid var(--ui-line) !important; border-radius:0 !important; box-shadow:none !important; text-align:left !important; padding:16px 0 !important; }
+html[data-theme="nexus"] .roster-stat-val{ font-family:var(--nx-font-mono) !important; font-weight:500 !important; letter-spacing:-.03em; }
+html[data-theme="nexus"] .roster-stat-lbl{ color:var(--ui-ink-4) !important; }

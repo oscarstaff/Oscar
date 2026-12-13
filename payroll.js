@@ -131,7 +131,7 @@ function _pExtras(rawHours, customBreak, customCoffee, dateObj){
 /* Dark palette. Applies to ALL of: ShiftOps dark (its default: no data-theme attribute; light is data-theme="light",
    flagged by the pp-so class set below) and every dark Nexus theme. Every text token is >= 5.4:1 on the darkest AND
    lightest dark surface payroll sits on (checked against ShiftOps surfaces and all Nexus dark cards). */
-:is([data-theme="dark"],[data-theme="midnight"],[data-theme="renaissance"],[data-theme="graphite"],[data-theme="evergreen"],[data-theme="ember"],[data-theme="plum"],[data-theme="deepsea"]) #rsec-payroll,
+:is([data-theme="nexus"],[data-theme="dark"],[data-theme="midnight"],[data-theme="renaissance"],[data-theme="graphite"],[data-theme="evergreen"],[data-theme="ember"],[data-theme="plum"],[data-theme="deepsea"]) #rsec-payroll,
 html.pp-so:not([data-theme="light"]) #rsec-payroll{
   --pp-prem:#fbbf24; --pp-prem-ink:#fde68a; --pp-prem-soft:rgba(251,191,74,.10); --pp-prem-bd:rgba(251,191,74,.32);
   --pp-ord:#a3b5ca; --pp-line:#2c3c56; --pp-ink:#e8eef7; --pp-mut:#a3b5ca; --pp-mut2:#94a8be;

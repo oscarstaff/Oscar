@@ -1,4 +1,5 @@
 const NEXUS_THEMES = [
+  {id:'nexus',    name:'Nexus',    sub:'Deep green, clean lines', swatch:'linear-gradient(135deg,#071D0E,#34D399)'},
   {id:'light',    name:'Original', sub:'Soft grey',      swatch:'linear-gradient(135deg,#f5f5f7,#0b7a5c)'},
   {id:'warm',     name:'Warm',     sub:'Amber & cream',  swatch:'linear-gradient(135deg,#fdf6ee,#f5b45a)'},
   {id:'ocean',    name:'Ocean',    sub:'Calm blues',     swatch:'linear-gradient(135deg,#eef6fb,#38b6de)'},
@@ -47,9 +48,9 @@ function renderAppearancePicker(){
 }
 
 function initTheme(){
-  let saved = localStorage.getItem('oscars_theme') || 'light';
+  let saved = localStorage.getItem('oscars_theme') || 'nexus';
   saved = THEME_MIGRATE[saved] || saved;
-  if(THEME_IDS.indexOf(saved) < 0) saved = 'light';
+  if(THEME_IDS.indexOf(saved) < 0) saved = 'nexus';
   document.documentElement.setAttribute('data-theme', saved);
   setTimeout(renderAppearancePicker, 50);
 }
@@ -2105,7 +2106,7 @@ function showSystemNotification(title, body, taskId, typeKey){
   }
 }
 
-var _NX_DARK_THEMES=['dark','midnight','renaissance','graphite','evergreen','ember','plum','deepsea'];
+var _NX_DARK_THEMES=['nexus','dark','midnight','renaissance','graphite','evergreen','ember','plum','deepsea'];
 function _nxHexRgb(h){ var m=/^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(String(h||'').trim()); if(!m) return null; var x=m[1]; if(x.length===3) x=x.split('').map(function(c){return c+c;}).join(''); return [parseInt(x.slice(0,2),16),parseInt(x.slice(2,4),16),parseInt(x.slice(4,6),16)]; }
 function _nxLum(c){ var f=function(v){ v/=255; return v<=0.03928 ? v/12.92 : Math.pow((v+0.055)/1.055,2.4); }; return 0.2126*f(c[0])+0.7152*f(c[1])+0.0722*f(c[2]); }
 function _nxContrast(a,b){ var la=_nxLum(a), lb=_nxLum(b); return (Math.max(la,lb)+0.05)/(Math.min(la,lb)+0.05); }
