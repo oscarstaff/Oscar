@@ -1259,10 +1259,22 @@ body.nx-busy{cursor:progress}
 .nx-cl-form{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto}
 .nx-cl-form > .nx-card{margin:0}
 .nx-cl-feed{min-width:0}
-.nx-cl-form .nx-form{grid-template-columns:1fr}
-.nx-cl-form .nx-card-b{padding:18px 20px}
-.nx-cl-form .nx-card-h{padding:16px 20px}
-.nx-cl-dir{width:100%;display:flex}.nx-cl-dir button{flex:1}
+/* New call form: related fields share a row (name and phone, direction and team), the rest are full width, and spacing is even */
+.nx-cl-form .nx-form{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 12px}
+.nx-cl-form .nx-card-h{padding:16px 20px 14px}
+.nx-cl-form .nx-card-h h3{font-size:16px;letter-spacing:-.01em}
+.nx-cl-form .nx-card-h .nx-muted{font-size:12.5px;line-height:1.45;margin-top:3px}
+.nx-cl-form .nx-card-b{padding:18px 20px 20px}
+.nx-cl-form .nx-lbl{margin-bottom:6px}
+.nx-cl-form .nx-help{margin-top:6px;line-height:1.4}
+.nx-cl-form .nx-calllock{margin-bottom:14px}
+#clStuRow{padding:12px;border:1px solid var(--nx-line);border-radius:var(--nx-r-lg,10px);background:var(--nx-sunken)}
+#clStuName{font-size:13px;color:var(--nx-ink-3)}
+.nx-cl-form .nx-callchecks{flex-direction:column;gap:0}
+.nx-cl-form .nx-check{height:auto;min-height:34px;font-size:13.5px}
+.nx-cl-form #clSave{width:100%;height:40px;justify-content:center;font-weight:600}
+.nx-cl-dir{width:100%;display:flex}.nx-cl-dir button{flex:1;justify-content:center;padding:0 6px}
+@media (max-width:480px){.nx-cl-form .nx-form{grid-template-columns:1fr}}
 .nx-cltools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:6px}
 .nx-cltools .nx-clsearch{width:200px}.nx-cltools .nx-cldate{width:150px}
 .nx-cltools #clToday[aria-pressed="true"]{background:var(--nx-accent);color:#fff;border-color:var(--nx-accent)}
