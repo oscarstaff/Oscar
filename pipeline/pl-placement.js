@@ -186,26 +186,34 @@ function blacklistForm() {
    Evershine sets Placement plan = Yes on a class booking; that student appears here for the Placement team to review.
    Untick anyone to hold them back, Skip to take them off for good, then Send. The email goes from the placement mailbox
    (edge function nex-send-placement-docs). Each send is recorded in nex_placement_doc_mail, so nobody is emailed twice by accident. */
-async function placementMailLoad() {
-  if (!(ME.admin || teamIs('Placement'))) return [];
+async function placementMailLoad() {   /* everyone can see the list; only the Placement team and admins can send or skip (locked below) */
   const two = await ctReady();
   const bk = (await sel('nex_class_bookings', 'select=id,name,phone,email,student_id,created_at' + (two ? ',use_email2' : '') + ',nex_class_sessions(class_date),' + ctCols() + '&placement_plan=eq.yes&order=created_at.desc&limit=200')).map(ctApplyBooking);   /* name and email as the record has them now */
   if (!bk.length) return [];
   const done = new Set((await sel('nex_placement_doc_mail', 'select=booking_id&booking_id=in.' + inList(bk.map(b => b.id)))).map(x => x.booking_id));
   return bk.filter(b => !done.has(b.id));
 }
+/* The two Overview placement boxes fold away (they can be long). Closed unless the person opened them; the choice is kept in this browser. */
+const plcFoldOpen = k => { try { return localStorage.getItem('nx_fold_' + k) === '1'; } catch (e) { return false; } };
+const plcFoldHead = (k, title, note) => '<button type="button" class="nx-sec-h" data-fold="' + k + '" aria-expanded="' + plcFoldOpen(k) + '">' + ico('chev') + '<span>' + esc(title) + '</span><span class="nx-muted" style="margin-left:auto;font-weight:400">' + esc(note) + '</span></button>';
+const plcFoldBody = k => '<div' + (plcFoldOpen(k) ? '' : ' hidden') + '>';
+function plcFoldBind(box) {
+  const h = $('.nx-sec-h', box); if (!h) return;
+  h.onclick = () => { const open = h.getAttribute('aria-expanded') !== 'true'; h.setAttribute('aria-expanded', String(open)); h.nextElementSibling.hidden = !open; try { localStorage.setItem('nx_fold_' + h.dataset.fold, open ? '1' : '0'); } catch (e) {} };
+}
 function placementMailCard(rows) {
   if (!rows || !rows.length) return '';
   const one = x => Array.isArray(x) ? x[0] : x;
-  return '<div class="nx-card" id="pmBox"><div class="nx-card-h"><h3>Send placement documents email</h3><span class="nx-muted">' + rows.length + (rows.length === 1 ? ' student' : ' students') + ' set to Placement plan: Yes</span></div>' +
+  return '<div class="nx-card" id="pmBox">' + plcFoldHead('pm', 'Send placement documents email', rows.length + (rows.length === 1 ? ' student' : ' students') + ' set to Placement plan: Yes') + plcFoldBody('pm') +
     '<div class="nx-card-b nx-muted" style="padding-bottom:6px">From the placement mailbox. Review and send to everyone, or untick anyone you are not ready to send to. Skip takes someone off the list.</div><ul class="nx-list">' +
     rows.map(b => { const ses = one(b.nex_class_sessions), to = (b.email || '').trim(), nm = b.name || '(no name)';
       return '<li><span><b>' + esc(nm) + '</b><small class="nx-muted" style="display:block">' + esc([ses && ses.class_date ? 'Class ' + fmtDate(ses.class_date) : '', to || 'No email address'].filter(Boolean).join(' · ')) + '</small></span>' +
-        '<button type="button" class="nx-btn sm" data-pmskip="' + b.id + '">Skip</button></li>'; }).join('') +
-    '</ul><div class="nx-card-b nx-btnrow"><button type="button" class="nx-btn primary" id="pmSend">' + ico('mail') + 'Review and send</button></div></div>';
+        '<button type="button" class="nx-btn sm' + lockCls(canPlacementMail()) + '" data-pmskip="' + b.id + '"' + lockIf(canPlacementMail(), LOCK.placement) + '>' + lockIco(canPlacementMail()) + 'Skip</button></li>'; }).join('') +
+    '</ul><div class="nx-card-b nx-btnrow"><button type="button" class="nx-btn primary' + lockCls(canPlacementMail()) + '" id="pmSend"' + lockIf(canPlacementMail(), LOCK.placement) + '>' + lockIco(canPlacementMail(), 'mail') + 'Review and send</button></div></div></div>';
 }
 function bindPlacementMail(rows) {
   const box = $('#pmBox'); if (!box) return;
+  plcFoldBind(box);
   const one = x => Array.isArray(x) ? x[0] : x;
   $$('[data-pmskip]', box).forEach(btn => btn.onclick = async () => {
     const b = rows.find(x => x.id === btn.dataset.pmskip); if (!b) return;
@@ -249,8 +257,7 @@ async function psChunks(ids, fn) {
    Nothing is cut off: the people are read with selAll (every page, newest first), already limited by the database to those who have paid the minimum, whose
    enrolment is live and not at an ended stage, and (Sydney) whose Placement status is Yes. "Already emailed" and "attended" are then looked up for every one of them.
    It returns [] until the SQL has been run. Any failure throws (the Overview shows "Could not load" with Try again), so a failed check never lists someone twice. */
-async function psMailLoad() {
-  if (!(ME.admin || teamIs('Placement'))) return [];
+async function psMailLoad() {   /* everyone can see the list; only the Placement team and admins can send (locked below) */
   if (!(await psReady()) || !PS.plc) return [];
   const [min, two] = await Promise.all([btMin(), ctReady()]);
   const S = 'id,first_name,last_name,email,outside_sydney,course_type' + (two ? ',email2' : ''), E = 'id,stage,placement_status,has_first_aid,deleted_at';
@@ -294,16 +301,17 @@ function psMailCard(rows) {
   const who = r => '<a href="#/students/' + esc(r.id) + '"><b>' + esc(r.name) + '</b></a>';
   const mail = r => r.email || 'No email address';
   const sub = a => '<small class="nx-muted" style="display:block;overflow-wrap:anywhere">' + esc(a.join(' · ')) + '</small>';
-  return '<div class="nx-card" id="psBox"><div class="nx-card-h"><h3>Placement email: who to send to</h3><span class="nx-muted">' + rows.length + (rows.length === 1 ? ' student' : ' students') + '</span></div>' +
+  return '<div class="nx-card" id="psBox">' + plcFoldHead('ps', 'Placement email: who to send to', rows.length + (rows.length === 1 ? ' student' : ' students')) + plcFoldBody('ps') +
     (ready.length ? '<div class="nx-card-b" style="padding-bottom:6px"><b>Ready to send</b><div class="nx-muted">Placement status is ' + esc(statusLabel('placement_queue', 'plc_interested')) + ', they have paid ' + esc(money(ready[0].min)) + ' or more and finished class (or already have First Aid and CPR).</div></div><ul class="nx-list">' +
       ready.map(r => '<li><span style="min-width:0">' + who(r) + sub([money(r.paid) + ' paid', r.aid ? 'Already has First Aid and CPR' : 'Class done', mail(r)]) + '</span></li>').join('') +
-      '</ul><div class="nx-card-b nx-btnrow"><button type="button" class="nx-btn primary" id="psSend">' + ico('mail') + 'Review and send</button></div>' : '') +
+      '</ul><div class="nx-card-b nx-btnrow"><button type="button" class="nx-btn primary' + lockCls(canPlacementMail()) + '" id="psSend"' + lockIf(canPlacementMail(), LOCK.placement) + '>' + lockIco(canPlacementMail(), 'mail') + 'Review and send</button></div>' : '') +
     (hint.length ? '<div class="nx-card-b" style="padding-bottom:6px"><b>Outside Sydney: send the placement email</b><div class="nx-muted">They have paid ' + esc(money(hint[0].min)) + ' or more. No class is needed.</div></div><ul class="nx-list">' +
       hint.map(r => '<li><span style="min-width:0">' + who(r) + sub([money(r.paid) + ' paid', 'Placement status: ' + (r.plc ? statusLabel('placement_queue', r.plc) : 'Not decided'), mail(r)]) + '</span>' +
-        '<button type="button" class="nx-btn sm" data-pssend="' + esc(r.id) + '" aria-label="Send the placement email to ' + esc(r.name) + '">' + ico('mail') + 'Send</button></li>').join('') + '</ul>' : '') + '</div>';
+        '<button type="button" class="nx-btn sm' + lockCls(canPlacementMail()) + '" data-pssend="' + esc(r.id) + '" aria-label="Send the placement email to ' + esc(r.name) + '"' + lockIf(canPlacementMail(), LOCK.placement) + '>' + lockIco(canPlacementMail(), 'mail') + 'Send</button></li>').join('') + '</ul>' : '') + '</div></div>';
 }
 function bindPsMail(rows) {
   const box = $('#psBox'); if (!box) return;
+  plcFoldBind(box);
   const retry = $('#psRetry', box); if (retry) { retry.onclick = () => { retry.disabled = true; render(); }; return; }
   const open = list => { if (!canPlacementMail()) return toast('Only the Placement team can send the placement email.', true);
     return mailDialog({ title: 'Send placement email', fn: 'nex-send-placement-docs', key: 'student_id', htmlPreview: true, empty: 'Nobody is waiting for this email.', onDone: () => render(),
@@ -313,7 +321,7 @@ function bindPsMail(rows) {
 }
 /* the same rule for one student, for their record (the hint beside the placement email button). Loaded for the Placement team and admins only. */
 async function psRecordLoad(id) {
-  if (!canPlacementMail() || !(await psReady()) || !PS.plc) return null;
+  if (!(await psReady()) || !PS.plc) return null;
   const [paid, min, skipped] = await Promise.all([sel('nex_student_paid', 'select=paid_total&student_id=eq.' + id), btMin(), sel('nex_placement_doc_mail', 'select=status&status=eq.skipped&student_id=eq.' + id + '&limit=1')]);
   return { paid: Number((paid[0] || {}).paid_total || 0), min, skipped: skipped.length > 0 };
 }

@@ -22,7 +22,7 @@ route(/^\/$/, async () => {
     canVerify() ? count('nex_payments', 'verify_status=eq.pending_verification') : 0,
     ME.admin ? count('nex_payments', 'handover_status=eq.awaiting') : 0,
     leadFuCount('due').catch(() => 0),
-    (ME.admin || teamIs('Placement')) ? count('nex_placement_queue', 'has_placement=eq.false&hold=eq.false&placement_docs_missing=eq.0&stage=not.in.(' + PP_ENDED + ')', 'enrolment_id').catch(() => 0) : 0,
+    count('nex_placement_queue', 'has_placement=eq.false&hold=eq.false&placement_docs_missing=eq.0&stage=not.in.(' + PP_ENDED + ')', 'enrolment_id').catch(() => 0),
     canVerify() ? payReady().then(ok => ok ? count('nex_payments', PAY_AUTO_Q) : 0).catch(() => 0) : 0   /* payments a hub admin added, waiting for Accounts (0 until payments-routing-1-schema.sql has been run) */
   ]);
   let counts = {};
