@@ -275,13 +275,14 @@ route(/^\/calls$/, async () => {
     $('#clSearch').oninput = e => { CL.q = e.target.value; paint(); };
     $('#clToday').onchange = e => { CL.today = e.target.checked; paint(); };
     $('#clRefresh').onclick = reloadTable;
+    $('#clContacts').onclick = adbOpen;
     stuPaint();
     paint();
   });
 
   const c = callCounts(), g = CL.gate || { ok: true }, my = callMyTeam();
   const teamOpts = ['<option value=""' + (my ? '' : ' selected') + '>Not sure</option>'].concat(teams.map(t => '<option' + (t.toLowerCase() === my.toLowerCase() ? ' selected' : '') + '>' + esc(t) + '</option>')).join('');
-  return pageHead('phone', 'Staff', 'Calls', '') +
+  return pageHead('phone', 'Staff', 'Calls', '<button class="nx-btn" id="clContacts" type="button">' + ico('users') + 'Contacts</button>') +
     '<div id="clPage">' +
     '<div class="nx-card"><div class="nx-card-h"><div><h3>Log a call</h3><div class="nx-muted">Someone already in Yatra gets the call on their Activity. A new number starts an unfinished lead flagged to you.</div></div></div><div class="nx-card-b">' +
     '<div class="nx-note nx-calllock" id="clLock"' + (g.ok ? ' hidden' : '') + ' role="status">' + esc(g.ok ? '' : g.why) + '</div>' +
@@ -303,3 +304,135 @@ route(/^\/calls$/, async () => {
     '<input class="nx-in sm" id="clSearch" type="search" placeholder="Search name, number, reason" aria-label="Search calls" value="' + esc(CL.q) + '"><label class="nx-check"><input type="checkbox" id="clToday"' + (CL.today ? ' checked' : '') + '> Today</label><span class="nx-grow"></span><button class="nx-btn sm" id="clRefresh" type="button">' + ico('refresh') + 'Refresh</button></div>' +
     '<div id="clTable"></div></div></div>';
 });
+
+
+/* ---------- Contacts: the shared address book from the Nexus Call Log, copied into Yatra ----------
+   Same `contacts` table Nexus uses, so a contact saved in either place shows in both. Nexus keeps its own copy of this dialog for now.
+   Details on the left (list, then the details form), that contact's calls on the right.
+   Calls for a contact are the ones linked to it plus any logged from either of its two numbers.
+   Only admins delete a contact; deleting one first unlinks its calls (the calls stay in the log). Errors show inline in the dialog. */
+const ADB = { rows: null, q: '', sel: null, isNew: false, calls: null, tok: 0, m: null };
+const ADB_SHOW = 100, ADB_TYPES = ['student', 'agent', 'other'];
+async function adbLoad(force) {
+  if (ADB.rows && !force) return ADB.rows;
+  ADB.rows = await selAll('contacts', 'select=*&order=name.asc');
+  return ADB.rows;
+}
+const adbInit = n => String(n || '?').trim().split(/\s+/).slice(0, 2).map(w => w[0] || '').join('').toUpperCase() || '?';
+const adbPhone = e => callPhoneFmt(e) || e || '';
+function adbMatch(c, q) {
+  const t = q.trim().toLowerCase(); if (!t) return true;
+  const d = t.replace(/\D/g, '');
+  return String(c.name || '').toLowerCase().includes(t) || String(c.email || '').toLowerCase().includes(t) ||
+    (d.length >= 3 && [c.phone_primary, c.phone_secondary].some(p => String(p || '').replace(/\D/g, '').includes(d)));
+}
+async function adbOpen() {
+  ADB.q = ''; ADB.sel = null; ADB.isNew = false; ADB.calls = null; ADB.rows = null;
+  const m = ADB.m = openModal({ title: 'Contacts', wide: true, footer: false, noFocus: true, onClose() { ADB.m = null; ADB.tok++; },
+    body: '<div class="adb"><section class="adb-l" id="adbL" aria-label="Contacts"></section><section class="adb-r" id="adbR" aria-label="Calls" aria-live="polite"></section></div>' });
+  m.el.querySelector('.modal').classList.add('adb-modal');
+  $('#adbL', m.el).innerHTML = '<div class="nx-muted" style="padding:8px 0">Loading contacts…</div>';
+  adbRight();
+  try { await adbLoad(true); } catch (e) { if (ADB.m === m) $('#adbL', m.el).innerHTML = '<div class="nx-err" role="alert">' + esc(e.message || 'Could not load contacts.') + '</div>'; return; }
+  if (ADB.m === m) adbLeft();
+}
+/* left: the list, or the details form for one contact */
+function adbLeft() {
+  const m = ADB.m; if (!m) return;
+  const L = $('#adbL', m.el);
+  if (ADB.sel || ADB.isNew) return adbForm(L);
+  const all = ADB.rows || [];
+  L.innerHTML = '<div class="adb-tools"><input class="nx-in" id="adbQ" type="search" autocomplete="off" placeholder="Search name, number or email" aria-label="Search contacts" value="' + esc(ADB.q) + '">' +
+    '<button type="button" class="nx-btn primary" id="adbNew">' + ico('plus') + 'New contact</button></div><div id="adbList" class="adb-list"></div>';
+  $('#adbNew', L).onclick = () => { ADB.sel = null; ADB.isNew = true; ADB.calls = null; adbLeft(); adbRight(); };
+  const paint = () => {
+    const h = all.filter(c => adbMatch(c, ADB.q)), sh = h.slice(0, ADB_SHOW), box = $('#adbList', L);
+    box.innerHTML = !h.length ? empty(ADB.q.trim() ? 'No contacts match' : 'No contacts yet', ADB.q.trim() ? 'Try a different name or number.' : 'Add one, or they build up as calls are logged.') :
+      sh.map(c => '<button type="button" class="adb-row" data-id="' + esc(c.id) + '"><span class="adb-ava" aria-hidden="true">' + esc(adbInit(c.name)) + '</span><span class="adb-main"><b>' + esc(c.name) + '</b>' +
+        '<span>' + esc(adbPhone(c.phone_primary) || 'No number') + (c.email ? ' · ' + esc(c.email) : '') + '</span></span>' + (c.type ? '<span class="adb-type">' + esc(c.type) + '</span>' : '') + '</button>').join('') +
+      (h.length > sh.length ? '<div class="nx-muted adb-more">Showing ' + sh.length + ' of ' + h.length + '. Search to narrow the list.</div>' : '');
+    $$('.adb-row', box).forEach(b => b.onclick = () => { ADB.sel = all.find(c => c.id === b.dataset.id) || null; ADB.isNew = false; adbLeft(); adbRight(); });
+  };
+  $('#adbQ', L).oninput = e => { ADB.q = e.target.value; paint(); };
+  paint();
+}
+function adbForm(L) {
+  const c = ADB.sel, isEdit = !!c, v = k => esc(c && c[k] != null ? c[k] : '');
+  const lk = ME.admin;
+  L.innerHTML = '<div class="adb-back"><button type="button" class="nx-btn sm quiet" id="adbBack">' + ico('chev') + 'All contacts</button></div>' +
+    '<h4 class="adb-h">' + (isEdit ? 'Contact details' : 'New contact') + '</h4>' +
+    '<div class="nx-form adb-form">' +
+    '<div class="full"><label class="nx-lbl" for="adbName">Name *</label><input class="nx-in" id="adbName" autocomplete="off" value="' + v('name') + '"></div>' +
+    '<div><label class="nx-lbl" for="adbType">Type</label><select class="nx-sel" id="adbType"><option value="">None</option>' + ADB_TYPES.map(t => '<option value="' + t + '"' + (c && c.type === t ? ' selected' : '') + '>' + t[0].toUpperCase() + t.slice(1) + '</option>').join('') + '</select></div>' +
+    '<div><label class="nx-lbl" for="adbP1">Phone</label><input class="nx-in" id="adbP1" type="tel" inputmode="tel" autocomplete="off" placeholder="0412 345 678" value="' + esc(c ? callLocal(c.phone_primary) : '') + '"></div>' +
+    '<div><label class="nx-lbl" for="adbP2">Second phone</label><input class="nx-in" id="adbP2" type="tel" inputmode="tel" autocomplete="off" placeholder="Optional" value="' + esc(c ? callLocal(c.phone_secondary) : '') + '"></div>' +
+    '<div><label class="nx-lbl" for="adbEmail">Email</label><input class="nx-in" id="adbEmail" type="email" autocomplete="off" placeholder="Optional" value="' + v('email') + '"></div>' +
+    '<div class="full"><label class="nx-lbl" for="adbNotes">Notes</label><textarea class="nx-ta" id="adbNotes" rows="2">' + v('notes') + '</textarea></div></div>' +
+    '<div class="nx-btnrow adb-act"><button type="button" class="nx-btn primary" id="adbSave">' + (isEdit ? 'Save changes' : 'Create contact') + '</button><button type="button" class="nx-btn" id="adbCancel">Cancel</button><span class="nx-grow"></span>' +
+    (isEdit ? '<button type="button" class="nx-btn quiet' + lockCls(lk) + '" id="adbDel"' + lockIf(lk, LOCK.admin) + ' aria-label="' + lockLabel(lk, 'Delete this contact', LOCK.admin) + '">' + lockIco(lk, 'trash') + 'Delete</button>' : '') + '</div>';
+  const back = () => { ADB.sel = null; ADB.isNew = false; ADB.calls = null; adbLeft(); adbRight(); };
+  $('#adbBack', L).onclick = back; $('#adbCancel', L).onclick = back;
+  $('#adbSave', L).onclick = () => adbSave(L);
+  const d = $('#adbDel', L); if (d) d.onclick = () => adbDelete();
+  setTimeout(() => { const n = $('#adbName', L); if (n && !isEdit) n.focus(); }, 30);
+}
+async function adbSave(L) {
+  const m = ADB.m, btn = $('#adbSave', L), c = ADB.sel;
+  clearErr(m);
+  btn.disabled = true; btn.classList.add('busy');
+  try {
+    const val = id => ($('#' + id, L).value || '').trim();
+    const name = val('adbName'); if (!name) throw fieldError('#adbName', 'Enter a name.');
+    /* a number must be an Australian one, unless it is exactly what is already saved (older contacts may hold other numbers) */
+    const phone = (id, was) => { const t = val(id); if (!t) return null; if (c && was && (t === was || t === callLocal(was))) return was; const e = callE164(t); if (!e) throw fieldError('#' + id, 'Enter an Australian number like 0412 345 678.'); return e; };
+    const p1 = phone('adbP1', c && c.phone_primary), p2 = phone('adbP2', c && c.phone_secondary);
+    const email = val('adbEmail'); if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw fieldError('#adbEmail', 'That email does not look right.');
+    const row = { name, type: $('#adbType', L).value || null, phone_primary: p1, phone_secondary: p2, email: email || null, notes: val('adbNotes') || null, updated_at: new Date().toISOString() };
+    if (p1) {
+      const dup = (ADB.rows || []).find(x => x.phone_primary === p1 && (!c || x.id !== c.id));
+      if (dup && !(await confirmBox('Possible duplicate', 'Another contact already has this number: ' + dup.name + '. Save anyway?', 'Save anyway'))) return;
+    }
+    let saved;
+    if (c) saved = await upd('contacts', 'id=eq.' + encodeURIComponent(c.id), row);
+    else { row.created_by = ME.name; saved = await ins('contacts', row); }
+    await adbLoad(true);
+    ADB.sel = (ADB.rows || []).find(x => saved && x.id === saved.id) || saved || null; ADB.isNew = false;
+    if (ADB.m === m) { adbLeft(); adbRight(); }
+    toast(c ? 'Contact updated' : 'Contact created');
+  } catch (e) { if (ADB.m === m) showErr(m, e); }
+  finally { btn.disabled = false; btn.classList.remove('busy'); }
+}
+async function adbDelete() {
+  const m = ADB.m, c = ADB.sel; if (!m || !c) return;
+  clearErr(m);
+  if (!ME.admin) return showErr(m, new Error(LOCK.admin));
+  if (!(await confirmBox('Delete contact “' + c.name + '”?', 'Calls already linked to them stay in the log but lose the link.', 'Delete', true))) return;
+  try {
+    await api('call_log?contact_id=eq.' + encodeURIComponent(c.id), { method: 'PATCH', body: { contact_id: null } });
+    await del('contacts', 'id=eq.' + encodeURIComponent(c.id));
+    undoBad();   /* the calls were unlinked too, which Undo cannot put back */
+    await adbLoad(true);
+    ADB.sel = null; ADB.isNew = false; ADB.calls = null;
+    if (ADB.m === m) { adbLeft(); adbRight(); }
+    toast('Contact deleted');
+  } catch (e) { if (ADB.m === m) showErr(m, e); }
+}
+/* right: that contact's calls */
+async function adbRight() {
+  const m = ADB.m; if (!m) return;
+  const R = $('#adbR', m.el), c = ADB.sel, tok = ++ADB.tok;
+  if (!c) { R.innerHTML = empty(ADB.isNew ? 'Calls show here' : 'Pick a contact', ADB.isNew ? 'Once the contact is saved with a number, its calls show here.' : 'Open a contact on the left to see its calls.'); return; }
+  R.innerHTML = '<h4 class="adb-h">Calls</h4><div class="nx-muted">Loading calls…</div>';
+  const nums = [c.phone_primary, c.phone_secondary].filter(Boolean);
+  const or = ['contact_id.eq.' + c.id].concat(nums.map(n => 'phone_e164.eq.' + n)).join(',');
+  let rows;
+  try { rows = await sel('call_log', 'select=id,created_at,direction,reason,note,logged_by,resolved_at,resolved_by,phone_e164&deleted_at=is.null&or=(' + encodeURIComponent(or) + ')&order=created_at.desc&limit=50'); }
+  catch (e) { if (tok === ADB.tok && ADB.m === m) R.innerHTML = '<h4 class="adb-h">Calls</h4><div class="nx-err" role="alert">' + esc(e.message || 'Could not load calls.') + '</div>'; return; }
+  if (tok !== ADB.tok || ADB.m !== m) return;
+  R.innerHTML = '<h4 class="adb-h">Calls <span class="nx-muted">' + rows.length + (rows.length === 50 ? ' (latest)' : '') + '</span></h4>' + (!rows.length ? empty('No calls yet', 'Nothing has been logged for this contact or its numbers.') :
+    '<ul class="adb-calls">' + rows.map(r =>
+      '<li><div class="adb-call-top"><span class="nx-dirtag">' + (r.direction === 'out' ? 'Out' : 'In') + '</span><b>' + esc(fmtDT(r.created_at)) + '</b><span class="nx-grow"></span>' +
+      (r.resolved_at ? '<span class="nx-muted">Done · ' + esc(r.resolved_by || '') + '</span>' : '<span class="nx-pill warn">Waiting</span>') + '</div>' +
+      '<div class="adb-call-why">' + esc(r.reason || '') + '</div>' + (r.note ? '<div class="nx-muted adb-call-note">' + esc(r.note) + '</div>' : '') +
+      '<div class="nx-muted">Logged by ' + esc(r.logged_by || '–') + '</div></li>').join('') + '</ul>');
+}
