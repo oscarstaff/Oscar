@@ -100,8 +100,8 @@ function diffHtml(a, c) {
   const rows = ch.slice(0, 6).map(k => {
     const o = audVal(a.table_name, k, a.old_row[k], c), n = audVal(a.table_name, k, a.new_row[k], c);
     if (o == null || n == null || o === '' || n === '') return '<div class="nx-diff">' + esc(audLabel(k, a.table_name)) + ' changed</div>';
-    /* the one-off move of the value from the payment queue to the enrolment is done by the database (no staff name) */
-    const moved = k === 'placement_status' && a.table_name === 'nex_enrolments' && !a.changed_by && a.old_row[k] == null ? ' <span class="nx-muted">(moved from the payment queue)</span>' : '';
+    /* the one-off move of the value from the payment queue to the enrolment is done by the database: no staff name on the audit row and none in updated_by either */
+    const moved = k === 'placement_status' && a.table_name === 'nex_enrolments' && a.old_row[k] == null && !a.changed_by && !a.old_row.updated_by && !a.new_row.updated_by ? ' <span class="nx-muted">(moved from the payment queue)</span>' : '';
     return '<div class="nx-diff">' + esc(audLabel(k, a.table_name)) + ': <s>' + esc(o) + '</s> → <ins>' + esc(n) + '</ins>' + moved + '</div>';
   });
   if (ch.length > 6) rows.push('<div class="nx-diff">and ' + (ch.length - 6) + ' more changes</div>');
@@ -401,11 +401,11 @@ function placementStatusOpts(e) {
 }
 function placementStatusField(e) {
   e = e || {};
-  const f = { k: 'placement_status', label: 'Placement status', type: 'select', options: placementStatusOpts(e), value: e.placement_status, blank: 'Not set', full: true, help: 'Saving this sends no email. You can set it before they pay.' };
+  const f = { k: 'placement_status', label: 'Placement status', type: 'select', options: placementStatusOpts(e), value: e.placement_status, blank: 'Not set', full: true, help: 'Saving this sends no email. You can set it before they pay. The Evershine placement plan flag on a class booking also sets it.' };
   if (ME.viewOnly) f.locked = LOCK.vo;
   return f;
 }
-/* Choosing Not yet contacted, Confirmed no PLC or Not required switches placement documents off. If the student already has a live placement, the first Save press warns and
+/* Choosing PLC NYC, Confirmed no PLC or Placement Not Required switches placement documents off. If the student already has a live placement, the first Save press warns and
    the second saves. A live placement is one that is not withdrawn, cancelled, denied, not accommodated or rejected (btLive). Pure: rows = that enrolment's placements. */
 function plcLivePlacement(value, rows) { return plcOff(value) && Array.isArray(rows) ? (rows.find(btLive) || null) : null; }
 /* the live placement to warn about, or null. A lookup that fails never blocks the save: it just does not warn. */

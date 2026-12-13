@@ -420,9 +420,9 @@ function psReady() {
 /* The three Placement status values that switch placement documents off (the same rule as the database function nex_plc_off). */
 const PLC_OFF = ['plc_nyc', 'confirmed_no_plc', 'plc_not_required'];
 const plcOff = k => PLC_OFF.includes(k || '');
-/* Placement status in the old Yes / No words the placement email rule (psPlacementState) uses: plc_interested = yes; plc_done, plc_not_required, confirmed_no_plc = no
-   (a student who has done placement is never prompted for the email); plc_nyc and not set = unknown (''). */
-function psPlcOf(k) { return k === 'plc_interested' ? 'yes' : (k === 'plc_done' || k === 'plc_not_required' || k === 'confirmed_no_plc') ? 'no' : ''; }
+/* Placement status in the Yes / No words the placement email rule (psPlacementState) uses: plc_interested = yes; plc_nyc, plc_done, plc_not_required, confirmed_no_plc = no
+   (a student who has done placement, or whose placement is not wanted or not yet agreed, is never prompted for the email, in Sydney or outside); not set = unknown (''). */
+function psPlcOf(k) { return k === 'plc_interested' ? 'yes' : (k === 'plc_nyc' || k === 'plc_done' || k === 'plc_not_required' || k === 'confirmed_no_plc') ? 'no' : ''; }
 const PS_COURSE = [{ id: 'full', label: 'Full course' }, { id: 'class_only', label: 'Class only' }];
 /* the record embed for a query on bookings or receipts (await ctReady() first) */
 const ctCols = () => 'nex_students(id,first_name,last_name,email,phone,phone2,deleted_at' + (CT.ready ? ',email2' : '') + ')';

@@ -224,7 +224,7 @@ function bindPlacementMail(rows) {
    Nothing here sends anything. It only tells the Placement team who to email, and the email is still sent by hand (edge function nex-send-placement-docs, student_id mode).
    Setting Placement status = Plc Interested when a lead is added never counts on its own: the student must also have paid.
    The status is nex_enrolments.placement_status. psPlacementState still reads it as Yes / No / unknown through psPlcOf (pl-core.js):
-     plc_interested = yes; plc_done, plc_not_required, confirmed_no_plc = no; plc_nyc and not set = unknown.
+     plc_interested = yes; plc_nyc, plc_done, plc_not_required, confirmed_no_plc = no; not set = unknown.
    Sydney (not outside Sydney): ready only when ALL of these are true, and then the student is on the "Ready to send" list:
      Placement status is Plc Interested, paid at least the placement minimum (nex_student_paid.paid_total, the same figure as paid_ok in nex_placement_queue; rejected payments do not count),
      they attended a class (a non-renewal booking marked attended) or already have First Aid and CPR, and no placement email has been sent or skipped for them.
