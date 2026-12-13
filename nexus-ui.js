@@ -167,6 +167,9 @@ const MFA_RECHECK_MS=2*60*60*1000;
 /* Kill switch for the code at sign-in (see nexSignInGate): false = the sign-in works as before. Change it and bump nexus-ui.js ?v= in index.html. */
 const NEX_SIGNIN_CODE=true;
 const NEX_SIGNIN_TRIES=5;
+/* The tab flag nx_gate_pass is tied to the person (token sub) and to the last hour, so a restored tab or a second person on the same tab cannot reuse it. */
+function _gatePassSub(){ try{ return JSON.parse(atob((window._sbAuthToken||'').split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).sub||''; }catch(e){ return ''; } }
+function _gatePassOk(){ try{ const v=String(sessionStorage.getItem('nx_gate_pass')||'').split('|'), sub=_gatePassSub(); return !!sub && v[0]===sub && Date.now()-Number(v[1])<60*60*1000 && Date.now()>=Number(v[1]); }catch(e){ return false; } }
 let _mfaOkAt=0;
 function _mfaCodeAt(){
   let at=_mfaOkAt;
@@ -413,7 +416,7 @@ async function nexMfaGate(){
   const ver=((lf&&lf.data&&lf.data.totp)||[])[0];
   if(ver){
     /* 5 wrong codes lock the card (same as the sign-in card); a rate-limit or connection problem is not counted */
-    return await _mfaAskCodeInline(ac,ver.id,verified?'It has been a while since your last code. Enter the 6-digit code from your authenticator app to open Yatra.':'Enter the 6-digit code from your authenticator app.',{maxTries:NEX_SIGNIN_TRIES,lockedText:'Too many wrong codes. Close this and try again.'});
+    return await _mfaAskCodeInline(ac,ver.id,verified?'It has been a while since your last code. Enter the 6-digit code from your authenticator app to open Yatra.':'Enter the 6-digit code from your authenticator app.',{maxTries:NEX_SIGNIN_TRIES,lockedText:'Too many wrong codes. Close this and try again.',lockedCancelText:'Close'});
   }
   if(st.required) return await _mfaEnrol(ac,true);
   if(!viaPasskey&&typeof myIsAdmin!=='undefined'&&myIsAdmin===true&&!sessionStorage.getItem('nx_mfa_offer_skip')){
@@ -445,13 +448,14 @@ async function nexSignInGate(opts){
     if(!st){
       if(restore&&!aal2){
         /* A password or passkey sign-in already went through on this same unknown state in this tab: hold the person back once is enough, so a reload does not trap them. */
-        let passed=false; try{ passed=sessionStorage.getItem('nx_gate_pass')==='1'; }catch(e){}
+        const passed=_gatePassOk();
         if(passed){ console.warn('nex sign-in code: state unknown, but this tab already signed in on it: letting the saved session through'); return {ok:true}; }
         console.warn('nex sign-in code: state unknown, saved session held back'); return {ok:false,why:'unsure'};
       }
-      if(!restore){ try{ sessionStorage.setItem('nx_gate_pass','1'); }catch(e){} }   /* tab-scoped; cleared on sign-out (signInAbort, doLogout) */
+      if(!restore){ try{ const sub=_gatePassSub(); if(sub) sessionStorage.setItem('nx_gate_pass',sub+'|'+Date.now()); }catch(e){} }   /* tab-scoped; cleared on sign-out (signInAbort, doLogout) */
       console.warn('nex sign-in code: could not check who must give a code, letting the person through'); return {ok:true};
     }
+    try{ sessionStorage.removeItem('nx_gate_pass'); }catch(e){}   /* the state is readable again: the outage pass is spent */
     if(!st.allowed) return {ok:true};
     if(restore&&aal2) return {ok:true};                       /* a code was entered in this session: never asked again on reload */
     if(!restore&&aal2&&_mfaCodeFresh()) return {ok:true};      /* a code was entered moments ago (second tab, quick sign-in again) */

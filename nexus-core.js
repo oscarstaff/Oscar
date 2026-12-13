@@ -764,7 +764,7 @@ async function pkDropSession(auth, scope){
   try{ await auth.signOut({ scope: scope || 'global' }); }catch(e){}
 }
 async function doPasskeyLogin(){
-  if(_signInBusy) return;
+  if(_signInBusy){ signInBusyNote(); return; }
   _signInBusy = true; _signInKind = 'passkey';
   try{ await doPasskeyLoginWork(); }finally{ _signInBusy = false; _signInKind = ''; signInBusyDone(); }
 }
