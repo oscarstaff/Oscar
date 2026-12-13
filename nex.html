@@ -1255,11 +1255,13 @@ body.nx-busy{cursor:progress}
 .nx-clstats{display:flex;gap:14px;margin-left:6px;font-size:13px;color:var(--nx-ink-3)}
 .nx-clstats b{font-size:20px;font-weight:650;color:var(--nx-ink);font-variant-numeric:tabular-nums;margin-right:3px}
 .nx-clstats .warn b{color:var(--nx-bad)}
-.nx-cl-body{display:grid;grid-template-columns:minmax(300px,380px) minmax(0,1fr);gap:14px;align-items:start}
+.nx-cl-body{display:grid;grid-template-columns:clamp(380px,32vw,480px) minmax(0,1fr);gap:14px;align-items:start}
 .nx-cl-form{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto}
 .nx-cl-form > .nx-card{margin:0}
 .nx-cl-feed{min-width:0}
 .nx-cl-form .nx-form{grid-template-columns:1fr}
+.nx-cl-form .nx-card-b{padding:18px 20px}
+.nx-cl-form .nx-card-h{padding:16px 20px}
 .nx-cl-dir{width:100%;display:flex}.nx-cl-dir button{flex:1}
 .nx-cltools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:6px}
 .nx-cltools .nx-clsearch{width:200px}.nx-cltools .nx-cldate{width:150px}
