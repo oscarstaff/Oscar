@@ -16,6 +16,12 @@
 --       0 earlier -> stays in Drafts > New (instalment_no 1).   1 or more -> instalment_no = count + 1 and the row goes straight to Ready to Process (updated_by 'Auto: instalment').
 --     Only a queue row at draft_not_made is ever moved. Running it again changes nothing. Triggers: zz_pay_route_verify (payment becomes confirmed), zz_queue_route_ins (queue row inserted for an
 --     already confirmed payment: cash, card, a hub admin's payment), zz_queue_route_relink (a draft is linked to another enrolment).
+--     A payment verified while NO other payment of the enrolment is processed is never labelled 2nd instalment (instalment_no 1 is internal; the app labels only 2 or more) and stays in New next to the first one.
+--  3b. PROCESSING IS ABOUT THE APPLICATION (the enrolment), NOT EACH PAYMENT (trigger zz_queue_sibling_processed, AFTER UPDATE OF processing_step on nex_payment_queue): when a queue row BECOMES
+--     'processed', every OTHER queue row of the SAME ENROLMENT (same enrolment_id, never the whole student) that is still draft_not_made, draft_made or ready_to_process AND whose payment is confirmed
+--     is marked 'processed' too, in the same transaction, updated_by 'Auto: application processed'. Pending and rejected payments are never touched, rows only ever move forward, a second processing is a no-op,
+--     and the cascade does not loop (flag nex.sibling_run). It does not run on INSERT. There is no processed_at / processed_by column in the repo or the app: the Process action only sets processing_step,
+--     queue_status, note, updated_by (the drawer Save in pl-payments.js) and the touch trigger sets updated_at, so the auto rows get the same (step0 query 5 lists the live columns; if the live table has more, add them here).
 --  4. zz_pay_auto_cols_guard: nobody can change the five auto_* columns by hand. The only way is nex_review_auto_verified (below), the SQL editor and the service role.
 --  5. nex_review_auto_verified(p_ids, p_action 'ok' | 'reject', p_note): Accounts and admins acknowledge auto-verified payments (up to 200 at a time), or mark one Not found (note required;
 --     verify_status becomes 'rejected', so it stops counting as received and leaves Drafts). It carries the opening-hours guard yatra_lock_ok() when that function exists.
@@ -115,6 +121,27 @@ drop trigger if exists zz_pay_route_verify on public.nex_payments;
 create trigger zz_pay_route_verify after update of verify_status on public.nex_payments for each row
   when (new.verify_status = 'confirmed' and old.verify_status is distinct from 'confirmed') execute function public.nex_pay_route_verify();
 
+-- ---------- D2. processing one payment processes the application: the other confirmed, unfinished queue rows of the SAME enrolment follow ----------
+-- nex.sibling_run: set while this runs (no loop) and by payments-routing-3-cleanup-stuck.sql (which must not cascade).
+create or replace function public.nex_queue_sibling_processed() returns trigger
+language plpgsql security definer set search_path to 'public', 'pg_temp' as $f$
+begin
+  if new.processing_step is distinct from 'processed' or old.processing_step is not distinct from 'processed' then return new; end if;
+  if new.enrolment_id is null then return new; end if;
+  if coalesce(current_setting('nex.sibling_run', true), '') = 'on' then return new; end if;
+  perform set_config('nex.sibling_run', 'on', true);
+  update public.nex_payment_queue q set processing_step = 'processed', updated_by = 'Auto: application processed'
+   where q.enrolment_id = new.enrolment_id and q.id <> new.id
+     and q.processing_step in ('draft_not_made', 'draft_made', 'ready_to_process')
+     and exists (select 1 from public.nex_payments p where p.id = q.payment_id and p.verify_status = 'confirmed');
+  perform set_config('nex.sibling_run', 'off', true);
+  return new;
+end $f$;
+revoke all on function public.nex_queue_sibling_processed() from public, anon, authenticated;
+drop trigger if exists zz_queue_sibling_processed on public.nex_payment_queue;
+create trigger zz_queue_sibling_processed after update of processing_step on public.nex_payment_queue for each row
+  when (new.processing_step = 'processed' and old.processing_step is distinct from 'processed') execute function public.nex_queue_sibling_processed();
+
 -- ---------- E. hub admin: verify at insert. SECURITY INVOKER on purpose (it only edits NEW, and current_user tells a signed-in browser from the SQL editor or the service role) ----------
 -- Fires after nex_pay_status (name order), so for a hub admin this wins; for everyone else it only clears the auto_* columns.
 create or replace function public.nex_pay_auto_verify() returns trigger
@@ -193,8 +220,8 @@ grant execute on function public.nex_review_auto_verified(uuid[], text, text) to
 
 notify pgrst, 'reload schema';
 commit;
--- VERIFY:  select tgname, tgrelid::regclass from pg_trigger where tgname like 'zz\_pay\_%' or tgname like 'zz\_queue\_route%' order by 1;   -- five rows
---          select proname from pg_proc where proname in ('nex_route_prior','nex_route_queue','nex_queue_route_new','nex_pay_route_verify','nex_pay_auto_verify','nex_pay_auto_cols_guard','nex_review_auto_verified');   -- seven rows
+-- VERIFY:  select tgname, tgrelid::regclass from pg_trigger where tgname like 'zz\_pay\_%' or tgname like 'zz\_queue\_route%' or tgname = 'zz_queue_sibling_processed' order by 1;   -- six rows
+--          select proname from pg_proc where proname in ('nex_route_prior','nex_route_queue','nex_queue_route_new','nex_pay_route_verify','nex_pay_auto_verify','nex_pay_auto_cols_guard','nex_review_auto_verified','nex_queue_sibling_processed');   -- eight rows
 --          select pg_get_functiondef('public.nex_review_auto_verified(uuid[],text,text)'::regprocedure) like '%yatra_lock_ok%';   -- true once the lock is installed
 --          as a hub admin add a test payment on a test enrolment: it is confirmed, auto_verified is true, and a second payment on an enrolment with a processed one lands in Ready to Process.
 -- ROLLBACK (one transaction; nothing it did to payments or queue rows is undone: verified payments stay verified, routed rows stay where they went):
@@ -203,6 +230,8 @@ commit;
 --   drop trigger if exists zz_pay_route_verify on public.nex_payments;
 --   drop trigger if exists zz_queue_route_ins on public.nex_payment_queue;
 --   drop trigger if exists zz_queue_route_relink on public.nex_payment_queue;
+--   drop trigger if exists zz_queue_sibling_processed on public.nex_payment_queue;
+--   drop function if exists public.nex_queue_sibling_processed();
 --   drop function if exists public.nex_review_auto_verified(uuid[], text, text);
 --   drop function if exists public.nex_pay_auto_cols_guard();  drop function if exists public.nex_pay_auto_verify();  drop function if exists public.nex_pay_route_verify();
 --   drop function if exists public.nex_queue_route_new();  drop function if exists public.nex_route_queue(uuid);  drop function if exists public.nex_route_prior(uuid, uuid);
