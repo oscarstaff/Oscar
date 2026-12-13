@@ -590,7 +590,7 @@ function signInGateMsg(g){
   if(why === 'error') return "Couldn't check two-step login. Check your connection and try again.";
   if(why === 'tries') return 'Too many wrong codes. Sign in again.';
   if(why === 'otherperson') return 'That passkey belongs to a different person. Sign in again.';   /* a refusal, so red (signInGateTone) */
-  if(why === 'passkey') return 'You were signed out because no passkey was added. Sign in again to add one.';
+  if(why === 'passkey') return 'The passkey step was not finished. Sign in again to carry on.';
   return 'You were signed out because the code was not entered. Sign in again to carry on.';
 }
 function signInGateTone(why){ return (why === 'cancel' || why === 'passkey') ? 'note' : 'err'; }   /* a cancel is not a failure; a lockout or a connection problem is */
@@ -674,7 +674,7 @@ async function doLoginWork(){
           _authErrMsg = error.message || '';
         }
         if(!error && data && data.session){
-          console.log('[auth] Supabase sign-in OK for', synthEmail);
+          console.log('[auth] Supabase sign-in OK');
           authedViaSupabase = true;
           window._sbAuthToken = data.session.access_token || null;
           let mustReset = false;

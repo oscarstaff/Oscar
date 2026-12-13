@@ -177,7 +177,7 @@ const NEX_PASSKEY_SKIPS=1000;
 const NEX_PASSKEY_SECOND=true;
 const NEX_PASSKEY_BUTTON=false;
 /* true = the required-passkey card asks the browser for a phone or a security key only, so a shared office PC's own Windows Hello or PIN is not offered (a passkey saved with a PIN other people know
-   would let them sign in as that person). false = the library's normal prompt (registerPasskey), whatever this device offers. Used by nexPasskeyStep only, not by the Profile page. Needs the sign-in client's
+   would let them sign in as that person). false = the library's normal prompt (registerPasskey), whatever this device offers. Used by nexPasskeyStep and by the Profile page's Add a passkey (through _pkRegister). Needs the sign-in client's
    _startPasskeyRegistration and _verifyPasskeyRegistration; without them the step warns once and uses the normal prompt. Change it and bump nexus-ui.js ?v= in index.html. */
 const NEX_PASSKEY_PHONE_ONLY=true;
 const NEX_SIGNIN_TRIES=5;
@@ -516,12 +516,12 @@ async function _nexCodeGate(opts){
   }
 }
 /* ---------- Passkey after a password sign-in ----------
-   Someone the code step covers (nex_mfa_state: allowed AND required) must have a passkey before the hub opens. It is asked only after a fresh password sign-in
+   Someone the code step covers (nex_mfa_state: allowed AND required) who has no passkey that counts is OFFERED one (Not now always works while NEX_PASSKEY_SKIPS is 100 or more). It is offered only after a fresh password sign-in
    (the password form, the end of a forced password reset, the reset-link page); a passkey sign-in is never asked, and a saved session is not asked either,
    except to finish a step that was interrupted (nx_pk_due, see nexPasskeyResume). The order is forced by the database: the code or authenticator set-up first, then the passkey
    (a passkey added before the app does not count as the second step). The password and code stay as the fallback way in.
-   The step lets the person through (console.warn) only when this browser or the sign-in service cannot do passkeys, or the passkey list fails twice.
-   A device that merely refuses is not exempt, so NEX_PASSKEY_REQUIRED (above) is the way out for everyone. This is a rule of this page: the database does not require a passkey.
+   The step lets the person through (console.warn) when this browser or the sign-in service cannot do passkeys, or the passkey list fails twice.
+   With NEX_PASSKEY_SKIPS at 0 it becomes a requirement and NEX_PASSKEY_REQUIRED (above) is the way out for everyone. This is a rule of this page: the database does not require a passkey.
    Does not use addPasskey / pkEnsureAal2 (they write to the Profile page, and pkCheckPassword needs `me`, which is not set yet).
    Resolves {ok:true}, or {ok:false, why:'passkey'} when the person cancels (the caller signs out locally), or {ok:false, why:'error', msg}. Errors stay on the card, never in a toast. */
 /* The one place that decides how a passkey is added: a phone or security key on computers (so a shared PC's own PIN is not offered), the normal prompt on phones and when this sign-in client cannot do it. */
@@ -579,7 +579,8 @@ async function _pkRegisterPhone(ac){
 /* A passkey counts when it is not older than the verified authenticator app: the database ignores one added before the app (for example after an admin reset). A missing date counts. */
 function _pkCounts(list,ver){
   const appAt=_pkWhen(ver,'created_at','createdAt');
-  return (list||[]).some(function(p){ const t=_pkWhen(p,'created_at','createdAt'); return !appAt||!t||t>=appAt; });
+  /* the database ignores EVERY passkey session while any passkey is older than the verified app (nex_second_step_ok), so one old passkey among new ones does not count */
+  return !!(list&&list.length)&&list.every(function(p){ const t=_pkWhen(p,'created_at','createdAt'); return !appAt||!t||t>=appAt; });
 }
 /* The passkey as the second step after a password. Called from _nexCodeGate just before the code card. Resolves
    {ok:true} (the passkey was used and the database agrees), {code:true} (carry on to the code card: no counting passkey, the person chose the code, the list or the prompt failed, or the database did not agree)
@@ -644,7 +645,7 @@ async function nexPasskeyStep(ac,st,opts){
     const max=typeof PK_MAX!=='undefined'?PK_MAX:5;
     if(l.list.length>=max) return open('already at the most passkeys, none of them current: the person can tidy up in Profile');
     const left=sub?(NEX_PASSKEY_SKIPS>=100?NEX_PASSKEY_SKIPS:Math.max(0,NEX_PASSKEY_SKIPS-_pkSkipsUsed(sub))):0;   /* 100 or more = any number of times, whatever was counted before */
-    if(opts.noCard) return {ok:false,why:'passkey'};   /* a saved session that was left at the card: sign it out, a fresh password sign-in adds the passkey (no card for whoever opens it next) */
+    if(opts.noCard){ if(left>0){ _pkDueClear(); return {ok:true}; } return {ok:false,why:'passkey'}; }   /* a saved session left at the card: the add is only offered, so it carries on (no card for whoever opens it next); with skipping switched off it is signed out */
     if(opts.beforeCard) try{ opts.beforeCard(); }catch(e){}
     try{ if(sub) localStorage.setItem('nx_pk_due',sub); }catch(e){}   /* closed with the card open: the next load asks again (nexPasskeyResume) */
     let added=false;
