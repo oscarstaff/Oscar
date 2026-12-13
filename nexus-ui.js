@@ -285,7 +285,8 @@ function pkAsk(opts){
     sh=_pkShell(opts.title||'Confirm',function(){ if(!busy) finish(opts.altText&&opts.escapeAlt?'alt':null); },opts.danger?'danger':'ask');
     const card=sh.card;
     if(opts.idleMs){ const idle=function(){ if(done) return; if(busy){ setTimeout(idle,opts.idleMs); return; } finish(null); }; setTimeout(idle,opts.idleMs); }   /* a card left open is closed (the caller signs out), so a colleague cannot finish someone else's sign-in */
-    if(opts.cancelText) card.classList.add('pkd-stack');   /* a long cancel label gets its own full-width row, never a squeezed two-line button */
+    if(opts.cancelText) card.classList.add('pkd-stack');
+    if(opts.noInput) card.classList.add('pkd-plain');   /* no field on the card: its error is centred like the words above it */   /* a long cancel label gets its own full-width row, never a squeezed two-line button */
     if(opts.text){ const p=document.createElement('div'); p.className='nxd-msg'; p.textContent=opts.text; card.appendChild(p); }
     if(opts.note){ const nt=document.createElement('div'); nt.className='pk-note'; nt.style.marginTop='8px'; nt.textContent=opts.note; card.appendChild(nt); }
     let inp=null, fld=null;

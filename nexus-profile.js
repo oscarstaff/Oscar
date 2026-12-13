@@ -886,7 +886,7 @@ async function loadPasskeys(){
   const seen=_pkSeen; _pkSeen={};
   _pkList=r.list; _pkLoaded=true;
   if(!r.list.length){
-    box.innerHTML='<div class="pk-empty'+(first?'':' pk-swapin')+'"><b>No passkeys yet</b>'+pkNote("Add one to use it after your password instead of the 6-digit code. It can use your phone, a security key, or this device's fingerprint, face or screen lock.")+'</div>';
+    box.innerHTML='<div class="pk-empty'+(first?'':' pk-swapin')+'"><b>No passkeys yet</b>'+pkNote("Add one and Nexus will ask for it after your password, instead of the 6-digit code.")+'</div>';
   }else{
     box.innerHTML=r.list.map(function(p){
       const id=String(pkField(p,'id','id')), nm=pkField(p,'friendly_name','friendlyName')||'Passkey';
