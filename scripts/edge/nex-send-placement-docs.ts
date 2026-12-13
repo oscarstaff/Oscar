@@ -2,6 +2,9 @@
 // POST { booking_id, preview?: true, force?: true }  or  { student_id, preview?: true, force?: true }  or  { quota: true } (how many sends are left today)
 // With booking_id the class booking must have Placement plan = Yes (the Overview box). With student_id (the button on the student's page) no booking is needed:
 // it is the same email sent to the email on the student's record, logged in nex_placement_email_log, and any of their bookings still waiting in the Overview box are marked sent too.
+// Checked for the Placement Status prompt (Overview list and student page): a student_id send writes the nex_placement_email_log row (status sent) and then, in the
+// same call, marks every booking of that student with Placement plan = Yes as sent in nex_placement_doc_mail. A booking send writes nex_placement_doc_mail with the
+// booking's student_id. So after a send from either place the student is on neither list, and the app counts both tables so nobody is prompted twice.
 // The recipient is ALWAYS the student record's current email (for a booking: its second email when the booking says use_email2), and the email on
 // the booking only when the booking is unlinked or the record has none, is archived or cannot be read; the caller cannot choose it.
 // The record and the booking are read with *, so this works both before and after scripts/sql/contact-single-source.sql is run.

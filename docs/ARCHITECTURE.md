@@ -87,6 +87,14 @@ A student can have several enrolments. A payment belongs to an enrolment (and al
 - SQL: `scripts/sql/contact-single-source.sql`. Until it is run, the app hides the second email and "Calling for someone else" (`ctReady()`).
 - Release order: the SQL first, then deploy the three edge functions (`nex-send-class-confirm`, `nex-send-placement-docs`, `nex-send-welcome`) and merge the app close together, outside opening hours.
 
+### Placement Status on the enrolment
+
+- `nex_enrolments.plc_status` ('yes' / 'no', null = not set) and `has_first_aid` (already holds First Aid and CPR, so no class is needed). Not to be confused with `nex_payment_queue.placement_status`, which is a separate list.
+- `nex_students.course_type` ('full' / 'class_only', null = not set) is about the person, not one enrolment. It is set on New lead or Edit contact, and asked once when a class is booked (`psCourseOf`, `psSaveCourse` in `pl-classes.js`). Booking a class never creates or changes an enrolment, and never overwrites a value already on the record.
+- Rule (`psPlacementState` in `pl-placement.js`): the placement email is only ever a prompt for the Placement team, never sent by itself, and saving Yes on a new lead never triggers it. Sydney: ready when Placement Status is Yes, paid at least `placement_min_paid`, attended a non-renewal class or has First Aid held, and no email sent or skipped yet. Outside Sydney (`nex_students.outside_sydney`): a hint once paid at least the minimum and Placement Status is not No, no class needed. `class_only` students are never prompted, however many enrolments they have.
+- Shown on the Overview (`psMailLoad`, `psMailCard`; a student already on the older Placement plan box is left off it) and on the student's placement email section. Sending uses `nex-send-placement-docs` in `student_id` mode, which logs the send and marks that student's waiting bookings as sent.
+- SQL: `scripts/sql/placement-status-enrolment.sql`. Until it is run the app hides all of this (`psReady()`).
+
 ### Other tables worth knowing
 
 - History and logs: `nex_audit` (every change, written by trigger), `nex_status_history`, `nex_email_log`, `nex_view_log`, `nex_enrolment_form_log`, `nex_enrolment_merge_log` (rows hidden by the 19 Nov 2026 duplicate-enrolment merge, kept so it can be undone).
