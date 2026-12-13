@@ -171,6 +171,10 @@ const NEX_SIGNIN_CODE=true;
    Change either and bump nexus-ui.js ?v= in index.html. */
 const NEX_PASSKEY_REQUIRED=true;
 const NEX_PASSKEY_SKIPS=0;
+/* true = the required-passkey card asks the browser for a phone or a security key only, so a shared office PC's own Windows Hello or PIN is not offered (a passkey saved with a PIN other people know
+   would let them sign in as that person). false = the library's normal prompt (registerPasskey), whatever this device offers. Used by nexPasskeyStep only, not by the Profile page. Needs the sign-in client's
+   _startPasskeyRegistration and _verifyPasskeyRegistration; without them the step warns once and uses the normal prompt. Change it and bump nexus-ui.js ?v= in index.html. */
+const NEX_PASSKEY_PHONE_ONLY=true;
 const NEX_SIGNIN_TRIES=5;
 /* The tab flag nx_gate_pass is tied to the person (token sub) and to the last hour, so a restored tab or a second person on the same tab cannot reuse it. */
 function _gatePassSub(){ try{ return JSON.parse(atob((window._sbAuthToken||'').split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).sub||''; }catch(e){ return ''; } }
@@ -510,6 +514,50 @@ async function _nexCodeGate(opts){
 function _pkDueClear(){ try{ localStorage.removeItem('nx_pk_due'); }catch(e){} }
 function _pkSkipsUsed(sub){ try{ return Math.max(0,parseInt(localStorage.getItem('nx_pk_skip_'+sub),10)||0); }catch(e){ return 0; } }
 function _pkWhen(p,a,b){ const v=p?(p[a]!=null?p[a]:p[b]):null; const t=v?Date.parse(v):NaN; return t>0?t:0; }
+/* Phone or security key only: the same ceremony as the library's registerPasskey (options from the server, the browser prompt, the answer back to the server), with the
+   options narrowed to cross-platform authenticators. Resolves {data,error} like registerPasskey, and its errors carry the same name and code, so pkCall and pkErrKind read them unchanged. */
+let _pkPhoneAbort=null, _pkPhoneWarned=false;
+function _pkB64ToBuf(str){ let b=String(str||'').replace(/-/g,'+').replace(/_/g,'/'); while(b.length%4) b+='='; const bin=atob(b), u=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i); return u.buffer; }
+function _pkBufToB64(buf){ const u=new Uint8Array(buf); let bin=''; for(let i=0;i<u.length;i++) bin+=String.fromCharCode(u[i]); return btoa(bin).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''); }
+function _pkPhoneErr(err,pub){
+  const n=(err&&err.name)||''; let code='ERROR_PASSTHROUGH_SEE_CAUSE_PROPERTY', msg=(err&&err.message)||'a Non-Webauthn related error has occurred';
+  if(n==='AbortError'){ code='ERROR_CEREMONY_ABORTED'; msg='Registration ceremony was sent an abort signal'; }
+  else if(n==='InvalidStateError'){ code='ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED'; msg='The authenticator was previously registered'; }
+  else if(n==='NotSupportedError'){ code='ERROR_AUTHENTICATOR_NO_SUPPORTED_PUBKEYCREDPARAMS_ALG'; msg='No available authenticator supported any of the specified pubKeyCredParams algorithms'; }
+  else if(n==='SecurityError'){ const host=(window.location&&window.location.hostname)||''; if(pub&&pub.rp&&pub.rp.id&&pub.rp.id!==host){ code='ERROR_INVALID_RP_ID'; msg='The RP ID "'+pub.rp.id+'" is invalid for this domain'; } }
+  else if(n==='UnknownError'){ code='ERROR_AUTHENTICATOR_GENERAL_ERROR'; msg='The authenticator was unable to process the specified options, or could not create a new credential'; }
+  else if(n!=='NotAllowedError') msg='a Non-Webauthn related error has occurred';
+  const e=new Error(msg,{cause:err}); e.name=n||'Unknown Error'; e.code=code; return e;
+}
+async function _pkRegisterPhone(ac){
+  if(typeof navigator==='undefined'||!navigator.credentials||typeof navigator.credentials.create!=='function'){ const u=new Error('Browser does not support WebAuthn'); u.name='AuthUnknownError'; return {data:null,error:u}; }
+  const s=await ac._startPasskeyRegistration();
+  if(!s||s.error||!s.data) return {data:null,error:(s&&s.error)||new Error('Could not start passkey registration')};
+  const o=s.data.options||{}, native=typeof PublicKeyCredential!=='undefined'&&typeof PublicKeyCredential.parseCreationOptionsFromJSON==='function';
+  let pub;
+  if(native) pub=PublicKeyCredential.parseCreationOptionsFromJSON(o);
+  else{
+    pub=Object.assign({},o,{challenge:_pkB64ToBuf(o.challenge),user:Object.assign({},o.user,{id:_pkB64ToBuf(o.user&&o.user.id)})});
+    if(o.excludeCredentials&&o.excludeCredentials.length) pub.excludeCredentials=o.excludeCredentials.map(function(c){ return Object.assign({},c,{id:_pkB64ToBuf(c.id),type:c.type||'public-key'}); });
+  }
+  /* the two lines that matter: only a phone or a security key. The server's residentKey and userVerification are kept. */
+  pub.authenticatorSelection=Object.assign({},pub.authenticatorSelection,{authenticatorAttachment:'cross-platform'});
+  pub.hints=['hybrid','security-key'];
+  if(_pkPhoneAbort){ try{ _pkPhoneAbort.abort(); }catch(e){} }
+  _pkPhoneAbort=typeof AbortController==='function'?new AbortController():null;
+  const signal=_pkPhoneAbort?_pkPhoneAbort.signal:undefined;
+  let cred;
+  try{ cred=await navigator.credentials.create({publicKey:pub,signal:signal}); }
+  catch(err){ return {data:null,error:_pkPhoneErr(err,pub)}; }
+  if(!cred){ const u=new Error('Empty credential response'); u.name='WebAuthnUnknownError'; return {data:null,error:u}; }
+  const ser=typeof cred.toJSON==='function'?cred.toJSON():{
+    id:cred.id, rawId:cred.id,
+    response:{attestationObject:_pkBufToB64(cred.response.attestationObject),clientDataJSON:_pkBufToB64(cred.response.clientDataJSON)},
+    type:'public-key', clientExtensionResults:cred.getClientExtensionResults(),
+    authenticatorAttachment:cred.authenticatorAttachment==null?undefined:cred.authenticatorAttachment
+  };
+  return await ac._verifyPasskeyRegistration({challengeId:s.data.challenge_id,credential:ser});
+}
 async function nexPasskeyStep(ac,st,opts){
   opts=opts||{};
   if(!NEX_PASSKEY_REQUIRED||!NEX_SIGNIN_CODE||!st||!st.allowed||!st.required){ _pkDueClear(); return {ok:true}; }
@@ -534,13 +582,20 @@ async function nexPasskeyStep(ac,st,opts){
     if(opts.beforeCard) try{ opts.beforeCard(); }catch(e){}
     try{ if(sub) localStorage.setItem('nx_pk_due',sub); }catch(e){}   /* closed with the card open: the next load asks again (nexPasskeyResume) */
     let added=false;
+    /* phone or security key only (NEX_PASSKEY_PHONE_ONLY), when this sign-in client can do it; else the library's normal prompt */
+    let phone=NEX_PASSKEY_PHONE_ONLY;
+    if(phone&&(typeof ac._startPasskeyRegistration!=='function'||typeof ac._verifyPasskeyRegistration!=='function')){
+      phone=false; if(!_pkPhoneWarned){ _pkPhoneWarned=true; console.warn('nex passkey step: phone-only passkeys are not available in this sign-in client, using the normal passkey prompt'); }
+    }
+    const reg=function(){ return phone?_pkRegisterPhone(ac):ac.registerPasskey(); };
     const r=await pkAsk({title:'Add a passkey',
-      text:'A passkey lets you sign in with your fingerprint, face or screen lock instead of your password. Use your own phone or your own fingerprint. On a shared computer, choose your phone, never a PIN other people know.',
+      text:phone?'A passkey lets you sign in without typing your password. Use your own phone or a security key. Your browser will show a code to scan with your phone.'
+        :'A passkey lets you sign in with your fingerprint, face or screen lock instead of your password. Use your own phone or your own fingerprint. On a shared computer, choose your phone, never a PIN other people know.',
       note:'A passkey is needed to open Nexus.',
       noInput:true,afterFade:true,okText:'Add a passkey',busyText:'Waiting for your passkey...',cancelText:'Cancel and sign out',
       altText:left>0?'Not now ('+left+' left)':'',escapeAlt:left>0,
       check:async function(){
-        let x=await pkCall(function(){ return ac.registerPasskey(); });
+        let x=await pkCall(reg);
         if(x.error&&pkErrKind(x.error)==='aal'){
           /* this session is not code-verified yet: refresh the token and try once more, else ask the code on the spot */
           try{ await refreshSbAuthToken(); }catch(e){}
@@ -549,7 +604,7 @@ async function nexPasskeyStep(ac,st,opts){
             const ok=await _mfaAskCodeInline(ac,ver.id,'Enter the 6-digit code from your authenticator app to add your passkey.',{maxTries:NEX_SIGNIN_TRIES,clockHint:true});
             if(!ok) return 'Enter your code to add a passkey. Try again.';
           }
-          x=await pkCall(function(){ return ac.registerPasskey(); });
+          x=await pkCall(reg);
         }
         if(!x.error){ added=true; return ''; }
         const k=pkErrKind(x.error);
