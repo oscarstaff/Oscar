@@ -54,7 +54,7 @@
     return v;
   }
   function writeLast(t){ lastWrite = t; lsSet(K_LAST, t); post({ t: 'act' }); }
-  function confirmUntilShared(){ var v = parseInt(lsGet(K_CONF), 10); return v > 0 ? v : 0; }
+  function confirmUntilShared(){ var v = parseInt(lsGet(K_CONF), 10), n = now(); return (v > n && v <= n + CONFIRM_MS + 5000) ? v : 0; }   /* a value outside the real window (too far ahead, or already past) is ignored, so it can neither freeze nor end the clock */
   function outNewer(){ var v = parseInt(lsGet(K_OUT), 10); return v > 0 && v > loadedAt; }
 
   /* ---- Page adapters: signedIn(), flush(), expire(why). Nexus also has confirm(ctl). ---- */
@@ -131,7 +131,7 @@
       if(running && phase === 'ok' && trailAt > readLast()) writeLast(trailAt);   /* the last thing that happened inside the throttle window */
     }, Math.max(50, ACTIVITY_WRITE_MS - (n - lastWrite)));
   }
-  var ACT_EVENTS = ['pointerdown', 'keydown', 'touchstart', 'wheel', 'scroll', 'hashchange', 'popstate'];
+  var ACT_EVENTS = ['pointerdown', 'keydown', 'touchstart', 'wheel', 'hashchange', 'popstate'];
   var listening = false;
   function listen(){
     if(listening) return; listening = true;
@@ -150,9 +150,9 @@
   function onMsg(ev){
     var m = ev && ev.data; if(!m || !m.t || !running) return;
     if(m.t === 'ext'){ extended(); return; }
-    if(m.t === 'confirming'){ if(!confirmLocal) enterConfirm(Number(m.until) || (now() + CONFIRM_MS), false); return; }
+    if(m.t === 'confirming'){ var u = Number(m.until), nw = now(); if(!confirmLocal && u > nw && u <= nw + CONFIRM_MS + 5000) enterConfirm(u, false); return; }
     if(m.t === 'stay-ask'){
-      if(ad && ad.confirm && !confirmLocal && phase !== 'expired' && phase !== 'expiring' && hubStayWindowOpen()) runConfirm();
+      if(ad && ad.confirm && !confirmLocal && !confirmUntilShared() && phase !== 'expired' && phase !== 'expiring' && hubStayWindowOpen()) runConfirm();   /* one check card at a time, even with two Nexus tabs open */
       return;
     }
     if(m.t === 'idle-out'){

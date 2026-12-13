@@ -1123,7 +1123,7 @@ async function doLogout(opts){
     }
   }catch(e){}
   me=null;
-  if(idleWhy){ try{ localStorage.setItem('oscars_idle_out', String(Date.now())); sessionStorage.setItem('nx_session_ended', idleWhy); }catch(e){} }
+  try{ localStorage.setItem('oscars_idle_out', String(Date.now())); if(idleWhy) sessionStorage.setItem('nx_session_ended', idleWhy); }catch(e){}   /* every sign-out leaves the marker, so a sleeping app tab locks when it wakes */
   window.location.reload();
 }
 
