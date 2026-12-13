@@ -141,50 +141,76 @@ html[data-theme="nexus"] .modal-overlay{ background:rgba(3,12,6,.72) !important;
 html[data-theme="nexus"] .tab-bar{ border-bottom:1px solid var(--ui-line) !important; background:transparent !important; }
 html[data-theme="nexus"] hr{ border:0; border-top:1px solid var(--ui-line); }
 
-/* ── Sign-in page: one centred column on the page colour ─────────── */
-html[data-theme="nexus"] #authLayer.login-edge{ background:#071D0E !important; }
+/* ── Sign-in page: one centred column, logo mark, title, quiet footer ── */
+html[data-theme="nexus"] #authLayer.login-edge{
+  background:radial-gradient(700px 360px at 50% -80px,rgba(52,211,153,.10),transparent 70%),#071D0E !important;
+}
+html[data-theme="nexus"] #authLayer.login-edge{ overflow-y:auto; }
 html[data-theme="nexus"] #authLayer.login-edge #pg-login::before{ display:none !important; }
 html[data-theme="nexus"] #authLayer.login-edge #loginNet{ display:none !important; }
 html[data-theme="nexus"] #authLayer.login-edge #pg-login{
-  display:flex !important; flex-direction:column; align-items:center; justify-content:center;
+  position:relative; display:flex !important; flex-direction:column; align-items:center; justify-content:center;
   grid-template-columns:none; padding:48px 24px;
 }
+/* wordmark with the N mark above it */
 html[data-theme="nexus"] #authLayer.login-edge .auth-logo{
-  font-family:var(--nx-font-display) !important; font-size:40px !important; font-weight:600 !important;
-  letter-spacing:-.045em !important; text-align:center !important;
-  width:auto !important; max-width:none !important; padding:0 !important; margin:0 0 8px !important;
-  -webkit-text-fill-color:var(--ui-ink) !important; color:var(--ui-ink) !important;
+  order:1; display:flex; flex-direction:column; align-items:center; gap:14px;
+  font-family:var(--nx-font-display) !important; font-size:15px !important; font-weight:600 !important;
+  letter-spacing:.02em !important; text-align:center !important; line-height:1 !important;
+  width:auto !important; max-width:none !important; padding:0 !important; margin:0 0 36px !important;
+  -webkit-text-fill-color:var(--ui-ink-2) !important; color:var(--ui-ink-2) !important;
 }
-html[data-theme="nexus"] #authLayer.login-edge .auth-tagline{
-  width:auto !important; max-width:none !important; padding:0 !important; margin:0 0 40px !important; transform:none !important;
-  text-align:center !important; font-size:16px !important; color:var(--ui-ink-3) !important; opacity:1 !important;
+html[data-theme="nexus"] #authLayer.login-edge .auth-logo::before{
+  content:""; width:44px; height:44px; border-radius:10px;
+  border:1px solid var(--accent-bd); background-color:rgba(52,211,153,.08);
+  background-repeat:no-repeat; background-position:center; background-size:22px 22px;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2334D399' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 20V4l14 16V4'/%3E%3C/svg%3E");
 }
+html[data-theme="nexus"] #authLayer.login-edge .auth-tagline{ display:none !important; }
 html[data-theme="nexus"] #authLayer.login-edge #loginFoot{ display:none !important; }
+html[data-theme="nexus"] #authLayer.login-edge #pg-login::after{
+  content:"Oscars Training Centre"; order:3; margin-top:40px; text-align:center;
+  font-size:12px; letter-spacing:.04em; color:var(--ui-ink-4);
+}
 html[data-theme="nexus"] #authLayer.login-edge .auth-right{
-  width:100% !important; max-width:360px !important; padding:0 !important; align-self:center !important; justify-self:center !important;
+  order:2; width:100% !important; max-width:360px !important; padding:0 !important; align-self:center !important; justify-self:center !important;
 }
-html[data-theme="nexus"] #authLayer.login-edge .auth-greet{ display:none; }
-html[data-theme="nexus"] #authLayer.login-edge .auth-greet h2{ color:var(--ui-ink) !important; font-weight:600 !important; }
+html[data-theme="nexus"] #authLayer.login-edge .auth-greet{ display:block; text-align:center; margin:0 0 28px !important; }
+html[data-theme="nexus"] #authLayer.login-edge .auth-greet h2{
+  color:var(--ui-ink) !important; font-size:24px !important; font-weight:600 !important; letter-spacing:-.03em !important; margin:0 0 8px !important;
+}
+html[data-theme="nexus"] #authLayer.login-edge .auth-greet p{ color:var(--ui-ink-3) !important; font-size:14px !important; }
+html[data-theme="nexus"] #authLayer.login-edge .field{ margin-bottom:16px; }
+html[data-theme="nexus"] #authLayer.login-edge .field-label{ font-size:13px !important; margin-bottom:6px; display:block; }
 html[data-theme="nexus"] #authLayer.login-edge .f-input{
-  background:transparent !important; border:1px solid rgba(255,255,255,.12) !important; color:var(--ui-ink) !important;
-  height:44px; font-size:16px !important;
+  background:rgba(255,255,255,.03) !important; border:1px solid rgba(255,255,255,.12) !important; color:var(--ui-ink) !important;
+  height:44px; font-size:15px !important; padding:0 14px;
 }
-html[data-theme="nexus"] #authLayer.login-edge .f-input:focus{ border-color:var(--accent) !important; }
+html[data-theme="nexus"] #authLayer.login-edge .f-input:hover{ border-color:rgba(255,255,255,.2) !important; }
+html[data-theme="nexus"] #authLayer.login-edge .f-input:focus{ border-color:var(--accent) !important; background:rgba(255,255,255,.04) !important; }
 html[data-theme="nexus"] #authLayer.login-edge .auth-card .btn-green,
 html[data-theme="nexus"] #authLayer.login-edge .btn-green{
   background:var(--accent) !important; background-image:none !important; color:#04130A !important;
-  border-radius:6px !important; height:44px; font-size:15px !important; font-weight:600 !important; box-shadow:none !important;
+  border-radius:6px !important; height:44px; font-size:14.5px !important; font-weight:600 !important; box-shadow:none !important;
 }
-html[data-theme="nexus"] #authLayer.login-edge .auth-link{ color:var(--accent) !important; text-align:center !important; width:100%; }
-html[data-theme="nexus"] #authLayer.login-edge .pk-note{ color:var(--ui-ink-4) !important; }
+html[data-theme="nexus"] #authLayer.login-edge .btn-outline{ height:44px; font-size:14.5px !important; }
+html[data-theme="nexus"] #authLayer.login-edge .auth-link{
+  color:var(--ui-ink-3) !important; text-align:center !important; width:100%; font-size:13px !important; font-weight:500 !important; margin-top:20px !important;
+}
+html[data-theme="nexus"] #authLayer.login-edge .auth-link:hover{ color:var(--ui-ink) !important; }
+html[data-theme="nexus"] #authLayer.login-edge .pk-note{ color:var(--ui-ink-4) !important; font-size:12.5px !important; text-align:center; line-height:1.5; }
 html[data-theme="nexus"] #authLayer.login-edge .pk-or{ color:var(--ui-ink-4) !important; }
+html[data-theme="nexus"] #authLayer.login-edge .alert.alert-err,
+html[data-theme="nexus"] #authLayer.login-edge .alert-err.show{
+  background:rgba(248,113,113,.10) !important; border:1px solid rgba(248,113,113,.35) !important; color:#FCA5A5 !important;
+  border-radius:6px !important; font-size:13px !important; opacity:1 !important; margin-bottom:16px;
+}
+html[data-theme="nexus"] #authLayer.login-edge .alert.alert-err *{ color:#FCA5A5 !important; }
 @media (max-width:900px){
   html[data-theme="nexus"] #authLayer.login-edge{ padding:0 !important; }
-  html[data-theme="nexus"] #authLayer.login-edge #pg-login{ min-height:100dvh; padding:64px 24px 40px; }
+  html[data-theme="nexus"] #authLayer.login-edge #pg-login{ min-height:100dvh; padding:56px 24px 40px; }
   html[data-theme="nexus"] .page-title, html[data-theme="nexus"] h1{ font-size:28px !important; }
 }
-
-@media (prefers-reduced-motion:reduce){ html[data-theme="nexus"] *{ transition-duration:.01ms !important; animation-duration:.01ms !important; } }
 
 /* ── Cold-load splash on the page colour ─────────────────────────── */
 html[data-theme="nexus"] #nxSplash{ background:#071D0E !important; }
