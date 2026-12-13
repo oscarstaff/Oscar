@@ -886,7 +886,7 @@ async function loadPasskeys(){
   const seen=_pkSeen; _pkSeen={};
   _pkList=r.list; _pkLoaded=true;
   if(!r.list.length){
-    box.innerHTML='<div class="pk-empty'+(first?'':' pk-swapin')+'"><b>No passkeys yet</b>'+pkNote("Add one to sign in without typing your password. It uses this device's fingerprint, face or screen lock.")+'</div>';
+    box.innerHTML='<div class="pk-empty'+(first?'':' pk-swapin')+'"><b>No passkeys yet</b>'+pkNote("Add one and Nexus will ask for it after your password, instead of the 6-digit code.")+'</div>';
   }else{
     box.innerHTML=r.list.map(function(p){
       const id=String(pkField(p,'id','id')), nm=pkField(p,'friendly_name','friendlyName')||'Passkey';
@@ -952,11 +952,12 @@ async function addPasskey(){
     let msg=await pkEnsureAal2(ac,'add a passkey',true);
     if(msg){ pkSay('err',msg); return; }
     pkBusy(true,'Waiting for your passkey...');
-    let r=await pkCall(function(){ return ac.registerPasskey(); });
+    const regKey=function(){ return typeof _pkRegister==='function'?_pkRegister(ac):ac.registerPasskey(); };   /* phone or security key on computers, same rule as the sign-in step */
+    let r=await pkCall(regKey);
     if(r.error&&pkErrKind(r.error)==='aal'){
       msg=await pkEnsureAal2(ac,'add a passkey',true);
       if(msg){ pkSay('err',msg==='Cancelled. Nothing was changed.'?'Enter your code first.':msg); return; }
-      r=await pkCall(function(){ return ac.registerPasskey(); });
+      r=await pkCall(regKey);
     }
     if(r.error){
       const k=pkErrKind(r.error);
@@ -967,7 +968,7 @@ async function addPasskey(){
       return;
     }
     await loadPasskeys();
-    pkSay('ok','Passkey added. Next time, choose "Sign in with a passkey" on the sign-in page.');
+    pkSay('ok','Passkey added. Next time you sign in, you will use it after your password instead of the 6-digit code.');
   }catch(e){ console.warn('[auth] add passkey threw',e); pkSay('err',"Couldn't add the passkey. Try again."); }
   finally{ pkBusy(false); pkRefocus('#pkAddBtn'); }
 }

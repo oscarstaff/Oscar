@@ -4384,7 +4384,7 @@ html .notif-drop .notif-drop-actions{ background:none !important; border:0 !impo
           <input class="f-input" type="password" id="loginPass" name="password" autocomplete="current-password" placeholder="Enter your password">
         </div>
         <button type="submit" class="btn btn-green btn-block" id="loginBtn">Sign In</button>
-        <div class="pk-note" style="margin-top:10px;">You may be asked for a 6-digit code after your password.</div>
+        <div class="pk-note" style="margin-top:10px;">You will be asked for your passkey, or a <span style="white-space:nowrap">6-digit</span> code, after your password.</div>
         </form>
         <!-- Passkey sign-in sits outside the form so it never submits it. Shown only when this browser and the sign-in service both support passkeys. -->
         <div id="pkLoginBox" style="display:none;">
@@ -5565,7 +5565,7 @@ html .notif-drop .notif-drop-actions{ background:none !important; border:0 !impo
         </div>
         <div class="card" style="margin-bottom:12px" id="profPasskeyCard">
           <div class="card-hd"><div class="card-title">Passkeys</div></div>
-          <div class="pk-note" style="margin-bottom:10px;">Sign in with your fingerprint, face or screen lock. A passkey replaces the 6-digit code, and your password still works.</div>
+          <div class="pk-note" style="margin-bottom:10px;">After your password, Nexus asks for your passkey instead of the 6-digit code. A passkey can use your phone or a security key.</div>
           <div class="alert alert-err" id="pkErr" style="margin-bottom:10px;" role="alert"></div>
           <div class="alert alert-ok" id="pkOk" style="margin-bottom:10px;" role="status"></div>
           <div id="pkList" aria-live="polite" aria-busy="true"><div class="pk-note">Loading your passkeys...</div></div>
@@ -6101,9 +6101,9 @@ function hideNexusBoot(){
 <button id="dmToggle" style="display:none;"></button>
 </div>
 
-<script src="nexus-core.js?v=26"></script>
-<script src="nexus-ui.js?v=15"></script>
-<script src="nexus-profile.js?v=7"></script>
+<script src="nexus-core.js?v=27"></script>
+<script src="nexus-ui.js?v=16"></script>
+<script src="nexus-profile.js?v=8"></script>
 <script src="nexus-clock.js?v=9"></script>
 <script src="nexus-xmas.js?v=5"></script>
 <script src="nexus-live.js?v=1"></script>
@@ -7294,12 +7294,14 @@ select.f-input{
 .pkd-root .nxd-field input.pkd-code{ text-align:center; font-family:ui-monospace,Menlo,monospace; font-size:24px; font-weight:600; letter-spacing:.3em; }
 .pkd-root .nxd-p{ font-size:13px; line-height:1.5; color:var(--ui-ink-2,#334155); text-align:left; margin:0 0 10px; }
 .pkd-root .nxd-btn:disabled{ opacity:.6; cursor:default; }
+.pkd-root .nxd-btn.ok[aria-busy="true"]:disabled{ opacity:1; cursor:progress; }   /* the button that says what is happening ("Waiting for your passkey...") stays at full strength so the words keep their contrast; the other buttons dim */
 /* errors on the sign-in code card use the themed danger token (the card's fixed red is too dark to read on dark themes) */
 .pkd-root .nxd-err{ color:var(--nx-danger,#c9372c); font-size:13px; line-height:1.4; text-wrap:balance; }
 @supports (color:color-mix(in srgb,red 50%,black)){ .pkd-root .nxd-err{ color:color-mix(in srgb,var(--nx-danger,#c9372c) 80%,var(--ui-ink,#0f172a)); } }   /* a touch toward the text colour so it passes 4.5:1 on the frosted card in every theme */
 .pkd-root .pk-note{ text-wrap:balance; color:var(--ui-ink-2,#334155); }
 #pg-login .pk-note{ color:var(--ui-ink-2,#334155); }   /* the hints under Sign In: darker than the default note colour, which is 3.9:1 on the page's cream in the Warm theme */
 /* a long cancel label ("Cancel and sign out") sits on its own full-width row under the main button */
+.pkd-root .nxd-card.pkd-plain .nxd-err{ text-align:center; }   /* cards with no field (Confirm it is you, Add a passkey): the error sits centred under the words */
 .pkd-root .nxd-card.pkd-stack .nxd-btns{ flex-direction:column; flex-wrap:nowrap; }
 .pkd-root .nxd-card.pkd-stack .nxd-btn{ flex:0 0 auto; width:100%; }
 @media (prefers-reduced-motion:reduce){
