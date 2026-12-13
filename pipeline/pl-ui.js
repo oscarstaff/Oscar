@@ -16,6 +16,7 @@ async function loadRef(force) {
     psReady()    /* ...and whether Placement status (on the enrolment), First Aid held and Full course / Class only exist */
   ]);
   REF.status = {}; st.forEach(o => { (REF.status[o.context] = REF.status[o.context] || []).push(o); });
+  REF.status.placement_queue = PLC_STATUS.map((o, i) => ({ id: 'plc' + i, context: 'placement_queue', key: o.key, label: o.label, active: true, position: i + 1, meaning: '', is_closed: false }));   /* Placement status: four fixed words (see PLC_STATUS), whatever the Admin list holds */
   REF.quals = q; REF.agents = a; REF.staff = s.map(x => x.name); REF.docTypes = dt; REF.trainers = tr; REF.loaded = true;
 }
 function opts(ctx, activeOnly) { return (REF.status[ctx] || []).filter(o => !activeOnly || o.active); }
@@ -31,7 +32,7 @@ function agentName(id) { const a = REF.agents.find(x => x.id === id); return a ?
 /* ---------- status pill ---------- */
 const TONE = {
   enrolment: { docs_completed: 'info', processed: 'accent', placement: 'accent', certificate_issued: 'ok', hold: 'warn', issue: 'bad', not_interested: '', incomplete_docs: 'warn', blended: 'info' },
-  placement_queue: { plc_interested: 'accent', plc_nyc: 'warn', plc_done: 'ok', confirmed_no_plc: 'ok', plc_not_required: '' },
+  placement_queue: { plc_interested: 'accent', plc_nyc: 'warn', plc_done: 'ok', confirmed_no_plc: '' },
   payment_queue: { instalment: 'info', done_plc: 'ok', confirmed_no_plc: 'ok', yes_plc: 'accent', yes_plc_less_payment: 'warn', less_payment: 'warn', no_docs: 'bad', not_found: 'bad', issues: 'bad', no_plc_issues: 'bad' },
   processing: { processed: 'ok', ready_to_process: 'accent', draft_made: 'info', draft_not_made: 'warn' },
   placement: { replied_granted: 'ok', replied_refused: 'bad', request_sent: 'info', replied_additional_docs: 'warn', withdrawn: '' },
@@ -321,7 +322,7 @@ function mailDialog(cfg) {
   })();
   return m;
 }
-/* field: {k,label,type:text|email|tel|date|number|select|textarea|check|time|help|head,options,value,full,help,required,placeholder,locked}
+/* field: {k,label,type:text|email|tel|date|number|select|textarea|check|time|help|head,options,value,full,help,required,placeholder,locked,noBlank (a select with no empty choice)}
    locked: the reason this person's role cannot change the field. It shows disabled with the reason under it, and readFields never sends it. */
 function fieldHtml(f, prefix) {
   const id = (prefix || 'f') + '_' + f.k, v = f.value == null ? '' : f.value;
@@ -331,7 +332,7 @@ function fieldHtml(f, prefix) {
   let c = '';
   if (f.type === 'head') return '<div class="full"><h4 class="nx-fhead">' + esc(f.label) + '</h4></div>';
   if (f.type === 'help') return '<div class="full"><div class="nx-help" style="margin-top:-4px">' + esc(f.text) + '</div></div>';
-  if (f.type === 'select') c = '<select class="nx-sel" id="' + id + '"' + dis + '>' + selectOpts(f.options || [], v, f.blank != null ? f.blank : '') + '</select>';
+  if (f.type === 'select') c = '<select class="nx-sel" id="' + id + '"' + dis + '>' + selectOpts(f.options || [], v, f.noBlank ? null : f.blank != null ? f.blank : '') + '</select>';
   else if (f.type === 'textarea') c = '<textarea class="nx-ta" id="' + id + '" placeholder="' + esc(f.placeholder || '') + '"' + dis + '>' + esc(v) + '</textarea>';
   else if (f.type === 'check') return '<div class="' + (f.full ? 'full' : '') + '"><label class="nx-check' + (f.locked ? ' is-locked' : '') + '"><input type="checkbox" id="' + id + '"' + (v ? ' checked' : '') + dis + '> ' + esc(f.label) + '</label>' + help + '</div>';
   else c = '<input class="nx-in" id="' + id + '" type="' + (f.type || 'text') + '" value="' + esc(v) + '" placeholder="' + esc(f.placeholder || '') + '"' + (f.type === 'number' ? ' step="any"' : '') + (f.required ? ' aria-required="true"' : '') + dis + '>';

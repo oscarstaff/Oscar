@@ -399,7 +399,7 @@ function ctReady() {
     .then(() => (CT.ready = true), e => { if (!e || e.status !== 400) CT.p = null; return false; }));
 }
 /* ---------- Placement status, First Aid and CPR already held, Full course / Class only ----------
-   Placement status (nex_enrolments.placement_status: plc_interested, plc_nyc, plc_done, confirmed_no_plc, plc_not_required) and First Aid held (has_first_aid) live on the enrolment;
+   Placement status (nex_enrolments.placement_status: Yes, No, Not decided, Done) and First Aid held (has_first_aid) live on the enrolment;
    Full course / Class only lives on the person (nex_students.course_type). The Yes / No plc_status of PR #274 was replaced by placement_status and is not created any more.
    They need scripts/sql/placement-status-enrolment.sql (First Aid, course type) and scripts/sql/placement-status-enrolment-move.sql (placement_status).
    Until they have been run nothing asks for them, their controls stay hidden and there is no placement prompt, so the app works either way.
@@ -417,12 +417,15 @@ function psReady() {
     probe(() => { PS.ready = true; }, sel('nex_enrolments', 'select=has_first_aid&limit=1'), sel('nex_students', 'select=course_type&limit=1'))
   ]).then(() => PS.ready, () => { PS.p = null; return PS.ready; }));
 }
-/* The three Placement status values that switch placement documents off (the same rule as the database function nex_plc_off). */
-const PLC_OFF = ['plc_nyc', 'confirmed_no_plc', 'plc_not_required'];
+/* Placement status: four values, fixed in code (the words are not read from the Admin list). The stored keys are the old ones, so no data was rewritten:
+   Not decided = plc_nyc, Yes = plc_interested, No = confirmed_no_plc, Done = plc_done. A blank status is shown as Not decided and stays blank in the database. Order = dropdown order. */
+const PLC_STATUS = [{ key: 'plc_nyc', label: 'Not decided' }, { key: 'plc_interested', label: 'Yes' }, { key: 'confirmed_no_plc', label: 'No' }, { key: 'plc_done', label: 'Done' }];
+/* The values that switch placement documents off (the same rule as the database function nex_plc_off): Not decided and No. Yes and Done bring them back; a blank status does not switch them off. */
+const PLC_OFF = ['plc_nyc', 'confirmed_no_plc'];
 const plcOff = k => PLC_OFF.includes(k || '');
-/* Placement status in the Yes / No words the placement email rule (psPlacementState) uses: plc_interested = yes; plc_nyc, plc_done, plc_not_required, confirmed_no_plc = no
-   (a student who has done placement, or whose placement is not wanted or not yet agreed, is never prompted for the email, in Sydney or outside); not set = unknown (''). */
-function psPlcOf(k) { return k === 'plc_interested' ? 'yes' : (k === 'plc_nyc' || k === 'plc_done' || k === 'plc_not_required' || k === 'confirmed_no_plc') ? 'no' : ''; }
+/* Placement status in the Yes / No words the placement email rule (psPlacementState) uses: Yes = yes; Not decided, No and Done = no (a student who has done placement, does not want it or has not
+   decided is never prompted for the email, in Sydney or outside); blank = unknown (''). */
+function psPlcOf(k) { return k === 'plc_interested' ? 'yes' : (k === 'plc_nyc' || k === 'plc_done' || k === 'confirmed_no_plc') ? 'no' : ''; }
 const PS_COURSE = [{ id: 'full', label: 'Full course' }, { id: 'class_only', label: 'Class only' }];
 /* the record embed for a query on bookings or receipts (await ctReady() first) */
 const ctCols = () => 'nex_students(id,first_name,last_name,email,phone,phone2,deleted_at' + (CT.ready ? ',email2' : '') + ')';
