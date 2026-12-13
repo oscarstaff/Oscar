@@ -952,11 +952,12 @@ async function addPasskey(){
     let msg=await pkEnsureAal2(ac,'add a passkey',true);
     if(msg){ pkSay('err',msg); return; }
     pkBusy(true,'Waiting for your passkey...');
-    let r=await pkCall(function(){ return ac.registerPasskey(); });
+    const regKey=function(){ return typeof _pkRegister==='function'?_pkRegister(ac):ac.registerPasskey(); };   /* phone or security key on computers, same rule as the sign-in step */
+    let r=await pkCall(regKey);
     if(r.error&&pkErrKind(r.error)==='aal'){
       msg=await pkEnsureAal2(ac,'add a passkey',true);
       if(msg){ pkSay('err',msg==='Cancelled. Nothing was changed.'?'Enter your code first.':msg); return; }
-      r=await pkCall(function(){ return ac.registerPasskey(); });
+      r=await pkCall(regKey);
     }
     if(r.error){
       const k=pkErrKind(r.error);

@@ -615,6 +615,7 @@ function signInBusyDone(){
 async function signInAbort(auth, message, tone){
   try{ sessionStorage.removeItem('ou'); sessionStorage.removeItem('nx_gate_pass'); }catch(e){}
   try{ localStorage.removeItem('nx_pk_due'); }catch(e){}   /* signed out: nothing is left half done */
+  try{ if(typeof _pkPhoneCancel==='function') _pkPhoneCancel(); }catch(e){}
   me = null; try{ window.me = null; }catch(e){}
   _mustResetPending = false;
   await pkDropSession(auth, 'local');
@@ -1094,6 +1095,7 @@ async function doLogout(){
   sessionStorage.removeItem("ou");
   try{ sessionStorage.removeItem("nx_gate_pass"); }catch(e){}
   try{ localStorage.removeItem("nx_pk_due"); }catch(e){}
+  try{ if(typeof _pkPhoneCancel==='function') _pkPhoneCancel(); }catch(e){}
   window._sbAuthToken = null;
   try{ _authBroadcast({t:'out'}); }catch(e){}
   try{

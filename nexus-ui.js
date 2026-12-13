@@ -170,7 +170,7 @@ const NEX_SIGNIN_CODE=true;
    (without the code step the session is aal1 and adding a passkey would be refused). NEX_PASSKEY_SKIPS = how many times a person may press "Not now" (0 = never, no skip button).
    Change either and bump nexus-ui.js ?v= in index.html. */
 const NEX_PASSKEY_REQUIRED=true;
-const NEX_PASSKEY_SKIPS=0;
+const NEX_PASSKEY_SKIPS=1;
 /* true = the required-passkey card asks the browser for a phone or a security key only, so a shared office PC's own Windows Hello or PIN is not offered (a passkey saved with a PIN other people know
    would let them sign in as that person). false = the library's normal prompt (registerPasskey), whatever this device offers. Used by nexPasskeyStep only, not by the Profile page. Needs the sign-in client's
    _startPasskeyRegistration and _verifyPasskeyRegistration; without them the step warns once and uses the normal prompt. Change it and bump nexus-ui.js ?v= in index.html. */
@@ -279,6 +279,7 @@ function pkAsk(opts){
     const finish=function(v){ if(done) return; done=true; const gone=sh.close(); if(opts.afterFade) gone.then(function(){ resolve(v); }); else resolve(v); };   /* afterFade: the answer comes once the card has faded, so the page behind changes after it, not under it */
     sh=_pkShell(opts.title||'Confirm',function(){ if(!busy) finish(opts.altText&&opts.escapeAlt?'alt':null); },opts.danger?'danger':'ask');
     const card=sh.card;
+    if(opts.idleMs){ const idle=function(){ if(done) return; if(busy){ setTimeout(idle,opts.idleMs); return; } finish(null); }; setTimeout(idle,opts.idleMs); }   /* a card left open is closed (the caller signs out), so a colleague cannot finish someone else's sign-in */
     if(opts.cancelText) card.classList.add('pkd-stack');   /* a long cancel label gets its own full-width row, never a squeezed two-line button */
     if(opts.text){ const p=document.createElement('div'); p.className='nxd-msg'; p.textContent=opts.text; card.appendChild(p); }
     if(opts.note){ const nt=document.createElement('div'); nt.className='pk-note'; nt.style.marginTop='8px'; nt.textContent=opts.note; card.appendChild(nt); }
@@ -511,12 +512,16 @@ async function _nexCodeGate(opts){
    A device that merely refuses is not exempt, so NEX_PASSKEY_REQUIRED (above) is the way out for everyone. This is a rule of this page: the database does not require a passkey.
    Does not use addPasskey / pkEnsureAal2 (they write to the Profile page, and pkCheckPassword needs `me`, which is not set yet).
    Resolves {ok:true}, or {ok:false, why:'passkey'} when the person cancels (the caller signs out locally), or {ok:false, why:'error', msg}. Errors stay on the card, never in a toast. */
+/* The one place that decides how a passkey is added: a phone or security key on computers (so a shared PC's own PIN is not offered), the normal prompt on phones and when this sign-in client cannot do it. */
+function _pkPhoneWanted(ac){ return !!(NEX_PASSKEY_PHONE_ONLY&&!_pkOnPhone()&&ac&&typeof ac._startPasskeyRegistration==='function'&&typeof ac._verifyPasskeyRegistration==='function'); }
+function _pkRegister(ac){ return _pkPhoneWanted(ac)?_pkRegisterPhone(ac):ac.registerPasskey(); }
 function _pkDueClear(){ try{ localStorage.removeItem('nx_pk_due'); }catch(e){} }
 function _pkSkipsUsed(sub){ try{ return Math.max(0,parseInt(localStorage.getItem('nx_pk_skip_'+sub),10)||0); }catch(e){ return 0; } }
 function _pkWhen(p,a,b){ const v=p?(p[a]!=null?p[a]:p[b]):null; const t=v?Date.parse(v):NaN; return t>0?t:0; }
 /* Phone or security key only: the same ceremony as the library's registerPasskey (options from the server, the browser prompt, the answer back to the server), with the
    options narrowed to cross-platform authenticators. Resolves {data,error} like registerPasskey, and its errors carry the same name and code, so pkCall and pkErrKind read them unchanged. */
 let _pkPhoneAbort=null, _pkPhoneWarned=false;
+function _pkPhoneCancel(){ if(_pkPhoneAbort){ try{ _pkPhoneAbort.abort(); }catch(e){} _pkPhoneAbort=null; } }   /* a prompt still open when the card closes or the person signs out is stopped */
 function _pkOnPhone(){ try{ const n=navigator; if(n.userAgentData&&typeof n.userAgentData.mobile==='boolean'&&n.userAgentData.mobile) return true; if(/Android|iPhone|iPad|iPod|Mobile/i.test(n.userAgent||'')) return true; return n.platform==='MacIntel'&&n.maxTouchPoints>1; }catch(e){ return false; } }
 function _pkB64ToBuf(str){ let b=String(str||'').replace(/-/g,'+').replace(/_/g,'/'); while(b.length%4) b+='='; const bin=atob(b), u=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i); return u.buffer; }
 function _pkBufToB64(buf){ const u=new Uint8Array(buf); let bin=''; for(let i=0;i<u.length;i++) bin+=String.fromCharCode(u[i]); return btoa(bin).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''); }
@@ -588,13 +593,13 @@ async function nexPasskeyStep(ac,st,opts){
     if(phone&&(typeof ac._startPasskeyRegistration!=='function'||typeof ac._verifyPasskeyRegistration!=='function')){
       phone=false; if(!_pkPhoneWarned){ _pkPhoneWarned=true; console.warn('nex passkey step: phone-only passkeys are not available in this sign-in client, using the normal passkey prompt'); }
     }
-    const reg=function(){ return phone?_pkRegisterPhone(ac):ac.registerPasskey(); };
+    const reg=function(){ return phone?_pkRegisterPhone(ac):ac.registerPasskey(); };   /* same rule as _pkRegister; kept inline so the card text and the call cannot disagree */
     const r=await pkAsk({title:'Add a passkey',
-      text:phone?'A passkey lets you sign in without typing your password. Use your own phone or a security key. Your browser will show a code to scan with your phone.'
+      text:phone?'A passkey lets you sign in without typing your password. Use your own phone or a security key. Your browser may show a code to scan with your phone.'
         :'A passkey lets you sign in with your fingerprint, face or screen lock instead of your password. Use your own phone or your own fingerprint. On a shared computer, choose your phone, never a PIN other people know.',
       note:'A passkey is needed to open Nexus.',
       noInput:true,afterFade:true,okText:'Add a passkey',busyText:'Waiting for your passkey...',cancelText:'Cancel and sign out',
-      altText:left>0?'Not now ('+left+' left)':'',escapeAlt:left>0,
+      altText:left>0?'Not now ('+left+' left)':'',escapeAlt:left>0,idleMs:180000,
       check:async function(){
         let x=await pkCall(reg);
         if(x.error&&pkErrKind(x.error)==='aal'){
@@ -622,7 +627,7 @@ async function nexPasskeyStep(ac,st,opts){
       try{ localStorage.setItem('nx_pk_skip_'+sub,String(_pkSkipsUsed(sub)+1)); }catch(e){}
       _pkDueClear(); return {ok:true};
     }
-    if(r!==true) return {ok:false,why:'passkey'};   /* the marker stays until the caller signs out (signInAbort / doLogout clear it) */
+    if(r!==true){ _pkPhoneCancel(); return {ok:false,why:'passkey'}; }   /* the marker stays until the caller signs out (signInAbort / doLogout clear it) */
     _pkDueClear(); try{ localStorage.removeItem('nx_pk_skip_'+sub); }catch(e){}
     if(added) setTimeout(function(){ try{ showToast('Passkey added.','success'); }catch(e){} },900);   /* success only; after the hub is open */
     return {ok:true};
