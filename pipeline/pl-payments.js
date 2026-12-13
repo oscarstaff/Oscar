@@ -111,11 +111,14 @@ function bindPayments() {
         if (q) { const s = await pySearchFilter(q, PY.view); capNote = s.capped; if (s.filter) query += s.filter; else noMatch = true; }
         if (noMatch) { rows = []; total = 0; } else ({ rows, total } = await selPage('nex_payment_queue', query, from, to));
         if (mine !== seq) return;
+        const gsz = {};
+        if (PY.view === 'drafts' && PY.sub === 'new') { rows = pyGroup(rows); rows.forEach(r => { if (r.enrolment_id) gsz[r.enrolment_id] = (gsz[r.enrolment_id] || 0) + 1; }); }   /* payments of one enrolment sit together: they are processed together */
         rowsCache = rows;
         const stepIdx = k => ['draft_not_made', 'draft_made', 'ready_to_process', 'processed'].indexOf(k);
         body.innerHTML = rows.length ? '<div class="nx-tablewrap"><table class="nx-table tight"><thead><tr><th>Student</th><th>Paid</th><th>Amount</th><th>Queue status</th><th>Processing</th><th>Updated</th></tr></thead><tbody>' +
           rows.map(r => { const p = r.nex_payments || {}, e = r.nex_enrolments || {}, s = e.nex_students || null; const si = stepIdx(r.processing_step);
-            return '<tr class="nx-tr ' + (PY.sel === r.id ? 'sel' : '') + '" data-id="' + r.id + '"><td><div class="nx-who"><span class="nx-avatar">' + esc(initials(s ? fullName(s) : p.payer_name)) + '</span><div><b>' + esc(s ? fullName(s) : (p.payer_name || 'Unknown')) + '</b><span>' + esc(s ? s.email || '' : 'Not matched') + '</span></div></div></td><td>' + esc(fmtDate(p.paid_on)) + '</td><td class="nx-money">' + money(p.amount) + pyInstLine(e, p, r) + '</td><td>' + pill('payment_queue', r.queue_status) + '</td><td>' + '<div class="nx-stagecell"><div>' + pill('processing', r.processing_step) + pyInstBadge(r) + '</div><div class="nx-steps">' + [0, 1, 2, 3].map(i => '<i class="' + (i <= si ? 'on' : '') + '"></i>').join('') + '</div></div></td><td>' + esc(fmtDT(r.updated_at)) + '</td></tr>'; }).join('') + '</tbody></table></div>' : empty('Nothing here', q || PY.qs ? 'No entries match your search or filter.' : PY.view === 'drafts' && PY.sub === 'ready' ? 'Nothing is ready to process.' : PY.view === 'drafts' ? 'No new drafts.' : 'No entries in this list.');
+            const gn = r.enrolment_id ? gsz[r.enrolment_id] || 0 : 0, gfirst = gn > 1 && rows.findIndex(x => x.enrolment_id === r.enrolment_id) === rows.indexOf(r);
+            return '<tr class="nx-tr ' + (PY.sel === r.id ? 'sel' : '') + (gn > 1 ? ' nx-grp' : '') + '" data-id="' + r.id + '"><td><div class="nx-who"><span class="nx-avatar">' + esc(initials(s ? fullName(s) : p.payer_name)) + '</span><div><b>' + esc(s ? fullName(s) : (p.payer_name || 'Unknown')) + '</b><span>' + esc(s ? s.email || '' : 'Not matched') + '</span>' + (gn > 1 ? '<span class="nx-grpcue">Same enrolment' + (gfirst ? ' · ' + gn + ' payments, processed together' : '') + '</span>' : '') + '</div></div></td><td>' + esc(fmtDate(p.paid_on)) + '</td><td class="nx-money">' + money(p.amount) + pyInstLine(e, p, r) + '</td><td>' + pill('payment_queue', r.queue_status) + '</td><td>' + '<div class="nx-stagecell"><div>' + pill('processing', r.processing_step) + pyInstBadge(r) + '</div><div class="nx-steps">' + [0, 1, 2, 3].map(i => '<i class="' + (i <= si ? 'on' : '') + '"></i>').join('') + '</div></div></td><td>' + esc(fmtDT(r.updated_at)) + '</td></tr>'; }).join('') + '</tbody></table></div>' : empty('Nothing here', q || PY.qs ? 'No entries match your search or filter.' : PY.view === 'drafts' && PY.sub === 'ready' ? 'Nothing is ready to process.' : PY.view === 'drafts' ? 'No new drafts.' : 'No entries in this list.');
         $$('.nx-tr', body).forEach(tr => tr.onclick = () => openQueueDrawer(rowsCache.find(x => x.id === tr.dataset.id), load));
       }
       const fromN = total ? from + 1 : 0, toN = from + rows.length;
@@ -291,6 +294,12 @@ function pyInstLine(e, p, r) {
   const q = Number(r.instalment_no || 0);
   const label = q >= 2 && x.n !== q ? (x.full ? 'Paid in full' : x.balance != null ? money(x.balance) + ' to go' : '') : x.label;
   return label ? '<div class="nx-muted nx-inst">' + esc(label) + '</div>' : '';
+}
+/* keep the list order, but put the payments of one enrolment next to each other (the group sits where its first payment is) */
+function pyGroup(rows) {
+  const seen = {}, out = [];
+  rows.forEach(r => { if (!r.enrolment_id) { out.push(r); return; } if (seen[r.enrolment_id]) return; seen[r.enrolment_id] = 1; rows.forEach(x => { if (x.enrolment_id === r.enrolment_id) out.push(x); }); });
+  return out;
 }
 const pyInstBadge = r => Number(r.instalment_no) >= 2 ? ' <span class="nx-pill accent">' + ordinal(Number(r.instalment_no)) + ' instalment</span>' : '';
 async function autoReview(ids, action, note) {

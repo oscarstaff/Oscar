@@ -48,7 +48,8 @@ select conrelid::regclass as table_name, conname, pg_get_constraintdef(oid) as d
 select tablename, indexname, indexdef from pg_indexes
  where schemaname = 'public' and tablename in ('nex_payments', 'nex_payment_queue') order by tablename, indexname;
 
--- 5. Column list, defaults and grants of the two tables (Step 1 refuses to run unless authenticated has table-level SELECT, INSERT and UPDATE on both).
+-- 5. Column list, defaults and grants of the two tables. Read for: any processed_at / processed_by style column on nex_payment_queue (none is known in the repo; the Process action only sets
+--    processing_step, queue_status, note and updated_by). If there is one, zz_queue_sibling_processed in payments-routing-2-logic.sql must fill it the same way for the auto rows. (Step 1 refuses to run unless authenticated has table-level SELECT, INSERT and UPDATE on both).
 select table_name, column_name, data_type, column_default, is_nullable
   from information_schema.columns
  where table_schema = 'public' and table_name in ('nex_payments', 'nex_payment_queue') order by table_name, ordinal_position;
