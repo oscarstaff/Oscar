@@ -309,7 +309,7 @@
     if(askTimer) clearTimeout(askTimer);
     askTimer = setTimeout(function(){
       askTimer = null;
-      if(phase === 'warn') setErr('Nexus is not open, so this session cannot be extended.');
+      if(phase === 'warn') setErr('Nexus is not open, so this session cannot be extended. Save your work now.');
     }, ASK_WAIT_MS);
   }
   function signOutNow(){
@@ -358,34 +358,37 @@
   var CSS = '' +
     '#ogPanel{position:fixed;z-index:100650;top:50%;right:0;width:min(420px,calc(100vw - 16px));box-sizing:border-box;padding:22px 22px 20px;background:#b91c1c;color:#fff;' +
       'border-radius:18px 0 0 18px;box-shadow:-12px 12px 40px rgba(0,0,0,.35);font:500 15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;' +
-      'transform:translate(110%,-50%);transition:transform var(--nx-move-t,240ms) var(--nx-move,cubic-bezier(.2,0,0,1));}' +
+      'max-height:calc(100vh - 16px);overflow-y:auto;transform:translate(110%,-50%);transition:transform var(--nx-move-t,240ms) var(--nx-move,cubic-bezier(.2,0,0,1));}' +
     '#ogPanel[hidden]{display:none}' +
     '#ogPanel.og-in{transform:translate(0,-50%)}' +
+    '#ogPanel:not(.og-in){transition-duration:140ms}' +
     '#ogPanel .og-t{font-size:20px;line-height:1.25;font-weight:700;margin:0 0 6px}' +
     '#ogPanel .og-num{font-size:72px;line-height:1;font-weight:800;letter-spacing:-.02em;margin:6px 0 10px;font-variant-numeric:tabular-nums}' +
-    '#ogPanel.og-conf .og-num{opacity:.55}' +
+    '#ogPanel.og-conf .og-num,#ogPanel.og-conf .og-bar{display:none}#ogPanel.og-conf .og-left{font-size:24px;line-height:1.2;margin:6px 0 10px;font-variant-numeric:tabular-nums}' +
     '#ogPanel .og-bar{height:6px;border-radius:3px;background:rgba(255,255,255,.3);overflow:hidden;margin:0 0 14px}' +
     '#ogPanel .og-bar i{display:block;height:100%;width:100%;background:#fff;transform-origin:left;transition:transform 1s linear}' +
     '#ogPanel .og-b{margin:0 0 6px}' +
     '#ogPanel .og-left{margin:0 0 6px;font-weight:700}' +
     '#ogPanel .og-err{margin:8px 0 0;padding:8px 10px;border-radius:8px;background:rgba(0,0,0,.28);font-weight:600}' +
     '#ogPanel .og-btns{display:flex;gap:10px;margin-top:16px}' +
-    '#ogPanel button{flex:1;min-height:44px;padding:10px 14px;border-radius:12px;font:700 15px system-ui,-apple-system,Segoe UI,Roboto,sans-serif;cursor:pointer;border:2px solid #fff}' +
+    '#ogPanel button{flex:1;min-height:44px;padding:10px 14px;border-radius:12px;font:700 15px system-ui,-apple-system,Segoe UI,Roboto,sans-serif;cursor:pointer;border:2px solid #fff;transition:transform 110ms var(--nx-move,cubic-bezier(.2,0,0,1)),background-color 110ms}' +
+    '#ogPanel button:active:not(:disabled){transform:scale(.97)}' +
+    '#ogPanel .og-out:hover:not(:disabled){background:rgba(255,255,255,.16)}' +
     '#ogPanel .og-stay{background:#fff;color:#991b1b}' +
     '#ogPanel .og-out{background:transparent;color:#fff}' +
     '#ogPanel button:disabled{opacity:.6;cursor:default}' +
     '#ogPanel button:focus-visible{outline:3px solid #fff;outline-offset:3px;box-shadow:0 0 0 6px #7f1d1d}' +
     '#ogLive{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}' +
-    '#ogCover{position:fixed;inset:0;z-index:100650;display:flex;align-items:center;justify-content:center;padding:20px;box-sizing:border-box;background:rgba(69,10,10,.96);color:#fff;' +
+    '#ogCover{position:fixed;inset:0;z-index:100650;display:flex;align-items:center;justify-content:center;padding:max(20px,env(safe-area-inset-top,0px)) max(20px,env(safe-area-inset-right,0px)) max(20px,env(safe-area-inset-bottom,0px)) max(20px,env(safe-area-inset-left,0px));overflow-y:auto;box-sizing:border-box;background:rgba(69,10,10,.96);color:#fff;' +
       'font:500 15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;animation:ogFade .25s ease both}' +
     '#ogCover .og-card{max-width:420px;text-align:center}' +
     '#ogCover h2{font-size:22px;margin:0 0 8px}' +
-    '#ogCover a{display:inline-block;margin-top:16px;min-height:44px;line-height:44px;padding:0 22px;border-radius:12px;background:#fff;color:#991b1b;font-weight:700;text-decoration:none}' +
-    '#ogCover a:focus-visible{outline:3px solid #fff;outline-offset:3px}' +
+    '#ogCover a{display:inline-block;margin-top:16px;min-height:48px;line-height:48px;padding:0 22px;border-radius:12px;background:#fff;color:#991b1b;font-weight:700;text-decoration:none}' +
+    '#ogCover a:active{transform:scale(.97)}#ogCover a:focus-visible{outline:3px solid #fff;outline-offset:3px}' +
     '@keyframes ogFade{from{opacity:0}to{opacity:1}}' +
     '@media (max-width:700px){#ogPanel{left:0;right:0;width:auto;top:auto;bottom:0;border-radius:18px 18px 0 0;padding:20px 18px calc(18px + env(safe-area-inset-bottom,0px));transform:translate(100%,0)}' +
       '#ogPanel.og-in{transform:translate(0,0)}#ogPanel .og-btns{flex-direction:column}#ogPanel button{min-height:48px}#ogPanel .og-num{font-size:60px}}' +
-    '@media (prefers-reduced-motion:reduce){#ogPanel,#ogPanel .og-bar i{transition:none}#ogCover{animation:none}}';
+    '@media (prefers-reduced-motion:reduce){#ogPanel,#ogPanel .og-bar i,#ogPanel button,#ogCover a{transition:none}#ogPanel:not(.og-in){transition-duration:0s}#ogPanel button:active:not(:disabled){transform:none}#ogCover{animation:none}}';
   function ensurePanel(){
     if(panel) return;
     var st = document.createElement('style'); st.id = 'ogStyle'; st.textContent = CSS; (document.head || document.documentElement).appendChild(st);
@@ -440,13 +443,14 @@
       t.textContent = 'Confirm it is you';
       body.textContent = confirmLocal ? 'Finish the check on the card. If it is not finished in time, you will be signed out.' : 'Confirm it is you in the Nexus tab. If it is not finished in time, you will be signed out.';
       left.hidden = false; left.textContent = 'Time left to confirm: ' + fmt(confirmUntilAt - now());
+      if(document.activeElement === stayB){ try{ outB.focus({ preventScroll: true }); }catch(e){} }   /* a disabled button drops focus: keep it on the panel */
       stayB.disabled = true;
     }else if(ending){
       t.textContent = 'Signing you out';
       body.textContent = 'Saving what can be saved first.';
       left.hidden = true; stayB.disabled = true; outB.disabled = true;
     }else{
-      t.textContent = 'Session ends in ' + Math.max(1, secs) + ' seconds';
+      t.textContent = 'Session ends in ' + Math.max(1, secs) + (Math.max(1, secs) === 1 ? ' second' : ' seconds');
       body.textContent = 'You have been inactive for almost 4 hours. Unsaved work will be lost.';
       left.hidden = true; stayB.disabled = false; outB.disabled = false;
     }
@@ -465,9 +469,9 @@
     var c = document.getElementById('ogCover'); if(c) return;
     var st = document.getElementById('ogStyle');
     if(!st){ st = document.createElement('style'); st.id = 'ogStyle'; st.textContent = CSS; (document.head || document.documentElement).appendChild(st); }
-    c = document.createElement('div'); c.id = 'ogCover'; c.setAttribute('role', 'alertdialog'); c.setAttribute('aria-modal', 'true'); c.setAttribute('aria-labelledby', 'ogCT');
-    c.innerHTML = '<div class="og-card"><h2 id="ogCT">You were signed out</h2><p></p><a href="./">Go to Nexus</a></div>';
-    c.querySelector('p').textContent = why === 'manual' ? 'You chose to sign out. Open Nexus and sign in again, then open this app from there.' : 'You were signed out after 4 hours with no activity. Open Nexus and sign in again, then open this app from there.';
+    c = document.createElement('div'); c.id = 'ogCover'; c.setAttribute('role', 'alertdialog'); c.setAttribute('aria-modal', 'true'); c.setAttribute('aria-labelledby', 'ogCT'); c.setAttribute('aria-describedby', 'ogCP');
+    c.innerHTML = '<div class="og-card"><h2 id="ogCT">You were signed out</h2><p id="ogCP"></p><a href="./">Go to Nexus</a></div>';
+    c.querySelector('p').textContent = why === 'manual' ? 'You chose to sign out. Open Nexus and sign in again, then open this app from there.' : 'There was no activity for 4 hours. Open Nexus, sign in again, then open this app from there.';
     Array.prototype.forEach.call(document.body.children, function(n){ if(n.tagName !== 'SCRIPT' && n.tagName !== 'STYLE') try{ n.setAttribute('inert', ''); }catch(e){} });
     document.body.appendChild(c);
     try{ c.querySelector('a').focus(); }catch(e){}
