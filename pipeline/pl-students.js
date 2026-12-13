@@ -471,7 +471,9 @@ function editContact(s) {
       await upd('nex_students', 'id=eq.' + s.id, v); toast('Saved'); render();
     } }] });
 }
-function newStudent() {
+/* the readiness probe is asked again first, so a one-off failure of the first probe does not hide the Placement status field */
+async function newStudent() { await psReady(); return newStudentForm(); }
+function newStudentForm() {
   const base = studentFields(), by = k => base.find(x => x.k === k);
   const f = [by('first_name'), by('last_name'), by('phone'), by('email'), by('email2'), by('phone2'), by('agent_id'), by('referred_by')].filter(Boolean).concat([
     { k: 'qualification_id', label: 'Qualification', type: 'select', options: REF.quals.filter(q => q.active), blank: 'Add later' },

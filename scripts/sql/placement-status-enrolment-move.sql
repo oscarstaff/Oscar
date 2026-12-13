@@ -148,6 +148,20 @@ commit;
 --            order by enrolment_id, updated_at desc nulls last, created_at desc, id desc) n
 --    where n.enrolment_id = e.id and e.placement_status is distinct from n.placement_status;
 --   commit;
+-- IF V3 STILL SHOWS DISAGREEMENTS AFTER THE RESYNC, THE CAUSE IS TIES: two queue rows of one enrolment with the same updated_at and the same created_at. The old function picked either of them,
+-- the resync picks the higher id, and the two can differ. Remedy, per enrolment, decided by Sanny (nothing here is automatic):
+--   1. list the tied rows with their values (one line per tied queue row):
+--        select q.enrolment_id, q.id as queue_id, q.placement_status, q.updated_at, q.created_at, e.placement_status as enrolment_value
+--          from public.nex_payment_queue q join public.nex_enrolments e on e.id = q.enrolment_id
+--         where (q.enrolment_id, q.updated_at, q.created_at) in
+--               (select enrolment_id, updated_at, created_at from public.nex_payment_queue where enrolment_id is not null group by 1, 2, 3 having count(*) > 1)
+--         order by q.enrolment_id, q.id;
+--   2. Sanny picks the value for each enrolment (the status the student should really have).
+--   3. set it, one enrolment at a time (replace both placeholders; use null to clear):
+--        update public.nex_enrolments set placement_status = '<one of the five keys, or null>' where id = '<enrolment id>';
+--      Also set the SAME value on the queue row the old rule reads, or V3 keeps showing the difference until step 4 (a queue update fires the step 3 mirror, which is harmless):
+--        update public.nex_payment_queue set placement_status = '<same value>' where id = '<queue id Sanny chose as the winner>';
+--   4. run V3 again. It must be 0 before step 4 (the step 4 file stops by itself otherwise).
 -- ROLLBACK step 2 (only before step 4 and before the app is live; NEVER after step 4: it would overwrite what staff set after the switch; it also writes audit rows):
 --   update public.nex_enrolments e set placement_status = b.placement_status_before from public.zz_placement_move_bak b
 --    where b.enrolment_id = e.id and e.placement_status is distinct from b.placement_status_before;

@@ -13,6 +13,7 @@ select count(*) as v2 from public.zz_placement_move_bak b join public.nex_enrolm
 --     before step 4 nex_plc_off_enrol still reads the queue; after step 4 it reads the enrolment, so this then compares the enrolment with itself and must be 0 too.
 select count(*) as v3 from public.nex_enrolments e
  where coalesce(public.nex_plc_off_enrol(e.id), false) is distinct from coalesce(public.nex_plc_off(null, e.placement_status), false);
+-- If V3 is not 0 after the resync, ties are the usual cause: the remedy (list the tied rows, Sanny picks, one update template, run V3 again) is written in placement-status-enrolment-move.sql under step 2.
 -- the rows, if not 0 (a tie on updated_at and created_at, where the old function picked one at random, is the usual cause):
 -- select e.id, e.placement_status, public.nex_plc_off_enrol(e.id) as old_rule from public.nex_enrolments e
 --  where coalesce(public.nex_plc_off_enrol(e.id), false) is distinct from coalesce(public.nex_plc_off(null, e.placement_status), false);
