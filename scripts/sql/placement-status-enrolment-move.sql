@@ -22,6 +22,10 @@ do $$ begin
   if (now() at time zone 'Australia/Sydney')::time between time '08:00' and time '19:30' then
     raise exception 'Not now: run this between 19:30 and 8:00 Sydney time.';
   end if;
+  -- the new column is covered by the table-level grant. If the table were using column grants it would not be: stop and add the grant line below.
+  if not (has_table_privilege('authenticated', 'public.nex_enrolments', 'SELECT') and has_table_privilege('authenticated', 'public.nex_enrolments', 'UPDATE') and has_table_privilege('authenticated', 'public.nex_enrolments', 'INSERT')) then
+    raise exception 'nex_enrolments does not have table-level grants for authenticated. After this step run: grant select, insert, update (placement_status) on public.nex_enrolments to authenticated;  (and read step0 query 4, column grants).';
+  end if;
   if exists (select 1 from public.nex_payment_queue where placement_status is not null
               and placement_status not in ('plc_interested', 'plc_nyc', 'plc_done', 'confirmed_no_plc', 'plc_not_required')) then
     raise exception 'The payment queue holds a placement_status that is not one of the five keys. Map it with Sanny first (step0 query 5).';
@@ -65,7 +69,7 @@ commit;
 -- VERIFY step 1:  select column_name, data_type from information_schema.columns where table_name = 'nex_enrolments' and column_name = 'placement_status';   -- one row
 --                 select count(*) from public.zz_placement_move_fn_bak;   -- 8 or more rows (functions that exist)
 --                 select count(*) from public.nex_enrolments where placement_status is not null;   -- 0
--- ROLLBACK step 1 (only before step 2 matters; after step 2 keep the column):
+-- ROLLBACK step 1 (only before step 2 matters; after step 2 keep the column; NEVER after step 4: it drops zz_placement_move_fn_bak, the only saved copy of the live function bodies):
 --   drop table if exists public.zz_placement_move_bak, public.zz_placement_move_trg_bak, public.zz_placement_move_fn_bak;
 --   drop index if exists public.nex_enrolments_placement_status_idx;
 --   alter table public.nex_enrolments drop constraint if exists nex_enrolments_placement_status_chk;
@@ -79,11 +83,15 @@ commit;
 -- Queue rows with no enrolment (27 expected) are never copied.
 -- =====================================================================================================================================================
 -- 2a. Plan table (no change to live rows). Run, then READ the counts and the exception lists with Sanny before 2b.
+-- 2a and 2b belong together: run them in the same session, the same night. The plan is a picture of the queue at that moment; if 2b waits for another night, build 2a again (it starts by emptying
+-- the plan table). It refuses to empty the plan once 2b has written anything, because then it would lose the "before" values the step 2 rollback needs.
 begin;
 do $$ begin
   if (now() at time zone 'Australia/Sydney')::time between time '08:00' and time '19:30' then raise exception 'Not now: run this between 19:30 and 8:00 Sydney time.'; end if;
   if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'nex_enrolments' and column_name = 'placement_status') then raise exception 'Run step 1 first.'; end if;
+  if exists (select 1 from public.nex_enrolments where placement_status is not null) then raise exception 'Step 2b has already written. Do not rebuild the plan; it holds the before values.'; end if;
 end $$;
+delete from public.zz_placement_move_bak;   -- our own private plan table, not live data: a fresh picture of the queue
 with agg as (
   select enrolment_id, count(*) as n, count(distinct coalesce(placement_status, '~')) as nd
     from public.nex_payment_queue where enrolment_id is not null group by 1),
@@ -132,7 +140,15 @@ commit;
 -- Side effects to expect and accept: one audit row per changed enrolment, no staff name (the Activity feed reads "System (automatic) ... placement status: blank -> X (moved from the payment queue)");
 -- updated_at on those enrolments moves; a Live update ping goes out (night, harmless); nex_status_history gets no rows.
 -- VERIFY step 2: placement-status-enrolment-verify.sql V1 (0), V2 (0), V3 (0: the old nex_plc_off_enrol and the new rule agree on every enrolment), V4, V5.
--- ROLLBACK step 2 (before the app is live; it also writes audit rows):
+-- IF V3 IS NOT 0, BEFORE STEP 4: a payment added, or a booking flag changed, between 2b and now can leave the newest queue row different from the enrolment (the step 3 mirror only follows
+-- UPDATES of a queue row, not new rows). Re-sync from the queue (the old rule, which is still live until step 4), then run V3 again. Only before step 4, never after it:
+--   begin;
+--   update public.nex_enrolments e set placement_status = n.placement_status
+--     from (select distinct on (enrolment_id) enrolment_id, placement_status from public.nex_payment_queue where enrolment_id is not null
+--            order by enrolment_id, updated_at desc nulls last, created_at desc, id desc) n
+--    where n.enrolment_id = e.id and e.placement_status is distinct from n.placement_status;
+--   commit;
+-- ROLLBACK step 2 (only before step 4 and before the app is live; NEVER after step 4: it would overwrite what staff set after the switch; it also writes audit rows):
 --   update public.nex_enrolments e set placement_status = b.placement_status_before from public.zz_placement_move_bak b
 --    where b.enrolment_id = e.id and e.placement_status is distinct from b.placement_status_before;
 
@@ -152,8 +168,11 @@ begin
   if new.placement_status is not distinct from old.placement_status then return new; end if;
   if new.id is distinct from (select q.id from public.nex_payment_queue q where q.enrolment_id = new.enrolment_id
                                order by q.updated_at desc nulls last, q.created_at desc, q.id desc limit 1) then return new; end if;
-  update public.nex_enrolments set placement_status = new.placement_status
-   where id = new.enrolment_id and placement_status is distinct from new.placement_status;
+  begin
+    update public.nex_enrolments set placement_status = new.placement_status
+     where id = new.enrolment_id and placement_status is distinct from new.placement_status;
+  exception when others then null;   -- a refused copy must never fail the person's save of the queue row
+  end;
   return new;
 end $f$;
 revoke all on function public.nex_plc_mirror_queue() from public, anon, authenticated;

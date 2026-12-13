@@ -2,15 +2,23 @@
 -- STEP 9: retire the payment queue's placement_status. The column is RENAMED, not dropped, so nothing is lost. A real DROP COLUMN, the zz_ backup tables and the old function
 -- nex_plc_back_on() are a later, separate decision.
 -- Before running: V9 in placement-status-enrolment-verify.sql is 0 (nobody still uses an old tab) and the Payments page has shown no errors.
--- Edit the cutover time on the line marked EDIT below; if it is left as it is, the file stops.
+-- The gate compares the queue with the snapshot taken in step 4 (zz_placement_queue_snap), NOT updated_at with the enrolment: the enrolment-to-queue mirror moves the newest queue row
+-- and its updated_at whenever staff change the status, so updated_at says nothing about old tabs. A real old-tab write is a queue row that differs from the snapshot whose last
+-- placement_status change in nex_audit carries a person's name; the mirror always writes the marker 'Placement status (automatic)' in updated_by. Written out at V9 in the verify file.
 begin;
 do $$
-declare bad text;
+declare bad text; oldtab int;
 begin
   if (now() at time zone 'Australia/Sydney')::time between time '08:00' and time '19:30' then raise exception 'Not now: run this between 19:30 and 8:00 Sydney time.'; end if;
-  if exists (select 1 from public.nex_payment_queue q join public.nex_enrolments e on e.id = q.enrolment_id
-              where q.updated_at > '<EDIT: the step 4 time>'::timestamptz and q.placement_status is distinct from e.placement_status) then   -- EDIT
-    raise exception 'V9: a queue value newer than step 4 does not match its enrolment. Someone is still using an old tab. Stop.';
+  if not exists (select 1 from information_schema.tables where table_schema = 'public' and table_name = 'zz_placement_queue_snap') then raise exception 'The step 4 snapshot (zz_placement_queue_snap) is missing. Step 4 must have run.'; end if;
+  select count(*) into oldtab from public.nex_payment_queue q join public.zz_placement_queue_snap s on s.id = q.id
+   where q.placement_status is distinct from s.placement_status
+     and coalesce((select a.new_row->>'updated_by' from public.nex_audit a
+                    where a.table_name = 'nex_payment_queue' and a.action = 'UPDATE' and a.row_id::text = q.id::text
+                      and a.new_row->>'placement_status' is distinct from a.old_row->>'placement_status'
+                    order by a.changed_at desc limit 1), '') <> 'Placement status (automatic)';
+  if oldtab > 0 then
+    raise exception 'V9: % queue rows differ from the step 4 snapshot and were last changed by a person, not by the mirror. Someone is still using an old tab. Stop and read V9.', oldtab;
   end if;
   -- the rename breaks any function that still names the queue column in its text. Only these may mention placement_status:
   select string_agg(p.proname, ', ') into bad from pg_proc p
@@ -62,5 +70,18 @@ notify pgrst, 'reload schema';
 commit;
 -- VERIFY: select column_name from information_schema.columns where table_name = 'nex_payment_queue' and column_name like 'placement_status%';   -- placement_status_retired only
 --         the Payments page loads; add a test payment to a test enrolment and the enrolment's Placement status is unchanged.
--- ROLLBACK: alter table public.nex_payment_queue rename column placement_status_retired to placement_status;
---           then run the step 4 rollback bodies for nex_plc_on_queue_insert and nex_pay_guard (live bodies, saved in zz_placement_move_fn_bak), and recreate the mirrors from step 3 and step 4 (e) if needed.
+-- ROLLBACK:  (do this in one transaction; never run the step 1 or step 2 rollback after step 4 or 9: step 1's drops the only copy of the live bodies, step 2's overwrites later staff changes)
+--   alter table public.nex_payment_queue rename column placement_status_retired to placement_status;
+--   -- the live nex_pay_guard as read on 13 Dec 2026 (the only other copy is in zz_placement_move_fn_bak, saved in step 1):
+--   create or replace function public.nex_pay_guard() returns trigger language plpgsql set search_path to 'public', 'pg_temp' as $f$
+--   begin
+--     if public.nex_team_ok(array['Processing','Accounts']) then return new; end if;
+--     if tg_op = 'INSERT' then return new; end if;
+--     if tg_op = 'UPDATE' and coalesce(current_setting('nex.plc_sync', true), '') = 'on'
+--        and (to_jsonb(new) - 'placement_status' - 'updated_at' - 'updated_by') = (to_jsonb(old) - 'placement_status' - 'updated_at' - 'updated_by') then
+--       return new;
+--     end if;
+--     raise exception 'Only the Processing and Accounts teams can change payments';
+--   end $f$;
+--   -- nex_plc_on_queue_insert: the step 4 body (d) in placement-status-enrolment-step4-switch.sql.
+--   -- the mirrors: step 3 (zz_plc_mirror, nex_plc_mirror_queue) in placement-status-enrolment-move.sql and step 4 (e) (zz_plc_mirror_enrol, nex_plc_mirror_enrol) in the step 4 file, if the two weeks are to be repeated.

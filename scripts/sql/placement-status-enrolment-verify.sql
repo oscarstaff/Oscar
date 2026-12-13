@@ -40,7 +40,28 @@ select q.enrolment_id, count(*) from public.nex_payment_queue q where q.enrolmen
 select tgrelid::regclass as tbl, tgname, tgenabled from pg_trigger
  where not tgisinternal and tgname in ('zz_plc_mirror', 'zz_plc_mirror_enrol', 'zz_plc_back_enrol', 't_plc_back', 't_plc_queue_ins', 't_plc_sync') order by tgname;
 
--- V9  old-tab use, before step 9: queue values changed after the cutover that do not match the enrolment (expect 0; replace the time with the step 4 time)
-select count(*) as v9 from public.nex_payment_queue q join public.nex_enrolments e on e.id = q.enrolment_id
- where q.updated_at > '<CUTOVER TIME, e.g. 2026-12-14 20:00+11>'::timestamptz and q.placement_status is distinct from e.placement_status;
+-- V9  old-tab use, before step 9. Step 4 took a snapshot of every queue row's value (zz_placement_queue_snap). Compare the queue with it. Do NOT compare updated_at with the enrolment:
+--     the enrolment-to-queue mirror legitimately moves a queue row's value and updated_at every time staff change the status in the new app.
+--     How to read a real old-tab write:
+--       * A queue row that differs from the snapshot was changed by one of two things: the mirror, or a person saving the OLD Payments drawer in a tab that was open before the app was updated.
+--       * The mirror (step 4 e) always sets updated_by to the marker 'Placement status (automatic)'. The old drawer always sets updated_by to the person's name.
+--       * So for each differing row the answer is in nex_audit: the latest UPDATE of that row that changed placement_status. Marker = mirror, fine. A name (or no audit row at all) = a real old-tab write.
+--       * A row created after step 4 is not in the snapshot and is ignored.
+--     v9_old_tab must be 0 before step 9 (the retire file stops on it).
+with changed as (
+  select q.id, q.enrolment_id, q.placement_status as now_value, s.placement_status as snap_value,
+         (select a.new_row->>'updated_by' from public.nex_audit a
+           where a.table_name = 'nex_payment_queue' and a.action = 'UPDATE' and a.row_id::text = q.id::text
+             and a.new_row->>'placement_status' is distinct from a.old_row->>'placement_status'
+           order by a.changed_at desc limit 1) as last_by
+    from public.nex_payment_queue q join public.zz_placement_queue_snap s on s.id = q.id
+   where q.placement_status is distinct from s.placement_status)
+select count(*) filter (where last_by is distinct from 'Placement status (automatic)') as v9_old_tab,
+       count(*) filter (where last_by = 'Placement status (automatic)') as v9_mirror_only
+  from changed;
+-- the rows, for Sanny to look at: the same query ending  select * from changed order by enrolment_id;
 -- and the Payments page and Activity feed showed no errors for the two weeks.
+
+-- V10  (after step 4, on a TEST enrolment with a class booking, with Sanny watching) the final status stays what staff chose:
+--      set the status to plc_nyc, then to plc_done: expect the booking's placement_plan = 'yes' (documents are back) AND the enrolment's placement_status = 'plc_done' (not plc_interested).
+--      Then clear it (blank): expect it stays blank. In the old (live) behaviour the first of these would have ended at plc_interested.
