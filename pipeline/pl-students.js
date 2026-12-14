@@ -320,6 +320,7 @@ route(/^\/(students|leads|search)(?:\?(.*))?$/, async m => {
           const a = SL.from && SL.to && SL.from > SL.to ? SL.to : SL.from, b = SL.from && SL.to && SL.from > SL.to ? SL.from : SL.to;
           if (a) query += '&first_contact_on=gte.' + a; if (b) query += '&first_contact_on=lte.' + b;
         }
+        query += '&nex_enrolments.deleted_at=is.null';   /* a removed enrolment is not counted, shown or added to the fee */
         if (SL.stage) query += '&nex_enrolments.stage=eq.' + encodeURIComponent(SL.stage);
         if (SL.qual) query += '&nex_enrolments.qualification_id=eq.' + SL.qual;
         if (SL.year) query += '&nex_enrolments.year=eq.' + SL.year;
@@ -1139,7 +1140,7 @@ function enrolmentForm(s, e, isStudent) {
     if (e.id) await upd('nex_enrolments', 'id=eq.' + e.id, v); else await ins('nex_enrolments', Object.assign({ student_id: s.id, created_by: ME.name }, v), true);
     toast('Saved'); render();
   });
-  if (!e.id) standardFee(em, 'f_qualification_id', 'f_fee');
+  if (!e.id || e.fee == null || e.fee === '') standardFee(em, 'f_qualification_id', 'f_fee');   /* a new enrolment, or an existing one with no fee yet: picking the course fills the standard fee (a fee someone already typed is never replaced) */
   return em;
 }
 /* shared: payment form. opts {student, enrolment} or none (global add with picker) */
