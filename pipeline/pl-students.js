@@ -1139,7 +1139,7 @@ function enrolmentForm(s, e, isStudent) {
     if (e.id) await upd('nex_enrolments', 'id=eq.' + e.id, v); else await ins('nex_enrolments', Object.assign({ student_id: s.id, created_by: ME.name }, v), true);
     toast('Saved'); render();
   });
-  if (!e.id) standardFee(em, 'f_qualification_id', 'f_fee');
+  if (!e.id || e.fee == null || e.fee === '') standardFee(em, 'f_qualification_id', 'f_fee');   /* a new enrolment, or an existing one with no fee yet: picking the course fills the standard fee (a fee someone already typed is never replaced) */
   return em;
 }
 /* shared: payment form. opts {student, enrolment} or none (global add with picker) */
