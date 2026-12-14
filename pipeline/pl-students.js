@@ -203,7 +203,10 @@ function courseFlag(c) {
 const FU_NTH = n => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10 > 3 ? 0 : n % 10]);   /* 1st, 2nd, 3rd, 4th ... after the 3rd the staff pick each next date */
 const FU_EMBED = 'nex_lead_followup(step,due_at,due_day,assigned_to,open_count,total_count)';
 const FU_SORT = {
-  newest: 'created_at.desc',
+  /* "Newest first" means the newest LEAD, not the newest row. A lead added to Yatra long after the person first got in touch
+     (a back-filled spreadsheet, say) belongs where they came in, not at the top above today's real leads. First contact decides;
+     the date the row was made only breaks a tie. A lead with no first contact date keeps its old place at the bottom. */
+  newest: 'first_contact_on.desc.nullslast,created_at.desc',
   due: 'nex_lead_followup(due_day).asc.nullslast,created_at.desc',
   step: 'nex_lead_followup(step).desc.nullslast,nex_lead_followup(due_day).asc.nullslast,created_at.desc',
   name: 'first_name.asc,last_name.asc'
