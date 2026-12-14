@@ -57,6 +57,17 @@ function pageArrived(h) {
   lastRouteH = h;
 }
 function go(h) { if (location.hash === h) render(); else location.hash = h; }
+/* Open a page in a new tab without losing the sign-in. Yatra keeps the sign-in in this tab's own session storage, and a tab opened with
+   Ctrl/Cmd+click or the middle button starts with none of it ("No access token"). window.open from the page hands the new tab a copy, so those clicks
+   are opened this way instead. The new tab cannot reach this one (opener cleared). Right-click, Open in new tab cannot be caught: that one still needs Nexus. */
+function openInTab(a) {
+  try { const w = window.open(new URL(a.getAttribute('href'), location.href).href, '_blank'); if (w) w.opener = null; return !!w; } catch (e) { return false; }
+}
+(function () {
+  const link = e => { const a = e.target && e.target.closest && e.target.closest('a[href^="#/"]'); return a && !a.target ? a : null; };
+  document.addEventListener('click', e => { if (e.button === 0 && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) { const a = link(e); if (a && openInTab(a)) e.preventDefault(); } });
+  document.addEventListener('auxclick', e => { if (e.button === 1) { const a = link(e); if (a && openInTab(a)) e.preventDefault(); } });
+})();
 /* The tab bar is built once and only the highlight moves, so it never flickers between pages.
    setNav('!/leads') forces a tab; a person's record keeps the Leads or Students tab it was opened from until the record says which it is. */
 function setNav(h) {
