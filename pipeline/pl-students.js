@@ -499,6 +499,22 @@ function editContact(s) {
 }
 /* the readiness probe is asked again first, so a one-off failure of the first probe does not hide the Placement status field */
 async function newStudent() { await psReady(); return newStudentForm(); }
+/* Right after a lead is added without a qualification: ask which one. Without it the enrolment is only called "Enrolment" and has no document list.
+   Cancel means "choose later". The fee follows the qualification's standard fee unless the enrolment already has one. */
+function qualPrompt(s) {
+  const f = [{ k: 'qualification_id', label: 'Qualification', type: 'select', options: REF.quals.filter(q => q.active), blank: 'Choose', required: true, full: true },
+             { k: 'fee', label: 'Agreed fee ($)', type: 'number', full: true }];
+  const m = formModal('Which qualification is ' + fullName(s) + ' enrolling in?', f, async v => {
+    const cur = (await sel('nex_enrolments', 'select=id,fee,qualification_id&student_id=eq.' + s.id + '&deleted_at=is.null&order=created_at.desc&limit=1'))[0];
+    if (cur && cur.qualification_id) { toast('A qualification is already set.'); return render(); }
+    const patch = { qualification_id: v.qualification_id }; if (v.fee != null && !(cur && cur.fee != null)) patch.fee = v.fee;
+    if (cur) await upd('nex_enrolments', 'id=eq.' + cur.id, patch);
+    else await ins('nex_enrolments', Object.assign({ student_id: s.id, stage: 'checklist_sent', enrolled_on: sydToday(), year: new Date().getFullYear(), created_by: ME.name }, patch), true);
+    toast('Qualification saved.'); render();
+  }, 'Save qualification', '<p class="nx-help" style="margin:0 0 12px">Without a qualification the enrolment is just called "Enrolment" and has no document list. Press Cancel to choose later.</p>');
+  standardFee(m, 'f_qualification_id', 'f_fee');
+  return m;
+}
 function newStudentForm() {
   const base = studentFields(), by = k => base.find(x => x.k === k);
   const f = [by('first_name'), by('last_name'), by('phone'), by('email'), by('email2'), by('phone2'), by('agent_id'), by('referred_by')].filter(Boolean).concat([
@@ -563,6 +579,7 @@ function newStudentForm() {
     }
     toast('Lead added.' + mailNote);
     go('#/students/' + s.id);
+    if (!qualification_id) setTimeout(() => qualPrompt(s), 350);   /* staff kept forgetting the qualification, so ask for it straight away */
   };
   /* first name is checked in save() so that picking an existing person does not need it */
   f.find(x => x.k === 'first_name').required = false; f.find(x => x.k === 'first_name').label = 'First name *';
