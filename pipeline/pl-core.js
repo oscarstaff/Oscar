@@ -74,11 +74,13 @@ const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
 function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 /* Print a report page (team report, conversion report). Prints in the light Pro look whatever theme is on screen, because dark and glass
    put pale text on a dark page and the PDF came out blank or washed out. The screen look is put back when the print dialog closes. */
+let NX_PRINTING = false;
 function nxPrintReport() {
+  if (NX_PRINTING) return; NX_PRINTING = true;
   const root = document.documentElement, theme = root.getAttribute('data-theme'), fx = root.getAttribute('data-fx');
   let back = false;
   const restore = () => {
-    if (back) return; back = true;
+    if (back) return; back = true; NX_PRINTING = false;
     document.body.classList.remove('nx-print-report');
     if (theme == null) root.removeAttribute('data-theme'); else root.setAttribute('data-theme', theme);
     if (fx == null) root.removeAttribute('data-fx'); else root.setAttribute('data-fx', fx);

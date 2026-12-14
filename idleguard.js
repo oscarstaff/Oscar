@@ -1,6 +1,6 @@
 /* ═══════════════════════════════════════════════════════════════════════
    idleguard.js - sign out after 12 hours with no activity, with a 30-second red warning first
-   Loaded by index.html, nex.html, shiftops.html, formcraft.html and slip.html:  <script src="idleguard.js?v=1"></script>
+   Loaded by index.html, nex.html, shiftops.html, formcraft.html and slip.html:  <script src="idleguard.js?v=2"></script>
    Every page must carry the SAME ?v= (scripts/check.mjs checks it).
 
    WHAT IT DOES
