@@ -72,6 +72,23 @@ function payReady() {
 const $ = (s, r) => (r || document).querySelector(s);
 const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
 function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+/* Print a report page (team report, conversion report). Prints in the light Pro look whatever theme is on screen, because dark and glass
+   put pale text on a dark page and the PDF came out blank or washed out. The screen look is put back when the print dialog closes. */
+function nxPrintReport() {
+  const root = document.documentElement, theme = root.getAttribute('data-theme'), fx = root.getAttribute('data-fx');
+  let back = false;
+  const restore = () => {
+    if (back) return; back = true;
+    document.body.classList.remove('nx-print-report');
+    if (theme == null) root.removeAttribute('data-theme'); else root.setAttribute('data-theme', theme);
+    if (fx == null) root.removeAttribute('data-fx'); else root.setAttribute('data-fx', fx);
+    window.removeEventListener('afterprint', restore);
+  };
+  window.addEventListener('afterprint', restore);
+  document.body.classList.add('nx-print-report');
+  root.setAttribute('data-theme', 'pro'); root.setAttribute('data-fx', 'lite');
+  setTimeout(() => { try { window.print(); } catch (e) { restore(); } }, 60);
+}
 function sydToday() { return new Date().toLocaleDateString('en-CA', { timeZone: TZ }); }
 function fmtDate(v) {
   if (!v) return '';
