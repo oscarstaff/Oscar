@@ -14,7 +14,7 @@ const LV = { ws: null, ok: false, tries: 0, tok: '', hb: null, retry: null, due:
 const LV_TOPIC = 'realtime:yl-live';
 const LV_MIN_GAP = 4000;        /* never refresh the page more often than this */
 const LV_PLAIN = ['nex_students', 'nex_student_details', 'nex_enrolments', 'nex_enrolment_docs', 'nex_payments', 'nex_payment_queue', 'nex_refunds', 'nex_followups', 'nex_class_bookings', 'nex_tasks', 'nex_placements', 'nex_placement_profile', 'nex_logbook_handouts'];
-/* which tables each page shows (null = any table). A page that is not listed (admin, calls, quizzes, profile…) is never refreshed. */
+/* which tables each page shows (null = any table). A page that is not listed (admin, quizzes, profile…) is never refreshed. */
 const LV_PAGES = [
   [/^\/$/, null],
   [/^\/(students|leads|search)(\?|$)/, LV_PLAIN],
@@ -23,6 +23,7 @@ const LV_PAGES = [
   [/^\/firstaid/, ['nex_class_sessions', 'nex_class_bookings', 'nex_trainers', 'nex_payments', 'nex_followups', 'nex_students']],
   [/^\/placement/, ['nex_placement_profile', 'nex_form_responses', 'nex_placements', 'nex_placement_requests', 'nex_batches', 'nex_batch_facilities', 'nex_facilities', 'nex_blacklist', 'nex_logbook_handouts', 'nex_enrolments', 'nex_enrolment_docs', 'nex_payments', 'nex_students']],
   [/^\/tasks/, ['nex_tasks', 'nex_students']],
+  [/^\/calls$/, ['call_log']],
   [/^\/logbooks/, ['nex_logbook_receipts', 'nex_logbook_handouts', 'nex_students', 'nex_enrolments']],
   [/^\/followups/, ['nex_followups', 'nex_students', 'nex_enrolments']],
   [/^\/documents/, ['nex_enrolment_docs', 'nex_enrolments', 'nex_students']]
@@ -61,7 +62,7 @@ function lvTry() {
   if (document.hidden) return;                       /* refreshed when the tab is shown again */
   if (lvBusy()) { LV.due = setTimeout(lvTry, 1500); return; }
   LV.dirty = false; LV.quiet = Date.now();
-  try { render(); } catch (e) { console.warn('[live] refresh failed', e); }
+  try { if (location.hash === '#/calls' && typeof CL !== 'undefined' && CL.live) CL.live(); else render(); } catch (e) { console.warn('[live] refresh failed', e); }   /* the Call Log redraws its list in place */
 }
 function lvPing(rec) {
   if (!rec || !rec.tbl) return;
