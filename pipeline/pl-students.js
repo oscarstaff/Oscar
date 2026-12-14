@@ -656,7 +656,7 @@ route(/^\/students\/([0-9a-f-]{36})$/, async m => {
     (s.needs_details ? '<div class="nx-card nx-unfbar"><div class="nx-note">' + ico('bell') + '<span><b>Unfinished lead.</b> Started from a call' + (s.flagged_to ? ' logged by <b>' + esc(s.flagged_to) + '</b>' : '') + '. Add their email, course and any other details, then mark it complete.</span> <button class="nx-btn sm primary" data-a="doneDetails">' + ico('check') + 'Mark complete</button></div></div>' : '') +
     '<div class="nx-card"><div class="nx-hl"><span class="nx-avatar">' + esc(initials(fullName(s))) + '</span><div><div class="nx-eyebrow">' + (isStudent ? 'Student ' : 'Lead ') + esc(String(s.student_no || '')) + '</div><h1 class="nx-title">' + esc(fullName(s)) + ' <span class="nx-pill ' + (isStudent ? 'accent' : 'info') + '">' + (isStudent ? 'Student' : 'Lead') + '</span></h1></div>' +
     '<dl class="nx-facts">' + fact('Email', esc(s.email || '')) + (s.email2 ? fact('Second email', esc(s.email2)) : '') + fact('Phone', esc(fmtPhone(s.phone))) + fact('Agent', esc(agentName(s.agent_id))) + (s.referred_by ? fact('Referred by', esc(s.referred_by)) : '') + fact('Paid and fee', totalFee || totalPaid ? money(totalPaid) + ' of ' + money(totalFee) : '') + fact('Added', esc(fmtDate(s.created_at))) + (!isStudent && s.first_contact_on ? fact('First contact', esc(fmtDate(s.first_contact_on))) : '') + '</dl>' +
-    '<div class="nx-btnrow"><button class="nx-btn" data-a="editStu">' + ico('edit') + 'Edit</button><button type="button" class="nx-btn" data-a="copyInfo">' + ico('copy') + 'Copy info</button><button class="nx-btn" data-a="addEnr">' + ico('plus') + 'Enrolment</button>' + (isStudent ? '' : '<button class="nx-btn primary" data-a="bookFA">' + ico('aid') + 'Book class</button>') + (isStudent ? (!enr.length || enr.some(e => !e.other_college) ? (ctx.hasForm ? '<button class="nx-btn" data-a="fillForm" data-tool="formcraft" style="display:none">' + ico('notebook') + 'Fill form</button>' : '<button class="nx-btn" disabled aria-disabled="true" data-tool="formcraft" style="display:none" title="The student has not filled in the enrolment form yet.">' + ico('notebook') + 'Fill form</button><span class="nx-muted" data-tool="formcraft" style="display:none">Form not filled</span>') : '<span class="nx-pill info" title="They are doing the course at a different college, so no form is needed.">Form not needed: different college</span>') : '') + '' + '<button class="nx-btn quiet' + lockCls(ME.admin) + '" data-a="archive"' + lockIf(ME.admin, LOCK.admin) + '>' + lockIco(ME.admin, 'archive') + 'Archive</button><button class="nx-btn quiet' + lockCls(ME.admin) + '" data-a="wipe"' + lockIf(ME.admin, LOCK.admin) + '>' + lockIco(ME.admin, 'trash') + 'Delete permanently</button>' + '</div></div>' +
+    '<div class="nx-btnrow"><button class="nx-btn" data-a="editStu">' + ico('edit') + 'Edit</button><button type="button" class="nx-btn" data-a="copyInfo">' + ico('copy') + 'Copy info</button>' + (isStudent ? '' : '<button class="nx-btn primary" data-a="bookFA">' + ico('aid') + 'Book class</button>') + (isStudent ? (!enr.length || enr.some(e => !e.other_college) ? (ctx.hasForm ? '<button class="nx-btn" data-a="fillForm" data-tool="formcraft" style="display:none">' + ico('notebook') + 'Fill form</button>' : '<button class="nx-btn" disabled aria-disabled="true" data-tool="formcraft" style="display:none" title="The student has not filled in the enrolment form yet.">' + ico('notebook') + 'Fill form</button><span class="nx-muted" data-tool="formcraft" style="display:none">Form not filled</span>') : '<span class="nx-pill info" title="They are doing the course at a different college, so no form is needed.">Form not needed: different college</span>') : '') + '' + '<button class="nx-btn quiet' + lockCls(ME.admin) + '" data-a="archive"' + lockIf(ME.admin, LOCK.admin) + '>' + lockIco(ME.admin, 'archive') + 'Archive</button><button class="nx-btn quiet' + lockCls(ME.admin) + '" data-a="wipe"' + lockIf(ME.admin, LOCK.admin) + '>' + lockIco(ME.admin, 'trash') + 'Delete permanently</button>' + '</div></div>' +
     (main.id ? '<div style="padding:0 16px 16px"><ol class="nx-path">' + PATH.map((p, i) => '<li class="' + (i < idx ? 'done' : i === idx ? 'now' : '') + '" title="' + esc(statusLabel('enrolment', p)) + '">' + (i < idx ? ico('check') : '') + esc(statusLabel('enrolment', p)) + '</li>').join('') + '</ol>' + (idx < 0 && main.stage ? '<div style="margin-top:8px">Current stage: ' + pill('enrolment', main.stage) + '</div>' : '') + '</div>' : '') + '</div>' +
     '<div class="nx-cols"><div class="nx-colmain"><div class="nx-card"><div class="nx-tabs" role="tablist">' +
     [['details', 'Details'], ['money', 'Enrolments and payments' + docsBadge(ctx)], ['placement', 'Placement' + ppBadge(ctx)], ['activity', 'Activity']].map(([k, l]) => '<button class="nx-tab" role="tab" data-tab="' + k + '" aria-selected="' + (SR.tab === k) + '">' + l + '</button>').join('') + '</div><div id="srTab"></div></div></div>' +
@@ -949,6 +949,8 @@ function plcStatusItem(e) {
     '<button type="button" class="nx-btn sm' + lockCls(!ME.viewOnly) + '" data-a="plcst" data-id="' + e.id + '" data-w aria-label="' + lockLabel(!ME.viewOnly, 'Change placement status', LOCK.vo) + '"' + lockIf(!ME.viewOnly, LOCK.vo) + '>' + lockIco(!ME.viewOnly, 'edit') + 'Change</button></div></div>';
 }
 function tabMoney(c) {
+  /* + Enrolment lives here, not in the page header. With no enrolment the empty state below has its own Add enrolment button. */
+  const addBar = '<div class="nx-btnrow" style="justify-content:flex-end;margin-bottom:12px"><button type="button" class="nx-btn sm' + lockCls(!ME.viewOnly) + '" data-a="addEnr" data-w aria-label="' + lockLabel(!ME.viewOnly, 'Add an enrolment', LOCK.vo) + '"' + lockIf(!ME.viewOnly, LOCK.vo) + '>' + lockIco(!ME.viewOnly, 'plus') + 'Enrolment</button></div>';
   if (!c.enr.length) return empty('No enrolments', 'Add an enrolment to track the fee, stage and payments.') + '<div style="padding:0 16px 16px;text-align:center"><button class="nx-btn primary" data-a="addEnr">' + ico('plus') + 'Add enrolment</button></div>';
   const linked = new Set();
   const cards = c.enr.map(e => {
@@ -969,7 +971,7 @@ function tabMoney(c) {
         rf.map(r => '<tr><td>' + esc(fmtDate(r.refunded_on)) + '</td><td class="nx-money nx-neg">-' + money(r.amount).replace('-', '') + '</td><td></td><td>Refund</td><td>' + esc(r.reason || '–') + '</td><td></td><td>Approved by ' + esc(r.approved_by || '–') + '</td><td></td></tr>').join('') + '</tbody></table></div>' : '<div style="padding:0 16px 16px" class="nx-muted">No payments recorded.</div>')) + courseDocsSection(c, e);
   }).join('');
   const orphan = c.pays.filter(p => !linked.has(p.id));
-  return cards + (orphan.length ? section('Payments not linked to an enrolment', '<div class="nx-tablewrap"><table class="nx-table auto tight"><tbody>' + orphan.map(p => '<tr><td>' + esc(fmtDate(p.paid_on)) + '</td><td class="nx-money">' + money(p.amount) + '</td><td>' + esc(p.reference || p.payer_name || '–') + '</td><td>' + payStatusHtml(p) + '</td><td>' + '<button class="nx-btn sm' + lockCls(canPay()) + '" data-a="editPay" data-id="' + p.id + '"' + lockIf(canPay(), LOCK.pay) + '>' + lockIco(canPay(), 'edit') + 'Edit</button>' + '</td></tr>').join('') + '</tbody></table></div>') : '');
+  return addBar + cards + (orphan.length ? section('Payments not linked to an enrolment', '<div class="nx-tablewrap"><table class="nx-table auto tight"><tbody>' + orphan.map(p => '<tr><td>' + esc(fmtDate(p.paid_on)) + '</td><td class="nx-money">' + money(p.amount) + '</td><td>' + esc(p.reference || p.payer_name || '–') + '</td><td>' + payStatusHtml(p) + '</td><td>' + '<button class="nx-btn sm' + lockCls(canPay()) + '" data-a="editPay" data-id="' + p.id + '"' + lockIf(canPay(), LOCK.pay) + '>' + lockIco(canPay(), 'edit') + 'Edit</button>' + '</td></tr>').join('') + '</tbody></table></div>') : '');
 }
 function noteItem(n) {
   const mine = ME.admin || n.created_by === ME.name;
@@ -1056,7 +1058,14 @@ async function studentAction(a, ds, c) {
   }
   if (a === 'fillForm') return openTool('formcraft', { student: s.id });
   if (a === 'invoice') return openTool('slip', { student: s.id, enrolment: ds.id });
-  if (a === 'addEnr') { await psReady(); return enrolmentForm(s, null, c.isStudent); }
+  if (a === 'addEnr') {
+    await psReady();
+    if (!c.enr.length) return enrolmentForm(s, null, c.isStudent);
+    const pick = await enrolWarnModal(s, c);   /* they already have one: ask first, so a change to the last one is not entered as a second enrolment */
+    if (pick === 'edit') return enrolmentForm(s, c.enr[0], c.isStudent);
+    if (pick === 'new') return enrolmentForm(s, null, c.isStudent);
+    return;
+  }
   if (a === 'editEnr') { await psReady(); return enrolmentForm(s, c.enr.find(e => e.id === ds.id), c.isStudent); }
   if (a === 'cneed') return classNeededForm(c.enr.find(e => e.id === ds.id));
   if (a === 'plcst') return placementStatusForm(c.enr.find(e => e.id === ds.id));
@@ -1132,6 +1141,22 @@ function placementStatusForm(e) {
     PC_SETTLE = e.id; toast('Placement status updated');
     Promise.resolve(render()).catch(() => {}).then(() => setTimeout(() => { if (PC_SETTLE === e.id) PC_SETTLE = null; }, 120));
   }, 'Save', who);
+}
+/* Yellow check before a second enrolment. Resolves 'edit', 'new', or null (Cancel, Escape, click outside). The newest enrolment is c.enr[0]. */
+function enrolWarnModal(s, c) {
+  const last = c.enr[0], more = c.enr.length - 1;
+  const stg = last.stage ? statusLabel('enrolment', last.stage) : '';
+  const what = (qualName(last.qualification_id) || 'a course') + (last.year ? ' · ' + last.year : '') + (stg ? ', ' + stg : '');
+  const msg = fullName(s) + ' already has an enrolment (' + what + ')' + (more > 0 ? ' and ' + more + (more === 1 ? ' other' : ' others') : '') + '. This adds a NEW enrolment. It does not change the last one.';
+  return new Promise(res => {
+    let pick = null;
+    const choose = v => m => { pick = v; m.close(); return false; };   /* false: openModal leaves the closing to us */
+    const m = openModal({ title: 'Add a new enrolment?', noFocus: true, onClose() { res(pick); },
+      body: '<div class="nx-warnbox" role="alert">' + esc(msg) + '</div>',
+      buttons: [{ label: 'Cancel', close: true }, { label: 'Edit last enrolment', run: choose('edit') }, { label: 'Yes, add new', primary: true, run: choose('new') }] });
+    m.el.classList.add('nx-enrwarn');
+    setTimeout(() => { const b = $$('.modal-f .nx-btn', m.el)[1]; if (b && !m.gone) b.focus({ preventScroll: true }); }, 40);   /* the safe choice has the focus, not Yes */
+  });
 }
 function enrolmentForm(s, e, isStudent) {
   e = e || {};
