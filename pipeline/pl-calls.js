@@ -274,6 +274,9 @@ route(/^\/calls$/, async () => {
       if (rb) rb.classList.remove('busy'); if (tb) tb.removeAttribute('aria-busy');
       paint(false, true);
     };
+    /* Live updates (pl-live.js) call this when someone else logs, edits or archives a call: fetch the list again and redraw it in place,
+       with no loading placeholder, no slide-in, and the same scroll, tab and search. A failed fetch is ignored; the next ping or Refresh tries again. */
+    CL.live = async () => { try { await callLoad(); } catch (e) { return; } if (location.hash === '#/calls') paint(false, true); };
     /* What is on screen: the visible calls (CL.vis) and how many of them are drawn (CL.n). A redraw is skipped when nothing about the list changed.
        anim = the list changed because of a tab, scope or date choice, so the first cards ease in; typing in the search never animates (it must feel instant).
        keep = a reload: keep as many cards drawn as before so the page does not jump. */
