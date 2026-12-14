@@ -1,12 +1,14 @@
 /* ═══════════════════════════════════════════════════════════════════════
    idleguard.js - sign out after 12 hours with no activity, with a 30-second red warning first
-   Loaded by index.html, nex.html, shiftops.html, formcraft.html and slip.html:  <script src="idleguard.js?v=2"></script>
+   Loaded by index.html, nex.html, shiftops.html, formcraft.html and slip.html:  <script src="idleguard.js?v=3"></script>
    Every page must carry the SAME ?v= (scripts/check.mjs checks it).
 
    WHAT IT DOES
    The clock is shared by every tab and app (localStorage 'oscars_idle_last' = when anyone last did something). It does not start at
    sign-in. Thirty seconds before 12 hours with no activity, every open tab shows a red panel. "Stay signed in" asks for the same check the
    person's sign-in uses (passkey, authenticator code, or password) in the NEXUS tab, because only the Nexus tab holds the refresh token.
+   Exception: a Yatra tab signed in on Yatra's own page (nex_mode 'own') has a session of its own. It asks for the authenticator code itself,
+   and it ignores Nexus's idle sign-out and sign-out messages (and Nexus never hears about Yatra's); the shared activity clock is still the same.
    When the warning runs out, or the check fails, Nexus and every app sign out.
 
    HOW A PAGE JOINS
@@ -56,6 +58,8 @@
   function writeLast(t){ lastWrite = t; lsSet(K_LAST, t); post({ t: 'act' }); }
   function confirmUntilShared(){ var v = parseInt(lsGet(K_CONF), 10), n = now(); return (v > n && v <= n + CONFIRM_MS + 5000) ? v : 0; }   /* a value outside the real window (too far ahead, or already past) is ignored, so it can neither freeze nor end the clock */
   function outNewer(){ var v = parseInt(lsGet(K_OUT), 10); return v > 0 && v > loadedAt; }
+  /* a Yatra tab that signed in on its own page: Nexus's sign-out stamp and messages do not end it, and it does not end Nexus */
+  function isOwn(){ try{ return !!(ad && ad.own && ad.own()); }catch(e){ return false; } }
 
   /* ---- Page adapters: signedIn(), flush(), expire(why). Nexus also has confirm(ctl). ---- */
   function pageName(){
@@ -84,9 +88,18 @@
       confirm: function(c){ return (typeof nexReconfirm === 'function') ? nexReconfirm(c) : Promise.resolve(false); }
     },
     yatra: {
+      own: function(){ return ssGet('nex_mode') === 'own'; },
       signedIn: function(){ var lk = false; try{ lk = (typeof locked !== 'undefined') && locked; }catch(e){} return !!ssGet('nex_sb_at') && !lk; },
       flush: function(){},
-      expire: function(){ try{ if(typeof endSession === 'function') endSession('idle'); }catch(e){} }
+      expire: function(){ try{ if(typeof endSession === 'function') endSession('idle'); }catch(e){} },   /* an own session also wipes its refresh token (endSession does it) */
+      /* "Stay signed in" in an own session: the authenticator code on this session. A Nexus launch has no confirm of its own (the Nexus tab asks), hence the getter. */
+      get confirm(){
+        if(ssGet('nex_mode') !== 'own') return undefined;
+        return function(c){
+          try{ return (typeof stepUpCode === 'function') ? Promise.resolve(stepUpCode({ abort: c, high: true, text: 'Enter the 6-digit code from your authenticator app to stay signed in.' })).then(function(ok){ return ok === true; }) : Promise.resolve(false); }
+          catch(e){ return Promise.resolve(false); }
+        };
+      }
     },
     oprs: {
       cover: true,
@@ -152,10 +165,11 @@
     if(m.t === 'ext'){ extended(); return; }
     if(m.t === 'confirming'){ var u = Number(m.until), nw = now(); if(!confirmLocal && u > nw && u <= nw + CONFIRM_MS + 5000) enterConfirm(u, false); return; }
     if(m.t === 'stay-ask'){
-      if(ad && ad.confirm && !confirmLocal && !confirmUntilShared() && phase !== 'expired' && phase !== 'expiring' && hubStayWindowOpen()) runConfirm();   /* one check card at a time, even with two Nexus tabs open */
+      if(ad && ad.confirm && !isOwn() && !confirmLocal && !confirmUntilShared() && phase !== 'expired' && phase !== 'expiring' && hubStayWindowOpen()) runConfirm();   /* one check card at a time, even with two Nexus tabs open */
       return;
     }
     if(m.t === 'idle-out'){
+      if(isOwn()) return;   /* an own Yatra session ends on its own clock, not on a message */
       if(ad && ad.hub){
         /* only believed when the shared stamp agrees, and never while the check is open */
         if(confirmLocal || phase === 'expired') return;
@@ -169,6 +183,7 @@
   }
   function onAuthMsg(ev){
     var m = ev && ev.data; if(!m || m.id || m.t !== 'out') return;
+    if(isOwn()) return;
     if(ad && ad.onOut && !dead){ try{ ad.expire('out'); }catch(e){} }
     if(running){ hidePanel(false); stop(); }
   }
@@ -183,7 +198,7 @@
     if(!IDLE_ON || !running) return;
     if(!ad.signedIn()){ stop(); return; }
     if(phase === 'expired' || phase === 'expiring') return;
-    if(outNewer() && !(ad.hub)){ doExpire('idle', true); return; }
+    if(outNewer() && !(ad.hub) && !isOwn()){ doExpire('idle', true); return; }
     var n = now();
     if(!lsGet(K_LAST)) writeLast(n);
     var cu = confirmUntilShared();
@@ -347,8 +362,9 @@
     if(askTimer){ clearTimeout(askTimer); askTimer = null; }
     if(confirmCap){ clearTimeout(confirmCap); confirmCap = null; }
     flashTitle(false); hidePanel(false);
-    if(why !== 'manual') lsSet(K_OUT, now());
-    if(!fromMsg) post({ t: 'idle-out', manual: why === 'manual' });
+    var own = isOwn();   /* read before ad.expire wipes the session */
+    if(why !== 'manual' && !own) lsSet(K_OUT, now());
+    if(!fromMsg && !own) post({ t: 'idle-out', manual: why === 'manual' });
     try{ ad.expire(why); }catch(e){}
     if(ad.cover) showCover(why);
     running = false;
