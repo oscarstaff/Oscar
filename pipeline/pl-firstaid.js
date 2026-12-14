@@ -265,7 +265,8 @@ function bindFirstAid(cur, books, ctx) {
     $$('[data-flag]', box).forEach(b => b.onclick = e => { e.stopPropagation(); const x = by(b.dataset.fb); if (x) flagClick(x, b.dataset.flag); });
     $$('[data-seat]', box).forEach(b => b.onclick = e => { e.stopPropagation(); const x = by(b.dataset.seat); if (x) { b.disabled = true; allocSeat(x).then(() => { if (b.isConnected) b.disabled = false; }); } });
     $$('[data-sel]', box).forEach(c => c.onchange = () => { if (c.checked) FB_SEL.add(c.dataset.sel); else FB_SEL.delete(c.dataset.sel); selAllState(); massBtn(); });
-    const all = $('#fbSelAll'); if (all) all.onchange = () => { const shown = fbRows(ctx.live || []).map(x => x.id); shown.forEach(id => all.checked ? FB_SEL.add(id) : FB_SEL.delete(id)); $$('[data-sel]', box).forEach(c => c.checked = FB_SEL.has(c.dataset.sel)); massBtn(); };
+    const all = $('#fbSelAll'); if (all) all.onchange = () => { const shown = fbRows(ctx.live || []).map(x => x.id), some = shown.some(id => FB_SEL.has(id)) && !shown.every(id => FB_SEL.has(id));   /* a dash (some ticked): the next press clears them, it does not tick everyone */
+      shown.forEach(id => all.checked && !some ? FB_SEL.add(id) : FB_SEL.delete(id)); $$('[data-sel]', box).forEach(c => c.checked = FB_SEL.has(c.dataset.sel)); selAllState(); massBtn(); };
     selAllState(); massBtn();
   };
   const selAllState = () => { const all = $('#fbSelAll'); if (!all) return; const shown = fbRows(ctx.live || []); all.checked = !!shown.length && shown.every(x => FB_SEL.has(x.id)); all.indeterminate = !all.checked && shown.some(x => FB_SEL.has(x.id)); };
