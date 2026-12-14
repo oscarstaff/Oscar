@@ -604,7 +604,7 @@ route(/^\/students\/([0-9a-f-]{36})$/, async m => {
   const [two] = await Promise.all([ctReady(), psReady()]);   /* psReady: the Placement status item on the enrolment card shows for everyone, not only the Placement team */
   const [stu, det, enr, pays, books, followups, tasks, calls, logs, ppRows, facs, hands] = await Promise.all([
     sel('nex_students', 'select=*&id=eq.' + id), api('rpc/nex_get_details', { method: 'POST', body: { p_student: id } }).then(r => r.json()),
-    sel('nex_enrolments', 'select=*&student_id=eq.' + id + '&deleted_at=is.null&order=enrolled_on.desc.nullslast'),
+    sel('nex_enrolments', 'select=*&student_id=eq.' + id + '&deleted_at=is.null&order=enrolled_on.desc.nullslast,created_at.desc'),
     sel('nex_payments', 'select=*&student_id=eq.' + id + '&order=paid_on.desc.nullslast'),
     sel('nex_class_bookings', 'select=*,nex_class_sessions(class_date,kind)&student_id=eq.' + id),
     sel('nex_followups', 'select=*&student_id=eq.' + id + '&order=created_at.desc'),
@@ -951,7 +951,7 @@ function plcStatusItem(e) {
 function tabMoney(c) {
   /* + Enrolment lives here, not in the page header. With no enrolment the empty state below has its own Add enrolment button. */
   const addBar = '<div class="nx-btnrow nx-enradd"><button type="button" class="nx-btn sm' + lockCls(!ME.viewOnly) + '" data-a="addEnr" data-w aria-label="' + lockLabel(!ME.viewOnly, 'Add an enrolment', LOCK.vo) + '"' + lockIf(!ME.viewOnly, LOCK.vo) + '>' + lockIco(!ME.viewOnly, 'plus') + 'Enrolment</button></div>';
-  if (!c.enr.length) return empty('No enrolments', 'Add an enrolment to track the fee, stage and payments.') + '<div style="padding:0 16px 16px;text-align:center"><button class="nx-btn primary" data-a="addEnr">' + ico('plus') + 'Add enrolment</button></div>';
+  if (!c.enr.length) return empty('No enrolments', 'Add an enrolment to track the fee, stage and payments.') + '<div style="padding:0 16px 16px;text-align:center"><button type="button" class="nx-btn primary' + lockCls(!ME.viewOnly) + '" data-a="addEnr" data-w aria-label="' + lockLabel(!ME.viewOnly, 'Add an enrolment', LOCK.vo) + '"' + lockIf(!ME.viewOnly, LOCK.vo) + '>' + lockIco(!ME.viewOnly, 'plus') + 'Add enrolment</button></div>';
   const linked = new Set();
   const cards = c.enr.map(e => {
     const ps = c.pays.filter(p => p.enrolment_id === e.id); ps.forEach(p => linked.add(p.id));
@@ -1060,8 +1060,10 @@ async function studentAction(a, ds, c) {
   if (a === 'invoice') return openTool('slip', { student: s.id, enrolment: ds.id });
   if (a === 'addEnr') {
     await psReady();
+    if (ENR_ASKING) return;   /* a second quick click while the check is open must not stack another */
     if (!c.enr.length) return enrolmentForm(s, null, c.isStudent);
-    const pick = await enrolWarnModal(s, c);   /* they already have one: ask first, so a change to the last one is not entered as a second enrolment */
+    ENR_ASKING = true;
+    let pick; try { pick = await enrolWarnModal(s, c); } finally { ENR_ASKING = false; }   /* they already have one: ask first, so a change to the last one is not entered as a second enrolment */
     if (pick === 'edit') return enrolmentForm(s, c.enr[0], c.isStudent);
     if (pick === 'new') return enrolmentForm(s, null, c.isStudent);
     return;
@@ -1143,6 +1145,7 @@ function placementStatusForm(e) {
   }, 'Save', who);
 }
 /* Yellow check before a second enrolment. Resolves 'edit', 'new', or null (Cancel, Escape, click outside). The newest enrolment is c.enr[0]. */
+let ENR_ASKING = false;
 function enrolWarnModal(s, c) {
   const last = c.enr[0], more = c.enr.length - 1;
   const stg = last.stage ? statusLabel('enrolment', last.stage) : '';
@@ -1155,6 +1158,8 @@ function enrolWarnModal(s, c) {
       body: '<div class="nx-warnbox" role="alert">' + esc(msg) + '</div>',
       buttons: [{ label: 'Cancel', close: true }, { label: 'Edit last enrolment', run: choose('edit') }, { label: 'Yes, add new', primary: true, run: choose('new') }] });
     m.el.classList.add('nx-enrwarn');
+    const t0 = Date.now();   /* a double-click on + Enrolment lands its second click on the backdrop; ignore backdrop clicks for the first moment */
+    m.el.addEventListener('mousedown', e => { if (e.target === m.el && Date.now() - t0 < 450) e.stopImmediatePropagation(); }, true);
     setTimeout(() => { const b = $$('.modal-f .nx-btn', m.el)[1]; if (b && !m.gone) b.focus({ preventScroll: true }); }, 40);   /* the safe choice has the focus, not Yes */
   });
 }

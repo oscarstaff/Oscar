@@ -128,7 +128,7 @@ route(/^\/logbooks$/, async () => {
           const qv = $('#leQual', m.el).value || null;
           if (!qv && r.qualification_id) throw fieldError('#leQual', 'Choose which logbook this is for.');   /* a receipt that has one cannot go back to blank */
           let off = false;
-          if (qv && qv === r.qualification_id) { /* the logbook did not change (only a comment, date or receiver): leave what was originally given as it was, so the flag still describes that moment */ }
+          if (qv && qv === r.qualification_id) { /* the logbook did not change (only a comment or date): leave what was originally given as it was, so the flag still describes that moment */ }
           else if (qv || r.qualification_id) {
             patch.qualification_id = qv; patch.sent_qualification_id = null; patch.sent_source = null;
             if (qv && r.student_id) { let it = null; try { it = lbPick(await lbExpected(r.student_id), qv); } catch (x) {} if (it) { patch.sent_qualification_id = it.q; patch.sent_source = it.source; off = it.q !== qv; } }
