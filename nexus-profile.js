@@ -952,7 +952,7 @@ async function addPasskey(){
     let msg=await pkEnsureAal2(ac,'add a passkey',true);
     if(msg){ pkSay('err',msg); return; }
     pkBusy(true,'Waiting for your passkey...');
-    const regKey=function(){ return typeof _pkRegister==='function'?_pkRegister(ac):ac.registerPasskey(); };   /* phone or security key on computers, same rule as the sign-in step */
+    const regKey=function(){ return typeof _pkRegister==='function'?_pkRegister(ac):ac.registerPasskey(); };   /* same rule as the sign-in step (_pkRegister: phone or security key only when NEX_PASSKEY_PHONE_ONLY is on, otherwise whatever this device offers) */
     let r=await pkCall(regKey);
     if(r.error&&pkErrKind(r.error)==='aal'){
       msg=await pkEnsureAal2(ac,'add a passkey',true);

@@ -177,7 +177,7 @@ const NEX_PASSKEY_SKIPS=1000;
    NEX_PASSKEY_BUTTON: true = show the separate "Sign in with a passkey" button on the sign-in page; false = password then passkey is the only way in. Change any of these and bump nexus-ui.js ?v= in index.html. */
 const NEX_PASSKEY_SECOND=true;
 const NEX_PASSKEY_BUTTON=false;
-/* true = the required-passkey card asks the browser for a phone or a security key only, so a shared office PC's own Windows Hello or PIN is not offered (a passkey saved with a PIN other people know
+/* (Off since 15 Dec 2026: laptops may use their own Windows Hello or Touch ID.) true = the required-passkey card asks the browser for a phone or a security key only, so a shared office PC's own Windows Hello or PIN is not offered (a passkey saved with a PIN other people know
    would let them sign in as that person). false = the library's normal prompt (registerPasskey), whatever this device offers. Used by nexPasskeyStep and by the Profile page's Add a passkey (through _pkRegister). Needs the sign-in client's
    _startPasskeyRegistration and _verifyPasskeyRegistration; without them the step warns once and uses the normal prompt. Change it and bump nexus-ui.js ?v= in index.html. */
 const NEX_PASSKEY_PHONE_ONLY=false;   /* 15 Dec 2026, Sanny: staff may save a passkey on their own laptop too (Windows Hello, Touch ID). The add card then says: on a shared computer, choose your phone, never a PIN other people know. */
@@ -752,7 +752,7 @@ async function nexPasskeyStep(ac,st,opts){
         }
         if(!x.error){ added=true; return ''; }
         const k=pkErrKind(x.error);
-        if(k==='duplicate') return '';   /* this device already holds one for the person: that is a passkey */
+        if(k==='duplicate') return 'This device already has an older passkey that Nexus cannot count. Open Profile, remove it, then add it again.';   /* this card only shows when no passkey counts, so a passkey already on this device is an old one (made before the authenticator app); say so instead of closing the card */
         if(k==='cancel') return 'No passkey was added. Try again, or ask an admin for help.';
         if(k==='rate') return 'Too many attempts. Wait a few minutes and try again.';
         if(k==='network') return "Couldn't reach the sign-in service. Try again.";
