@@ -1,4 +1,5 @@
--- NOT APPLIED. Needs Sanny's go-ahead; run between 19:30 and 8:00 Sydney (the guard refuses otherwise). Safe to run twice. One transaction.
+-- APPLIED to the live project on 14 Dec 2026, 21:00 Sydney, with Sanny's go-ahead. Kept here as the record of what ran. Safe to run again; one transaction.
+-- Verified after running: the guard line is in the live function, it is still SECURITY DEFINER with a fixed search_path, one trigger uses it, and only postgres and service_role may execute it.
 -- WHAT IT DOES: security review fix. Any staff member who can edit an enrolment could set its date far in the future (e.g. 2099) and so close a lead's open
 --   follow-ups and start new ones due decades away. The new-cycle trigger now ignores an enrolment date later than tomorrow (Sydney). Nothing else changes.
 -- ROLLBACK: run followup-cycle-untouched-shift.sql again (it puts this function's previous body back).
