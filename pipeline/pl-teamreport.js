@@ -121,7 +121,7 @@ route(/^\/teamreport$/, async () => {
         catch (e) { out.innerHTML = empty('Could not build the report', e.message); }
         gen.classList.remove('busy'); gen.disabled = false;
       };
-      $('#trPrint').onclick = () => { document.body.classList.add('nx-print-report'); const done = () => { document.body.classList.remove('nx-print-report'); window.removeEventListener('afterprint', done); }; window.addEventListener('afterprint', done); window.print(); };
+      $('#trPrint').onclick = () => nxPrintReport();
     }
   });
 

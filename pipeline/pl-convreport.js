@@ -129,7 +129,7 @@ route(/^\/convreport$/, async () => {
     };
     f.onchange = t.onchange = run;
     $$('[data-crp]').forEach(b => { b.onclick = () => { const p = crPreset(b.dataset.crp); f.value = p[0]; t.value = p[1]; run(); }; });
-    pr.onclick = () => { document.body.classList.add('nx-print-report'); const done = () => { document.body.classList.remove('nx-print-report'); window.removeEventListener('afterprint', done); }; window.addEventListener('afterprint', done); window.print(); };
+    pr.onclick = () => nxPrintReport();
     run();
   });
   const today = sydToday();

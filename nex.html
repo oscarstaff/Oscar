@@ -800,7 +800,18 @@ body.nx-busy::before{opacity:1;animation:nxbar 1s linear infinite}
   .nx-printwrap{border:0!important}
   .nx-report{padding:0}
   .nx-report h3{break-after:avoid}
-  .nx-report .nx-tablewrap{overflow:visible}
+  .nx-report .nx-tablewrap{overflow:visible;break-inside:avoid}
+  .nx-beta,.nx-vobar,.hrs-bar,.nx-skip,.nx-nexifab,.nx-nexi{display:none!important}
+  .nx-table th{position:static!important}
+  .nx-table thead{display:table-header-group}
+  .nx-table tr{break-inside:avoid}
+  .nx-report{color:#111}
+  .nx-report .nx-repline{break-after:avoid}
+  .nx-report .nx-replist li{break-inside:avoid}
+  .nx-report .nx-muted{color:#555!important}
+  .nx-report h2,.nx-report h3{color:#111}
+  .nx-main.nx-enter>*,.nx-main>*{animation:none!important;opacity:1!important;transform:none!important}
+  .nx-printwrap,.nx-printwrap *{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;box-shadow:none!important}
 }
 
 .nx-lbl{font-size:12.5px;font-weight:500;letter-spacing:0;text-transform:none;color:var(--nx-ink-2)}
