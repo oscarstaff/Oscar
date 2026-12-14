@@ -1316,6 +1316,8 @@ body.nx-busy{cursor:progress}
 .nx-cfeed .nx-cday:first-child{margin-top:6px}
 .nx-ccard{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;margin:0 0 8px;background:var(--nx-surface);border:1px solid var(--nx-line);border-radius:var(--nx-r-lg);content-visibility:auto;contain-intrinsic-size:auto 92px}
 .nx-ccard:hover{border-color:var(--nx-line-strong)}
+/* mouse only: a card lifts a touch on hover, so the one under the pointer is clear; touch screens get no hover lift */
+@media (hover:hover) and (prefers-reduced-motion:no-preference){.nx-ccard{transition:box-shadow .14s var(--nx-ease),border-color .14s var(--nx-ease)}.nx-ccard:hover{box-shadow:var(--nx-shadow)}}
 /* the list eases in when a tab, scope or day is chosen: one short fade and rise on the whole list (transform and opacity only, no per-card work).
    Typing in the search never animates. Same speed and ease as the rest of Yatra (pl-motion.js). */
 .nx-cfeed.is-in{animation:nxcin .16s var(--nx-move,cubic-bezier(.2,0,0,1)) both}
@@ -1335,6 +1337,8 @@ body.nx-busy{cursor:progress}
 .nx-dirtag.is-in{color:var(--nx-ok)}.nx-dirtag.is-out{color:var(--nx-accent)}
 .nx-ccopy{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;margin-left:-6px;padding:0;border:0;border-radius:var(--nx-r);background:none;color:var(--nx-ink-3);cursor:pointer;transition:color var(--nx-move) var(--nx-ease),background var(--nx-move) var(--nx-ease)}
 .nx-ccopy:hover{color:var(--nx-accent);background:var(--nx-sunken)}
+.nx-ccopy:active{transform:scale(.9);transition-duration:.06s}
+@media (prefers-reduced-motion:reduce){.nx-ccopy:active{transform:none}}
 .nx-ccopy .nx-ico{width:14px;height:14px}
 .nx-clchips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .nx-clchip{padding:3px 10px;border:1px solid var(--nx-line);border-radius:99px;background:none;font:inherit;font-size:12.5px;color:var(--nx-ink-2);cursor:pointer;transition:color var(--nx-move) var(--nx-ease),border-color var(--nx-move) var(--nx-ease),background var(--nx-move) var(--nx-ease)}
