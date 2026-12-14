@@ -679,14 +679,19 @@ function sideCards(c) {
   const bk = c.books.slice().sort((a, b) => String((b.nex_class_sessions || {}).class_date || '').localeCompare(String((a.nex_class_sessions || {}).class_date || '')));
   const open = c.followups.filter(f => !f.done_at);
   /* the done follow-ups are the history: the latest few show, the rest sit under a fold */
-  const doneFu = c.followups.filter(f => f.done_at).sort((a, b) => String(b.done_at).localeCompare(String(a.done_at)) || (b.step || 0) - (a.step || 0));
+  const doneAll = c.followups.filter(f => f.done_at).sort((a, b) => String(b.done_at).localeCompare(String(a.done_at)) || (b.step || 0) - (a.step || 0));
+  /* steps Yatra closed itself when the enrolment date moved (a new cycle took over) are not follow-ups anyone did: they are one line per cycle, not "Follow-up done" rows */
+  const REPL = 'Nex (new enrolment date)', replBy = {};
+  doneAll.filter(f => f.done_by === REPL).forEach(f => { const k = f.cycle || 1; (replBy[k] = replBy[k] || { repl: 0, done_at: f.done_at, id: 'r' + k }).repl++; });
+  const doneN = doneAll.filter(f => f.done_by !== REPL).length;
+  const doneFu = doneAll.filter(f => f.done_by !== REPL).concat(Object.values(replBy)).sort((a, b) => String(b.done_at).localeCompare(String(a.done_at)) || (b.step || 0) - (a.step || 0));
   /* history row: step badge, the note without its "Nth follow-up:" prefix, then who and when */
   const fuText = f => { let t = String(f.note || '').replace(/^\s*\d+(st|nd|rd|th)\s+follow-?up\s*:?\s*/i, '').trim(); if (t && t === t.toUpperCase() && /[A-Z]/.test(t)) t = t.charAt(0) + t.slice(1).toLowerCase(); return t || 'Follow-up done'; };
   const fuNum = f => f.step || ((String(f.note || '').match(/^\s*(\d+)(?:st|nd|rd|th)/i) || [])[1] || '');
-  const fuDoneRow = f => '<li><span class="nx-fu-n" aria-hidden="true">' + esc(fuNum(f) || '·') + '</span><span class="nx-fu-t"><span>' + esc(fuText(f)) + '</span><small>' + esc(fmtDate(f.done_at)) + (f.done_by ? ' · ' + esc(f.done_by) : '') + '</small></span></li>';
+  const fuDoneRow = f => f.repl ? '<li><span class="nx-fu-n" aria-hidden="true">↻</span><span class="nx-fu-t"><span>' + f.repl + (f.repl === 1 ? ' unfinished follow-up' : ' unfinished follow-ups') + ' replaced: the enrolment date moved</span><small>' + esc(fmtDate(f.done_at)) + '</small></span></li>' : '<li><span class="nx-fu-n" aria-hidden="true">' + esc(fuNum(f) || '·') + '</span><span class="nx-fu-t"><span>' + esc(fuText(f)) + '</span><small>' + esc(fmtDate(f.done_at)) + (f.done_by ? ' · ' + esc(f.done_by) : '') + '</small></span></li>';
   const fuShown = 3;
   const fuHistory = doneFu.length ? '<div class="nx-fu-hist">' +
-    (open.length ? '<div class="nx-fu-hist-h">Done · ' + doneFu.length + '</div>' : '<div class="nx-fu-sum"><span class="nx-pill ok">All done</span><span>' + doneFu.length + (doneFu.length === 1 ? ' follow-up' : ' follow-ups') + ' · last ' + esc(fmtDate(doneFu[0].done_at)) + '</span></div>') +
+    (open.length ? '<div class="nx-fu-hist-h">Done · ' + doneN + '</div>' : '<div class="nx-fu-sum"><span class="nx-pill ok">All done</span><span>' + doneN + (doneN === 1 ? ' follow-up' : ' follow-ups') + ' · last ' + esc(fmtDate(doneFu[0].done_at)) + '</span></div>') +
     '<ol class="nx-fu-list">' + doneFu.slice(0, fuShown).map(fuDoneRow).join('') + '</ol>' +
     (doneFu.length > fuShown ? '<details class="nx-fu-more"><summary><span class="nx-fu-show">Show ' + (doneFu.length - fuShown) + ' earlier</span><span class="nx-fu-hide">Hide earlier</span></summary><ol class="nx-fu-list">' + doneFu.slice(fuShown).map(fuDoneRow).join('') + '</ol></details>' : '') + '</div>' : '';
   return '<div class="nx-card"><div class="nx-card-h"><h3>First Aid and CPR</h3><button class="nx-btn sm" data-a="bookFA">Book</button></div>' +
