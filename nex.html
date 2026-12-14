@@ -6,10 +6,10 @@
 <meta name="theme-color" content="#ffffff">
 <meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-qSYMBbHQTRFe0KlfblHWg+kQLLx7plp873AQZZlOvRA=' 'sha256-Rzn5tJCy+lg7JHtV9wDqb/kKt4LQajmOtpVjNwR5auo='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data: https://jcfgldqrdbfkgbixszds.supabase.co https://oscarstaff.github.io https://tile.openstreetmap.org; frame-src https://oscarstaff.github.io; connect-src https://jcfgldqrdbfkgbixszds.supabase.co wss://jcfgldqrdbfkgbixszds.supabase.co https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-ucRdoTfuIgCk50WdoXhY3emI2SqyJEnr48gXFdpWTcQ=' 'sha256-4kelWK0laV9Gvphuq2/lZg6KvrqLCLwBGM3WpNgd3FU='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data: https://jcfgldqrdbfkgbixszds.supabase.co https://oscarstaff.github.io https://tile.openstreetmap.org; frame-src https://oscarstaff.github.io; connect-src https://jcfgldqrdbfkgbixszds.supabase.co wss://jcfgldqrdbfkgbixszds.supabase.co https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>Yatra · Student management</title>
 <script src="pipeline/theme.js?v=5"></script>
-<script src="idleguard.js?v=2"></script>
+<script src="idleguard.js?v=3"></script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%20512%20512%27%3E%3Cdefs%3E%3ClinearGradient%20id%3D%27a%27%20x1%3D%270%27%20y1%3D%270%27%20x2%3D%271%27%20y2%3D%271%27%3E%3Cstop%20offset%3D%270%27%20stop-color%3D%27%232F86FF%27%2F%3E%3Cstop%20offset%3D%271%27%20stop-color%3D%27%230A2A7A%27%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D%27512%27%20height%3D%27512%27%20rx%3D%27116%27%20fill%3D%27url%28%23a%29%27%2F%3E%3Crect%20x%3D%27112%27%20y%3D%27188%27%20width%3D%27288%27%20height%3D%27136%27%20fill%3D%27%23E6F1FF%27%2F%3E%3Crect%20x%3D%2776%27%20y%3D%27156%27%20width%3D%2748%27%20height%3D%27200%27%20rx%3D%2718%27%20fill%3D%27%23fff%27%2F%3E%3Crect%20x%3D%27388%27%20y%3D%27156%27%20width%3D%2748%27%20height%3D%27200%27%20rx%3D%2718%27%20fill%3D%27%23fff%27%2F%3E%3Cpath%20d%3D%27M206%20216l40%2040-40%2040%27%20fill%3D%27none%27%20stroke%3D%27%237CC4FF%27%20stroke-width%3D%2732%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%2F%3E%3Cpath%20d%3D%27M266%20216l40%2040-40%2040%27%20fill%3D%27none%27%20stroke%3D%27%231D6BF0%27%20stroke-width%3D%2732%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%2F%3E%3C%2Fsvg%3E">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -445,6 +445,18 @@
 .mfa-light .gate-t{color:var(--nx-ink,#0b1f4b)}.mfa-light .mfa-p{color:var(--nx-ink-2,#3b4863)}.mfa-light .mfa-key{background:#edf2fb;color:#0b1f4b}.mfa-light .mfa-err{color:#b3261e}.mfa-light{text-align:center}
 .nx-row-s{display:flex;align-items:center;justify-content:space-between;gap:14px}.nx-hr{border:0;border-top:1px solid var(--nx-line,#dfe7f5);margin:14px 0}
 .mfa-ol{text-align:left;font-size:13px;color:#b9c8e6;line-height:1.55;margin:0 0 12px;padding-left:20px}.mfa-light .mfa-ol{color:var(--nx-ink-2,#3b4863)}
+/* Yatra's own sign-in (pipeline/pl-signin.js): the card is the gate card; these are its fields and links */
+.si-f{display:flex;flex-direction:column;gap:6px;text-align:left;margin-top:14px}
+.si-l{font-size:12.5px;font-weight:600;color:#b9c8e6}
+.si-in{width:100%;box-sizing:border-box;font:inherit;font-size:16px;padding:10px 12px;border-radius:10px;border:1px solid #cdd8ee;background:#fff;color:#0b1f4b;margin-bottom:6px}
+.si-in:focus-visible{outline:2px solid #5aa9ff;outline-offset:2px}
+.si-in[aria-invalid="true"]{border-color:#ffb4a8}
+.si-note{font-size:13px;line-height:1.5;color:#b9c8e6;background:rgba(255,255,255,.07);border-radius:10px;padding:8px 10px;margin-bottom:6px}.si-note[hidden]{display:none}
+.si-f .mfa-err{margin-bottom:6px;line-height:1.45}
+.si-f .mfa-btn,.mfa-f .mfa-btn{min-height:44px}
+.si-link{background:none;border:0;padding:6px 0;font:inherit;font-size:13px;color:#8fc3ff;text-decoration:underline;cursor:pointer;text-align:center}.si-link:hover{color:#bcdcff}.si-link:focus-visible{outline:2px solid #5aa9ff;outline-offset:2px;border-radius:4px}.si-link:disabled{opacity:.6;cursor:default}
+.mfa-small .si-link{color:#8fc3ff}
+.mfa-f .si-l{margin-top:2px}
 
 /* ---------- motion layer (13 Nov 2026) ----------
    Page content fades only (no sliding, so pages never read as jumping).
@@ -2010,7 +2022,7 @@ html .hrs-adm .hrs-lk.is-armed,html[data-theme^="glass"] .hrs-adm .hrs-lk.is-arm
 </style>
 </head>
 <body class="nx">
-<!-- NEXUS TOKEN GATE: app only opens when launched from the Nexus Nodes page -->
+<!-- YATRA GATE: opens from a Nexus launch token (#t=), or shows Yatra's own sign-in (pipeline/pl-signin.js) -->
 <div id="__gate"><div class="gate-card"><div class="gate-ic"><svg viewBox="0 0 512 512" aria-hidden="true"><defs><linearGradient id="plT0" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2F86FF"/><stop offset="1" stop-color="#0A2A7A"/></linearGradient><linearGradient id="plP0" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#C4E0FF"/></linearGradient><linearGradient id="plF0" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#9CCBFF"/></linearGradient></defs><rect width="512" height="512" rx="116" fill="url(#plT0)"/><rect x="112" y="188" width="288" height="136" fill="url(#plP0)"/><rect x="76" y="156" width="48" height="200" rx="18" fill="url(#plF0)"/><rect x="388" y="156" width="48" height="200" rx="18" fill="url(#plF0)"/><path d="M206 216l40 40-40 40" fill="none" stroke="#7CC4FF" stroke-width="32" stroke-linecap="round" stroke-linejoin="round"/><path d="M266 216l40 40-40 40" fill="none" stroke="#1D6BF0" stroke-width="32" stroke-linecap="round" stroke-linejoin="round"/></svg></div><div class="gate-t">Yatra</div><div id="__gateMsg" class="gate-m">Checking access…</div></div></div>
 <script>
 (function(){
@@ -2021,28 +2033,30 @@ html .hrs-adm .hrs-lk.is-armed,html[data-theme^="glass"] .hrs-adm .hrs-lk.is-arm
   var SB='https://jcfgldqrdbfkgbixszds.supabase.co';
   var KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpjZmdsZHFyZGJma2diaXhzemRzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ1Nzc3NzEsImV4cCI6MjA5MDE1Mzc3MX0.Wj8cCpnlsoZOPj5sKWeEdfvgjG4Nc-UuTTYgbcrPfeI';
   function fail(m){var el=document.getElementById('__gateMsg');if(el){el.innerHTML=m+'<br><br><span style="color:#9fb4dc;font-size:12px;">Open this app from the Nodes page in Nexus.</span>';}}
+  /* No launch token (or one that did not work): keep this card up and let pipeline/pl-signin.js draw Yatra's own sign-in in it. It loads after this script, so the request is also left on window. KEEP IN STEP with pl-signin.js. */
+  function login(note){window.__nexLogin={note:note||''};try{window.dispatchEvent(new CustomEvent('nex-login',{detail:{note:note||''}}));}catch(e){}}
   function pass(){var g=document.getElementById('__gate');if(g)g.remove();try{window.dispatchEvent(new Event('nex-unlocked'));}catch(e){}}
   async function hmacHex(secret,msg){var enc=new TextEncoder();var k=await crypto.subtle.importKey('raw',enc.encode(secret),{name:'HMAC',hash:'SHA-256'},false,['verify','sign']);var s=await crypto.subtle.sign('HMAC',k,enc.encode(msg));return Array.from(new Uint8Array(s)).map(function(x){return x.toString(16).padStart(2,'0');}).join('');}
   if(sessionStorage.getItem('ngate_'+APP)==='1'){pass();return;}
   (async function(){
     try{
       var m=(location.hash||'').match(/t=([^&]+)/);
-      if(!m){fail('No access token.');return;}
+      if(!m){login('');return;}
       var token=decodeURIComponent(m[1]);
       try{history.replaceState(null,'',location.pathname+location.search);}catch(e){}   /* token never stays in the address bar or history */
       var parts=token.split('.');
-      if(parts.length!==2){fail('Invalid token.');return;}
+      if(parts.length!==2){login('That link from Nexus was not valid. Sign in below, or open Yatra from Nexus again.');return;}
       var b64=parts[0], sig=parts[1];
-      if(await hmacHex(SECRET,b64)!==sig){fail('Token signature invalid.');return;}
+      if(await hmacHex(SECRET,b64)!==sig){login('That link from Nexus was not valid. Sign in below, or open Yatra from Nexus again.');return;}
       var payload=JSON.parse(decodeURIComponent(escape(atob(b64))));
-      if(payload.app!==APP){fail('Token is for a different app.');return;}
-      if(Date.now()>payload.exp){fail('Token expired. Relaunch from Nexus.');return;}
+      if(payload.app!==APP){login('That link from Nexus was not valid. Sign in below, or open Yatra from Nexus again.');return;}
+      if(Date.now()>payload.exp){login('That link from Nexus has run out. Sign in below, or open Yatra from Nexus again.');return;}
       var at=payload.sb_at||'';
-      if(!at){fail('No active session. Go back to Nexus, refresh, and launch again.');return;}
+      if(!at){login('Nexus did not pass on a sign-in. Sign in below, or open Yatra from Nexus again.');return;}
       // The name in the launch token is never trusted: ask the database who this session belongs to.
       async function rpc(fn){return fetch(SB+'/rest/v1/rpc/'+fn,{method:'POST',headers:{apikey:KEY,Authorization:'Bearer '+at,'Content-Type':'application/json'},body:fn==='has_app_access'?JSON.stringify({p_app:APP}):'{}'});}
       var r=await rpc('has_app_access');
-      if(r.status===401||r.status===403){fail('Your session expired. Go back to Nexus, refresh, and launch again.');return;}
+      if(r.status===401||r.status===403){login('Your Nexus sign-in has run out. Sign in below, or open Yatra from Nexus again.');return;}
       if(!(r.ok&&(await r.json())===true)){fail('You do not have access to this app.');return;}
       var nr=await rpc('current_staff_name'); var name=nr.ok?await nr.json():null;
       if(!name){fail('Could not verify your identity.');return;}
@@ -2055,6 +2069,7 @@ html .hrs-adm .hrs-lk.is-armed,html[data-theme^="glass"] .hrs-adm .hrs-lk.is-arm
       sessionStorage.setItem('nex_is_admin',isAdmin?'1':'0');   /* Yatra admin (hub admins count) */
       sessionStorage.setItem('nex_is_hub',isHub?'1':'0');       /* hub admin: only the Yatra admins card (changing who is a Yatra admin) */
       sessionStorage.setItem('nex_t0',String(Date.now()));
+      sessionStorage.setItem('nex_mode','hub');   /* launched from Nexus: Nexus renews the token and ends the session (an own sign-in is 'own', see pl-signin.js) */
       pass();
     }catch(e){ fail('Access check failed.'); console.warn('gate',e); }
   })();
@@ -2097,7 +2112,7 @@ html .hrs-adm .hrs-lk.is-armed,html[data-theme^="glass"] .hrs-adm .hrs-lk.is-arm
    The cache-busting number is this page's own ?v= (the Nexus Nodes card opens nex.html?v=N), so bumping that one number in index.html
    refreshes every file. */
 (function(){
-  var PL_FILES=['pl-core','pl-ui','pl-router','pl-students','pl-payments','pl-firstaid','pl-placement','pl-map','pl-batches','pl-readyq','pl-tasks','pl-admin','pl-staff','pl-quizzes','pl-profile','pl-teamreport','pl-faq','pl-convreport','pl-calls','pl-logbooks','pl-classes','pl-pip','pl-motion','pl-security','pl-lock','pl-live','pl-start'];
+  var PL_FILES=['pl-core','pl-ui','pl-router','pl-students','pl-payments','pl-firstaid','pl-placement','pl-map','pl-batches','pl-readyq','pl-tasks','pl-admin','pl-staff','pl-quizzes','pl-profile','pl-teamreport','pl-faq','pl-convreport','pl-calls','pl-logbooks','pl-classes','pl-pip','pl-motion','pl-security','pl-signin','pl-lock','pl-live','pl-start'];
   var m=(location.search||'').match(/[?&]v=([^&]*)/), v=m?m[1]:'0';
   function broke(n){
     try{console.error('Yatra: could not load pipeline/'+n+'.js');}catch(e){}
