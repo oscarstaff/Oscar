@@ -320,6 +320,7 @@ route(/^\/(students|leads|search)(?:\?(.*))?$/, async m => {
           const a = SL.from && SL.to && SL.from > SL.to ? SL.to : SL.from, b = SL.from && SL.to && SL.from > SL.to ? SL.from : SL.to;
           if (a) query += '&first_contact_on=gte.' + a; if (b) query += '&first_contact_on=lte.' + b;
         }
+        query += '&nex_enrolments.deleted_at=is.null';   /* a removed enrolment is not counted, shown or added to the fee */
         if (SL.stage) query += '&nex_enrolments.stage=eq.' + encodeURIComponent(SL.stage);
         if (SL.qual) query += '&nex_enrolments.qualification_id=eq.' + SL.qual;
         if (SL.year) query += '&nex_enrolments.year=eq.' + SL.year;
