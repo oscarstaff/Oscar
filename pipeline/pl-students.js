@@ -710,7 +710,8 @@ function sideCards(c) {
 function fuDocsDone(c) { return c.enr.some(e => ['docs_completed', 'processed', 'placement', 'certificate_issued'].includes(e.stage)); }
 function fuDueAt(d) { return d + 'T09:00:00' + crOffset(d); }
 async function addFollowup(c) {
-  const s = c.s, pay = fuDocsDone(c), top = c.followups.filter(f => f.kind === 'lead_cycle').reduce((m, f) => Math.max(m, f.step || 0), 0);
+  const s = c.s, pay = fuDocsDone(c), lc = c.followups.filter(f => f.kind === 'lead_cycle'), cyc = lc.reduce((m, f) => Math.max(m, f.cycle || 1), 1);   /* cycle 1, 2, 3 ...: a new one starts when the enrolment date moves to a later day (followup-cycle-from-enrolment-date.sql); only the newest counts here */
+  const top = lc.filter(f => (f.cycle || 1) === cyc).reduce((m, f) => Math.max(m, f.step || 0), 0);
   const d2 = new Date(sydToday() + 'T12:00:00Z'); d2.setUTCDate(d2.getUTCDate() + 2);
   return formModal(pay ? 'Add a payment follow-up' : 'Add a follow-up', [
     { k: 'due', label: pay ? 'Chase the payment on' : 'Follow up on', type: 'date', value: d2.toISOString().slice(0, 10), required: true, full: true, help: pay ? 'Their documents are complete, so this follow-up is about payment, not documents.' : 'It shows on the Leads list when it is due, like the 1st to 3rd follow-ups.' },
@@ -718,7 +719,7 @@ async function addFollowup(c) {
     if (!v.due) throw new Error('Pick a date.');
     if (v.due < sydToday()) throw new Error('Pick a date from today on.');
     const step = top + 1, text = (v.note || '').trim();
-    await ins('nex_followups', { student_id: s.id, due_at: fuDueAt(v.due), note: FU_NTH(step) + ' follow-up' + (pay ? ': Payment' + (text ? ' - ' + text : '') : (text ? ': ' + text : '')), assigned_to: ME.name, kind: 'lead_cycle', step }, true);
+    await ins('nex_followups', Object.assign({ student_id: s.id, due_at: fuDueAt(v.due), note: FU_NTH(step) + ' follow-up' + (pay ? ': Payment' + (text ? ' - ' + text : '') : (text ? ': ' + text : '')), assigned_to: ME.name, kind: 'lead_cycle', step }, cyc > 1 ? { cycle: cyc } : {}), true);
     toast('Follow-up added for ' + fmtDate(v.due)); render();
   }, 'Add follow-up');
 }
