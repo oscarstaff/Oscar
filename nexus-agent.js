@@ -119,6 +119,7 @@ var nxAgent = (function(){
 
   async function teamReport(v){
     if(!isLead()) return NOT_LEAD;
+    return {text:'Team Report has moved to Yatra. Open Yatra, choose More, then Team report.', go:[{label:'Open Yatra', run:function(){ if(typeof nxOpenYatra==='function') nxOpenYatra(); }}]};
     if(typeof trGenerateReport!=='function' || !document.getElementById('trWeekPick')) return {text:'Team Report isn’t ready yet. Open the Team Report page once and try again.', go:[{label:'Open Team Report', run:function(){ goTo('teamreport'); }}]};
     try{
       var team = (typeof myIsAdmin!=='undefined' && myIsAdmin && v.team) ? v.team : (typeof myTeam!=='undefined' ? myTeam : '');
