@@ -945,7 +945,7 @@ function tabMoney(c) {
     return section((qualName(e.qualification_id) || 'Enrolment') + (e.year ? ' · ' + e.year : ''),
       '<div style="padding:16px;display:flex;flex-wrap:wrap;gap:16px;align-items:center"><div><label class="nx-lbl">Stage</label><select class="nx-sel sm" data-stage="' + e.id + '">' + selectOpts(stageOpts(c.isStudent, e.stage), e.stage, 'Not set') + '</select>' + (c.isStudent ? '<div class="nx-muted" style="margin-top:4px;font-size:11px">Incomplete docs and Placement set themselves.</div>' : '<div class="nx-muted" style="margin-top:4px;font-size:11px">Leads can be at Checklist sent or Docs completed until $200 is paid.</div>') + '</div>' +
       '<div><div class="nx-lbl">Agreed fee</div><div class="nx-money">' + (fee ? money(fee) : '–') + '</div></div><div><div class="nx-lbl">Paid</div><div class="nx-money">' + money(paid) + '</div>' + (pend ? '<div class="nx-muted" style="font-size:11px">' + money(pend) + ' pending verification</div>' : '') + '</div><div><div class="nx-lbl">Balance</div><div class="nx-money ' + (bal > 0 ? 'nx-neg' : 'nx-pos') + '">' + (fee ? money(bal) : '–') + '</div></div><div class="nx-grow"></div>' +
-      '<div class="nx-btnrow">' + (canCash() ? '<button class="nx-btn sm" data-a="addPay" data-id="' + e.id + '">' + ico('plus') + 'Payment</button>' : '') + '<button class="nx-btn sm" data-a="refund" data-id="' + e.id + '">Refund</button>' + (fee > 0 && paid >= fee ? '<button class="nx-btn sm" data-a="invoice" data-id="' + e.id + '" data-tool="slip" style="display:none">' + ico('notebook') + 'Invoice</button>' : '') + '<button class="nx-btn sm" data-a="editEnr" data-id="' + e.id + '">' + ico('edit') + 'Edit</button></div></div>' +
+      '<div class="nx-btnrow">' + (canCash() ? '<button class="nx-btn sm" data-a="addPay" data-id="' + e.id + '">' + ico('plus') + 'Payment</button>' : '') + '<button class="nx-btn sm" data-a="refund" data-id="' + e.id + '">Refund</button>' + (fee > 0 && paid >= fee ? '<button class="nx-btn sm" data-a="invoice" data-id="' + e.id + '" data-tool="slip" style="display:none">' + ico('notebook') + 'Invoice</button>' : '') + '<button class="nx-btn sm" data-a="editEnr" data-id="' + e.id + '">' + ico('edit') + 'Edit</button><button type="button" class="nx-btn sm' + lockCls(ME.admin) + '" data-a="rmEnr" data-id="' + e.id + '"' + lockIf(ME.admin, LOCK.admin) + '>' + lockIco(ME.admin, 'archive') + 'Remove</button></div></div>' +
       (e.other_college ? '<div style="padding:0 16px 8px"><span class="nx-pill info">Course at a different college</span> <span class="nx-muted">No form needed.</span></div>' : '') +
       classPlacementBlock(c, e) +
       (PS.ready && e.has_first_aid ? '<div style="padding:0 16px 8px"><span class="nx-pill">Already has First Aid and CPR</span></div>' : '') +
@@ -1048,6 +1048,14 @@ async function studentAction(a, ds, c) {
   if (a === 'plcst') return placementStatusForm(c.enr.find(e => e.id === ds.id));
   if (a === 'addPay') return paymentForm({ student: s, enrolment: c.enr.find(e => e.id === ds.id) });
   if (a === 'editPay') { if (!canPay()) return toast('Only the Processing and Accounts teams can edit a payment.', true); return editPayment(c.pays.find(p => p.id === ds.id), () => render()); }
+  if (a === 'rmEnr') {
+    if (!ME.admin) return toast('Only admins can remove enrolments.', true);
+    const en = c.enr.find(e => e.id === ds.id); if (!en) return;
+    if ((c.pays || []).some(p => p.enrolment_id === en.id) || (c.refunds || []).some(r => r.enrolment_id === en.id)) return showError(new Error('This enrolment has payments or refunds on it, so it cannot be removed. Move them to another enrolment first, or leave it as it is.'));
+    if (!await confirmBox('Remove enrolment', (qualName(en.qualification_id) || 'This enrolment') + (en.year ? ' ' + en.year : '') + ' for ' + fullName(s) + ' will be hidden from lists, the placement queue and reports. The student stays.', 'Remove', true)) return;
+    await upd('nex_enrolments', 'id=eq.' + en.id, { deleted_at: new Date().toISOString() });
+    toast('Enrolment removed'); return render();
+  }
   if (a === 'refund') return refundForm(c.enr.find(e => e.id === ds.id), c.pays);
   if (a === 'addTask') return taskForm(null, () => render(), s);
   if (a === 'doneTask') { await upd('nex_tasks', 'id=eq.' + ds.id, { status: 'done' }); toast('Task done'); return render(); }
