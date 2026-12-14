@@ -248,6 +248,40 @@ async function _xmIsOrganiser() {
   } catch (e) { _xmOrgCache = false; }
   return _xmOrgCache;
 }
+/* ---- download one person's photos (organiser view). One photo downloads as a JPEG; more than one as a .zip built right here (stored, not compressed: photos do not shrink). ---- */
+const _xmCrcT = (function () { const t = []; for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function _xmCrc(u8) { let c = 0xFFFFFFFF; for (let i = 0; i < u8.length; i++) c = _xmCrcT[(c ^ u8[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+function _xmZip(files) {   /* files: [{ name, data: Uint8Array }] -> Blob */
+  const enc = new TextEncoder(), parts = [], central = []; let off = 0;
+  const d = new Date(), dt = ((d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1)), dd = (((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate());
+  files.forEach(function (f) {
+    const nm = enc.encode(f.name), crc = _xmCrc(f.data), sz = f.data.length;
+    const lh = new DataView(new ArrayBuffer(30)); lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true); lh.setUint16(8, 0, true); lh.setUint16(10, dt, true); lh.setUint16(12, dd, true); lh.setUint32(14, crc, true); lh.setUint32(18, sz, true); lh.setUint32(22, sz, true); lh.setUint16(26, nm.length, true); lh.setUint16(28, 0, true);
+    parts.push(lh.buffer, nm, f.data);
+    const ch = new DataView(new ArrayBuffer(46)); ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true); ch.setUint16(10, 0, true); ch.setUint16(12, dt, true); ch.setUint16(14, dd, true); ch.setUint32(16, crc, true); ch.setUint32(20, sz, true); ch.setUint32(24, sz, true); ch.setUint16(28, nm.length, true); ch.setUint32(42, off, true);
+    central.push(ch.buffer, nm);
+    off += 30 + nm.length + sz;
+  });
+  let csz = 0; central.forEach(function (c) { csz += c.byteLength || c.length; });
+  const end = new DataView(new ArrayBuffer(22)); end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true); end.setUint32(12, csz, true); end.setUint32(16, off, true);
+  return new Blob(parts.concat(central, [end.buffer]), { type: 'application/zip' });
+}
+function _xmSaveBlob(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 4000); }
+const _xmFile = function (t) { return String(t || '').replace(/[^\p{L}\p{N} ._-]/gu, '').replace(/\s+/g, ' ').trim() || 'Photos'; };
+async function _xmDownloadPerson(name, photos, urls, btn) {
+  const label = btn.textContent; btn.disabled = true; btn.textContent = 'Preparing…';
+  try {
+    const got = [];
+    for (let i = 0; i < photos.length; i++) {
+      const u = urls[photos[i].path]; if (!u) continue;
+      try { const r = await fetch(u); if (!r.ok) continue; const ext = (String(photos[i].path).match(/\.(jpe?g|png|webp)$/i) || ['', 'jpg'])[1].toLowerCase(); got.push({ name: _xmFile(name) + ' ' + (got.length + 1) + '.' + ext, data: new Uint8Array(await r.arrayBuffer()) }); } catch (e) { /* skipped, counted below */ }
+    }
+    if (!got.length) { _xmToast('Could not download the photos. Try again.'); return; }
+    if (got.length === 1) _xmSaveBlob(new Blob([got[0].data]), got[0].name); else _xmSaveBlob(_xmZip(got), _xmFile(name) + ' - Christmas photos.zip');
+    _xmToast(got.length < photos.length ? 'Downloaded ' + got.length + ' of ' + photos.length + ' photos. Try again for the rest.' : 'Downloaded ' + got.length + (got.length === 1 ? ' photo' : ' photos'));
+  } finally { btn.disabled = false; btn.textContent = label; }
+}
+
 async function openXmasOrganiser() {
   _xmShell('<h2 id="xmTitle">Organiser view</h2><p class="xm-small">Loading…</p>');
   const [photos, outs, names] = await Promise.all([
@@ -263,11 +297,12 @@ async function openXmasOrganiser() {
   const list = function (arr) { return arr.length ? '<p>' + arr.map(_xmEsc).join(', ') + '</p>' : '<p class="xm-small">Nobody.</p>'; };
   _xmShell('<h2 id="xmTitle">Organiser view</h2><p class="xm-small">Only you can see this page. ' + joined.length + ' joined with ' + photos.length + ' photos · ' + outNames.length + ' counted out · ' + waiting.length + ' have not answered.</p>' +
     '<h3>Joined</h3>' + (joined.length ? joined.map(function (n) {
-      return '<div class="xm-who">' + _xmEsc(n) + '<span class="xm-small">' + by[n].length + (by[n].length === 1 ? ' photo' : ' photos') + '</span></div><div class="xm-grid">' +
+      return '<div class="xm-who">' + _xmEsc(n) + '<span style="display:flex;align-items:center;gap:8px"><span class="xm-small">' + by[n].length + (by[n].length === 1 ? ' photo' : ' photos') + '</span><button type="button" class="xm-btn xm-dl" data-i="' + joined.indexOf(n) + '" style="margin:0;min-height:36px;padding:6px 12px" aria-label="Download ' + _xmEsc(n) + '\'s photos">Download</button></span></div><div class="xm-grid">' +
         by[n].map(function (p) { return '<div class="xm-tile">' + (urls[p.path] ? '<a href="' + _xmEsc(urls[p.path]) + '" target="_blank" rel="noopener noreferrer"><img src="' + _xmEsc(urls[p.path]) + '" alt="Photo from ' + _xmEsc(n) + '" loading="lazy"></a>' : '') + '</div>'; }).join('') + '</div>';
     }).join('') : '<p class="xm-small">Nobody yet.</p>') +
     '<h3>Counted out</h3>' + list(outNames) + '<h3>Have not answered</h3>' + list(waiting) +
     '<div style="margin-top:14px"><button type="button" class="xm-btn" id="xmBack">Back</button><button type="button" class="xm-btn xm-danger" id="xmWipe">Delete everything</button></div>');
+  document.querySelectorAll('#xmModal .xm-dl').forEach(function (b) { b.onclick = function () { const n = joined[Number(b.getAttribute('data-i'))]; if (n) _xmDownloadPerson(n, by[n], urls, b); }; });
   document.getElementById('xmBack').onclick = function () { openXmas(); };
   document.getElementById('xmWipe').onclick = function () {
     _xmShell('<h2 id="xmTitle">Delete everything?</h2><p>This permanently deletes all ' + photos.length + ' photos and everyone\'s answers (joined and counted out). Do it after the game. It cannot be undone.</p>' +
