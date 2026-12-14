@@ -209,7 +209,7 @@ function placementMailCard(rows) {
     rows.map(b => { const ses = one(b.nex_class_sessions), to = (b.email || '').trim(), nm = b.name || '(no name)';
       return '<li><span><b>' + esc(nm) + '</b><small class="nx-muted" style="display:block">' + esc([ses && ses.class_date ? 'Class ' + fmtDate(ses.class_date) : '', to || 'No email address'].filter(Boolean).join(' · ')) + '</small></span>' +
         '<button type="button" class="nx-btn sm' + lockCls(canPlacementMail()) + '" data-pmskip="' + b.id + '"' + lockIf(canPlacementMail(), LOCK.placement) + '>' + lockIco(canPlacementMail()) + 'Skip</button></li>'; }).join('') +
-    '</ul><div class="nx-card-b nx-btnrow"><button type="button" class="nx-btn primary' + lockCls(canPlacementMail()) + '" id="pmSend"' + lockIf(canPlacementMail(), LOCK.placement) + '>' + lockIco(canPlacementMail(), 'mail') + 'Review and send</button></div></div></div>';
+    '</ul><div class="nx-card-b nx-btnrow"><button type="button" class="nx-btn primary' + lockCls(canPlacementMail()) + '" id="pmSend"' + lockIf(canPlacementMail(), LOCK.placement) + '>' + lockIco(canPlacementMail(), 'mail') + 'Review and send</button><button type="button" class="nx-btn' + lockCls(canPlacementMail()) + '" id="pmSkipAll"' + lockIf(canPlacementMail(), LOCK.placement) + '>' + lockIco(canPlacementMail()) + 'Skip all</button></div></div></div>';
 }
 function bindPlacementMail(rows) {
   const box = $('#pmBox'); if (!box) return;
@@ -223,6 +223,15 @@ function bindPlacementMail(rows) {
       toast('Skipped'); render();
     } catch (e) { toast(e.message, true); }
   });
+  /* Skip all: the same as pressing Skip on every student in this box (one save) */
+  $('#pmSkipAll', box).onclick = async () => {
+    const n = rows.length;
+    if (!await confirmBox('Skip all ' + n + (n === 1 ? ' email' : ' emails'), 'Take ' + (n === 1 ? 'this student' : 'all ' + n + ' students') + ' off the list without emailing ' + 'them' + '? You can still email each person from their record later.', 'Skip all', true)) return;
+    try {
+      await api('nex_placement_doc_mail?on_conflict=booking_id', { method: 'POST', body: rows.map(b => ({ booking_id: b.id, student_id: b.student_id || null, to_email: b.email || null, status: 'skipped' })), headers: { Prefer: 'resolution=merge-duplicates,return=minimal' } });
+      toast('Skipped ' + n + (n === 1 ? ' student' : ' students')); render();
+    } catch (e) { showError(e); }
+  };
   $('#pmSend', box).onclick = () => mailDialog({ title: 'Send placement documents email', fn: 'nex-send-placement-docs', htmlPreview: true, empty: 'Nobody is waiting for this email.', onDone: () => render(),
     load: async () => rows.map(b => { const ses = one(b.nex_class_sessions), to = (b.email || '').trim();
       return { id: b.id, name: b.name || '(no name)', sub: [ses && ses.class_date ? 'Class ' + fmtDate(ses.class_date) : '', to].filter(Boolean).join(' · '), off: !to, offNote: 'No email address' }; }) });
