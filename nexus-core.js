@@ -1378,7 +1378,7 @@ function nxOpenYatra(ev){
     var c=document.getElementById('hubcard-nex'), m=c&&String(c.getAttribute('onclick')||'').match(/'(https:[^']*nex\.html[^']*)'/);
     if(m&&typeof openGatedApp==='function') return openGatedApp(ev||null,'nex',m[1]);
   }catch(e){ console.warn('nxOpenYatra',e); }
-  if(typeof showToast==='function') showToast('Open Yatra from the Nodes page.','error');
+  if(typeof nxAlert==='function') nxAlert('Open Yatra from the Nodes page.',{title:'Could not open Yatra'}); else if(typeof showToast==='function') showToast('Open Yatra from the Nodes page.','error');
 }
 function nxMovedToYatra(pageId, what, where){
   var pg=document.getElementById(pageId); if(!pg) return;

@@ -276,7 +276,7 @@ async function _xmDownloadPerson(name, photos, urls, btn) {
       const u = urls[photos[i].path]; if (!u) continue;
       try { const r = await fetch(u); if (!r.ok) continue; const ext = (String(photos[i].path).match(/\.(jpe?g|png|webp)$/i) || ['', 'jpg'])[1].toLowerCase(); got.push({ name: _xmFile(name) + ' ' + (got.length + 1) + '.' + ext, data: new Uint8Array(await r.arrayBuffer()) }); } catch (e) { /* skipped, counted below */ }
     }
-    if (!got.length) { _xmToast('Could not download the photos. Try again.'); return; }
+    if (!got.length) { if (typeof nxAlert === 'function') nxAlert('Could not download the photos. Try again.', { title: 'Download failed' }); else _xmToast('Could not download the photos. Try again.'); return; }
     if (got.length === 1) _xmSaveBlob(new Blob([got[0].data]), got[0].name); else _xmSaveBlob(_xmZip(got), _xmFile(name) + ' - Christmas photos.zip');
     _xmToast(got.length < photos.length ? 'Downloaded ' + got.length + ' of ' + photos.length + ' photos. Try again for the rest.' : 'Downloaded ' + got.length + (got.length === 1 ? ' photo' : ' photos'));
   } finally { btn.disabled = false; btn.textContent = label; }
