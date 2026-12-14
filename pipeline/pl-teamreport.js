@@ -113,15 +113,19 @@ route(/^\/teamreport$/, async () => {
     const out = $('#trOut'), gen = $('#trGen');
     if (gen) {
       const wk = $('#trRepWeek');
-      wk.onchange = () => { if (plHost) plLoad().catch(() => {}); out.innerHTML = ''; $('#trPrint').hidden = true; };
+      wk.onchange = () => { if (plHost) plLoad().catch(() => {}); out.innerHTML = ''; $('#trPdf').hidden = true; };
       if (plHost) viewWait(plLoad().catch(() => {}));
       gen.onclick = async () => {
         gen.classList.add('busy'); gen.disabled = true; holdBody(out);
-        try { out.innerHTML = await teamReportHtml(team, shape, M, trMonday(wk.value || today)); $('#trPrint').hidden = false; }
+        try { out.innerHTML = await teamReportHtml(team, shape, M, trMonday(wk.value || today)); $('#trPdf').hidden = false; }
         catch (e) { out.innerHTML = empty('Could not build the report', e.message); }
         gen.classList.remove('busy'); gen.disabled = false;
       };
-      $('#trPrint').onclick = () => nxPrintReport();
+      $('#trPdf').onclick = async e => {
+        const b = e.currentTarget; b.classList.add('busy'); b.disabled = true;
+        try { await trDownloadPdf(); } catch (err) { showError(err); }
+        b.classList.remove('busy'); b.disabled = false;
+      };
     }
   });
 
@@ -135,7 +139,7 @@ route(/^\/teamreport$/, async () => {
       : '<div class="nx-card nx-noprint"><div class="nx-card-h"><h3>Daily entry</h3></div><div class="nx-card-b nx-lockline">' + lockSvg() + '<span>You are viewing the ' + esc(team) + ' team. Daily entries are made by people in that team.</span></div></div>') +
     (shape === 'placement' ? '<div class="nx-card nx-noprint"><div class="nx-card-h"><div><h3>Weekly placement sections</h3><div class="nx-muted">Filled in by the team lead for the week chosen below.</div></div></div>' + (isLead ? '<div class="nx-card-b" id="trPl"></div>' : '<div class="nx-card-b nx-lockline">' + lockSvg() + '<span>Only the team lead fills this in.</span></div>') + '</div>' : '') +
     (isLead ? 
-      '<div class="nx-card nx-printwrap"><div class="nx-card-h nx-noprint"><div><h3>Weekly team report</h3><div class="nx-muted">Monday to Saturday for everyone in ' + esc(team) + '.</div></div><span class="nx-btnrow"><input class="nx-in sm" type="date" id="trRepWeek" aria-label="Any day in the week" value="' + today + '"><button class="nx-btn primary sm" id="trGen">Generate</button><button class="nx-btn sm" id="trPrint" hidden>' + ico('print') + 'Print or save as PDF</button></span></div><div id="trOut"></div></div>'
+      '<div class="nx-card nx-printwrap"><div class="nx-card-h nx-noprint"><div><h3>Weekly team report</h3><div class="nx-muted">Monday to Saturday for everyone in ' + esc(team) + '.</div></div><span class="nx-btnrow"><input class="nx-in sm" type="date" id="trRepWeek" aria-label="Any day in the week" value="' + today + '"><button class="nx-btn primary sm" id="trGen">Generate</button><button class="nx-btn sm" id="trPdf" hidden>' + ico('download') + 'Download PDF</button></span></div><div id="trOut"></div></div>'
       : '');
 });
 async function teamReportHtml(team, shape, M, mon) {
@@ -149,10 +153,13 @@ async function teamReportHtml(team, shape, M, mon) {
   const by = {}; names.forEach(n => by[n] = {}); (reps || []).forEach(r => { if (by[r.staff_name]) by[r.staff_name][r.report_date] = r; });
   const head = '<div class="nx-rephead"><h2>' + esc(team) + ': ' + (shape === 'placement' ? 'weekly report' : shape === 'metrics' ? 'weekly report' : 'daily work log') + '</h2><div class="nx-muted">Week of ' + esc(trDay(mon)) + ' to ' + esc(trDay(sun)) + ' · prepared by ' + esc(ME.name) + '</div></div>';
   const tbl = (cols, rows) => '<div class="nx-tablewrap"><table class="nx-table tight auto"><thead><tr>' + cols.map(c => '<th' + (c[1] ? ' class="nx-right"' : '') + '>' + esc(c[0]) + '</th>').join('') + '</tr></thead><tbody>' + rows.join('') + '</tbody></table></div>';
+  const D = { team, shape, mon, sun, weekDates: days, dayHeads: days.map(trDay), preparedBy: ME.name, metricKeys: M.map(m => m.metric_key), metricLabels: M.map(m => m.label), metrics: [], tasks: [], grid: [], sections: {} };
+  TR.pdf = null;
   let h = '<div class="nx-report">' + head;
   if (shape === 'placement') {
     const pr = await sel('placement_weekly', 'select=students,cancellations,facility_issues,student_issues&team=eq.' + encodeURIComponent(team) + '&week_start=eq.' + mon + '&limit=1');
     const sec = (pr && pr[0]) || {}, s = sec.students || {}, v = x => x != null ? esc(x) : '–';
+    D.placement = true; D.sections = sec; D.grid = names.map(n => ({ name: n, cells: days.map(d => { const r = by[n][d]; return r ? trLines(r.tasks).join('\n') : ''; }) })); TR.pdf = D;
     const list = (arr, cols) => Array.isArray(arr) && arr.length ? tbl(cols.map(c => [c[1]]), arr.map(r => '<tr>' + cols.map(c => '<td>' + esc((r || {})[c[0]] || '') + '</td>').join('') + '</tr>')) : '<div class="nx-muted">None this week.</div>';
     h += '<h3>1. Placement students</h3>' + tbl([['Measure'], ['Count', 1]], ['<tr><td>Total started</td><td class="nx-right nx-num">' + v(s.total) + '</td></tr>', '<tr><td>Within Sydney or NSW</td><td class="nx-right nx-num">' + v(s.within_nsw) + '</td></tr>', '<tr><td>Outside NSW or regional</td><td class="nx-right nx-num">' + v(s.outside_nsw) + '</td></tr>']) +
       '<h3>2. Placement cancellations</h3>' + list(sec.cancellations, [['student', 'Student'], ['facility', 'Facility'], ['reason', 'Reason'], ['action', 'Action taken']]) +
@@ -166,6 +173,8 @@ async function teamReportHtml(team, shape, M, mon) {
   const grand = { calls: 0 }; M.forEach(m => grand[m.metric_key] = 0);
   names.forEach(n => {
     const rows = days.map(d => by[n][d]).filter(Boolean);
+    D.tasks.push({ name: n, days: days.map(d => { const r = by[n][d]; return r ? trLines(r.tasks) : []; }) });
+    if (shape === 'metrics') { const o = { name: n, calls: calls[n] || 0 }; M.forEach(m => o[m.metric_key] = rows.reduce((a, r) => a + Number(((r.metrics || {})[m.metric_key]) || 0), 0)); D.metrics.push(o); }
     h += '<h3>' + esc(n) + '</h3>';
     if (shape !== 'metrics') {
       h += rows.length ? tbl([['Day'], ['Tasks']], rows.map(r => '<tr><td class="nx-num">' + esc(trDay(r.report_date)) + '</td><td>' + (trLines(r.tasks).length ? trLines(r.tasks).map(esc).join('<br>') : '<span class="nx-muted">–</span>') + '</td></tr>')) : '<div class="nx-muted">No entries this week.</div>';
@@ -183,5 +192,116 @@ async function teamReportHtml(team, shape, M, mon) {
     if (notes.length) h += '<div class="nx-repline">Other tasks</div><ul class="nx-replist">' + notes.join('') + '</ul>';
   });
   if (shape === 'metrics') h += '<h3>Team total</h3>' + tbl([['Measure'], ['Total', 1]], ['<tr><td>Calls logged</td><td class="nx-right nx-num">' + grand.calls + '</td></tr>'].concat(M.map(m => '<tr><td>' + esc(m.label) + '</td><td class="nx-right nx-num">' + grand[m.metric_key] + '</td></tr>')));
+  TR.pdf = D;
   return h + '</div>';
+}
+
+/* ---------- Team report: PDF download (same layout as the Nexus Team Report PDF) ----------
+   Built with jsPDF and its AutoTable plugin, hosted in /vendor because the page policy only allows scripts from this site. They load the first time Download PDF is pressed. */
+const TR_PDF_COLORS = {
+  placement:  { head: [71, 85, 105],  accent: [100, 116, 139], zebra: [243, 245, 248], total: [224, 228, 234], line: [210, 216, 224] },
+  evershine:  { head: [7, 89, 133],   accent: [14, 165, 233],  zebra: [240, 249, 255], total: [207, 232, 250], line: [204, 226, 242] },
+  processing: { head: [6, 95, 70],    accent: [5, 150, 105],   zebra: [240, 250, 246], total: [209, 250, 229], line: [210, 228, 222] },
+  enrolment:  { head: [49, 46, 129],  accent: [79, 70, 229],   zebra: [243, 243, 255], total: [224, 222, 252], line: [214, 214, 240] },
+  accounts:   { head: [146, 64, 14],  accent: [217, 119, 6],   zebra: [255, 248, 237], total: [253, 230, 201], line: [246, 222, 195] },
+  education:  { head: [17, 75, 85],   accent: [13, 148, 136],  zebra: [240, 249, 249], total: [204, 242, 241], line: [208, 228, 228] }
+};
+const TR_PDF_DEFAULT = { head: [30, 58, 95], accent: [37, 99, 235], zebra: [240, 244, 250], total: [219, 234, 254], line: [210, 220, 235] };
+let TR_PDF_LIBS = null;
+function trLoadPdfLibs() {
+  if (window.jspdf && window.jspdf.jsPDF && window.jspdf.jsPDF.API && window.jspdf.jsPDF.API.autoTable) return Promise.resolve();
+  if (TR_PDF_LIBS) return TR_PDF_LIBS;
+  const m = (location.search || '').match(/[?&]v=([^&]*)/), v = m ? m[1] : '0';
+  const add = src => new Promise((ok, no) => {
+    const s = document.createElement('script'); s.src = src + '?v=' + encodeURIComponent(v);
+    s.onload = ok; s.onerror = () => no(new Error('Could not load the PDF tool. Refresh the page and try again.')); document.head.appendChild(s);
+  });
+  TR_PDF_LIBS = add('vendor/jspdf.umd.min.js').then(() => add('vendor/jspdf.plugin.autotable.min.js')).catch(e => { TR_PDF_LIBS = null; throw e; });
+  return TR_PDF_LIBS;
+}
+function trPdfBuild(D) {
+  const JsPDF = window.jspdf.jsPDF, P = TR_PDF_COLORS[tKey(D.team)] || TR_PDF_DEFAULT;
+  const HEAD = P.head, ACC = P.accent, ZEBRA = P.zebra, LINE = P.line, INK = [15, 23, 42], MUTED = [100, 116, 139];
+  const isPl = !!D.placement, isLog = D.shape === 'log';
+  const range = trDay(D.mon) + ' – ' + trDay(D.sun);
+  const doc = new JsPDF({ orientation: isPl ? 'portrait' : 'landscape', unit: 'mm', format: 'a4' });
+  const M = isPl ? 14 : 12;
+  const PW = () => doc.internal.pageSize.getWidth(), PH = () => doc.internal.pageSize.getHeight();
+  const footer = () => {
+    const y = PH() - (isPl ? 8 : 7);
+    doc.setFontSize(7.5); doc.setTextColor(...MUTED); doc.setFont(undefined, 'normal');
+    doc.text('Prepared by: ' + (D.preparedBy || ''), M, y);
+    doc.text(D.team + ' · Oscars Training Centre', PW() / 2, y, { align: 'center' });
+    doc.text('Page ' + doc.internal.getNumberOfPages(), PW() - M, y, { align: 'right' });
+  };
+  const dash = data => { if (data.section === 'body' && data.cell.raw === '—') { data.cell.styles.textColor = [203, 213, 225]; data.cell.styles.halign = 'center'; } };
+
+  if (isPl) {
+    const s = D.sections.students || {};
+    doc.setFillColor(...HEAD); doc.rect(0, 0, PW(), 26, 'F');
+    doc.setTextColor(255, 255, 255); doc.setFont(undefined, 'bold'); doc.setFontSize(15); doc.text('Weekly Placement Team Report', M, 12);
+    doc.setFont(undefined, 'normal'); doc.setFontSize(9.5); doc.text('Reporting period: ' + range, M, 19); doc.text('Oscars Training Centre', PW() - M, 12, { align: 'right' });
+    let y = 34;
+    const secTitle = t => { doc.setTextColor(...ACC); doc.setFont(undefined, 'bold'); doc.setFontSize(11); doc.text(t, M, y); y += 2.5; doc.setDrawColor(...ACC); doc.setLineWidth(0.5); doc.line(M, y, PW() - M, y); y += 5; };
+    const tableOpts = (head, body, cols) => ({ startY: y, head: [head], body, theme: 'grid', styles: { fontSize: 8.6, cellPadding: 2.2, textColor: INK, lineColor: LINE, lineWidth: 0.15, valign: 'top', overflow: 'linebreak' }, headStyles: { fillColor: HEAD, textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 8.4 }, alternateRowStyles: { fillColor: ZEBRA }, columnStyles: cols || {}, margin: { left: M, right: M } });
+    const num = x => x != null ? String(x) : '—';
+    secTitle('1 · Placement students');
+    doc.autoTable(tableOpts(['Measure', 'Count'], [['Total commenced', num(s.total)], ['Within Sydney/NSW', num(s.within_nsw)], ['Outside NSW / Regional', num(s.outside_nsw)]], { 0: { cellWidth: 70, fontStyle: 'bold' }, 1: { halign: 'center' } }));
+    y = doc.lastAutoTable.finalY + 8;
+    const rowsOrNone = (title, rows, cols) => {
+      secTitle(title);
+      if (!Array.isArray(rows) || !rows.length) { doc.setTextColor(...MUTED); doc.setFont(undefined, 'italic'); doc.setFontSize(9); doc.text('None this week.', M, y); y += 8; doc.setFont(undefined, 'normal'); return; }
+      doc.autoTable(tableOpts(cols.map(c => c[1]), rows.map(r => cols.map(c => (r || {})[c[0]] || ''))));
+      y = doc.lastAutoTable.finalY + 8;
+    };
+    rowsOrNone('2 · Placement cancellations', D.sections.cancellations, [['student', 'Student'], ['facility', 'Facility'], ['reason', 'Reason'], ['action', 'Action taken']]);
+    rowsOrNone('3 · Facility issues', D.sections.facility_issues, [['facility', 'Facility'], ['issue', 'Issue'], ['status', 'Status']]);
+    rowsOrNone('4 · Student issues', D.sections.student_issues, [['student', 'Student'], ['issue', 'Issue'], ['status', 'Current status']]);
+    footer();
+    doc.addPage('a4', 'landscape');
+    const LW = PW();
+    doc.setFillColor(...HEAD); doc.rect(0, 0, LW, 20, 'F');
+    doc.setTextColor(255, 255, 255); doc.setFont(undefined, 'bold'); doc.setFontSize(13); doc.text('5 · Team member daily task summary', M, 9);
+    doc.setFont(undefined, 'normal'); doc.setFontSize(9); doc.text(range, M, 15.5);
+    const usable = LW - 2 * M, cName = 32, cDay = (usable - cName) / D.dayHeads.length, gCol = { 0: { cellWidth: cName, fontStyle: 'bold' } };
+    for (let i = 1; i <= D.dayHeads.length; i++) gCol[i] = { cellWidth: cDay };
+    doc.autoTable({ startY: 24, head: [['Member'].concat(D.dayHeads)], body: D.grid.map(p => [p.name].concat(p.cells.map(c => c || '—'))), theme: 'grid', styles: { fontSize: 7.2, cellPadding: 1.8, textColor: INK, lineColor: LINE, lineWidth: 0.2, valign: 'top', overflow: 'linebreak' }, headStyles: { fillColor: HEAD, textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 7.4, halign: 'center' }, columnStyles: gCol, alternateRowStyles: { fillColor: ZEBRA }, margin: { left: M, right: M }, didParseCell: dash });
+    doc.setFontSize(7.5); doc.setTextColor(...MUTED); doc.text('Task summary is compiled from each member’s daily work log.', M, doc.lastAutoTable.finalY + 6);
+    footer();
+    return { doc, name: 'Placement_Weekly_Report_' + D.mon + '.pdf' };
+  }
+
+  if (!isLog) {
+    doc.setFont(undefined, 'bold'); doc.setFontSize(15); doc.setTextColor(...INK); doc.text('Oscars Training Centre — Weekly Performance Report', M, M + 4);
+    doc.setFont(undefined, 'normal'); doc.setFontSize(9.5); doc.setTextColor(...MUTED); doc.text('Team Metrics: ' + D.team + ' · ' + range, M, M + 10);
+    const headRow = ['Staff', 'Calls'].concat(D.metricLabels);
+    const body = D.metrics.map(r => [r.name, r.calls].concat(D.metricKeys.map(k => r[k] || 0)));
+    const g = { calls: 0 }; D.metricKeys.forEach(k => g[k] = 0);
+    D.metrics.forEach(r => { g.calls += r.calls; D.metricKeys.forEach(k => g[k] += r[k] || 0); });
+    body.push(['Team total', g.calls].concat(D.metricKeys.map(k => g[k])));
+    const cols = { 0: { halign: 'left', cellWidth: 52, fontStyle: 'bold' } }; for (let i = 1; i < headRow.length; i++) cols[i] = { halign: 'center' };
+    doc.autoTable({ startY: M + 16, head: [headRow], body, theme: 'plain', styles: { fontSize: 9, cellPadding: 2.4, textColor: INK, lineColor: LINE, lineWidth: 0.15 }, headStyles: { fillColor: HEAD, textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 8.5, halign: 'center' }, columnStyles: cols, alternateRowStyles: { fillColor: ZEBRA }, margin: { left: M, right: M },
+      didParseCell: data => { if (data.row.index === body.length - 1) { data.cell.styles.fontStyle = 'bold'; data.cell.styles.fillColor = P.total; data.cell.styles.lineColor = ACC; data.cell.styles.lineWidth = 0.4; } } });
+    doc.setFontSize(7.5); doc.setTextColor(...MUTED); doc.setFont(undefined, 'normal');
+    doc.text('Calls are counted automatically from the call log. Other metrics are self-reported daily by staff.', M, doc.lastAutoTable.finalY + 6);
+    footer();
+    doc.addPage('a4', 'landscape');
+  }
+
+  doc.setFont(undefined, 'bold'); doc.setFontSize(15); doc.setTextColor(...INK); doc.text((isLog ? 'Daily Work Log: ' : 'Weekly Task Report: ') + D.team, M, M + 4);
+  doc.setFont(undefined, 'normal'); doc.setFontSize(9.5); doc.setTextColor(...MUTED); doc.text(range, M, M + 10);
+  const nd = D.dayHeads.length, usable = PW() - 2 * M, cNum = 7, cName = 30, cDay = (usable - cNum - cName) / nd;
+  const gCol = { 0: { cellWidth: cNum, halign: 'center' }, 1: { cellWidth: cName, fontStyle: 'bold' } }; for (let i = 2; i < 2 + nd; i++) gCol[i] = { cellWidth: cDay };
+  doc.autoTable({ startY: M + 15, head: [['#', 'Staff'].concat(D.dayHeads)], body: D.tasks.map((p, i) => [String(i + 1), p.name].concat(p.days.map(items => items.length ? items.map(t => '• ' + t).join('\n') : '—'))), theme: 'grid',
+    styles: { fontSize: 7.4, cellPadding: 1.8, textColor: INK, lineColor: LINE, lineWidth: 0.2, valign: 'top', overflow: 'linebreak' }, headStyles: { fillColor: HEAD, textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 7.5, halign: 'center', valign: 'middle' },
+    columnStyles: gCol, alternateRowStyles: { fillColor: ZEBRA }, margin: { left: M, right: M }, didDrawPage: () => { if (isLog) footer(); }, didParseCell: dash });
+  doc.setFontSize(7.5); doc.setTextColor(...MUTED); doc.text('Note: Tasks summarised here are arranged from records provided by staff in the daily work log.', M, doc.lastAutoTable.finalY + 6);
+  if (!isLog) footer();
+  return { doc, name: D.team.replace(/[^A-Za-z0-9 _-]/g, '').trim().replace(/\s+/g, '_') + (isLog ? '_Daily_Work_Log_' : '_Weekly_Report_') + D.mon + '.pdf' };
+}
+async function trDownloadPdf() {
+  if (!TR.pdf) throw new Error('Generate the report first, then download it.');
+  await trLoadPdfLibs();
+  const r = trPdfBuild(TR.pdf);
+  r.doc.save(r.name);
 }
