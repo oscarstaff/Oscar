@@ -202,6 +202,24 @@ function classDoneFor(need, books) {
   }
   return books.some(b => !!b && !!b.status && b.status !== 'cancelled' && b.status !== 'info_only');   /* a blank status never counted in the old query either */
 }
+/* The class booking shown in the people list: the soonest day from today on, and if there is none, the most recent day that has passed.
+   Cancelled, no show and rescheduled bookings are skipped, and so is an info session, because none of them is a class the person is booked into.
+   PURE (no page, no network), so it can be tested on its own. Returns the booking, or null when there is nothing to show. */
+function bkListPick(books, today) {
+  const dayOf = b => ((b && b.nex_class_sessions) || {}).class_date || '';
+  const live = (Array.isArray(books) ? books : []).filter(b => b && b.status && b.status !== 'info_only' && !bkOff(b.status) && dayOf(b));
+  if (!live.length) return null;
+  const soon = live.filter(b => dayOf(b) >= today).sort((a, b) => dayOf(a).localeCompare(dayOf(b)))[0];
+  return soon || live.slice().sort((a, b) => dayOf(b).localeCompare(dayOf(a)))[0];
+}
+/* that booking as the text for the list cell: the day and month, with the kind of day under it */
+function bkListCell(books, today) {
+  const b = bkListPick(books, today);
+  if (!b) return '<span class="nx-muted">Not booked</span>';
+  const ss = b.nex_class_sessions || {}, d = fmtDay(ss.class_date);
+  const sub = (ss.kind === 'renewal' ? 'Renewal' : '') + (b.status === 'attended' ? (ss.kind === 'renewal' ? ' · attended' : 'Attended') : '');
+  return '<a href="#/firstaid/' + esc(b.session_id || '') + '">' + esc(d.dm) + '</a>' + (sub ? '<div class="nx-sub">' + esc(sub) + '</div>' : '');
+}
 /* One person for the Conversion report, from ALL their live enrolments' settings (needs) and all their bookings.
    'notneeded': every live enrolment is none. 'without': some enrolment that needs a class is not met yet. Otherwise 'done'. No enrolments reads as full. */
 function classPersonFor(needs, books) {

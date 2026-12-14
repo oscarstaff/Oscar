@@ -199,7 +199,7 @@ route(/^\/placement\/aged-care\/others$/, async () => {
     $$('#acStu [data-ed]').forEach(b => b.onclick = () => placementEdit(places.find(x => x.id === b.dataset.ed), { is_others: true }, async () => { render(); }));
     $$('#acStu [data-wd]').forEach(b => b.onclick = () => { const p = places.find(x => x.id === b.dataset.wd), s = btStudent(p); btWithdraw(p, s ? fullName(s) : '', async () => { render(); }, true); });   /* Others confirmed students are confirmed by nature */
   });
-  return '<div class="nx-crumbs"><a href="#/placement">Placement</a> / <a href="#/placement">Batches</a> / <span>Others confirmed</span></div>' +
+  return '<div class="nx-crumbs"><button type="button" class="nx-btn quiet sm nx-back" data-fb="#/placement">' + ico('back') + 'Back</button><a href="#/placement">Placement</a> / <a href="#/placement">Batches</a> / <span>Others confirmed</span></div>' +
     '<div class="nx-card nx-achead" data-tone="later"><span class="nx-ac-date big"><small>Others</small><b>' + live.length + '</b><i>' + (live.length === 1 ? 'student' : 'students') + '</i></span>' +
     '<div class="nx-achead-t"><div class="nx-eyebrow">Students who found their own aged care' + (next ? ' · next start ' + esc(btShort(next)) : '') + '</div><h1 class="nx-title">Others confirmed</h1><div class="nx-muted">Every student has their own start date. A student arrives here when their self-placement request is set to Request granted.</div></div></div>' +
     '<div class="nx-card" id="acStu"><div class="nx-card-h"><h3>Students (' + live.length + ')</h3><button type="button" class="nx-btn sm primary" id="acAdd">' + ico('plus') + 'Add student</button></div><div style="padding:6px 16px 16px">' +
@@ -333,7 +333,7 @@ route(/^\/placement\/aged-care\/([0-9a-f-]{36})$/, async m => {
       try { await del('nex_batch_facilities', 'id=eq.' + card.id); toast('Removed'); go('#/placement'); } catch (e) { toast(e.message, true); }
     };
   });
-  return '<div class="nx-crumbs"><a href="#/placement">Placement</a> / <a href="#/placement">Batches</a> / <span>' + esc(btCardName(card)) + '</span></div>' +
+  return '<div class="nx-crumbs"><button type="button" class="nx-btn quiet sm nx-back" data-fb="#/placement">' + ico('back') + 'Back</button><a href="#/placement">Placement</a> / <a href="#/placement">Batches</a> / <span>' + esc(btCardName(card)) + '</span></div>' +
     '<div class="nx-card nx-achead" data-tone="' + w.tone + '"' + acBrand(card) + '>' + acDateTile(start, true) +
     '<div class="nx-achead-t"><div class="nx-eyebrow">' + esc(card.is_others ? 'Others confirmed' : 'Aged care') + ' · ' + esc(w.text) + '</div><h1 class="nx-title">' + esc(btCardName(card)) + '</h1>' +
     ((where || who) ? '<div class="nx-muted">' + esc([where, who].filter(Boolean).join(' · ')) + '</div>' : '') + '</div>' +
