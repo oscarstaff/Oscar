@@ -1,4 +1,4 @@
--- NOT APPLIED. Needs Sanny's go-ahead; run between 19:30 and 8:00 Sydney (the guard refuses otherwise). Safe to run twice. One transaction.
+-- APPLIED to the live project on 14 Dec 2026 at Sanny's go-ahead (migration followup_cycle_untouched_shift). Safe to run twice. One transaction; the guard refuses 08:00-19:30 Sydney.
 -- WHAT IT DOES: follows followup-cycle-from-enrolment-date.sql (applied 14 Dec 2026). Fixes the noise seen on a test lead: changing the enrolment date twice in a row started two new cycles,
 --   and the first one (never worked) sat in the history as three "Follow-up done" rows.
 -- NEW RULE: when the enrolment date moves to a later day and NO step of the current cycle has been done yet, that cycle's open steps are moved to the new date (2, 4, 6 days after it)
