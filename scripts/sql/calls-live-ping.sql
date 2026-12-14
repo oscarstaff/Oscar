@@ -1,4 +1,4 @@
--- Live updates for the Yatra Call Log. NOT APPLIED YET: Sanny runs this (or says go) first.
+-- Live updates for the Yatra Call Log. APPLIED live on 15 Dec 2026 07:24 Sydney (with Sanny's go-ahead; step 1 check passed: nex_live_ping_fn is SECURITY DEFINER with a fixed search_path and swallows its own errors).
 -- The page side (pipeline/pl-live.js lists call_log for /calls; pipeline/pl-calls.js has CL.live) is already in the PR and does nothing until this trigger exists.
 --
 -- What it does: after anyone adds, edits or archives a call, one "ping" row is written (the same thing every other main table does with
