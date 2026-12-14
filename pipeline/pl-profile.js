@@ -366,8 +366,7 @@ function pvAchievements(p) {
 route(/^\/staff\/(.+)$/, async m => {
   let name = m[1]; try { name = decodeURIComponent(name); } catch (e) {}
   const dir = await staffDir(), p = dir[name];
-  const back = '<div class="nx-crumbs"><button type="button" class="nx-btn quiet sm" id="pvBack">' + ico('back') + 'Back</button></div>';
-  afterRender(() => { const b = $('#pvBack'); if (b) b.onclick = () => { if (history.length > 1) history.back(); else go('#/achievements'); }; });
+  const back = backBar('#/achievements');
   if (!p) return back + '<div class="nx-card">' + empty('Staff member not found', 'Nobody called ' + name + ' is in the staff list.') + '</div>';
   let bio = '';
   try { const r = await sel('staff_credentials', 'select=bio,show_bio&staff_name=eq.' + encodeURIComponent(name) + '&limit=1'); const b = ((r && r[0] && r[0].bio) || '').trim(); if (b && (name === ME.name || r[0].show_bio !== false)) bio = b; } catch (e) {}

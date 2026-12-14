@@ -5,6 +5,29 @@
 const ROUTES = [];
 function route(re, fn) { ROUTES.push({ re, fn }); }
 let navToken = 0, lastRouteH = null, afters = [], viewWaits = [];
+/* Keep your place in a long list. The scroll position of each page is remembered as you leave it, and put back when you come
+   BACK to that page (the browser's Back or Forward, or a Back button on a record). Opening a page a new way starts at the top,
+   as before. The browser's own restore is switched off so it cannot fight this one.
+   How a step back is told apart from a step forward: every history entry is stamped with a number the first time it is drawn
+   (history.state.nxi). An entry that already carries a number is one you have been on before, so it is Back or Forward and the
+   place is put back. popstate is NOT used for this: Chrome fires it when the address hash changes forwards as well. */
+try { if ('scrollRestoration' in history) history.scrollRestoration = 'manual'; } catch (e) {}
+const SCROLLY = Object.create(null);
+let SCROLL_KEYS = [], NAV_SEQ = 0, NAV_FIRST = 0;
+function scrollRemember(h, y) {
+  if (!h) return;
+  if (SCROLLY[h] == null) { SCROLL_KEYS.push(h); if (SCROLL_KEYS.length > 24) delete SCROLLY[SCROLL_KEYS.shift()]; }
+  SCROLLY[h] = y;
+}
+/* this history entry's number, and whether it is one we have drawn before. Stamping keeps anything else in history.state. */
+function navMark() {
+  const st = history.state, had = !!(st && typeof st.nxi === 'number');
+  let i;
+  if (had) i = st.nxi;
+  else { i = ++NAV_SEQ; try { history.replaceState(Object.assign({}, st || {}, { nxi: i }), ''); } catch (e) {} if (!NAV_FIRST) NAV_FIRST = i; }
+  if (i > NAV_SEQ) NAV_SEQ = i;
+  return { i: i, seen: had };
+}
 /* tabs: Admin is only listed for Yatra admins. Task Manager is general tasks; the 1st, 2nd and 3rd lead follow-ups are on the Leads tab. */
 const NAV = [['#/', 'Overview'], ['#/leads', 'Leads'], ['#/students', 'Students'], ['#/payments', 'Payments'], ['#/firstaid', 'Class'], ['#/placement', 'Placement'], ['#/tasks', 'Task Manager'], ['misc', 'More', 'menu'], ['#/admin', 'Admin', 'admin']];
 /* the staff pages copied from Nexus sit together under the More button, in three labelled groups */
@@ -16,7 +39,17 @@ const HEADS = { '/': ['home', 'Overview'], '/leads': ['user', 'Leads'], '/studen
 function baseOf(h) { return '/' + ((h.split('/')[1] || '').split('?')[0]); }
 function isRecord(h) { return /^\/students\/[0-9a-f-]{36}$/.test(h); }
 /* after a page paints: name it for the browser tab and screen readers, and move keyboard focus to it when the page (not just its data) changed */
-function tidyView(v) { v.querySelectorAll('th:not([scope])').forEach(th => th.setAttribute('scope', 'col')); lockViewOnly(v); }
+function tidyView(v) { v.querySelectorAll('th:not([scope])').forEach(th => th.setAttribute('scope', 'col')); lockViewOnly(v); backWire(v); }
+/* A Back button on a record page: it goes back the way the browser's Back does, so your place in the list comes back with it.
+   Opened straight from a link, with nothing to go back to inside Yatra, it goes to the page named in data-fb instead. */
+function backBar(fallback, label) {
+  return '<div class="nx-crumbs"><button type="button" class="nx-btn quiet sm nx-back" data-fb="' + esc(fallback || '#/') + '">' + ico('back') + esc(label || 'Back') + '</button></div>';
+}
+function backWire(v) {
+  (v || document).querySelectorAll('.nx-back').forEach(b => {
+    b.onclick = () => { const st = history.state; if (st && typeof st.nxi === 'number' && st.nxi > NAV_FIRST && history.length > 1) history.back(); else go(b.dataset.fb || '#/'); };
+  });
+}
 function pageArrived(h) {
   const hd = HEADS[baseOf(h)];
   document.title = (hd && !isRecord(h) ? hd[1] + ' · ' : '') + 'Yatra';
@@ -114,6 +147,8 @@ async function renderNow() {
   const r = ROUTES.find(x => x.re.test(h));
   if (!r) return go('#/');
   const m = h.match(r.re), same = lastRouteH === h, sk = $('#viewSkel');
+  const nav = navMark(), back = nav.seen;   /* seen: this history entry has been drawn before, so it is a step back or forward */
+  if (!same && lastRouteH) scrollRemember(lastRouteH, window.scrollY);   /* the old page is still the one on screen */
   document.body.classList.add('nx-busy'); setNav(h);
   /* the page you are on stays put for a moment; only a slow load swaps to the placeholder. A refresh of the same page never does. */
   let skShown = false, skAt = 0, fin = false;   /* fin: this render is over, so a placeholder that was still waiting its 110ms must not appear */
@@ -142,7 +177,7 @@ async function renderNow() {
     /* a placeholder that has appeared stays for at least SK_MIN, so it reads as the page getting ready and not as a flash */
     if (skShown && !fin) { const left = SK_MIN - (Date.now() - skAt); if (left > 0) await new Promise(res => setTimeout(res, left)); }
     if (tok !== navToken) { old.classList.remove('nx-leaving'); nv.remove(); if (!$('#view')) { const o = $('#viewOld'); if (o) o.id = 'view'; } return; }
-    const y = same ? window.scrollY : 0;
+    const y = same ? window.scrollY : (back && SCROLLY[h] != null ? SCROLLY[h] : 0);
     done();
     $$('main.nx-main').forEach(el => { if (el !== nv && el !== sk) el.remove(); });
     nv.hidden = false; if (!same) { nv.classList.add('nx-enter'); if (skShown) nv.classList.add('nx-enter-sk'); }
