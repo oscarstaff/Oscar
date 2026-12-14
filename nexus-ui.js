@@ -180,7 +180,7 @@ const NEX_PASSKEY_BUTTON=false;
 /* true = the required-passkey card asks the browser for a phone or a security key only, so a shared office PC's own Windows Hello or PIN is not offered (a passkey saved with a PIN other people know
    would let them sign in as that person). false = the library's normal prompt (registerPasskey), whatever this device offers. Used by nexPasskeyStep and by the Profile page's Add a passkey (through _pkRegister). Needs the sign-in client's
    _startPasskeyRegistration and _verifyPasskeyRegistration; without them the step warns once and uses the normal prompt. Change it and bump nexus-ui.js ?v= in index.html. */
-const NEX_PASSKEY_PHONE_ONLY=true;
+const NEX_PASSKEY_PHONE_ONLY=false;   /* 15 Dec 2026, Sanny: staff may save a passkey on their own laptop too (Windows Hello, Touch ID). The add card then says: on a shared computer, choose your phone, never a PIN other people know. */
 const NEX_SIGNIN_TRIES=5;
 /* The tab flag nx_gate_pass is tied to the person (token sub) and to the last hour, so a restored tab or a second person on the same tab cannot reuse it. */
 function _gatePassSub(){ try{ return JSON.parse(atob((window._sbAuthToken||'').split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).sub||''; }catch(e){ return ''; } }
