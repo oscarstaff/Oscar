@@ -1,4 +1,4 @@
--- NOT APPLIED. Needs Sanny's go-ahead; run between 19:30 and 8:00 Sydney (the guard refuses otherwise). Safe to run twice. Each part is its own transaction. Run STEP 1, then STEP 2.
+-- APPLIED LIVE 14 Dec 2026 (Sanny said run it now, hours check skipped for this run; both steps). The guards below stay for any re-run. Safe to run twice. Each part is its own transaction. Run STEP 1, then STEP 2.
 -- WHAT IT DOES: the lead follow-up cycle (1st, 2nd, 3rd follow-up at 2, 4, 6 days) is counted from the ENROLMENT date, not only from first contact.
 --   When a lead's enrolment gets a LATER "Enrolled on" date than the date their current cycle counts from (an old lead comes back and staff edit the enrolment to today),
 --   the steps still open in the current cycle are closed (kept in the history, done by "Nex (new enrolment date)") and a NEW cycle of 3 steps starts, counted from the new enrolled-on date.
