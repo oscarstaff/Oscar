@@ -164,7 +164,7 @@ function _mfaAal(){ try{ const t=window._sbAuthToken||''; return JSON.parse(atob
 /* A code stays good for MFA_RECHECK_MS. After that, opening Nex asks for a fresh code (like a uni login timing out).
    When the last code was entered comes from the session token itself (its amr list stamps every sign-in method),
    and from this page's own clock right after a code is accepted, so a token without a stamp can never cause a loop. */
-const MFA_RECHECK_MS=4*60*60*1000;   /* 4 hours, the same as the inactivity sign-out (idleguard.js) */
+const MFA_RECHECK_MS=4*60*60*1000;   /* 4 hours: how often a code is asked for again when opening Yatra. The inactivity sign-out (idleguard.js) is 12 hours; this check is separate and stays shorter. */
 /* Kill switch for the code at sign-in (see nexSignInGate): false = the sign-in works as before. Change it and bump nexus-ui.js ?v= in index.html. */
 const NEX_SIGNIN_CODE=true;
 /* Kill switch for the passkey after a password sign-in (see nexPasskeyStep). false = the sign-in is as the code step leaves it. It is also off whenever NEX_SIGNIN_CODE is false
@@ -858,7 +858,7 @@ function showAuth(s){
         n.id='nxEndedNote'; n.setAttribute('role','alert');
         n.style.cssText='margin:0 0 14px;padding:11px 14px;border-radius:10px;font-size:13px;line-height:1.45;font-weight:600;background:#fff7ed;color:#9a3412;border:1px solid #fdba74;';
         /* idleguard.js signs people out for inactivity and says why; any other value is a session that ended on its own */
-        n.textContent=endedWhy==='idle'?'You were signed out after 4 hours with no activity. Sign in again to carry on.'
+        n.textContent=endedWhy==='idle'?'You were signed out after 12 hours with no activity. Sign in again to carry on.'
           :endedWhy==='confirm'?'You were signed out because the check was not finished. Sign in again to carry on.'
           :endedWhy==='other'?'You were signed out because that passkey belongs to a different person. Sign in again to carry on.'
           :'Your Nexus session ended, so you were signed out. Sign in again to carry on. Any app tabs you had open need to be opened again from here.';
