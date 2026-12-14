@@ -7,9 +7,13 @@
 create or replace function public.nex_receipt_receiver_stamp() returns trigger
 language plpgsql security definer set search_path = public, pg_temp as $$
 begin
-  if auth.uid() is null then return new; end if;
+  -- Service role, SQL editor and relays keep full control. Signed-in staff (and anon) are stamped.
+  if coalesce(auth.role(), '') in ('', 'service_role') then return new; end if;
   if tg_op = 'INSERT' then
-    new.receiver := coalesce(public.current_staff_name(), new.receiver);
+    new.receiver := public.current_staff_name();
+    if new.receiver is null then
+      raise exception 'Your sign-in is not linked to a staff name.' using errcode = '42501';
+    end if;
   elsif new.receiver is distinct from old.receiver then
     new.receiver := old.receiver;
   end if;
