@@ -695,7 +695,7 @@ function sideCards(c) {
   const fuDoneRow = f => f.repl ? '<li><span class="nx-fu-n" aria-hidden="true">↻</span><span class="nx-fu-t"><span>' + f.repl + (f.repl === 1 ? ' unfinished follow-up' : ' unfinished follow-ups') + ' replaced: the enrolment date moved</span><small>' + esc(fmtDate(f.done_at)) + '</small></span></li>' : '<li><span class="nx-fu-n" aria-hidden="true">' + esc(fuNum(f) || '·') + '</span><span class="nx-fu-t"><span>' + esc(fuText(f)) + '</span><small>' + esc(fmtDate(f.done_at)) + (f.done_by ? ' · ' + esc(f.done_by) : '') + '</small></span></li>';
   const fuShown = 3;
   const fuHistory = doneFu.length ? '<div class="nx-fu-hist">' +
-    (open.length ? '<div class="nx-fu-hist-h">Done · ' + doneN + '</div>' : '<div class="nx-fu-sum"><span class="nx-pill ok">All done</span><span>' + doneN + (doneN === 1 ? ' follow-up' : ' follow-ups') + ' · last ' + esc(fmtDate(doneFu[0].done_at)) + '</span></div>') +
+    (open.length || !doneN ? '<div class="nx-fu-hist-h">' + (doneN ? 'Done · ' + doneN : 'History') + '</div>' : '<div class="nx-fu-sum"><span class="nx-pill ok">All done</span><span>' + doneN + (doneN === 1 ? ' follow-up' : ' follow-ups') + ' · last ' + esc(fmtDate(doneFu[0].done_at)) + '</span></div>') +
     '<ol class="nx-fu-list">' + doneFu.slice(0, fuShown).map(fuDoneRow).join('') + '</ol>' +
     (doneFu.length > fuShown ? '<details class="nx-fu-more"><summary><span class="nx-fu-show">Show ' + (doneFu.length - fuShown) + ' earlier</span><span class="nx-fu-hide">Hide earlier</span></summary><ol class="nx-fu-list">' + doneFu.slice(fuShown).map(fuDoneRow).join('') + '</ol></details>' : '') + '</div>' : '';
   return '<div class="nx-card"><div class="nx-card-h"><h3>First Aid and CPR</h3><button class="nx-btn sm" data-a="bookFA">Book</button></div>' +
@@ -1060,9 +1060,9 @@ async function studentAction(a, ds, c) {
   if (a === 'addPay') return paymentForm({ student: s, enrolment: c.enr.find(e => e.id === ds.id) });
   if (a === 'editPay') { if (!canPay()) return toast('Only the Processing and Accounts teams can edit a payment.', true); return editPayment(c.pays.find(p => p.id === ds.id), () => render()); }
   if (a === 'rmEnr') {
-    if (!ME.admin) return toast('Only admins can remove enrolments.', true);
+    if (!ME.admin) return showError(new Error('Only admins can remove enrolments.'));
     const en = c.enr.find(e => e.id === ds.id); if (!en) return;
-    if ((c.pays || []).some(p => p.enrolment_id === en.id) || (c.refunds || []).some(r => r.enrolment_id === en.id)) return showError(new Error('This enrolment has payments or refunds on it, so it cannot be removed. Move them to another enrolment first, or leave it as it is.'));
+    if ((c.pays || []).some(p => p.enrolment_id === en.id) || (c.refunds || []).some(r => r.enrolment_id === en.id) || (c.plcs || []).some(p => p.enrolment_id === en.id) || (c.reqs || []).some(r => r.enrolment_id === en.id) || (c.queue || []).some(q => q.enrolment_id === en.id)) return showError(new Error('This enrolment has payments, refunds or a placement on it, so it cannot be removed. Move them to another enrolment first, or leave it as it is.'));
     if (!await confirmBox('Remove enrolment', (qualName(en.qualification_id) || 'This enrolment') + (en.year ? ' ' + en.year : '') + ' for ' + fullName(s) + ' will be hidden from lists, the placement queue and reports. The student stays.', 'Remove', true)) return;
     await upd('nex_enrolments', 'id=eq.' + en.id, { deleted_at: new Date().toISOString() });
     toast('Enrolment removed'); return render();
@@ -1079,13 +1079,13 @@ async function studentAction(a, ds, c) {
 }
 
 /* picking a qualification fills the agreed fee with that course's standard fee, unless someone typed a different one */
-function standardFee(m, qSel, feeSel) {
+function standardFee(m, qSel, feeSel, fillNow = true) {
   const q = $('#' + qSel, m.el), fe = $('#' + feeSel, m.el); if (!q || !fe) return;
   let auto = fe.value === '' ? true : (REF.quals.some(x => x.default_fee != null && String(Number(x.default_fee)) === fe.value));
   fe.addEventListener('input', () => { auto = false; });
   const apply = () => { const c = REF.quals.find(x => x.id === q.value); if (c && c.default_fee != null && (auto || fe.value === '')) { fe.value = String(Number(c.default_fee)); auto = true; } };
   q.addEventListener('change', apply);
-  if (fe.value === '') apply();
+  if (fillNow && fe.value === '') apply();
 }
 /* the Class needed select: locked with its reason when this person's role (or a view-only sign-in) may not change it, otherwise with a line about existing bookings */
 function classNeedField(e) {
@@ -1150,7 +1150,7 @@ function enrolmentForm(s, e, isStudent) {
     if (e.id) await upd('nex_enrolments', 'id=eq.' + e.id, v); else await ins('nex_enrolments', Object.assign({ student_id: s.id, created_by: ME.name }, v), true);
     toast('Saved'); render();
   });
-  if (!e.id || e.fee == null || e.fee === '') standardFee(em, 'f_qualification_id', 'f_fee');   /* a new enrolment, or an existing one with no fee yet: picking the course fills the standard fee (a fee someone already typed is never replaced) */
+  if (!e.id || e.fee == null || e.fee === '') standardFee(em, 'f_qualification_id', 'f_fee', !e.id);   /* a new enrolment, or an existing one with no fee yet: picking the course fills the standard fee (a fee someone already typed is never replaced) */
   return em;
 }
 /* shared: payment form. opts {student, enrolment} or none (global add with picker) */
