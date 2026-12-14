@@ -950,7 +950,7 @@ function plcStatusItem(e) {
 }
 function tabMoney(c) {
   /* + Enrolment lives here, not in the page header. With no enrolment the empty state below has its own Add enrolment button. */
-  const addBar = '<div class="nx-btnrow" style="justify-content:flex-end;margin-bottom:12px"><button type="button" class="nx-btn sm' + lockCls(!ME.viewOnly) + '" data-a="addEnr" data-w aria-label="' + lockLabel(!ME.viewOnly, 'Add an enrolment', LOCK.vo) + '"' + lockIf(!ME.viewOnly, LOCK.vo) + '>' + lockIco(!ME.viewOnly, 'plus') + 'Enrolment</button></div>';
+  const addBar = '<div class="nx-btnrow nx-enradd"><button type="button" class="nx-btn sm' + lockCls(!ME.viewOnly) + '" data-a="addEnr" data-w aria-label="' + lockLabel(!ME.viewOnly, 'Add an enrolment', LOCK.vo) + '"' + lockIf(!ME.viewOnly, LOCK.vo) + '>' + lockIco(!ME.viewOnly, 'plus') + 'Enrolment</button></div>';
   if (!c.enr.length) return empty('No enrolments', 'Add an enrolment to track the fee, stage and payments.') + '<div style="padding:0 16px 16px;text-align:center"><button class="nx-btn primary" data-a="addEnr">' + ico('plus') + 'Add enrolment</button></div>';
   const linked = new Set();
   const cards = c.enr.map(e => {
