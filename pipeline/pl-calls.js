@@ -110,11 +110,12 @@ function callCard(r, i) {
   if (r.student_id) acts.push('<button class="nx-btn sm quiet' + lockCls(ME.admin) + '" data-cl="' + esc(r.id) + '" aria-label="' + lockLabel(ME.admin, 'Change or remove the link', LOCK.admin) + '" title="' + lockLabel(ME.admin, 'Change or remove the link', LOCK.admin) + '"' + lockIf(ME.admin, LOCK.admin) + '>' + ico('link') + '</button>');
   if (callCanArchive(r)) acts.push('<button class="nx-btn sm quiet" data-cd="' + esc(r.id) + '" aria-label="Archive this call" title="' + (ME.admin ? 'Archive this call' : 'Archive this call, for the first ' + CL_EDIT_MIN + ' minutes') + '">' + ico('archive') + '</button>');
   return '<article class="nx-ccard' + (r.resolved_at ? '' : ' is-wait') + '"><div class="nx-cava" aria-hidden="true">' + esc(adbInit(nm)) + '</div><div class="nx-cmain">' +
-    '<div class="nx-chead"><b>' + who + '</b>' + (r.resolved_at ? '<span class="nx-pill ok">Handled</span>' : '<span class="nx-pill warn">Waiting</span>') + (asTyped ? '<span class="nx-muted">logged as ' + esc(asTyped) + '</span>' : '') + '</div>' +
+    '<div class="nx-chead"><b>' + who + '</b>' + (r.resolved_at ? '<span class="nx-pill ok">Handled</span>' : '<span class="nx-pill warn">Waiting</span>') + (asTyped ? '<span class="nx-muted">logged as ' + esc(asTyped) + '</span>' : '') +
+    '<span class="nx-muted nx-cwho">' + esc(r.logged_by || '–') + ' · ' + esc(r.for_team || r.team || '–') + ' · ' + esc(callWhen(r)) + (r.resolved_at ? ' · Done by ' + esc(r.resolved_by || '') : '') + '</span></div>' +
     '<div class="nx-cmeta"><span class="nx-dirtag ' + (r.direction === 'out' ? 'is-out' : 'is-in') + '">' + (r.direction === 'out' ? '↗ Outgoing' : '↙ Incoming') + '</span><span class="nx-cphone">' + esc(callPhoneFmt(r.phone_e164) || 'No number') + (callOffRecord(r) ? ' · not on their record' : '') + '</span>' +
     (r.phone_e164 ? '<button type="button" class="nx-ccopy" data-cp="' + esc(r.id) + '" aria-label="Copy the number" title="Copy the number">' + ico('clipboard') + '</button>' : '') +
     (r.reason ? '<span class="nx-creason">' + esc(r.reason) + '</span>' : '') +
-    '<span class="nx-muted">' + esc(r.logged_by || '–') + ' · ' + esc(r.for_team || r.team || '–') + ' · ' + esc(callWhen(r)) + (r.resolved_at ? ' · Done by ' + esc(r.resolved_by || '') : '') + '</span></div>' +
+    '</div>' +
     (r.note ? '<div class="nx-cnote">' + esc(r.note) + '</div>' : '') + (r.plc_offered ? '<div class="nx-cnote">PLC offered' + (r.plc_remarks ? ': ' + esc(r.plc_remarks) : '') + '</div>' : '') +
     '</div><div class="nx-cacts">' + acts.join('') + '</div></article>';
 }
@@ -132,7 +133,7 @@ function callCards(rows, from, to) {
 const callMoreHtml = (rows, n) => n >= rows.length ? '' : '<div class="nx-cmore" id="clMore"><button class="nx-btn sm" id="clMoreBtn" type="button">Show ' + Math.min(CL_CHUNK, rows.length - n) + ' more · ' + (rows.length - n) + ' not shown</button></div>';
 function callTable(rows, n) {
   rows = rows || callVisible(); n = Math.min(rows.length, n || CL_PAGE);
-  if (!rows.length) return empty(CL.tab === 'wait' ? 'Nobody is waiting for a call back' : 'No calls to show', 'Change the tabs, date or search above to see more. Calls from the last ' + CL_DAYS + ' days are loaded.', CL.tab === 'all' ? '' : '<button type="button" class="nx-btn sm" id="clAllBtn">View all recent calls</button>');
+  if (!rows.length) return (CL.tab === 'wait' ? '<div class="nx-cclear">' : '') + empty(CL.tab === 'wait' ? 'All caught up' : 'No calls to show', (CL.tab === 'wait' ? 'No calls are waiting for a call back. ' : '') + 'Change the tabs, date or search above to see more. Calls from the last ' + CL_DAYS + ' days are loaded.', CL.tab === 'all' ? '' : '<button type="button" class="nx-btn sm" id="clAllBtn">View all recent calls</button>') + (CL.tab === 'wait' ? '</div>' : '');
   return '<div class="nx-cfeed" id="clFeed">' + callCards(rows, 0, n) + '</div>' + callMoreHtml(rows, n);
 }
 function callCounts() {

@@ -1347,6 +1347,25 @@ body.nx-busy{cursor:progress}
 .nx-clkbd{margin-left:auto;white-space:nowrap}
 @media (hover:none){.nx-clkbd{display:none}}
 .nx-cnote{font-size:13px;padding:8px 10px;background:var(--nx-sunken);border-radius:var(--nx-r);overflow-wrap:anywhere;white-space:pre-wrap}
+/* Call Log polish: a card reads in three short rows (name and who logged it, number and reason, note), with the actions in one tidy column */
+.nx-ccard{gap:14px;padding:14px 16px;border-radius:14px}
+.nx-ccard.is-wait{border-left-width:4px}
+.nx-cava{flex-basis:40px;height:40px;border-radius:12px;font-size:13px}
+.nx-ccard.is-wait .nx-cava{background:color-mix(in srgb,var(--nx-warn) 16%,var(--nx-sunken));border-color:color-mix(in srgb,var(--nx-warn) 40%,var(--nx-line))}
+.nx-chead{gap:4px 10px}
+.nx-chead b{font-size:15px;letter-spacing:-.005em}
+.nx-cwho{margin-left:auto;font-size:12.5px;text-align:right}
+.nx-cmain{gap:8px}
+.nx-dirtag{font-size:12.5px;font-weight:600;white-space:nowrap}
+.nx-creason{border-color:color-mix(in srgb,var(--nx-accent) 35%,var(--nx-line));background:color-mix(in srgb,var(--nx-accent) 9%,transparent);color:var(--nx-ink);font-size:12.5px}
+.nx-cnote{border-left:2px solid var(--nx-line-strong);border-radius:4px var(--nx-r) var(--nx-r) 4px;color:var(--nx-ink-2)}
+.nx-cacts{max-width:none;flex-wrap:nowrap;align-items:center;gap:6px}
+.nx-ccard .nx-cacts .nx-btn.sm{height:32px}
+.nx-cday{margin:22px 0 10px;font-size:11.5px}
+.nx-cfeed .nx-empty{padding:56px 20px;border:1px dashed var(--nx-line);border-radius:14px}
+.nx-cfeed .nx-empty b{font-size:17px}
+.nx-cclear .nx-empty b::before{content:"\2713";display:grid;place-items:center;width:44px;height:44px;margin:0 auto 12px;border-radius:50%;background:color-mix(in srgb,var(--nx-ok) 15%,transparent);color:var(--nx-ok);font-size:20px;font-weight:700}
+@media (max-width:900px){.nx-cwho{margin-left:0;flex-basis:100%;text-align:left}.nx-cacts{flex-wrap:wrap}}
 .nx-cacts{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;flex:0 0 auto;max-width:230px}
 @media (max-width:900px){.nx-cl-body{grid-template-columns:1fr}.nx-cl-form{position:static;max-height:none}.nx-ccard{flex-wrap:wrap}.nx-cacts{max-width:none;justify-content:flex-start;width:100%}.nx-cltools .nx-clsearch{flex:1 1 100%;width:auto}}
 /* Contacts dialog (Calls page): details on the left, that contact's calls on the right; stacked on a phone */
