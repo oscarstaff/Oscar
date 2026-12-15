@@ -60,6 +60,7 @@ t('the booking or the student can carry the agent', () => {
 t('the class bookings ask for the student agent, and the row draws an Agent tag', () => {
   assert.ok(/agent_id/.test(fbCols()), 'the select includes the student agent');
   assert.equal((src.match(/fbCols\(\)/g) || []).length, 3, 'every booking load uses fbCols');
-  assert.ok(/nx-tag agent[^>]*>Agent' \+ \(nm \? ': ' \+ esc\(nm\)/.test(src), 'the row has an Agent tag with the name');
+  assert.ok(/nx-tag agent[^>]*>Agent' \+ \(nm \? '<span class="ag-n">: ' \+ esc\(nm\)/.test(src), 'the row has an Agent tag with the name');
+  assert.ok(/nx-nameline' \+ \(FB_DUP\[b\.id\] \? ' wrap'/.test(src), 'a row with the Duplicate pill lets its tags wrap');
 });
 console.log('test-firstaid: all ' + n + ' tests passed');

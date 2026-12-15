@@ -1160,7 +1160,10 @@ body{font-variant-numeric:tabular-nums;text-rendering:optimizeLegibility}
 #faBook .nx-flag.f-red,#faBook .nx-flaglegend b.f-red{background:var(--nx-bad-weak);color:var(--nx-bad)}
 #faBook .nx-flag.f-pink,#faBook .nx-flaglegend b.f-pink{background:var(--nx-pink-weak);color:var(--nx-pink)}
 #faBook .nx-flaglegend>span{display:inline-flex;align-items:center;gap:4px}
-#faBook .nx-tag.agent{background:var(--nx-ok-weak);color:var(--nx-ok);max-width:160px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-block}
+#faBook .nx-tag.agent{background:var(--nx-ok-weak);color:var(--nx-ok);max-width:160px;min-width:0}
+#faBook .nx-tag.agent .ag-n{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#faBook .nx-nameline.wrap{flex-wrap:wrap;row-gap:4px}   /* a row with the red Duplicate pill has more on the line than fits: let the tags drop down instead of squeezing the name away */
+#faBook .nx-nameline.wrap b{max-width:100%}
 #faBook .nx-flagbtn{border:0;padding:0;font:inherit;font-size:10px;font-weight:700;cursor:pointer}
 #faBook .nx-flagbtn:hover{filter:brightness(.94)}
 #faBook .nx-flagbtn:focus-visible{outline:2px solid var(--nx-accent);outline-offset:2px}
