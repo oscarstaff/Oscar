@@ -138,6 +138,7 @@ route(/^\/profile$/, async () => {
       catch (e) { toast('Photo not saved. ' + e.message, true); }
       pick.classList.remove('busy'); pick.disabled = false;
     };
+    const so = $('#pfSignOut'); if (so) so.onclick = () => { so.disabled = true; so.textContent = 'Signing out…'; siSignOut(); };   /* no confirmation: it is one tap and signing in again is quick */
     const skinBox = $('#pfSkins');
     if (skinBox) skinBox.addEventListener('click', async e => {
       const b = e.target.closest('button[data-skin]'); if (!b) return;
@@ -166,6 +167,7 @@ route(/^\/profile$/, async () => {
     '<div class="nx-btnrow" style="margin-top:16px"><button class="nx-btn primary" id="pfSave" disabled>Save changes</button><span class="nx-err" id="pfMsg" role="alert"></span></div></div></div>' +
     (glowAllowed(dir[ME.name]).length ? '<div class="nx-card"><div class="nx-card-h"><div><h3>Name glow</h3><div class="nx-muted">You earned it. Pick how your name shimmers. Nexus shows the same one.</div></div></div><div class="nx-card-b"><div class="nx-skins" id="pfSkins">' + glowAllowed(dir[ME.name]).map(k => '<button type="button" class="nx-skin' + (k === glowSkin(dir[ME.name]) ? ' on' : '') + '" data-skin="' + k + '"><span class="glow-name glow-' + k + '">' + esc(GLOW_LABELS[k] || k) + '</span></button>').join('') + '</div><div class="nx-err" id="pfSkinMsg" role="alert"></div></div></div>' : '') +
     (Object.keys(teams).length ? '<div class="nx-card"><div class="nx-card-h"><div><h3>Team directory</h3><div class="nx-muted">Open anyone’s profile.</div></div></div><div class="nx-card-b nx-dir">' + Object.keys(teams).sort().map(t => '<div><div class="nx-lbl">' + esc(t) + '</div><div class="nx-dirnames">' + teams[t].map(n => '<a href="' + esc(staffHref(n)) + '">' + esc(n) + '</a>').join('') + '</div></div>').join('') + '</div></div>' : '') +
+    (ownMode() ? '<div class="nx-card"><div class="nx-card-h"><div><h3>Sign out of Yatra</h3><div class="nx-muted">Signs out of Yatra in this browser. Nexus stays as it is.</div></div></div><div class="nx-card-b"><div class="nx-btnrow"><button class="nx-btn" id="pfSignOut">Sign out</button></div></div></div>' : '') +
     '<div class="nx-card"><div class="nx-note">' + ico('lock') + 'Password, security questions, themes and notification settings are changed in Nexus.</div></div>';
 });
 /* shrink the photo to 320px JPEG in the browser, store it in the avatars bucket under the person's own folder, then point staff_avatars at it */
@@ -178,7 +180,7 @@ async function savePhoto(file) {
   const blob = await new Promise(res => c.toBlob(res, 'image/jpeg', 0.86));
   if (!blob) throw new Error('Yatra could not prepare the photo.');
   const tok = await bearer(), uid = (tokenPayload(tok) || {}).sub;
-  if (!uid) throw new Error('Sign in again from Nexus and retry.');
+  if (!uid) throw new Error(ownMode() ? 'Sign in again and retry.' : 'Sign in again from Nexus and retry.');
   const path = uid + '/' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) + '.jpg';
   let up; try { up = await fetch(SB + '/storage/v1/object/avatars/' + path, { method: 'POST', headers: { apikey: KEY, Authorization: 'Bearer ' + tok, 'Content-Type': 'image/jpeg', 'cache-control': 'max-age=31536000' }, body: blob }); } catch (e) { throw offlineError(); }
   if (!up.ok) throw new Error('The photo store refused it (' + up.status + ').');

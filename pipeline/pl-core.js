@@ -179,11 +179,22 @@ function tokenPayload(t) {
   try { const p = t.split('.'); let b = p[1].replace(/-/g, '+').replace(/_/g, '/'); while (b.length % 4) b += '='; return JSON.parse(atob(b)); } catch (e) { return null; }
 }
 function tokenAlive(t, slack) { const c = tokenPayload(t); return !!(c && c.exp && c.exp * 1000 > Date.now() + (slack || 30000)); }
-/* Yatra never holds the Nexus refresh token (two tabs spending one refresh token ends the whole Nexus session).
-   When the access token runs low it asks the open Nexus tab for a fresh one over a same-origin BroadcastChannel. */
+/* Two ways in. Launched from Nexus ('hub', the default): Yatra never holds the Nexus refresh token (two tabs spending one refresh token ends the whole Nexus session),
+   so when the access token runs low it asks the open Nexus tab for a fresh one over a same-origin BroadcastChannel.
+   Signed in on Yatra's own page ('own', pipeline/pl-signin.js): Yatra has a session of its own. Its one refresh token lives in localStorage (nx_yt_rt, one copy for every Yatra tab),
+   and a tab renews it under a lock, then tells the other Yatra tabs on the 'nx-yatra' channel. Nexus messages (sign-out, idle sign-out, tokens) mean nothing to an own session.
+   nex_mode (sessionStorage) says which; a tab with no value is a hub tab. */
+function ownMode() { return ss.get('nex_mode') === 'own'; }
+const YT_RT = 'nx_yt_rt', YT_T0 = 'nx_yt_t0', YT_LOCK = 'nx_yt_lock';   /* own-session refresh token, when it began, the fallback lock. No "sb-" or "supabase.auth" in these names: Nexus sign-out wipes keys like that */
+const ytLs = {
+  get(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
+  del(k) { try { localStorage.removeItem(k); } catch (e) {} }
+};
+function ytWipe() { ytLs.del(YT_RT); ytLs.del(YT_T0); }
 let hubBC = null;
 try { if (typeof BroadcastChannel !== 'undefined') hubBC = new BroadcastChannel('nexus-auth'); } catch (e) { hubBC = null; }
-let hubWhy = '';   /* why the last refresh failed: 'signed_out' (Nexus says so), 'silent' (no Nexus tab answered), 'failed' */
+let hubWhy = '';   /* why the last refresh failed: 'signed_out' (Nexus or the login service says so), 'silent' (no Nexus tab answered), 'failed' */
 function askHub(minLife) {
   return new Promise(resolve => {
     if (!hubBC) return resolve({ why: 'silent' });
@@ -197,16 +208,87 @@ function askHub(minLife) {
   });
 }
 if (hubBC) hubBC.addEventListener('message', ev => {
-  const m = ev && ev.data; if (!m || m.id) return;
+  const m = ev && ev.data; if (!m || m.id || ownMode()) return;                          /* an own session ignores everything Nexus says */
   if (m.t === 'out') { if (!locked) endSession('gone'); }                                  /* signed out of Nexus: lock straight away */
   else if (m.t === 'tok' && m.at && tokenAlive(m.at, 30000) && !locked) { ss.set('nex_sb_at', m.at); sessionWarn(false); }   /* Nexus refreshed: take the new token */
 });
+/* own session: the other Yatra tabs. 'tok' = a renewed access token, 'out' = signed out here. A token for a different person is never taken (it ends this tab instead). */
+let ownBC = null, ownRtSeen = '';
+try { if (typeof BroadcastChannel !== 'undefined') ownBC = new BroadcastChannel('nx-yatra'); } catch (e) { ownBC = null; }
+function ownPost(m) { try { if (ownBC) ownBC.postMessage(m); } catch (e) {} }
+/* the channel is stricter: both tokens must name the same person, and a tab with no token yet ignores the message */
+function ownSameStrict(a, b) { const x = tokenPayload(a), y = tokenPayload(b); return !!(x && x.sub && y && y.sub && x.sub === y.sub); }
+function ownSameUser(a, b) { const x = tokenPayload(a), y = tokenPayload(b); return !x || !x.sub || !y || x.sub === y.sub; }
+if (ownBC) ownBC.addEventListener('message', ev => {
+  const m = ev && ev.data; if (!m || locked || !ownMode()) return;
+  if (m.t === 'out') endSession('out', true);
+  else if (m.t === 'tok' && m.at && tokenAlive(m.at, 30000)) {
+    const cur = ss.get('nex_sb_at'); if (!cur) return;
+    if (!ownSameStrict(cur, m.at)) { endSession('gone', true); return; }
+    ss.set('nex_sb_at', m.at); sessionWarn(false);
+  }
+});
+/* keep a new token pair from the login service (sign-in, renewal, code check): the refresh token goes to localStorage only, the access token to this tab and the other Yatra tabs */
+function ownStore(j) {
+  ytLs.set(YT_RT, j.refresh_token); ownRtSeen = j.refresh_token;
+  ss.set('nex_sb_at', j.access_token);
+  ownPost({ t: 'tok', at: j.access_token });
+}
+const ownSleep = ms => new Promise(r => setTimeout(r, ms));
+/* one tab at a time may spend the refresh token: navigator.locks where there is one, otherwise a short expiring mark in localStorage */
+async function ownLocked(run) {
+  try { if (typeof navigator !== 'undefined' && navigator.locks && navigator.locks.request) return await navigator.locks.request('nx-yatra-refresh', run); } catch (e) { if (e && e.name !== 'NotSupportedError') throw e; }
+  const id = Math.random().toString(36).slice(2);
+  for (let i = 0; i < 120; i++) {
+    const v = ytLs.get(YT_LOCK), until = Number((v.split('|')[1]) || 0);
+    if (!v || until < Date.now()) {
+      ytLs.set(YT_LOCK, id + '|' + (Date.now() + 8000)); await ownSleep(25);
+      if (ytLs.get(YT_LOCK).split('|')[0] === id) { try { return await run(); } finally { if (ytLs.get(YT_LOCK).split('|')[0] === id) ytLs.del(YT_LOCK); } }
+    } else await ownSleep(50);
+  }
+  return run();   /* the mark never cleared: go ahead rather than hang */
+}
+/* Renew an own session. force = the database turned the token down, so renew even if it still looks alive. Resolves true, or false with hubWhy saying why
+   ('signed_out': the login service no longer knows this session, 'failed': could not reach it, try later). */
+/* Best effort: when this tab ends its own session, also end it at the login service so a copied refresh token stops working. An expired access token is renewed once first. Never throws, never waits for the caller. */
+async function ownRevoke(at, rt) {
+  try {
+    if (!tokenAlive(at, 5000) && rt) {
+      const r = await fetch(SB + '/auth/v1/token?grant_type=refresh_token', { method: 'POST', headers: { apikey: KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh_token: rt }) });
+      if (r.ok) { const j = await r.json(); at = j && j.access_token; }
+    }
+    if (at && tokenAlive(at, 0)) await fetch(SB + '/auth/v1/logout?scope=local', { method: 'POST', headers: { apikey: KEY, Authorization: 'Bearer ' + at } });
+  } catch (e) {}
+}
+async function ownRefresh(force) {
+  return ownLocked(async () => {
+    if (ytLs.get(YT_RT) && ytLs.get(YT_RT) !== ownRtSeen) await ownSleep(80);   /* another tab renewed: its new token may be on its way to us */
+    const cur = ss.get('nex_sb_at');
+    if (!force && cur && tokenAlive(cur, 10 * 60 * 1000)) return true;
+    const rt = ytLs.get(YT_RT);
+    if (!rt) { hubWhy = 'signed_out'; return false; }
+    let r, j = null;
+    try {
+      r = await fetch(SB + '/auth/v1/token?grant_type=refresh_token', { method: 'POST', headers: { apikey: KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh_token: rt }) });
+      try { j = await r.json(); } catch (e) {}
+    } catch (e) { hubWhy = 'failed'; return false; }
+    if (!r.ok || !j || !j.access_token || !j.refresh_token) {
+      if (ytLs.get(YT_RT) !== rt) { hubWhy = 'failed'; return false; }   /* another tab got in first and its token is the good one */
+      if (r.status === 400 || r.status === 401 || r.status === 403) { ytWipe(); hubWhy = 'signed_out'; } else hubWhy = 'failed';
+      return false;
+    }
+    if (!ownSameUser(cur, j.access_token)) { ytLs.set(YT_RT, j.refresh_token); ownRtSeen = j.refresh_token; ownPost({ t: 'tok', at: j.access_token }); hubWhy = 'taken'; return false; }   /* someone else signed in on this browser: keep their new token for them, end this tab */
+    ownStore(j); hubWhy = '';
+    return true;
+  });
+}
 let refreshing = null;
-async function refreshToken() {
+async function refreshToken(force) {
   if (locked) return false;
   if (!refreshing) {
     refreshing = (async () => {
       try {
+        if (ownMode()) { const ok = await ownRefresh(force); if (ok) sessionWarn(false); return ok; }
         const r = await askHub(20 * 60 * 1000);
         if (!r.at || !tokenAlive(r.at, 30000)) { hubWhy = r.why || 'failed'; return false; }
         ss.set('nex_sb_at', r.at); hubWhy = ''; sessionWarn(false);
@@ -225,8 +307,10 @@ function sessionWarn(on, mins) {
     el.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:99990;padding:9px 16px;text-align:center;font-size:13px;font-weight:700;background:#3a2410;color:#fdba74;border-bottom:1px solid #f59e0b';
     document.body.appendChild(el);
   }
+  const own = ownMode();
   el.textContent = 'Your Yatra sign-in ends in about ' + Math.max(1, mins) + ' minute' + (mins === 1 ? '' : 's') + '. ' +
-    (hubWhy === 'signed_out' ? 'Nexus has been signed out. ' : 'Nexus is not open in another tab. ') + 'Finish what you are saving, then open Yatra again from Nexus.';
+    (own ? 'Yatra could not renew it. Finish what you are saving, then sign in again.'
+      : (hubWhy === 'signed_out' ? 'Nexus has been signed out. ' : 'Nexus is not open in another tab. ') + 'Finish what you are saving, then open Yatra again from Nexus.');
 }
 /* checked every minute: top up the token early, warn if it can't be topped up */
 async function keepToken() {
@@ -247,34 +331,50 @@ async function bearer() {
 /* Ending a session wipes the tokens and everything on screen, so a walk-away or shared computer shows no student data. */
 /* The idle lock is idleguard.js (12 hours with no activity in any Nexus or app tab, with a 30-second warning). MAX_SESSION_MS stays as a backstop. */
 const MAX_SESSION_MS = 12 * 60 * 60 * 1000;
+/* an own session older than the cap (or half written) is dropped as the page loads, before anything can renew it */
+if (ytLs.get(YT_RT) || ytLs.get(YT_T0)) { const t0 = Number(ytLs.get(YT_T0)) || 0; if (!ytLs.get(YT_RT) || !t0 || Date.now() - t0 > MAX_SESSION_MS) ytWipe(); }
 let locked = false;
-function endSession(why) {
+/* quiet = this tab was told by another Yatra tab, so it does not tell the others again */
+function endSession(why, quiet) {
   if (locked) return; locked = true;
+  const own = ownMode();   /* read before the keys are wiped */
+  const taken = own && hubWhy === 'taken';   /* another person signed in on this browser: this tab ends but leaves their sign-in alone */
+  if (taken) { why = 'gone'; quiet = true; }
+  const keep = own && why === 'ran_out';   /* could not renew (offline, a 5xx): the lock screen hides everything, but the stored sign-in stays so "Sign in" resumes when the connection is back; the 12 hour cap still clears it */
+  const revokeAt = own && !quiet && !keep && why !== 'gone' ? ss.get('nex_sb_at') : '', revokeRt = revokeAt ? ytLs.get(YT_RT) : '';   /* for ownRevoke below */
   if (typeof lockClear === 'function') lockClear();   /* the opening-hours lock screen gives way to this one */
-  ['nex_sb_at', 'nex_sb_rt', 'ngate_nex', 'nex_user', 'nex_is_admin', 'nex_is_hub', 'nex_t0'].forEach(k => { try { sessionStorage.removeItem(k); } catch (e) {} });
+  ['nex_sb_at', 'nex_sb_rt', 'ngate_nex', 'nex_user', 'nex_is_admin', 'nex_is_hub', 'nex_t0', 'nex_mode'].forEach(k => { try { sessionStorage.removeItem(k); } catch (e) {} });
+  if (own && !quiet && !keep) { ytWipe(); ownPost({ t: 'out' }); if (revokeAt) ownRevoke(revokeAt, revokeRt); }   /* quiet = another tab already ended it and wiped: do not wipe a newer sign-in */
   const v = $('#view'); if (v) v.innerHTML = '';
   const m = $('#modalRoot'); if (m) m.innerHTML = '';
   const d = $('#drawerRoot'); if (d) d.innerHTML = '';
   const mf = $('#mfa'); if (mf) { mf.hidden = true; const mc = $('#mfaCard'); if (mc) mc.innerHTML = ''; }
   const a = $('#app'); if (a) a.hidden = true;
-  const msg = $('#lockMsg'), head = $('#lockHead');
-  const M = {
+  const msg = $('#lockMsg'), head = $('#lockHead'), go = $('#lockGo');
+  const M = own ? {
+    idle: ['Yatra locked', 'You were signed out after 12 hours with no activity, so Yatra hid student details. Sign in again to carry on.'],
+    gone: ['Your session ended', 'Your Yatra sign-in has ended, so Yatra closed and hid student details. Sign in again to carry on.'],
+    old: ['Your session ended', 'For safety Yatra closes after 12 hours. Sign in again to carry on.'],
+    ran_out: ['Your session ended', 'Yatra could not renew your sign-in, so it closed. Check your internet connection, then sign in again.'],
+    out: ['You signed out', 'You signed out of Yatra in another tab. Sign in again to carry on.']
+  } : {
     idle: ['Yatra locked', 'You were signed out after 12 hours with no activity, so Yatra hid student details. Sign in to Nexus, then launch Yatra again.'],
     gone: ['Your session ended', 'You were signed out of Nexus, so Yatra closed and hid student details. Sign in to Nexus again, then open Yatra.'],
     old: ['Your session ended', 'For safety Yatra closes after 12 hours. Open Nexus and launch Yatra again.'],
     ran_out: ['Your session ended', 'Your sign-in lasts about an hour and Nexus was not open to renew it. Open Nexus (sign in again if it asks), then launch Yatra.']
   };
-  const mm = M[why] || ['Your session ended', 'Your sign-in has run out. Open Nexus (sign in again if it asks), then launch Yatra.'];
+  const mm = M[why] || ['Your session ended', own ? 'Your sign-in has run out. Sign in again to carry on.' : 'Your sign-in has run out. Open Nexus (sign in again if it asks), then launch Yatra.'];
   if (head) head.textContent = mm[0];
   if (msg) msg.textContent = mm[1];
+  if (go) { if (own) { go.textContent = 'Sign in'; go.setAttribute('href', '#'); go.dataset.own = '1'; } else { go.textContent = 'Go to Nexus'; go.setAttribute('href', './'); delete go.dataset.own; } }   /* an own session's button opens the sign-in card (pl-signin.js) */
   sessionWarn(false);
-  const l = $('#lock'); if (l) l.hidden = false;
+  const l = $('#lock'); if (l) { l.hidden = false; if (go) setTimeout(() => { try { go.focus(); } catch (e) {} }, 30); }   /* the button is the one next step: keyboard and screen reader users land on it */
 }
 function watchSession() {
   const check = () => {
     if (locked) return;
     const t0 = Number(ss.get('nex_t0')) || 0;
-    if (t0 && Date.now() - t0 > MAX_SESSION_MS) endSession('old');
+    if (t0 && Date.now() - t0 > MAX_SESSION_MS) endSession('old');   /* the 12 hour cap holds in both modes */
   };
   setInterval(check, 15000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
@@ -297,7 +397,7 @@ async function api(path, opt) {
   if (opt.method && opt.method !== 'GET' && typeof lvWrote === 'function') lvWrote();   /* live updates: skip the echo of my own save */
   if (/^rpc\//.test(path)) undoBad();   /* a server procedure can do anything (send an email, queue a job), so a toast after one never offers Undo */
   try { r = await doFetch(); } catch (e) { if (e && e.message === 'session') throw e; throw offlineError(); }
-  if (r.status === 401) { if (await refreshToken()) r = await doFetch(); else { endSession(); throw new Error('session'); } }
+  if (r.status === 401) { if (await refreshToken(true)) r = await doFetch(); else { endSession(); throw new Error('session'); } }
   if (!r.ok) {
     let m = '', code = ''; try { const j = await r.json(); m = j.message || j.hint || j.details || ''; code = String(j.code || ''); } catch (e) {}
     const linkRefused = /who this is linked to|can change Class needed/.test(m);   /* the link guard (contact-single-source.sql) and the Class needed guard (class-needed.sql) say why themselves: keep their words */
@@ -316,7 +416,7 @@ async function fn(name, body) {
   const doFetch = async () => fetch(SB + '/functions/v1/' + name, { method: 'POST', headers: { apikey: KEY, Authorization: 'Bearer ' + await bearer(), 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
   let r;
   try { r = await doFetch(); } catch (e) { if (e && e.message === 'session') throw e; throw offlineError(); }
-  if (r.status === 401 && await refreshToken()) r = await doFetch();
+  if (r.status === 401 && await refreshToken(true)) r = await doFetch();
   let j = null; try { j = await r.json(); } catch (e) {}
   if (!r.ok) { let msg = (j && (j.message || j.error)) || 'Request failed (' + r.status + ')'; if (/nex_placements_one_per_batch/.test(msg)) msg = 'This student already has a placement in this batch (week). Open their other placement to change or withdraw it first.'; const err = new Error(msg); err.status = r.status; err.code = j && j.error; throw err; }
   return j;

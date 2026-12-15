@@ -1,0 +1,549 @@
+// Tests for Yatra's own sign-in (pipeline/pl-signin.js, own mode in pl-core.js and pl-security.js, the inline gate in nex.html, the Yatra adapter in idleguard.js).
+// The real files are loaded into node `vm` contexts with a small fake browser (DOM, storage, BroadcastChannel, navigator.locks) and a fake login service.
+// Nothing touches the network: every fetch goes to the fake server below. Two contexts sharing one localStorage stand in for two Yatra tabs.
+import fs from 'node:fs';
+import vm from 'node:vm';
+import crypto from 'node:crypto';
+import assert from 'node:assert/strict';
+
+const read = f => fs.readFileSync(f, 'utf8');
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const b64u = o => Buffer.from(JSON.stringify(o)).toString('base64url');
+const jwt = (p) => b64u({ alg: 'HS256', typ: 'JWT' }) + '.' + b64u(p) + '.sig';
+const SBURL = 'https://jcfgldqrdbfkgbixszds.supabase.co';
+const SECRET_IN_PAGE = (/var SECRET='([^']+)'/.exec(read('nex.html')) || [])[1];
+assert.ok(SECRET_IN_PAGE, 'gate secret not found in nex.html');
+
+// ---------- fake storage, channels, locks ----------
+function makeStore(init) { const m = new Map(Object.entries(init || {})); return { getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => { m.set(k, String(v)); }, removeItem: k => { m.delete(k); }, key: i => [...m.keys()][i] ?? null, get length() { return m.size; }, keys: () => [...m.keys()], _m: m }; }
+function makeBus() {
+  const chans = new Map();
+  return class BroadcastChannel {
+    constructor(name) { this.name = name; this.ls = []; (chans.get(name) || chans.set(name, new Set()).get(name)).add(this); }
+    postMessage(data) { for (const c of chans.get(this.name)) if (c !== this) setImmediate(() => c.ls.forEach(f => f({ data }))); }
+    addEventListener(t, f) { if (t === 'message') this.ls.push(f); }
+    removeEventListener(t, f) { this.ls = this.ls.filter(x => x !== f); }
+    set onmessage(f) { this.ls.push(f); }
+    close() {}
+  };
+}
+function makeLocks() {
+  const q = new Map();
+  return { async request(name, fn) { const prev = q.get(name) || Promise.resolve(); let rel; const mine = new Promise(r => { rel = r; }); q.set(name, prev.then(() => mine)); await prev; try { return await fn(); } finally { rel(); } } };
+}
+function mkEl(name) {
+  const el = {
+    name, _kids: {}, _html: '', hidden: false, disabled: false, value: '', textContent: '', dataset: {}, style: {}, attrs: {}, handlers: {}, children: [], removed: false,
+    get innerHTML() { return this._html; }, set innerHTML(v) { this._html = String(v); this._kids = {}; },
+    querySelector(sel) { return this._kids[sel] || (this._kids[sel] = mkEl(sel)); }, querySelectorAll() { return []; },
+    addEventListener(t, f) { (this.handlers[t] = this.handlers[t] || []).push(f); }, removeEventListener() {},
+    setAttribute(k, v) { this.attrs[k] = v; }, removeAttribute(k) { delete this.attrs[k]; }, getAttribute(k) { return this.attrs[k]; },
+    appendChild(c) { this.children.push(c); return c; }, insertBefore(c) { this.children.push(c); return c; }, focus() {}, remove() { this.removed = true; }, contains() { return true; }, closest() { return null; },
+    classList: { add() {}, remove() {}, toggle() {} }
+  };
+  return el;
+}
+const fire = async (el, type, ev) => { const e = Object.assign({ preventDefault() {}, stopPropagation() {} }, ev || {}); const hs = el.handlers[type] || []; return Promise.all(hs.map(h => h(e))); };
+
+// ---------- the fake login service and database ----------
+function makeServer() {
+  const S = { staff: ['Test Person', 'Alex Example', 'Back Office'], users: {}, sessions: {}, calls: [], refreshCalls: 0, rtUsed: new Set(), n: 0, mfaRequired: true, stateBroken: false, nameListDown: false, tokenDown: false };
+  S.addUser = (name, o) => { S.users[name] = Object.assign({ password: 'pw-' + name, uid: 'uid-' + name.replace(/\W/g, ''), access: true, hasName: true, admin: false, hub: false, mustReset: false, factor: null }, o); return S.users[name]; };
+  const tokens = sid => { const s = S.sessions[sid]; const now = Math.floor(Date.now() / 1000); s.rt = 'rt-' + (++S.n); S.rtUsed.delete(s.rt); return { access_token: jwt({ sub: s.uid, sid, aal: s.aal, exp: now + (S.ttl || 3600), amr: [{ method: 'password', timestamp: now }] }), refresh_token: s.rt, token_type: 'bearer', expires_in: 3600 }; };
+  const newSession = (u) => { const sid = 'sid-' + (++S.n); S.sessions[sid] = { uid: u.uid, aal: 'aal1', user: u }; return sid; };
+  const resp = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body, text: async () => JSON.stringify(body) });
+  const who = (init) => { const m = /Bearer (.+)/.exec((init.headers || {}).Authorization || ''); if (!m || m[1].split('.').length < 3) return null; try { const p = JSON.parse(Buffer.from(m[1].split('.')[1], 'base64url').toString()); const s = S.sessions[p.sid]; return s ? { p, s, u: s.user } : null; } catch (e) { return null; } };
+  S.fetch = async (url, init) => {
+    init = init || {}; const body = init.body ? JSON.parse(init.body) : {}; const path = url.replace(SBURL, ''); const method = init.method || 'GET';
+    S.calls.push({ path, method, body, auth: (init.headers || {}).Authorization || '' });
+    if (path.startsWith('/rest/v1/staff_names')) return S.nameListDown ? resp(500, {}) : resp(200, S.staff.map(name => ({ name })));
+    if (path.startsWith('/auth/v1/token?grant_type=password')) {
+      if (S.tokenDown) throw new TypeError('Failed to fetch');
+      const u = Object.values(S.users).find(x => x.email === body.email);
+      if (S.rate) return resp(429, { error_code: 'over_request_rate_limit', msg: 'rate limit' });
+      if (S.unconfirmed) return resp(400, { error_code: 'email_not_confirmed', msg: 'Email not confirmed' });
+      if (!u || u.password !== body.password) return resp(400, { error_code: 'invalid_credentials', msg: 'Invalid login credentials' });
+      return resp(200, tokens(newSession(u)));
+    }
+    if (path.startsWith('/auth/v1/token?grant_type=refresh_token')) {
+      S.refreshCalls++;
+      const sid = Object.keys(S.sessions).find(k => S.sessions[k].rt === body.refresh_token);
+      if (!sid || S.rtUsed.has(body.refresh_token)) return resp(400, { error_code: 'refresh_token_already_used', msg: 'Invalid Refresh Token: Already Used' });
+      S.rtUsed.add(body.refresh_token); return resp(200, tokens(sid));
+    }
+    if (path.startsWith('/auth/v1/logout')) { const w = who(init); S.loggedOut = (S.loggedOut || 0) + 1; if (w) delete S.sessions[w.p.sid]; return resp(204, {}); }
+    const w = who(init);
+    if (path === '/auth/v1/user') return w ? resp(200, { id: w.u.uid, factors: w.u.factor ? [w.u.factor] : [] }) : resp(401, { msg: 'bad token' });
+    if (path === '/auth/v1/factors' && method === 'POST') { if (!w) return resp(401, {}); w.u.factor = { id: 'f-' + (++S.n), factor_type: 'totp', status: 'unverified', secret: 'JBSWY3DPEHPK3PXP' }; S.enrolled = (S.enrolled || 0) + 1; return resp(200, { id: w.u.factor.id, type: 'totp', totp: { qr_code: 'data:image/svg+xml;utf-8,<svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>', secret: w.u.factor.secret } }); }
+    if (/^\/auth\/v1\/factors\/[^/]+$/.test(path) && method === 'DELETE') { if (w && w.u.factor && w.u.factor.status !== 'verified') w.u.factor = null; return resp(200, {}); }
+    let m;
+    if ((m = /^\/auth\/v1\/factors\/([^/]+)\/challenge$/.exec(path))) { if (!w || !w.u.factor || w.u.factor.id !== m[1]) return resp(404, {}); if (S.codeRate) return resp(429, {}); return resp(200, { id: 'ch-' + (++S.n) }); }
+    if ((m = /^\/auth\/v1\/factors\/([^/]+)\/verify$/.exec(path))) {
+      if (!w || !w.u.factor || w.u.factor.id !== m[1]) return resp(404, {});
+      S.verifyCalls = (S.verifyCalls || 0) + 1;
+      if (body.code !== '123456') return resp(400, { error_code: 'mfa_verification_failed', msg: 'Invalid TOTP code entered' });
+      w.u.factor.status = 'verified'; w.s.aal = 'aal2'; return resp(200, tokens(w.p.sid));
+    }
+    if (path.startsWith('/rest/v1/rpc/')) {
+      const fnName = path.slice('/rest/v1/rpc/'.length);
+      if (!w) return resp(401, { message: 'JWT expired' });
+      if (fnName === 'has_app_access') return resp(200, w.u.access);
+      if (fnName === 'current_staff_name') return resp(200, w.u.hasName ? w.u.name : null);
+      if (fnName === 'is_current_user_hub_admin') return resp(200, w.u.hub);
+      if (fnName === 'is_current_user_yatra_admin') return resp(200, w.u.admin);
+      if (fnName === 'nex_mfa_state') return S.stateBroken ? resp(500, {}) : resp(200, { allowed: true, required: S.mfaRequired });
+      if (fnName === 'nex_second_step_ok') return resp(200, w.s.aal === 'aal2');
+      return resp(404, {});
+    }
+    if (path.startsWith('/rest/v1/staff_credentials')) return w ? resp(200, [{ must_reset: w.u.mustReset }]) : resp(401, {});
+    return resp(404, {});
+  };
+  return S;
+}
+const emailOf = name => name.trim().toLowerCase().replace(/[^a-z0-9\s]/g, '').replace(/\s+/g, '.').replace(/\.+/g, '.').replace(/^\.|\.$/g, '') + '@oscars.local';
+function serverWithUsers() {
+  const S = makeServer();
+  for (const n of S.staff) { const u = S.addUser(n, {}); u.name = n; u.email = emailOf(n); }
+  return S;
+}
+
+// ---------- a browser tab ----------
+function makeBrowser() { return { ls: makeStore(), Bus: makeBus(), locks: makeLocks() }; }
+const PLSRC = { core: read('pipeline/pl-core.js'), sec: read('pipeline/pl-security.js'), signin: read('pipeline/pl-signin.js') };
+function openTab(B, S, o) {
+  o = o || {};
+  const events = [], docL = {}, shared = {};
+  const gate = mkEl('gate'), card = gate.querySelector('.gate-card');
+  const doc = Object.assign(mkEl('document'), {
+    body: mkEl('body'), documentElement: mkEl('html'), hidden: false,
+    getElementById(id) { if (id === '__gate') return gate.removed ? null : gate; if (id === '__gateMsg') return gate.querySelector('#__gateMsg'); return shared['#' + id] || (shared['#' + id] = mkEl('#' + id)); },
+    addEventListener(t, f) { (docL[t] = docL[t] || []).push(f); },
+    createElement: n => mkEl(n), createTextNode: t => ({ text: t }),
+  });
+  doc.body.contains = () => true;
+  doc.querySelector = sel => shared[sel] || (shared[sel] = mkEl(sel));
+  const logged = [];
+  const sandbox = {
+    document: doc, sessionStorage: makeStore(o.ss), localStorage: B.ls, BroadcastChannel: B.Bus, navigator: { locks: o.noLocks ? undefined : B.locks },
+    fetch: (u, i) => S.fetch(u, i), setTimeout, clearTimeout, setInterval, clearInterval, setImmediate, console: { log: (...a) => logged.push(a), warn: (...a) => logged.push(a), error: (...a) => logged.push(a) },
+    TextEncoder, crypto: globalThis.crypto, atob, btoa, escape, unescape, encodeURIComponent, decodeURIComponent, Date, Math, JSON, Promise, Array, Object, String, Number, Set, Map, Error, TypeError, URL,
+    Event: class { constructor(t) { this.type = t; } }, CustomEvent: class { constructor(t, i) { this.type = t; this.detail = i && i.detail; } },
+    location: { hash: o.hash || '', pathname: '/nex.html', search: '?v=246', reload() { sandbox.__reloaded = true; } }, history: { replaceState() {} }
+  };
+  sandbox.window = sandbox; sandbox.self = sandbox; sandbox.top = sandbox;
+  const wl = {}; sandbox.addEventListener = (t, f) => { (wl[t] = wl[t] || []).push(f); }; sandbox.removeEventListener = () => {};
+  sandbox.dispatchEvent = ev => { events.push(ev.type + (ev.detail && ev.detail.note != null ? ':' + ev.detail.note : '')); (wl[ev.type] || []).forEach(f => f(ev)); return true; };
+  vm.createContext(sandbox);
+  const run = (code, name) => vm.runInContext(code, sandbox, { filename: name || 'tab' });
+  const tab = { ctx: sandbox, run, events, doc, card, gate, logged, shared, ss: sandbox.sessionStorage, docL };
+  tab.get = expr => run(expr);
+  tab.load = () => { run(PLSRC.core, 'pl-core.js'); run(PLSRC.sec, 'pl-security.js'); run(PLSRC.signin, 'pl-signin.js'); return tab; };
+  return tab;
+}
+// drive the sign-in form on a tab: type a name and password and press Sign in. Resolves when the attempt ends.
+async function typeAndSubmit(tab, name, pass) {
+  tab.run('siForm')(tab.card, null);
+  const f = tab.card.querySelector('#siForm');
+  tab.card.querySelector('#siName').value = name; tab.card.querySelector('#siPass').value = pass;
+  return fire(f, 'submit');
+}
+const formErr = tab => tab.card.querySelector('#siErr').textContent;
+const waitFor = async (fn, ms = 2000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (fn()) return true; await sleep(5); } return false; };
+const fullName = 'Test Person';   // made-up names only: the fake staff list below has no real people
+const OWN_KEYS_SS = ['ngate_nex', 'nex_user', 'nex_sb_at', 'nex_is_admin', 'nex_is_hub', 'nex_t0', 'nex_mode'];
+const allKeys = tab => [...tab.ss.keys(), ...tab.ctx.localStorage.keys()];
+
+const tests = [];
+const T = (name, fn) => tests.push([name, fn]);
+
+// ---------- the inline gate (launch token) ----------
+const gateSrc = (() => { const re = /<script>([\s\S]*?)<\/script>/g; let m; const html = read('nex.html'); while ((m = re.exec(html))) if (m[1].includes('NEXUS_GATE') === false && m[1].includes("var APP='nex'")) return m[1]; throw new Error('gate script not found'); })();
+function mkLaunchToken(at, over) {
+  const payload = Object.assign({ app: 'nex', name: 'ignored', exp: Date.now() + 60000, sb_at: at }, over || {});
+  const b64 = Buffer.from(unescape(encodeURIComponent(JSON.stringify(payload))), 'binary').toString('base64');
+  return b64 + '.' + crypto.createHmac('sha256', SECRET_IN_PAGE).update(b64).digest('hex');
+}
+async function runGate(hash, S, ssInit, B) {
+  const tab = openTab(B || makeBrowser(), S, { hash, ss: ssInit });
+  tab.ctx.document.getElementById('__gateMsg');
+  vm.runInContext(gateSrc, tab.ctx, { filename: 'gate' });
+  await waitFor(() => tab.events.length > 0 || tab.gate.querySelector('#__gateMsg').innerHTML, 1500);
+  await sleep(20);
+  return tab;
+}
+
+T('launch token still wins: valid #t opens in hub mode and never shows the sign-in', async () => {
+  const S = serverWithUsers(); const u = S.users[fullName]; const sid = 'sid-launch'; S.sessions[sid] = { uid: u.uid, aal: 'aal2', user: u };
+  const at = jwt({ sub: u.uid, sid, aal: 'aal2', exp: Math.floor(Date.now() / 1000) + 3000 });
+  const tab = await runGate('#t=' + encodeURIComponent(mkLaunchToken(at)), S);
+  assert.deepEqual(tab.events, ['nex-unlocked']);
+  assert.equal(tab.ss.getItem('ngate_nex'), '1'); assert.equal(tab.ss.getItem('nex_mode'), 'hub'); assert.equal(tab.ss.getItem('nex_user'), fullName);
+  assert.equal(tab.ss.getItem('nex_sb_at'), at);
+  assert.equal(tab.ctx.localStorage.getItem('nx_yt_rt'), null); assert.equal(tab.ctx.__nexLogin, undefined);
+});
+T('launch token wins even when a stored own session exists in localStorage', async () => {
+  const S = serverWithUsers(); const u = S.users[fullName]; S.sessions['s1'] = { uid: u.uid, aal: 'aal2', user: u };
+  const B = makeBrowser(); B.ls.setItem('nx_yt_rt', 'old'); B.ls.setItem('nx_yt_t0', String(Date.now()));
+  const at = jwt({ sub: u.uid, sid: 's1', aal: 'aal2', exp: Math.floor(Date.now() / 1000) + 3000 });
+  const tab = await runGate('#t=' + encodeURIComponent(mkLaunchToken(at)), S, null, B);
+  assert.deepEqual(tab.events, ['nex-unlocked']); assert.equal(tab.ss.getItem('nex_mode'), 'hub');
+});
+T('no #t and no session: the gate stays up and asks for the sign-in', async () => {
+  const tab = await runGate('', serverWithUsers());
+  assert.deepEqual(tab.events, ['nex-login:']); assert.equal(tab.gate.removed, false); assert.equal(tab.ctx.__nexLogin.note, '');
+  assert.equal(tab.ss.getItem('ngate_nex'), null);
+});
+T('expired #t falls through to the sign-in with a note', async () => {
+  const S = serverWithUsers();
+  const tab = await runGate('#t=' + encodeURIComponent(mkLaunchToken('x.y.z', { exp: Date.now() - 1000 })), S);
+  assert.equal(tab.events.length, 1); assert.match(tab.events[0], /^nex-login:That link from Nexus has run out/); assert.equal(tab.gate.removed, false);
+});
+T('a #t with a bad signature or the wrong shape falls through to the sign-in', async () => {
+  const S = serverWithUsers();
+  let tab = await runGate('#t=' + encodeURIComponent(mkLaunchToken('x.y.z').replace(/.$/, c => (c === '0' ? '1' : '0'))), S); assert.match(tab.events[0], /^nex-login:That link from Nexus was not valid/);
+  tab = await runGate('#t=nodots', S); assert.match(tab.events[0], /^nex-login:That link from Nexus was not valid/);
+  tab = await runGate('#t=' + encodeURIComponent(mkLaunchToken('x.y.z', { app: 'other' })), S); assert.match(tab.events[0], /^nex-login:/);
+  tab = await runGate('#t=' + encodeURIComponent(mkLaunchToken('', {})), S); assert.match(tab.events[0], /^nex-login:Nexus did not pass on a sign-in/);
+});
+T('a launch token whose session was refused (401) falls through to the sign-in', async () => {
+  const S = serverWithUsers();
+  const tab = await runGate('#t=' + encodeURIComponent(mkLaunchToken(jwt({ sub: 'x', sid: 'nope', exp: 9999999999 }))), S);
+  assert.match(tab.events[0], /^nex-login:Your Nexus sign-in has run out/);
+});
+T('a tab that is already signed in opens without any sign-in', async () => {
+  const tab = await runGate('', serverWithUsers(), { ngate_nex: '1' });
+  assert.deepEqual(tab.events, ['nex-unlocked']);
+});
+T('the inline gate script parses and its sha256 is in the Content-Security-Policy', async () => {
+  const html = read('nex.html'); const csp = /Content-Security-Policy"\s+content="([^"]*)"/.exec(html)[1];
+  assert.doesNotThrow(() => new vm.Script(gateSrc));
+  const h = `'sha256-${crypto.createHash('sha256').update(gateSrc, 'utf8').digest('base64')}'`;
+  assert.ok(csp.includes(h), 'gate hash missing from CSP: ' + h);
+  assert.ok(/PL_FILES=\[[^\]]*'pl-security','pl-signin','pl-lock'/.test(html), 'pl-signin must sit between pl-security and pl-lock');
+});
+
+// ---------- name match ----------
+T('name match is exact and ignores capitals; % and _ are not wildcards', async () => {
+  const S = serverWithUsers(); const tab = openTab(makeBrowser(), S).load(); const m = tab.run('siMatchName');
+  assert.equal(await m('test person'), 'Test Person'); assert.equal(await m('  ALEX EXAMPLE '), 'Alex Example');
+  assert.equal(await m('%'), null); assert.equal(await m('Test%'), null); assert.equal(await m('T_st Person'), null); assert.equal(await m('Test'), null); assert.equal(await m(''), null);
+  assert.ok(!S.calls.some(c => /ilike|name=like/i.test(c.path)), 'must not ask the database to pattern-match');
+});
+T('a name that is not on the list says so and never asks for a password', async () => {
+  const S = serverWithUsers(); const tab = openTab(makeBrowser(), S).load();
+  await typeAndSubmit(tab, '%', 'whatever');
+  assert.equal(formErr(tab), 'Name not found. You may have been removed from the system.');
+  assert.ok(!S.calls.some(c => c.path.includes('grant_type=password')));
+});
+T('the staff list being unreachable gives the connection message', async () => {
+  const S = serverWithUsers(); S.nameListDown = true; const tab = openTab(makeBrowser(), S).load();
+  await typeAndSubmit(tab, fullName, 'x'); assert.match(formErr(tab), /Couldn't reach the sign-in service/);
+});
+
+// ---------- password step ----------
+T('password errors use the Nexus wording', async () => {
+  const S = serverWithUsers(); const tab = openTab(makeBrowser(), S).load();
+  await typeAndSubmit(tab, fullName, 'wrong'); assert.equal(formErr(tab), "Wrong password. Check for caps lock, or use 'Forgot password' below.");
+  S.rate = true; await typeAndSubmit(tab, fullName, 'wrong'); assert.equal(formErr(tab), 'Too many attempts. Wait a few minutes and try again.'); S.rate = false;
+  S.unconfirmed = true; await typeAndSubmit(tab, fullName, 'wrong'); assert.equal(formErr(tab), "Your account isn't activated yet. Ask an admin to set your password."); S.unconfirmed = false;
+  S.tokenDown = true; await typeAndSubmit(tab, fullName, 'wrong'); assert.equal(formErr(tab), "Couldn't reach the sign-in service. Check your connection and try again."); S.tokenDown = false;
+  await typeAndSubmit(tab, '', 'x'); assert.equal(formErr(tab), 'Please enter your name.');
+  tab.run('siForm')(tab.card, null); tab.card.querySelector('#siName').value = fullName; await fire(tab.card.querySelector('#siForm'), 'submit'); assert.equal(formErr(tab), 'Please enter your password.');
+  assert.deepEqual(allKeys(tab).filter(k => OWN_KEYS_SS.includes(k) || k.startsWith('nx_yt')), []);
+});
+T('five wrong passwords in a row make the form wait 30 seconds (no request is sent while it waits)', async () => {
+  const S = serverWithUsers(); const tab = openTab(makeBrowser(), S).load();
+  for (let i = 0; i < 4; i++) { await typeAndSubmit(tab, fullName, 'bad' + i); assert.match(formErr(tab), /^Wrong password/); }
+  await typeAndSubmit(tab, fullName, 'bad4'); assert.match(formErr(tab), /^Too many wrong passwords\. Wait \d+ seconds/);
+  const before = S.calls.length;
+  await typeAndSubmit(tab, fullName, 'pw-' + fullName); assert.equal(S.calls.length, before, 'no request while waiting');
+  assert.match(formErr(tab), /Wait \d+ seconds/);
+  assert.equal(tab.card.querySelector('#siGo').disabled, true);
+  const realNow = tab.ctx.Date.now; tab.ctx.Date = class extends Date { static now() { return realNow() + 31000; } };   // 31 seconds later
+  tab.ctx.Date.now = () => realNow() + 31000;
+  S.users[fullName].factor = { id: 'f-x', factor_type: 'totp', status: 'verified' }; S.mfaRequired = false;
+  await typeAndSubmit(tab, fullName, 'pw-' + fullName); assert.equal(tab.card.querySelector('#siErr').hidden, true); assert.equal(tab.ss.getItem('ngate_nex'), '1');
+  if (tab.ctx.siTick) clearInterval(tab.ctx.siTick);
+});
+T('a right password in between does not reset a run of wrong ones from other causes, but a success resets the count', async () => {
+  const S = serverWithUsers(); S.mfaRequired = false; const tab = openTab(makeBrowser(), S).load();
+  for (let i = 0; i < 3; i++) await typeAndSubmit(tab, fullName, 'bad');
+  await typeAndSubmit(tab, fullName, 'pw-' + fullName); assert.equal(tab.ss.getItem('ngate_nex'), '1'); assert.equal(tab.run('siWrong'), 0);
+});
+
+// ---------- checks after the password ----------
+T('must_reset: signed out locally, plain message with a link to Nexus, nothing kept', async () => {
+  const S = serverWithUsers(); S.users[fullName].mustReset = true; S.mfaRequired = false; const tab = openTab(makeBrowser(), S).load();
+  await typeAndSubmit(tab, fullName, 'pw-' + fullName);
+  assert.equal(formErr(tab), 'Your password must be changed first. Open Nexus, sign in there and set a new one.');
+  const lg = S.calls.filter(c => c.path === '/auth/v1/logout?scope=local'); assert.equal(lg.length, 1);
+  assert.deepEqual(allKeys(tab), []);
+  assert.ok(tab.card.querySelector('#siErr').children.some(c => c.href === './'), 'link to Nexus');
+});
+T('a person with no access or no staff name is signed out locally with a plain message', async () => {
+  const S = serverWithUsers(); S.mfaRequired = false; const tab = openTab(makeBrowser(), S).load();
+  S.users[fullName].access = false; await typeAndSubmit(tab, fullName, 'pw-' + fullName);
+  assert.equal(formErr(tab), 'You do not have access to Yatra. Ask an admin.');
+  S.users[fullName].access = true; S.users[fullName].hasName = false; await typeAndSubmit(tab, fullName, 'pw-' + fullName);
+  assert.equal(formErr(tab), 'Could not verify your identity. Try again, or ask an admin.');
+  assert.equal(S.calls.filter(c => c.path === '/auth/v1/logout?scope=local').length, 2); assert.deepEqual(allKeys(tab), []);
+});
+T('a good sign-in without a code requirement writes exactly the expected keys, refresh token only in localStorage', async () => {
+  const S = serverWithUsers(); S.mfaRequired = false; S.users[fullName].admin = true; const tab = openTab(makeBrowser(), S).load();
+  await typeAndSubmit(tab, fullName, 'pw-' + fullName);
+  assert.deepEqual(tab.ss.keys().sort(), [...OWN_KEYS_SS].sort());
+  assert.equal(tab.ss.getItem('nex_mode'), 'own'); assert.equal(tab.ss.getItem('nex_user'), fullName); assert.equal(tab.ss.getItem('nex_is_admin'), '1'); assert.equal(tab.ss.getItem('nex_is_hub'), '0');
+  assert.deepEqual(tab.ctx.localStorage.keys().sort(), ['nx_yt_rt', 'nx_yt_t0']);
+  const rt = tab.ctx.localStorage.getItem('nx_yt_rt'); assert.ok(rt); for (const k of tab.ss.keys()) assert.notEqual(tab.ss.getItem(k), rt, 'refresh token must not be in sessionStorage');
+  for (const k of allKeys(tab)) assert.ok(!k.includes('sb-') && !k.includes('supabase.auth'), 'key name Nexus sign-out would wipe: ' + k);
+  assert.deepEqual(tab.events, ['nex-unlocked']); assert.equal(tab.gate.removed, true);
+});
+T('nothing secret is logged', async () => {
+  const S = serverWithUsers(); S.mfaRequired = false; const tab = openTab(makeBrowser(), S).load();
+  await typeAndSubmit(tab, fullName, 'wrong'); await typeAndSubmit(tab, fullName, 'pw-' + fullName);
+  const blob = JSON.stringify(tab.logged); assert.ok(!blob.includes('pw-') && !blob.includes(tab.ss.getItem('nex_sb_at')) && !blob.includes(tab.ctx.localStorage.getItem('nx_yt_rt')));
+});
+
+// ---------- code step ----------
+// start a sign-in and wait until the code (or set-up) card is on screen; returns {done}: the promise that ends when the sign-in attempt ends
+async function signInToCode(S, tab, name) {
+  const done = typeAndSubmit(tab, name || fullName, 'pw-' + (name || fullName));
+  assert.ok(await waitFor(() => tab.card.innerHTML.includes('id="ccForm"')), 'code card not shown: ' + tab.card.innerHTML.slice(0, 200));
+  return { done };
+}
+const typeCode = async (tab, code) => { tab.card.querySelector('#ccCode').value = code; await fire(tab.card.querySelector('#ccForm'), 'submit'); };
+T('code step: the right code opens Yatra with a code-verified session', async () => {
+  const S = serverWithUsers(); S.users[fullName].factor = { id: 'f-1', factor_type: 'totp', status: 'verified' }; const tab = openTab(makeBrowser(), S).load();
+  const { done } = await signInToCode(S, tab);
+  assert.equal(tab.ss.getItem('ngate_nex'), null, 'nothing is kept before the code passes');
+  await typeCode(tab, '123456'); await done;
+  assert.equal(tab.ss.getItem('ngate_nex'), '1');
+  const claims = JSON.parse(Buffer.from(tab.ss.getItem('nex_sb_at').split('.')[1], 'base64url').toString()); assert.equal(claims.aal, 'aal2');
+  assert.deepEqual(tab.events, ['nex-unlocked']); assert.equal(await tab.run('secStepOk')(), true);
+  assert.ok(S.calls.some(c => /factors\/f-1\/challenge$/.test(c.path)) && S.calls.some(c => /factors\/f-1\/verify$/.test(c.path)));
+});
+T('code step: a wrong code shows a message and the card stays; a short code is not sent', async () => {
+  const S = serverWithUsers(); S.users[fullName].factor = { id: 'f-1', factor_type: 'totp', status: 'verified' }; const tab = openTab(makeBrowser(), S).load();
+  const { done } = await signInToCode(S, tab);
+  await typeCode(tab, '12'); assert.equal(tab.card.querySelector('#ccErr').textContent, 'Enter the 6 digits shown in your app.'); assert.equal(S.verifyCalls || 0, 0);
+  await typeCode(tab, '000000'); assert.equal(tab.card.querySelector('#ccErr').textContent, "That code did not match. Check your phone's clock is set automatically.");
+  S.codeRate = true; await typeCode(tab, '000000'); assert.equal(tab.card.querySelector('#ccErr').textContent, 'Too many tries. Wait a minute and try again.'); S.codeRate = false;
+  await typeCode(tab, '123456'); await done; assert.equal(tab.ss.getItem('ngate_nex'), '1');
+});
+T('code step: five wrong codes lock the card for that attempt and sign out locally', async () => {
+  const S = serverWithUsers(); S.users[fullName].factor = { id: 'f-1', factor_type: 'totp', status: 'verified' }; const tab = openTab(makeBrowser(), S).load();
+  const { done } = await signInToCode(S, tab);
+  for (let i = 0; i < 4; i++) await typeCode(tab, '00000' + i);
+  assert.notEqual(tab.card.querySelector('#ccErr').textContent, 'Too many wrong codes. Sign in again.');
+  await typeCode(tab, '000009');
+  assert.equal(tab.card.querySelector('#ccErr').textContent, 'Too many wrong codes. Sign in again.'); assert.equal(tab.card.querySelector('#ccCode').disabled, true);
+  const calls = S.verifyCalls; await typeCode(tab, '123456'); assert.equal(S.verifyCalls, calls, 'a locked card sends nothing, even for the right code');
+  tab.card.querySelector('#ccNo').onclick(); await done;
+  assert.equal(formErr(tab), 'Too many wrong codes. Sign in again.'); assert.equal(S.calls.filter(c => c.path === '/auth/v1/logout?scope=local').length, 1); assert.deepEqual(allKeys(tab), []);
+});
+T('code step: Cancel signs out locally with a plain note', async () => {
+  const S = serverWithUsers(); S.users[fullName].factor = { id: 'f-1', factor_type: 'totp', status: 'verified' }; const tab = openTab(makeBrowser(), S).load();
+  const { done } = await signInToCode(S, tab); tab.card.querySelector('#ccNo').onclick(); await done;
+  assert.equal(formErr(tab), 'You were signed out because the code was not entered. Sign in again to carry on.'); assert.deepEqual(allKeys(tab), []);
+});
+T('TOTP set-up: a person with no authenticator app sees the QR (SVG data URI) and the key, then verifies', async () => {
+  const S = serverWithUsers(); const tab = openTab(makeBrowser(), S).load();
+  const { done } = await signInToCode(S, tab);
+  const html = tab.card.innerHTML;
+  assert.ok(html.includes('Set up two-step login')); assert.match(html, /src="data:image\/svg\+xml;charset=utf-8,%3Csvg/); assert.ok(html.includes('JBSW Y3DP EHPK 3PXP'));
+  assert.ok(S.calls.some(c => c.path === '/auth/v1/factors' && c.method === 'POST' && c.body.factor_type === 'totp'));
+  await typeCode(tab, '123456'); await done;
+  assert.equal(tab.ss.getItem('ngate_nex'), '1'); assert.equal(S.users[fullName].factor.status, 'verified');
+});
+T('no code is asked when the switch is off, or when the database already accepts the session', async () => {
+  let S = serverWithUsers(); S.mfaRequired = false; let tab = openTab(makeBrowser(), S).load();
+  await typeAndSubmit(tab, fullName, 'pw-' + fullName); assert.equal(tab.ss.getItem('ngate_nex'), '1'); assert.ok(!tab.card.innerHTML.includes('ccForm'));
+  S = serverWithUsers(); tab = openTab(makeBrowser(), S).load();
+  const real = S.fetch; S.fetch = async (u, i) => (u.includes('nex_second_step_ok') ? { ok: true, status: 200, json: async () => true } : real(u, i));
+  await typeAndSubmit(tab, fullName, 'pw-' + fullName); assert.equal(tab.ss.getItem('ngate_nex'), '1');
+});
+T('mfaGate in own mode asks the database, not the token, and shows the code card', async () => {
+  const S = serverWithUsers(); S.users[fullName].factor = { id: 'f-1', factor_type: 'totp', status: 'verified' };
+  const tab = openTab(makeBrowser(), S).load();
+  const sid = 'sid-g'; S.sessions[sid] = { uid: S.users[fullName].uid, aal: 'aal1', user: S.users[fullName] };
+  tab.ss.setItem('nex_mode', 'own'); tab.ss.setItem('nex_sb_at', jwt({ sub: S.users[fullName].uid, sid, aal: 'aal2', exp: Math.floor(Date.now() / 1000) + 3000 }));   // token SAYS aal2, database says no
+  const p = tab.run('mfaGate')(); let resolved = false; p.then(() => { resolved = true; });
+  const mfaCard = tab.doc.querySelector('#mfaCard');
+  assert.ok(await waitFor(() => mfaCard.innerHTML.includes('id="ccForm"')), 'code card must show even though the token claims aal2');
+  assert.equal(resolved, false);
+  mfaCard.querySelector('#ccCode').value = '123456'; await fire(mfaCard.querySelector('#ccForm'), 'submit'); await p;
+  assert.equal(await tab.run('secStepOk')(), true); assert.equal(tab.doc.querySelector('#mfa').hidden, true);
+});
+T('mfaGate after a Nexus launch still says to enter the code in Nexus', async () => {
+  const S = serverWithUsers(); const tab = openTab(makeBrowser(), S).load(); const u = S.users[fullName];
+  const sid = 'sid-h'; S.sessions[sid] = { uid: u.uid, aal: 'aal1', user: u };
+  tab.ss.setItem('nex_mode', 'hub'); tab.ss.setItem('nex_sb_at', jwt({ sub: u.uid, sid, aal: 'aal1', exp: Math.floor(Date.now() / 1000) + 3000 }));
+  tab.run('mfaGate')(); await sleep(60);
+  assert.ok(tab.doc.querySelector('#mfaCard').innerHTML.includes('Enter your code in Nexus'));
+});
+
+// ---------- renewal and tabs ----------
+async function ownTab(B, S, name) {
+  const u = S.users[name || fullName]; const tab = openTab(B, S).load();
+  return tab;
+}
+T('silent resume: a stored refresh token under the cap signs in without asking; an old one is wiped', async () => {
+  const S = serverWithUsers(); S.mfaRequired = false; const B = makeBrowser();
+  const t1 = openTab(B, S).load(); await typeAndSubmit(t1, fullName, 'pw-' + fullName);
+  const t2 = openTab(B, S).load(); const done = t2.run('siStart')(''); await done;
+  assert.deepEqual(t2.events, ['nex-unlocked']); assert.equal(t2.ss.getItem('nex_user'), fullName); assert.equal(t2.ss.getItem('nex_mode'), 'own');
+  assert.equal(t2.ss.getItem('nex_t0'), B.ls.getItem('nx_yt_t0'), 'the 12 hour cap counts from the real sign-in');
+  // too old: wiped, form shown
+  B.ls.setItem('nx_yt_t0', String(Date.now() - 13 * 3600000));
+  const t3 = openTab(B, S).load(); await t3.run('siStart')(''); assert.equal(B.ls.getItem('nx_yt_rt'), null); assert.ok(t3.card.innerHTML.includes('id="siForm"')); assert.deepEqual(t3.events, []);
+});
+T('silent resume that fails wipes the token and shows the form', async () => {
+  const S = serverWithUsers(); const B = makeBrowser(); B.ls.setItem('nx_yt_rt', 'rt-forged'); B.ls.setItem('nx_yt_t0', String(Date.now()));
+  const t = openTab(B, S).load(); await t.run('siStart')('a note'); assert.equal(B.ls.getItem('nx_yt_rt'), null); assert.ok(t.card.innerHTML.includes('id="siForm"')); assert.deepEqual(t.events, []);
+  assert.ok(t.card.querySelector('#siNote').textContent === 'a note');
+});
+T('an own session older than the cap is dropped as the page loads', async () => {
+  const S = serverWithUsers(); const B = makeBrowser(); B.ls.setItem('nx_yt_rt', 'rt-1'); B.ls.setItem('nx_yt_t0', String(Date.now() - 13 * 3600000));
+  openTab(B, S).load(); assert.equal(B.ls.getItem('nx_yt_rt'), null); assert.equal(B.ls.getItem('nx_yt_t0'), null);
+  B.ls.setItem('nx_yt_rt', 'rt-2'); openTab(B, S).load(); assert.equal(B.ls.getItem('nx_yt_rt'), null, 'a token with no start time is dropped too');
+});
+T('renewal takes the lock, spends the one refresh token and shares the new access token; the other tab does not spend it again', async () => {
+  const S = serverWithUsers(); S.mfaRequired = false; S.ttl = 300;   // the first token only lasts 5 minutes, so both tabs want a renewal
+  const B = makeBrowser(); const A = openTab(B, S).load(); await typeAndSubmit(A, fullName, 'pw-' + fullName); S.ttl = 3600;
+  const C = openTab(B, S, { ss: Object.fromEntries(A.ss.keys().map(k => [k, A.ss.getItem(k)])) }).load();   // like window.open: a copy of sessionStorage, same localStorage
+  assert.equal(C.ss.getItem('nex_sb_at'), A.ss.getItem('nex_sb_at'));
+  const rt0 = B.ls.getItem('nx_yt_rt'); const before = S.refreshCalls;
+  const [ra, rc] = await Promise.all([A.run('refreshToken')(), C.run('refreshToken')()]);
+  assert.equal(ra, true); assert.equal(rc, true);
+  assert.equal(S.refreshCalls - before, 1, 'exactly one request to the login service');
+  assert.notEqual(B.ls.getItem('nx_yt_rt'), rt0);
+  await sleep(30); assert.equal(A.ss.getItem('nex_sb_at'), C.ss.getItem('nex_sb_at'), 'both tabs hold the same new access token');
+  for (const k of A.ss.keys().concat(C.ss.keys())) assert.ok(!/^rt-/.test(A.ss.getItem(k) || ''), 'no refresh token in sessionStorage');
+});
+T('renewal falls back to a short localStorage mark when navigator.locks is missing', async () => {
+  const S = serverWithUsers(); S.mfaRequired = false; S.ttl = 300; const B = makeBrowser();
+  const A = openTab(B, S, { noLocks: true }).load(); await typeAndSubmit(A, fullName, 'pw-' + fullName); S.ttl = 3600;
+  const C = openTab(B, S, { noLocks: true, ss: Object.fromEntries(A.ss.keys().map(k => [k, A.ss.getItem(k)])) }).load();
+  const before = S.refreshCalls; const r = await Promise.all([A.run('refreshToken')(), C.run('refreshToken')()]);
+  assert.deepEqual(r, [true, true]); assert.equal(S.refreshCalls - before, 1); assert.equal(B.ls.getItem('nx_yt_lock'), null, 'the mark is cleared afterwards');
+});
+T('a refused refresh token wipes the stored one; the warning and the lock screen use own-session words', async () => {
+  const S = serverWithUsers(); S.mfaRequired = false; S.ttl = 120; const B = makeBrowser(); const A = openTab(B, S).load(); await typeAndSubmit(A, fullName, 'pw-' + fullName);
+  B.ls.setItem('nx_yt_rt', 'rt-wrong');
+  assert.equal(await A.run('refreshToken')(true), false); assert.equal(B.ls.getItem('nx_yt_rt'), null); assert.equal(A.run('hubWhy'), 'signed_out');
+  await A.run('keepToken')();   // the token has about 2 minutes left and cannot be renewed
+  const warn = A.doc.getElementById('sessWarn').textContent; assert.match(warn, /ends in about \d+ minutes?\. Yatra could not renew it\..*sign in again/); assert.ok(!/Nexus/.test(warn));
+  A.ss.setItem('nex_sb_at', jwt({ sub: 'x', exp: Math.floor(Date.now() / 1000) - 5 })); await A.run('bearer')().catch(() => {});
+  assert.equal(A.run('locked'), true); assert.equal(A.ss.getItem('nex_sb_at'), null); assert.match(A.doc.querySelector('#lockMsg').textContent, /Sign in again/); assert.equal(A.doc.querySelector('#lockGo').textContent, 'Sign in');
+  assert.ok(!/Nexus/.test(A.doc.querySelector('#lockMsg').textContent), 'no Nexus wording in an own session');
+});
+T('Nexus sign-out and tokens are ignored in own mode; a hub tab still obeys them', async () => {
+  const S = serverWithUsers(); S.mfaRequired = false; const B = makeBrowser(); const own = openTab(B, S).load(); await typeAndSubmit(own, fullName, 'pw-' + fullName);
+  const nexusSide = new B.Bus('nexus-auth'); const before = own.ss.getItem('nex_sb_at');
+  nexusSide.postMessage({ t: 'out' }); nexusSide.postMessage({ t: 'tok', at: jwt({ sub: 'someone', exp: 9999999999 }) }); await sleep(30);
+  assert.equal(own.run('locked'), false); assert.equal(own.ss.getItem('nex_sb_at'), before); assert.ok(B.ls.getItem('nx_yt_rt'));
+  const hub = openTab(B, S).load(); hub.ss.setItem('nex_mode', 'hub'); hub.ss.setItem('nex_sb_at', 'a.b.c'); nexusSide.postMessage({ t: 'out' }); await sleep(30);
+  assert.equal(hub.run('locked'), true);
+});
+T('another Yatra tab never lets a different person take over this tab', async () => {
+  const S = serverWithUsers(); S.mfaRequired = false; const B = makeBrowser(); const a = openTab(B, S).load(); await typeAndSubmit(a, fullName, 'pw-' + fullName);
+  const other = new B.Bus('nx-yatra'); other.postMessage({ t: 'tok', at: jwt({ sub: 'a-different-person', exp: Math.floor(Date.now() / 1000) + 3000 }) }); await sleep(30);
+  assert.equal(a.run('locked'), true);
+});
+T('Sign Out: signs out here only, wipes every Yatra key, tells the other Yatra tabs, shows the sign-in card, leaves Nexus keys alone', async () => {
+  const S = serverWithUsers(); S.mfaRequired = false; const B = makeBrowser();
+  B.ls.setItem('sb-abc-auth-token', 'nexus-session'); B.ls.setItem('oscars_auth', 'x'); B.ls.setItem('oscars_idle_last', '123');
+  const a = openTab(B, S).load(); await typeAndSubmit(a, fullName, 'pw-' + fullName);
+  const b = openTab(B, S, { ss: Object.fromEntries(a.ss.keys().map(k => [k, a.ss.getItem(k)])) }).load();
+  await a.run('siSignOut')(); await sleep(30);
+  const lg = S.calls.filter(c => c.path === '/auth/v1/logout?scope=local'); assert.equal(lg.length, 1, 'one local logout (never scope=global)');
+  assert.deepEqual(a.ss.keys(), []); assert.equal(B.ls.getItem('nx_yt_rt'), null); assert.equal(B.ls.getItem('nx_yt_t0'), null);
+  assert.equal(B.ls.getItem('sb-abc-auth-token'), 'nexus-session'); assert.equal(B.ls.getItem('oscars_auth'), 'x'); assert.equal(B.ls.getItem('oscars_idle_last'), '123');
+  assert.equal(b.run('locked'), true, 'the other Yatra tab locked'); assert.equal(b.ss.getItem('nex_sb_at'), null);
+  assert.ok(a.card.innerHTML.includes('id="siForm"'), 'sign-in card is up'); assert.equal(a.doc.querySelector('#lock').hidden, true);
+  // signing in again from that card starts the page over
+  a.card.querySelector('#siName').value = fullName; a.card.querySelector('#siPass').value = 'pw-' + fullName; await fire(a.card.querySelector('#siForm'), 'submit');
+  assert.equal(a.ctx.__reloaded, true); assert.equal(a.ss.getItem('nex_mode'), 'own');
+});
+T('the lock screen of an own session turns "Go to Nexus" into "Sign in"; a Nexus launch keeps "Go to Nexus"', async () => {
+  const S = serverWithUsers(); S.mfaRequired = false; const B = makeBrowser(); const a = openTab(B, S).load(); await typeAndSubmit(a, fullName, 'pw-' + fullName);
+  a.run("endSession('idle')"); const go = a.doc.querySelector('#lockGo'); assert.equal(go.textContent, 'Sign in'); assert.equal(go.dataset.own, '1'); assert.equal(B.ls.getItem('nx_yt_rt'), null);
+  const h = openTab(makeBrowser(), S).load(); h.ss.setItem('nex_mode', 'hub'); h.run("endSession('gone')"); assert.equal(h.doc.querySelector('#lockGo').textContent, 'Go to Nexus'); assert.equal(h.doc.querySelector('#lockGo').getAttribute('href'), './');
+});
+T('the 12 hour cap still applies in own mode (watchSession)', async () => {
+  const S = serverWithUsers(); S.mfaRequired = false; const a = openTab(makeBrowser(), S).load(); await typeAndSubmit(a, fullName, 'pw-' + fullName);
+  a.ss.setItem('nex_t0', String(Date.now() - 13 * 3600000)); a.run('watchSession')(); a.docL.visibilitychange.forEach(f => f()); assert.equal(a.run('locked'), true);
+});
+T('stepUpCode: asks for the code on the current session and keeps the new tokens; says no at once in a Nexus launch', async () => {
+  const S = serverWithUsers(); S.mfaRequired = false; const u = S.users[fullName]; u.factor = { id: 'f-1', factor_type: 'totp', status: 'verified' };
+  const B = makeBrowser(); const a = openTab(B, S).load(); await typeAndSubmit(a, fullName, 'pw-' + fullName);
+  assert.equal(await a.run('secStepOk')(), false);
+  const p = a.run('stepUpCode')(); const mc = a.doc.querySelector('#mfaCard'); assert.ok(await waitFor(() => mc.innerHTML.includes('id="ccForm"')));
+  mc.querySelector('#ccCode').value = '123456'; await fire(mc.querySelector('#ccForm'), 'submit'); assert.equal(await p, true);
+  assert.equal(await a.run('secStepOk')(), true); assert.ok(B.ls.getItem('nx_yt_rt'));
+  const h = openTab(makeBrowser(), S).load(); h.ss.setItem('nex_mode', 'hub'); assert.equal(await h.run('stepUpCode')(), false);
+});
+T('an admin action the database wants a code for asks for the code in own mode and then retries', async () => {
+  const S = serverWithUsers(); S.mfaRequired = false; const u = S.users[fullName]; u.factor = { id: 'f-1', factor_type: 'totp', status: 'verified' };
+  const a = openTab(makeBrowser(), S).load(); await typeAndSubmit(a, fullName, 'pw-' + fullName);
+  let n = 0; const call = async () => { n++; if (n === 1) throw new Error('Do your code or passkey first'); return 'done'; };
+  const p = a.run('withStepUp')(call, 'try again'); const mc = a.doc.querySelector('#mfaCard'); assert.ok(await waitFor(() => mc.innerHTML.includes('id="ccForm"')));
+  mc.querySelector('#ccCode').value = '123456'; await fire(mc.querySelector('#ccForm'), 'submit'); assert.equal(await p, 'done'); assert.equal(n, 2);
+  const h = openTab(makeBrowser(), S).load(); h.ss.setItem('nex_mode', 'hub'); n = 0;
+  await assert.rejects(h.run('withStepUp')(call, 'try again'), /Open Yatra from the Nexus Nodes page/);
+});
+
+// ---------- the idle guard's Yatra adapter ----------
+function idleTab(ssInit, lsInit) {
+  const ls = makeStore(lsInit), Bus = makeBus(), wl = {}, events = [];
+  const sandbox = {
+    sessionStorage: makeStore(ssInit), localStorage: ls, BroadcastChannel: Bus, setTimeout, clearTimeout, setInterval, clearInterval, Date, Math, JSON, parseInt, console, Promise, Object, Array, String, Number,
+    location: { pathname: '/nex.html' }, matchMedia: () => ({ matches: true }),
+    document: Object.assign(mkEl('doc'), { readyState: 'complete', body: mkEl('body'), head: mkEl('head'), hidden: false, createElement: n => mkEl(n), activeElement: null })
+  };
+  sandbox.window = sandbox; sandbox.addEventListener = (t, f) => { (wl[t] = wl[t] || []).push(f); };
+  sandbox.window.addEventListener = sandbox.addEventListener;
+  vm.createContext(sandbox); vm.runInContext(read('idleguard.js'), sandbox, { filename: 'idleguard.js' });
+  return { sandbox, ls, Bus, guard: sandbox.OscarIdle };
+}
+T('idleguard: an own Yatra tab ignores Nexus idle sign-out (stamp and message); a Nexus-launched tab obeys', async () => {
+  const ssBase = { nex_sb_at: 'a.b.c', ngate_nex: '1' };
+  const own = idleTab(Object.assign({ nex_mode: 'own' }, ssBase)); const hub = idleTab(Object.assign({ nex_mode: 'hub' }, ssBase));
+  await sleep(30);
+  assert.equal(own.guard.running(), true); assert.equal(hub.guard.running(), true);
+  // Nexus's idle sign-out message on the shared channel
+  new own.Bus('oscars-idle').postMessage({ t: 'idle-out' }); new hub.Bus('oscars-idle').postMessage({ t: 'idle-out' });
+  await sleep(40);
+  assert.notEqual(own.guard.phase(), 'expired', 'own session ignores the Nexus idle-out message');
+  assert.equal(hub.guard.phase(), 'expired', 'a Nexus-launched tab still follows it');
+});
+T('idleguard: a Nexus sign-out stamp (oscars_idle_out) ends a Nexus-launched tab but not an own one', async () => {
+  const mk = mode => idleTab({ nex_mode: mode, nex_sb_at: 'a.b.c' }); const own = mk('own'), hub = mk('hub'); await sleep(30);
+  for (const t of [own, hub]) t.ls.setItem('oscars_idle_out', String(Date.now() + 5000));
+  await sleep(1200);   // the guard re-reads the stamp on its next tick
+  assert.equal(own.guard.phase(), 'ok'); assert.equal(hub.guard.phase(), 'expired');
+});
+T('idleguard: "Stay signed in" in an own session asks for the authenticator code; in a Nexus launch it does not', async () => {
+  const nearEnd = { oscars_idle_last: String(Date.now() - (12 * 3600 * 1000 - 20000)) };   // 20 seconds before the 12 hour idle limit: the warning panel is up
+  const mk = mode => { const t = idleTab({ nex_mode: mode, nex_sb_at: 'a.b.c' }, nearEnd); t.asked = null; t.sandbox.stepUpCode = async o => { t.asked = o; return true; }; return t; };
+  const own = mk('own'), hub = mk('hub'); await sleep(60);
+  assert.equal(own.guard.phase(), 'warn'); assert.equal(hub.guard.phase(), 'warn');
+  const stay = t => t.sandbox.document.children.find(c => c.name === 'div' && c.id === 'ogPanel') || null;
+  const panelOf = t => t.sandbox.document.body.children.find(c => c.attrs && c.attrs.role === 'alertdialog');
+  await fire(panelOf(own).querySelector('.og-stay'), 'click', { detail: 1 }); await sleep(30);
+  assert.ok(own.asked, 'own session asked for the code'); assert.equal(own.asked.high, true); assert.ok('cancel' in own.asked.abort);
+  await fire(panelOf(hub).querySelector('.og-stay'), 'click', { detail: 1 }); await sleep(30);
+  assert.equal(hub.asked, null, 'a Nexus launch leaves the check to the Nexus tab');
+  assert.match(panelOf(own).attrs['aria-labelledby'] || 'x', /ogT/);
+});
+T('every page loads the same idleguard.js version, and nex.html is bumped past the last release', async () => {
+  const vs = ['index.html', 'nex.html', 'shiftops.html', 'formcraft.html', 'slip.html'].map(f => /idleguard\.js\?v=(\d+)/.exec(read(f))[1]); assert.equal(new Set(vs).size, 1); assert.ok(Number(vs[0]) >= 3);
+  assert.ok(Number(/nex\.html\?v=(\d+)/.exec(read('index.html'))[1]) >= 246);
+});
+
+let failed = 0;
+for (const [name, fn] of tests) {
+  try { await fn(); console.log('ok   ' + name); } catch (e) { failed++; console.log('FAIL ' + name + '\n     ' + String(e && e.stack || e).split('\n').slice(0, 9).join('\n     ')); }
+}
+console.log(failed ? `test-yatra-signin: ${failed} of ${tests.length} failed` : `test-yatra-signin: all ${tests.length} tests passed`);
+process.exit(failed ? 1 : 0);
