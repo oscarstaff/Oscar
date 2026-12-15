@@ -204,14 +204,16 @@ if (ownBC) ownBC.addEventListener('message', ev => {
   else if (m.t === 'tok' && m.at && tokenAlive(m.at, 30000)) {
     const cur = ss.get('nex_sb_at'); if (!cur) return;
     if (!ownSameStrict(cur, m.at)) { endSession('gone', true); return; }
+    const a = tokenPayload(cur), b = tokenPayload(m.at);
+    if (!m.swap && a && b && a.sid && b.sid && a.sid !== b.sid) return;   /* a late renewal of a session that a passkey swap has already replaced: only the swap itself may change the session */
     ss.set('nex_sb_at', m.at); sessionWarn(false);
   }
 });
 /* keep a new token pair from the login service (sign-in, renewal, code check): the refresh token goes to localStorage only, the access token to this tab and the other Yatra tabs */
-function ownStore(j) {
+function ownStore(j, swap) {
   ytLs.set(YT_RT, j.refresh_token); ownRtSeen = j.refresh_token;
   ss.set('nex_sb_at', j.access_token);
-  ownPost({ t: 'tok', at: j.access_token });
+  ownPost({ t: 'tok', at: j.access_token, swap: !!swap });   /* swap = a new session of the same person replaces the old one (ownSwap) */
 }
 const ownSleep = ms => new Promise(r => setTimeout(r, ms));
 /* one tab at a time may spend the refresh token: navigator.locks where there is one, otherwise a short expiring mark in localStorage */
@@ -238,6 +240,17 @@ async function ownRevoke(at, rt) {
     }
     if (at && tokenAlive(at, 0)) await fetch(SB + '/auth/v1/logout?scope=local', { method: 'POST', headers: { apikey: KEY, Authorization: 'Bearer ' + at } });
   } catch (e) {}
+}
+/* Carry on with a NEW session of the same person (a passkey proof makes one). Under the same lock as a renewal, so another tab's renewal of the old token cannot write over the new one:
+   the new tokens are kept like any renewal (the other Yatra tabs get the new access token), then the old session is ended at the login service. A token for a different person changes nothing and gives false. */
+async function ownSwap(s) {
+  return ownLocked(async () => {
+    const oldAt = ss.get('nex_sb_at'), oldRt = ytLs.get(YT_RT);
+    if (oldAt && !ownSameStrict(oldAt, s.access_token)) return false;
+    ownStore(s, true);
+    ownRevoke(oldAt, oldRt);   /* not waited for: the swap is already done */
+    return true;
+  });
 }
 async function ownRefresh(force) {
   return ownLocked(async () => {

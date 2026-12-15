@@ -8,7 +8,8 @@ const NEXI_FAQ = [
     ['What is Yatra?', 'Yatra is where Oscars keeps track of leads and students: their enrolments, payments, First Aid bookings and placements. Rosters, clock-ins and leave are still in Nexus.', null],
     ['How do I find someone?', 'Type a name, email or phone number in the bar at the top and press Enter. Search covers leads and students together and labels each result.', ['#/search', 'Open search']],
     ['Where is the Admin tab?', 'Admin is only shown to Yatra admins. It holds the status lists, qualifications, agents and the two-step sign-in settings.', null],
-    ['How do I sign in to Yatra?', 'Sign in with the same name and password you use for Nexus. Yatra then asks for the code from your authenticator app each time you sign in, if two-step login is on. The Yatra card on the Nodes page in Nexus opens this same sign-in page, so you type your password again there. Nexus itself does not ask for a code.', null],
+    ['How do I sign in to Yatra?', 'Sign in with the same name and password you use for Nexus. If two-step login is on, Yatra then asks for your passkey (fingerprint, face or screen lock) or the code from your authenticator app each time you sign in. The Yatra card on the Nodes page in Nexus opens this same sign-in page, so you type your password again there. Nexus itself does not ask for a code or a passkey.', null],
+    ['How do I add a passkey?', 'Open Nexus, go to Profile, then Passkeys, and press Add a passkey. You need your authenticator app set up first. After that Yatra offers your passkey once you have typed your password, and you can always press Use code instead. On a shared computer, use your phone or the code, and never add a fingerprint or PIN that other people can use.', null],
     ['Why did Yatra lock me out?', 'Yatra signs you out after 12 hours with no activity, and after 12 hours in a row. Sign in again with your Nexus name and password.', null]
   ]],
   ['Leads and students', [
