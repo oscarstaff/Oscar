@@ -23,7 +23,7 @@
   --nx-shell:#0b1f4b; --nx-shell-ink:#e8effc; --nx-shell-dim:#9fb4dc;
   --nx-accent:#1559d6; --nx-accent-hover:#0f46ac; --nx-accent-weak:#e4edfc; --nx-accent-line:#a9c3f1;
   --nx-ok:#1c7343; --nx-ok-weak:#e2f3e8; --nx-warn:#8a4f00; --nx-warn-weak:#fbefd9;
-  --nx-pink:#a3205f; --nx-pink-weak:#fbe6f0; --nx-bad:#a8271f; --nx-bad-weak:#fae7e4; --nx-info:#2f4f9c; --nx-info-weak:#e6ebf8; --nx-mute-weak:#e9eef7;
+  --nx-flag-grey:#6b7280; --nx-flag-blue:#2563eb; --nx-flag-red:#dc2626; --nx-flag-brown:#b45309; --nx-bad:#a8271f; --nx-bad-weak:#fae7e4; --nx-info:#2f4f9c; --nx-info-weak:#e6ebf8; --nx-mute-weak:#e9eef7;
   --nx-r:6px; --nx-r-lg:10px;
   --nx-shadow:0 1px 2px rgba(16,26,46,.06),0 1px 1px rgba(16,26,46,.04);
   --nx-shadow-pop:0 8px 24px rgba(16,26,46,.14),0 2px 6px rgba(16,26,46,.08);
@@ -1154,11 +1154,12 @@ body{font-variant-numeric:tabular-nums;text-rendering:optimizeLegibility}
 #faBook .nx-paytop{display:flex;align-items:center;flex-wrap:nowrap;gap:4px;min-width:0}
 #faBook .nx-paytop .nx-pill,#faBook .nx-paytop .nx-muted{white-space:nowrap;font-size:12px}
 #faBook .nx-paytop .nx-btn{flex:none}
-/* flag colours: grey not set, blue yes, red no, pink done (the words are in each flag's title and aria-label and in the key) */
-#faBook .nx-flag.f-grey,#faBook .nx-flaglegend b.f-grey{background:var(--nx-mute-weak);color:var(--nx-ink-2)}
-#faBook .nx-flag.f-blue,#faBook .nx-flaglegend b.f-blue{background:var(--nx-info-weak);color:var(--nx-info)}
-#faBook .nx-flag.f-red,#faBook .nx-flaglegend b.f-red{background:var(--nx-bad-weak);color:var(--nx-bad)}
-#faBook .nx-flag.f-pink,#faBook .nx-flaglegend b.f-pink{background:var(--nx-pink-weak);color:var(--nx-pink)}
+/* flag colours: solid and bright, white text. Grey not set, blue yes, red no, brown done (the words are in each flag's title and aria-label and in the key) */
+#faBook .nx-flag.f-grey,#faBook .nx-flaglegend b.f-grey{background:var(--nx-flag-grey);color:#fff}
+#faBook .nx-flag.f-blue,#faBook .nx-flaglegend b.f-blue{background:var(--nx-flag-blue);color:#fff}
+#faBook .nx-flag.f-red,#faBook .nx-flaglegend b.f-red{background:var(--nx-flag-red);color:#fff}
+#faBook .nx-flag.f-brown,#faBook .nx-flaglegend b.f-brown{background:var(--nx-flag-brown);color:#fff}
+html[data-theme$="-dark"] #faBook tr.nx-conf .nx-flag{box-shadow:0 0 0 1.5px rgba(255,255,255,.8)}   /* on the green confirmed row the dark themes lose contrast between flag and row: a thin light ring keeps each flag clear */
 #faBook .nx-flaglegend>span{display:inline-flex;align-items:center;gap:4px}
 #faBook .nx-tag.agent{background:var(--nx-ok-weak);color:var(--nx-ok);max-width:160px;min-width:0}
 #faBook .nx-tag.agent .ag-n{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1686,7 +1687,7 @@ html[data-theme="glass-dark"]{color-scheme:dark;
   --nx-shell:rgba(6,10,22,.6);--nx-shell-ink:#e8effc;--nx-shell-dim:#8fa3cb;
   --nx-accent:#6aa5ff;--nx-accent-hover:#8bb9ff;--nx-accent-weak:rgba(106,165,255,.16);--nx-accent-line:rgba(106,165,255,.4);--nx-accent-fill:#2d6be0;
   --nx-ok:#62d492;--nx-ok-weak:rgba(98,212,146,.15);--nx-warn:#f2b957;--nx-warn-weak:rgba(242,185,87,.15);
-  --nx-pink:#ff9ec9;--nx-pink-weak:rgba(255,158,201,.16);--nx-bad:#ff918a;--nx-bad-weak:rgba(255,145,138,.15);--nx-info:#93b3ff;--nx-info-weak:rgba(147,179,255,.15);--nx-mute-weak:rgba(255,255,255,.09);
+  --nx-bad:#ff918a;--nx-bad-weak:rgba(255,145,138,.15);--nx-info:#93b3ff;--nx-info-weak:rgba(147,179,255,.15);--nx-mute-weak:rgba(255,255,255,.09);
   --nx-shadow:0 10px 30px rgba(0,0,0,.4),0 1px 3px rgba(0,0,0,.3);--nx-shadow-xs:0 1px 2px rgba(0,0,0,.35);
   --nx-shadow-pop:0 28px 70px rgba(0,0,0,.6),0 4px 14px rgba(0,0,0,.4);--gl-lens-shadow:0 2px 10px rgba(0,0,0,.35);--nx-warn-bg:rgba(242,185,87,.15)}
 html[data-theme="glass-dark"] body.nx{background:#070b16;font-weight:450}
@@ -1816,7 +1817,7 @@ html[data-theme^="pro"]{
   --nx-accent-fill:#1d4ed8;--nx-accent-fill-hover:#1e40af;--nx-accent-fill-down:#1e3a8a;   /* fills that carry white text (accent is the text colour; in dark they differ) */
   --nx-ok:#166534;--nx-ok-weak:#e3f5e9;
   --nx-warn:#8a4b08;--nx-warn-weak:#fdf0d5;--nx-warn-bg:#fdf0d5;--nx-warn-meter:#b45309;
-  --nx-pink:#a3205f;--nx-pink-weak:#fde8f1;--nx-bad:#b42318;--nx-bad-weak:#fde8e6;
+  --nx-bad:#b42318;--nx-bad-weak:#fde8e6;
   --nx-info:#1d4ed8;--nx-info-weak:#e8eefc;
   --nx-mute-weak:#eceff3;--nx-surface-2:#eceff3;--nx-card:var(--nx-surface);
   --nx-r:6px;--nx-r-lg:8px;
@@ -1840,7 +1841,7 @@ html[data-theme="pro-dark"]{color-scheme:dark;
   --nx-accent-fill:#2f66e0;--nx-accent-fill-hover:#2559cf;--nx-accent-fill-down:#1f4bb0;
   --nx-ok:#6fd49b;--nx-ok-weak:#12301f;
   --nx-warn:#f0b95a;--nx-warn-weak:#33260c;--nx-warn-bg:#33260c;--nx-warn-meter:#f0b95a;
-  --nx-pink:#ff9fcb;--nx-pink-weak:#3a1527;--nx-bad:#ff9b94;--nx-bad-weak:#3a1715;
+  --nx-bad:#ff9b94;--nx-bad-weak:#3a1715;
   --nx-info:#9bb8ff;--nx-info-weak:#16224a;
   --nx-mute-weak:#222b39;--nx-surface-2:#222b39;
   --nx-shadow:0 1px 2px rgba(0,0,0,.4);--nx-shadow-xs:0 1px 2px rgba(0,0,0,.35);
