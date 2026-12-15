@@ -886,7 +886,7 @@ async function loadPasskeys(){
   const seen=_pkSeen; _pkSeen={};
   _pkList=r.list; _pkLoaded=true;
   if(!r.list.length){
-    box.innerHTML='<div class="pk-empty'+(first?'':' pk-swapin')+'"><b>No passkeys yet</b>'+pkNote("Add one and Nexus will ask for it after your password, instead of the 6-digit code.")+'</div>';
+    box.innerHTML='<div class="pk-empty'+(first?'':' pk-swapin')+'"><b>No passkeys yet</b>'+pkNote("Add one now and it will be ready when Yatra uses passkeys.")+'</div>';
   }else{
     box.innerHTML=r.list.map(function(p){
       const id=String(pkField(p,'id','id')), nm=pkField(p,'friendly_name','friendlyName')||'Passkey';
@@ -914,7 +914,7 @@ async function pkEnsureAal2(ac,what,needApp){
   catch(e){ return "Couldn't check your two-step login. Try again."; }
   if(!ver){
     if(!needApp) return '';
-    const ok=await _mfaEnrol(ac,true,'Before you add a passkey, set up an authenticator app. You only do this once. After that, your passkey replaces the 6-digit code when you sign in.');
+    const ok=await _mfaEnrol(ac,true,'Before you add a passkey, set up an authenticator app. You only do this once.');
     return ok===true?'':'Set up your authenticator app first, then add a passkey.';
   }
   if(_mfaAal()==='aal2') return '';
@@ -968,7 +968,7 @@ async function addPasskey(){
       return;
     }
     await loadPasskeys();
-    pkSay('ok','Passkey added. Next time you sign in, you will use it after your password instead of the 6-digit code.');
+    pkSay('ok','Passkey added. It will be used for Yatra later.');
   }catch(e){ console.warn('[auth] add passkey threw',e); pkSay('err',"Couldn't add the passkey. Try again."); }
   finally{ pkBusy(false); pkRefocus('#pkAddBtn'); }
 }
@@ -997,7 +997,7 @@ async function removePasskey(id){
   pkSay('','');
   const cur=_pkList.filter(function(p){ return String(pkField(p,'id','id'))===String(id); })[0];
   const nm=(cur&&pkField(cur,'friendly_name','friendlyName'))||'this passkey';
-  const ok=await nxConfirm('You will no longer be able to sign in with "'+nm+'". You can still sign in with your password.',{title:'Remove this passkey?',okText:'Remove',danger:true});
+  const ok=await nxConfirm('This takes "'+nm+'" off your account. You sign in with your password as usual.',{title:'Remove this passkey?',okText:'Remove',danger:true});
   if(!ok){ pkRefocus('#pkList .pk-act[data-id="'+String(id).replace(/[^\w-]/g,'')+'"].pk-danger'); return; }
   pkBusy(true);
   try{
