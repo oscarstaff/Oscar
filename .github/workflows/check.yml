@@ -14,3 +14,4 @@ jobs:
       - run: node scripts/test-clock.mjs
       - run: node scripts/test-yatra-signin.mjs
       - run: node scripts/test-nexus-signin.mjs
+      - run: node scripts/test-firstaid.mjs
