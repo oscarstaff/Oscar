@@ -1159,6 +1159,7 @@ body{font-variant-numeric:tabular-nums;text-rendering:optimizeLegibility}
 #faBook .nx-flag.f-blue,#faBook .nx-flaglegend b.f-blue{background:var(--nx-flag-blue);color:#fff}
 #faBook .nx-flag.f-red,#faBook .nx-flaglegend b.f-red{background:var(--nx-flag-red);color:#fff}
 #faBook .nx-flag.f-brown,#faBook .nx-flaglegend b.f-brown{background:var(--nx-flag-brown);color:#fff}
+html[data-theme$="-dark"] #faBook tr.nx-conf .nx-flag{box-shadow:0 0 0 1.5px rgba(255,255,255,.8)}   /* on the green confirmed row the dark themes lose contrast between flag and row: a thin light ring keeps each flag clear */
 #faBook .nx-flaglegend>span{display:inline-flex;align-items:center;gap:4px}
 #faBook .nx-tag.agent{background:var(--nx-ok-weak);color:var(--nx-ok);max-width:160px;min-width:0}
 #faBook .nx-tag.agent .ag-n{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
