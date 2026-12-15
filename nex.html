@@ -454,9 +454,25 @@
 .si-note{font-size:13px;line-height:1.5;color:#b9c8e6;background:rgba(255,255,255,.07);border-radius:10px;padding:8px 10px;margin-bottom:6px}.si-note[hidden]{display:none}
 .si-f .mfa-err{margin-bottom:6px;line-height:1.45}
 .si-f .mfa-btn,.mfa-f .mfa-btn{min-height:44px}
-.si-link{background:none;border:0;padding:6px 0;font:inherit;font-size:13px;color:#8fc3ff;text-decoration:underline;cursor:pointer;text-align:center}.si-link:hover{color:#bcdcff}.si-link:focus-visible{outline:2px solid #5aa9ff;outline-offset:2px;border-radius:4px}.si-link:disabled{opacity:.6;cursor:default}
-.mfa-small .si-link{color:#8fc3ff}
+.si-link{background:none;border:0;padding:10px 0;min-height:40px;font:inherit;font-size:13px;color:#8fc3ff;text-decoration:underline;cursor:pointer;text-align:center}.si-link:hover{color:#bcdcff}.si-link:focus-visible{outline:2px solid #5aa9ff;outline-offset:2px;border-radius:4px}.si-link:disabled{opacity:.6;cursor:default}
+.mfa-small .si-link{display:inline-block;padding:10px 4px}
 .mfa-f .si-l{margin-top:2px}
+/* The sign-in card is always the dark gate card, in every theme. The glass theme restyles every input under .nx (grey, see-through), so these fields are pinned: white, navy text, readable placeholder. The ids beat the glass rules. */
+#__gate .si-in,#__gate .mfa-in,#mfa .mfa-in{background-color:#fff;color:#0b1f4b;border:1px solid #cdd8ee;box-shadow:none}
+#__gate .si-in::placeholder,#__gate .mfa-in::placeholder,#mfa .mfa-in::placeholder{color:#5b6b8c;opacity:1}
+#__gate .si-in[aria-invalid="true"]{border-color:#b3261e}
+#__gate .si-link,#mfa .si-link{color:#8fc3ff}#__gate .si-link:hover,#mfa .si-link:hover{color:#bcdcff}
+.si-pw{position:relative;margin-bottom:6px}.si-pw .si-in{margin-bottom:0;padding-right:72px}
+.si-eye{position:absolute;top:0;right:0;bottom:0;min-width:64px;background:none;border:0;border-radius:0 10px 10px 0;font:inherit;font-size:13px;font-weight:600;color:#0b1f4b;cursor:pointer}.si-eye:focus-visible{outline:2px solid #5aa9ff;outline-offset:-2px}
+.mfa-key{word-break:normal;overflow-wrap:anywhere;user-select:all;-webkit-user-select:all}
+/* the lock screen button: the page's link colour (blue) was winning over the dark text on the light button */
+#lock .gate-go{color:#071a44}#lock .gate-go:hover{color:#071a44}
+/* tall cards (the set-up card) scroll inside the screen instead of being cut off top and bottom; the card centres when it fits */
+#__gate,#mfa,#lock{align-items:flex-start;overflow-y:auto;overscroll-behavior:contain}
+#__gate>.gate-card,#mfa>.gate-card,#lock>.gate-card{margin:auto}
+@media (max-width:420px){#__gate .gate-card,#mfa .gate-card{padding:28px 22px}}
+/* each step of the card fades in (opacity only, nothing slides); the logo stays still. With reduced motion there is no animation at all. */
+@media (prefers-reduced-motion:no-preference){#__gate .gate-card>:not(.gate-ic),#mfa .gate-card>:not(.gate-ic){animation:nxfade .2s var(--nx-move) both}#__gate .gate-card.si-still>*{animation:none}}   /* si-still: the same form drawn again after a wrong password does not blink */
 
 /* ---------- motion layer (13 Nov 2026) ----------
    Page content fades only (no sliding, so pages never read as jumping).

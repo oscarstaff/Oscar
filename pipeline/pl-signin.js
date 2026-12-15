@@ -31,7 +31,7 @@ function siHost() {
   if (!g) { g = document.createElement('div'); g.id = '__gate'; g.innerHTML = '<div class="gate-card"></div>'; document.body.insertBefore(g, document.body.firstChild); }
   return g.querySelector('.gate-card');
 }
-const siPaint = (card, html) => { card.innerHTML = siIcon + html; };
+const siPaint = (card, html, still) => { card.classList.toggle('si-still', !!still); card.innerHTML = siIcon + html; };   /* still = the same form again (a wrong password): it does not fade in a second time */
 /* Name check: the typed name must equal a name in the staff list, ignoring capitals. Done here in plain JS on the whole list, never with a database "like" (where % and _ are wildcards). */
 async function siMatchName(typed) {
   const r = await fetch(SB + '/rest/v1/staff_names?select=name&order=name.asc', { headers: { apikey: KEY, Authorization: 'Bearer ' + KEY } });
@@ -102,9 +102,26 @@ function siKeep(s, info, t0) {
 /* open Yatra. After a lock (the page was already running) the page starts over, so nothing from the last visit is left in memory. */
 function siDone(fresh) {
   try { if (window.OscarIdle && typeof OscarIdle.start === 'function') OscarIdle.start(fresh ? undefined : { keep: true }); } catch (e) {}   /* a new sign-in starts the 12 hour idle clock; the idle guard would not notice a sign-in after a long wait on this card */
+  const g = document.getElementById('__gate'), card = g && g.querySelector('.gate-card');
+  const watch = typeof MutationObserver !== 'undefined';
+  if (card && (watch || siReload)) siPaint(card, '<div class="gate-t">Yatra</div><div class="gate-m" role="status">Opening Yatra…</div>');   /* the page behind is still being drawn: no blank screen in between */
   if (siReload) { try { location.reload(); } catch (e) {} return; }
-  const g = document.getElementById('__gate'); if (g) g.remove();
-  try { window.dispatchEvent(new Event('nex-unlocked')); } catch (e) {}
+  if (!watch) { if (g) g.remove(); try { window.dispatchEvent(new Event('nex-unlocked')); } catch (e) {} return; }   /* a browser that cannot watch the page: the card just goes, as before */
+  try { window.dispatchEvent(new Event('nex-unlocked')); } catch (e) {}   /* the database calls start now, the card only waits to be uncovered */
+  if (!g) return;
+  /* the card stays until Yatra is on screen (or its own code or lock card is), then fades out; with reduced motion it just goes */
+  const quiet = () => { try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return true; } };
+  const shown = () => { const a = document.getElementById('app'), m = document.getElementById('mfa'), l = document.getElementById('lock'); return (a && !a.hidden) || (m && !m.hidden) || (l && !l.hidden) || locked; };
+  let over = false, obs = null, cap = null;
+  const leave = () => {
+    if (over) return; over = true; if (obs) obs.disconnect(); clearTimeout(cap);
+    if (quiet()) { g.remove(); return; }
+    g.style.pointerEvents = 'none'; g.style.animation = 'nxbgout .11s var(--nx-in, ease-in) both';   /* quick: it is leaving */
+    setTimeout(() => g.remove(), 140);
+  };
+  if (shown()) { leave(); return; }
+  try { obs = new MutationObserver(() => { if (shown()) leave(); }); ['app', 'mfa', 'lock'].forEach(id => { const el = document.getElementById(id); if (el) obs.observe(el, { attributes: true, attributeFilter: ['hidden'] }); }); } catch (e) {}
+  cap = setTimeout(() => { if (!over) siPaint(card, '<div class="gate-t">Yatra</div><div class="gate-m" role="alert">Yatra is taking longer than usual to open. Check your connection, then refresh this page.</div>'); }, 20000);   /* never a card that says "Opening" for ever; if Yatra does open after this, the card still leaves */
 }
 /* (1) carry on a visit: the stored refresh token, while it is under the 12 hour cap. Returns {ok:true}, {msg} (it was good but the checks said no) or null (show the form). */
 async function siResume(card) {
@@ -155,16 +172,24 @@ async function siAttempt(card, typed, pass) {
 }
 /* the sign-in form. note: { text, bad, nexus } shows above the fields (bad = red). */
 function siForm(card, note, typed) {
+  const again = !!card.querySelector('#siForm');
   siPaint(card, '<div class="gate-t">Yatra</div><div class="gate-m">Sign in with your Nexus name and password.</div>' +
     '<form class="si-f" id="siForm" novalidate>' +
-    '<label class="si-l" for="siName">Your full name</label><input class="si-in" id="siName" name="username" type="text" autocomplete="username" autocapitalize="words" spellcheck="false">' +
-    '<label class="si-l" for="siPass">Password</label><input class="si-in" id="siPass" name="password" type="password" autocomplete="current-password">' +
+    '<label class="si-l" for="siName">Your full name</label><input class="si-in" id="siName" name="username" type="text" autocomplete="username" autocapitalize="words" autocorrect="off" spellcheck="false" enterkeyhint="next">' +
+    '<label class="si-l" for="siPass">Password</label><div class="si-pw"><input class="si-in" id="siPass" name="password" type="password" autocomplete="current-password" enterkeyhint="go"><button type="button" class="si-eye" id="siEye" aria-pressed="false" aria-label="Show password">Show</button></div>' +
     '<div class="si-note" id="siNote" role="status" hidden></div><div class="mfa-err" id="siErr" role="alert" hidden></div>' +
     '<button type="submit" class="mfa-btn" id="siGo">Sign in</button></form>' +
-    '<p class="mfa-small"><a class="si-link" href="./">Forgot password? Open Nexus</a></p>');
+    '<p class="mfa-small"><a class="si-link" href="./">Forgot password? Open Nexus</a></p>', again);
   const form = card.querySelector('#siForm'), nameIn = card.querySelector('#siName'), passIn = card.querySelector('#siPass'), err = card.querySelector('#siErr'), nt = card.querySelector('#siNote'), go = card.querySelector('#siGo');
   if (typed) nameIn.value = typed;
-  const say = (m, withLink) => {
+  const eye = card.querySelector('#siEye');
+  eye.addEventListener('click', () => {   /* Show / Hide password, like Nexus; the field keeps its text and focus */
+    const on = passIn.type === 'password';
+    passIn.type = on ? 'text' : 'password'; eye.textContent = on ? 'Hide' : 'Show'; eye.setAttribute('aria-pressed', on ? 'true' : 'false'); eye.setAttribute('aria-label', on ? 'Hide password' : 'Show password');
+    passIn.focus();
+  });
+  const say = (m, withLink, quiet) => {
+    if (quiet) err.setAttribute('aria-live', 'off'); else err.removeAttribute('aria-live');   /* the countdown is read out once, not every second */
     err.textContent = m || ''; err.hidden = !m;
     if (m && withLink) { err.appendChild(document.createTextNode(' ')); const a = document.createElement('a'); a.className = 'si-link'; a.href = './'; a.textContent = 'Open Nexus'; err.appendChild(a); }
     if (m) { nameIn.setAttribute('aria-invalid', 'true'); passIn.setAttribute('aria-invalid', 'true'); } else { nameIn.removeAttribute('aria-invalid'); passIn.removeAttribute('aria-invalid'); }
@@ -177,7 +202,7 @@ function siForm(card, note, typed) {
     if (siTick) { clearInterval(siTick); siTick = null; }
     if (!waitLeft()) { go.disabled = false; return; }
     go.disabled = true; say(waitText());
-    siTick = setInterval(() => { if (!document.body.contains(go)) { clearInterval(siTick); siTick = null; return; } if (!waitLeft()) { clearInterval(siTick); siTick = null; go.disabled = false; say(''); } else say(waitText()); }, 1000);
+    siTick = setInterval(() => { if (!document.body.contains(go)) { clearInterval(siTick); siTick = null; return; } if (!waitLeft()) { clearInterval(siTick); siTick = null; go.disabled = false; say(''); } else say(waitText(), false, true); }, 1000);
   };
   waiting();
   form.addEventListener('submit', async ev => {
@@ -187,7 +212,7 @@ function siForm(card, note, typed) {
     const typedName = nameIn.value.trim(), pass = passIn.value;
     if (!typedName) { say('Please enter your name.'); nameIn.focus(); return; }
     if (!pass) { say('Please enter your password.'); passIn.focus(); return; }
-    siBusy = true; go.disabled = true; go.textContent = 'Signing in…'; say('');
+    siBusy = true; go.disabled = true; go.textContent = 'Signing in…'; say(''); card.classList.remove('si-still');   /* the next card (the code) fades in */
     let r; try { r = await siAttempt(card, typedName, pass); } catch (e) { r = { msg: SI_NET }; }
     siBusy = false;
     if (r.ok) { siWrong = 0; siDone(true); return; }

@@ -351,7 +351,7 @@ function endSession(why, quiet) {
   if (msg) msg.textContent = mm[1];
   if (go) { if (own) { go.textContent = 'Sign in'; go.setAttribute('href', '#'); go.dataset.own = '1'; } else { go.textContent = 'Go to Nexus'; go.setAttribute('href', './'); delete go.dataset.own; } }   /* an own session's button opens the sign-in card (pl-signin.js) */
   sessionWarn(false);
-  const l = $('#lock'); if (l) l.hidden = false;
+  const l = $('#lock'); if (l) { l.hidden = false; if (go) setTimeout(() => { try { go.focus(); } catch (e) {} }, 30); }   /* the button is the one next step: keyboard and screen reader users land on it */
 }
 function watchSession() {
   const check = () => {

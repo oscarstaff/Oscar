@@ -138,7 +138,7 @@ route(/^\/profile$/, async () => {
       catch (e) { toast('Photo not saved. ' + e.message, true); }
       pick.classList.remove('busy'); pick.disabled = false;
     };
-    const so = $('#pfSignOut'); if (so) so.onclick = () => { so.disabled = true; siSignOut(); };   /* no confirmation: it is one tap and signing in again is quick */
+    const so = $('#pfSignOut'); if (so) so.onclick = () => { so.disabled = true; so.textContent = 'Signing out…'; siSignOut(); };   /* no confirmation: it is one tap and signing in again is quick */
     const skinBox = $('#pfSkins');
     if (skinBox) skinBox.addEventListener('click', async e => {
       const b = e.target.closest('button[data-skin]'); if (!b) return;

@@ -136,9 +136,9 @@ function codeStep(host, o) {
     const secret = enrol ? enrol.secret.replace(/(.{4})/g, '$1 ').trim() : '';
     paint('<div class="gate-t mfa-t">' + (enrol ? 'Set up two-step login' : 'Enter your code') + '</div>' +
       (enrol
-        ? '<p class="mfa-p">' + esc(o.setupText || 'Yatra asks for a 6-digit code as well as your password.') + '</p><ol class="mfa-ol"><li>Install an authenticator app (Google Authenticator, Microsoft Authenticator or Authy).</li><li>Scan the picture, or type the key.</li><li>Enter the 6 digits it shows.</li></ol>' +
+        ? '<p class="mfa-p">' + esc(o.setupText || 'Yatra asks for a 6-digit code as well as your password.') + '</p><ol class="mfa-ol"><li>Install an authenticator app on your phone (Google Authenticator, Microsoft Authenticator or Authy).</li><li>In the app, add a new account. Scan the picture, or copy the key below and paste it into the app.</li><li>Type the 6 digits the app shows.</li></ol>' +
           (enrol.img ? '<div class="mfa-qr"><img src="' + enrol.img + '" alt="QR code for your authenticator app" width="168" height="168"></div>' : '') +
-          '<p class="mfa-small" style="margin:0 0 4px">Or type this key into the app:</p><div class="mfa-key">' + esc(secret) + '</div>'
+          '<p class="mfa-small" style="margin:0 0 4px">Cannot scan the picture? Use this key instead:</p><div class="mfa-key" id="ccKey">' + esc(secret) + '</div><button type="button" class="si-link" id="ccCopy">Copy key</button>'
         : '<p class="mfa-p">' + esc(o.text || 'Enter the 6-digit code from your authenticator app.') + '</p>') +
       '<form class="mfa-f" id="ccForm" novalidate><label class="si-l" for="ccCode">6-digit code</label><input class="mfa-in" id="ccCode" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000000" aria-describedby="ccErr">' +
       '<div class="mfa-err" id="ccErr" role="alert" hidden></div><button type="submit" class="mfa-btn" id="ccGo">' + (enrol ? 'Turn on' : 'Continue') + '</button><button type="button" class="si-link" id="ccNo">' + esc(cancelText) + '</button></form>' +
@@ -147,6 +147,15 @@ function codeStep(host, o) {
     const say = m => { err.textContent = m; err.hidden = !m; if (m) inp.setAttribute('aria-invalid', 'true'); else inp.removeAttribute('aria-invalid'); };
     inp.addEventListener('input', () => { const v = ccDigits(inp.value); if (v !== inp.value) inp.value = v; });
     no.onclick = () => { if (!busy) finish({ ok: false, why: 'cancel' }); };
+    const cp = host.querySelector('#ccCopy');
+    if (cp) cp.onclick = async () => {   /* the key goes to the clipboard; if the phone refuses, the key text is selected so it can be copied by hand */
+      let ok = false;
+      try { await navigator.clipboard.writeText(enrol.secret); ok = true; } catch (e) {
+        try { const k = host.querySelector('#ccKey'), rg = document.createRange(); rg.selectNodeContents(k); const sl = getSelection(); sl.removeAllRanges(); sl.addRange(rg); ok = document.execCommand('copy'); } catch (e2) {}
+      }
+      cp.textContent = ok ? 'Copied' : 'Touch and hold the key to copy it';
+      setTimeout(() => { if (document.body.contains(cp)) cp.textContent = 'Copy key'; }, 3000);
+    };
     form.addEventListener('submit', async ev => {
       ev.preventDefault(); if (busy || done || shut) return;
       const code = ccDigits(inp.value);
@@ -161,7 +170,7 @@ function codeStep(host, o) {
       }
       say(ccMsg(r.kind)); inp.value = ''; inp.focus();
     });
-    setTimeout(() => { try { inp.focus(); } catch (e) {} }, 30);
+    if (!enrol) setTimeout(() => { try { inp.focus(); } catch (e) {} }, 30);   /* set-up: no auto focus, the keyboard would hide the picture and the key */
   });
 }
 /* Ask for the code on the page's own session (own mode only; in a Nexus launch the code is asked in Nexus, so this says no at once).
