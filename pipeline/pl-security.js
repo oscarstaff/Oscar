@@ -117,7 +117,7 @@ async function ccEnrolStart(tok) {
 function codeStep(host, o) {
   o = o || {};
   return new Promise(async resolve => {
-    let done = false, factor = null, enrol = null, wrong = 0, busy = false;
+    let done = false, factor = null, enrol = null, wrong = 0, busy = false, shut = false;   /* shut = too many wrong codes: nothing more is sent */
     const finish = r => { if (done) return; done = true; resolve(r); };
     const icon = o.icon || '';
     const paint = html => { host.innerHTML = icon + html; };
@@ -148,7 +148,7 @@ function codeStep(host, o) {
     inp.addEventListener('input', () => { const v = ccDigits(inp.value); if (v !== inp.value) inp.value = v; });
     no.onclick = () => { if (!busy) finish({ ok: false, why: 'cancel' }); };
     form.addEventListener('submit', async ev => {
-      ev.preventDefault(); if (busy || done) return;
+      ev.preventDefault(); if (busy || done || shut) return;
       const code = ccDigits(inp.value);
       if (code.length !== 6) { say('Enter the 6 digits shown in your app.'); inp.focus(); return; }
       busy = true; go.disabled = true; no.disabled = true; go.textContent = 'Checking…'; say('');
@@ -157,7 +157,7 @@ function codeStep(host, o) {
       if (r.ok) { finish({ ok: true, s: r.s }); return; }
       if (r.kind === 'wrong') wrong++;
       if (wrong >= CC_TRIES) {   /* locked for this attempt: only the way out is left */
-        say(o.lockedText || 'Too many wrong codes. Sign in again.'); inp.value = ''; inp.disabled = true; go.hidden = true; no.textContent = o.lockedCancelText || 'Sign in again'; no.onclick = () => finish({ ok: false, why: 'tries' }); no.focus(); return;
+        shut = true; say(o.lockedText || 'Too many wrong codes. Sign in again.'); inp.value = ''; inp.disabled = true; go.hidden = true; no.textContent = o.lockedCancelText || 'Sign in again'; no.onclick = () => finish({ ok: false, why: 'tries' }); no.focus(); return;
       }
       say(ccMsg(r.kind)); inp.value = ''; inp.focus();
     });
