@@ -42,7 +42,7 @@ const faSeatLine = (seats, booked) => '<b>' + booked + '</b> booked · ' + faFre
 const faFiltLabel = n => '<span class="fa-lbl"><span class="fa-long">Sort and </span><span class="fa-cap">filter</span>' + (n ? ' (' + n + ')' : '') + '</span>';
 const faBookingsText = (shown, total) => shown === total ? total + (total === 1 ? ' booking' : ' bookings') : shown + ' of ' + total + ' bookings';
 /* the top row: Filter days, More (Export to Sheets, No Show, Past classes) and the one main button, New class day */
-function faHeadActions(filtered) {
+function faHeadActions() {
   const nF = [CF.trainer, CF.from, CF.to].filter(Boolean).length;
   return '<button type="button" class="nx-btn" id="faFilterBtn" aria-expanded="' + FA_UI.days + '" aria-controls="faFilters">' + ico('filter') + '<span>Filter<span class="fa-long"> days</span>' + (nF ? ' (' + nF + ')' : '') + '</span></button>' +
     '<div class="fa-menuwrap"><button type="button" class="nx-btn" id="faMore" aria-haspopup="menu" aria-expanded="false" aria-controls="faMenu">More' + ico('chev') + '</button>' +
@@ -52,7 +52,7 @@ function faHeadActions(filtered) {
     '<button type="button" role="menuitem" id="faJump">' + ico('list') + 'Past classes</button></div></div>' +
     '<button type="button" class="nx-btn primary" id="faNew" data-w>' + ico('plus') + 'New class day</button>';
 }
-/* trainer and date range for the day strip; closed until asked for (opens by itself while a filter is on) */
+/* trainer and date range for the day strip; closed until asked for, and kept open once a filter is changed or when no day matches (so Clear is never hidden) */
 function faFilterBar(names, o, filtered) {
   return '<div class="fa-fold" id="faFilters"' + (FA_UI.days ? '' : ' style="display:none"') + '><div class="nx-toolbar fa-filters"><select class="nx-sel sm" id="cfTrainer" aria-label="Trainer">' + o('', CF.trainer, 'All trainers') + names.map(n => o(n, CF.trainer, n)).join('') + '</select>' +
     '<label class="fa-date">From <input class="nx-in sm" type="date" id="cfFrom" value="' + esc(CF.from) + '"></label><label class="fa-date">To <input class="nx-in sm" type="date" id="cfTo" value="' + esc(CF.to) + '"></label>' +
@@ -136,7 +136,8 @@ route(/^\/firstaid(?:\/([0-9a-f-]{36}))?$/, async m => {
   await fbDupFlags(cur, books, today).catch(() => { FB_DUP = {}; });
   const o = (v, cur, l) => '<option value="' + esc(v) + '"' + (cur === v ? ' selected' : '') + '>' + esc(l) + '</option>';
   const filtered = !!(CF.trainer || CF.from || CF.to);
-  const head = pageHead('aid', 'First Aid and CPR', 'Class', faHeadActions(filtered));
+  if (!cur && filtered) FA_UI.days = true;
+  const head = pageHead('aid', 'First Aid and CPR', 'Class', faHeadActions());
   const bar = faFilterBar(trainerNames, o, filtered);
   afterRender(() => bindFirstAid(cur, books, { payBy, live }));
   if (!cur) return head + '<div class="nx-card fa-top">' + bar + (filtered ? empty('No class days match', 'Try clearing a filter or widening the dates.') : empty('No classes scheduled', 'Add the next class day to start taking bookings.')) + '</div>';
@@ -178,7 +179,7 @@ route(/^\/firstaid(?:\/([0-9a-f-]{36}))?$/, async m => {
     (planBox ? '<div class="fa-fold" id="faPlan"' + hid(FA_UI.plan) + '><div class="fa-planrow">' + planBox + '</div></div>' : '') +
     (live.length > cur.seats ? '<div class="nx-warnbox fa-warn">This class has more bookings than seats. Move some people to another day.</div>' : '') +
     '</div>' +
-    '<div class="nx-card" id="faBook"><div class="nx-card-h"><div class="fa-bh"><h3>Bookings</h3>' + (live.length ? '<span class="nx-muted" id="fbCount" role="status"></span>' : '') + '</div><div class="nx-btnrow">' +
+    '<div class="nx-card" id="faBook"><div class="nx-card-h"><div class="fa-bh"><h3>Bookings</h3>' + (live.length ? '<span class="nx-muted" id="fbCount"></span>' : '') + '</div><div class="nx-btnrow">' +
     (!isRenDay && live.length ? '<button type="button" class="nx-btn sm' + (allSent ? ' nx-sentbtn' : lockCls(canFlag())) + '" id="faMail"' + (allSent ? ' disabled title="Every booking has had its confirmation email"' : lockIf(canFlag(), LOCK.flag)) + '>' + lockIco(canFlag() || allSent, 'mail') + 'Email confirmations</button>' : '') +
     (live.length ? '<button type="button" class="nx-btn sm" id="faMass"' + massAttr + '>' + (canFlag() ? '' : lockIco(false)) + 'Mass flag setter</button>' : '') +
     (closed && !ME.admin ? '<span class="nx-pill">Closed</span>' : '') + '<button type="button" class="nx-btn primary sm' + lockCls(canAddBk) + '" id="faAdd" data-w' + lockIf(canAddBk, 'This class has passed. Admins only.') + '>' + lockIco(canAddBk, 'plus') + 'Add booking</button></div></div>' +
@@ -210,8 +211,10 @@ let FA_MENU_OUT = false;
 function faMenuBind() {
   const b = $('#faMore'), m = $('#faMenu'); if (!b || !m) return;
   const items = () => $$('[role="menuitem"]', m);
+  /* keep the menu on screen: it hangs from the right of the button, so on a phone it can run off the left edge; shift it back in (measured from the button, not the menu, so the pop-in animation cannot skew it) */
+  const fit = () => { m.style.right = ''; const w = b.parentElement.getBoundingClientRect(), mw = m.offsetWidth, vw = document.documentElement.clientWidth; let sh = 0; if (w.right - mw < 8) sh = (w.right - mw) - 8; if (w.right + sh > vw - 8) sh -= (w.right + sh) - (vw - 8); if (sh) m.style.right = sh + 'px'; };
   const close = back => { if (m.hidden) return; m.hidden = true; b.setAttribute('aria-expanded', 'false'); if (back) b.focus(); };
-  const open = last => { m.hidden = false; b.setAttribute('aria-expanded', 'true'); const it = items(); if (it.length) it[last ? it.length - 1 : 0].focus({ preventScroll: true }); };
+  const open = last => { m.hidden = false; b.setAttribute('aria-expanded', 'true'); fit(); const it = items(); if (it.length) it[last ? it.length - 1 : 0].focus({ preventScroll: true }); };
   b.onclick = () => { if (m.hidden) open(); else close(true); };
   b.onkeydown = e => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (m.hidden) open(e.key === 'ArrowUp'); } };
   m.onkeydown = e => {
@@ -242,7 +245,10 @@ function bindFirstAid(cur, books, ctx) {
   if ($('#faJump')) $('#faJump').onclick = () => pastClasses();
   if (!cur) return;
   $$('#faDays .nx-day').forEach(b => b.onclick = () => go('#/firstaid/' + b.dataset.id));
-  { const days = $('#faDays'), on = days && $('.nx-day[aria-pressed="true"]', days); if (on) days.scrollLeft = Math.max(0, on.offsetLeft - 12); }   /* on a phone the strip scrolls sideways: bring today's pick into view */
+  /* on a phone the strip scrolls sideways: bring the open day into view. The new page is still hidden while this runs, so wait until it is laid out */
+  { const days = $('#faDays'), on = days && $('.nx-day[aria-pressed="true"]', days); let tries = 0;
+    const fix = () => { if (!days.isConnected) return; if (!days.offsetParent && tries++ < 30) return requestAnimationFrame(fix); days.scrollLeft = Math.max(0, on.offsetLeft - 12); };
+    if (on) requestAnimationFrame(fix); }
   $('#faEdit').onclick = () => classForm(cur);
   if ($('#faAddRen')) $('#faAddRen').onclick = async e => { if (!canFlag()) return; const btn = e.currentTarget; btn.disabled = true; try { await ensureRenewal(cur.class_date); toast('Renewal day added'); render(); } catch (err) { toast(err.message || 'Could not add the renewal day', true); btn.disabled = false; } };
   if ($('#faAdd')) $('#faAdd').onclick = () => { if (cur.class_date < sydToday() && !ME.admin) return; bookingForm(cur, null, books); };
@@ -322,7 +328,9 @@ function bindFirstAid(cur, books, ctx) {
         await setFlags(picked, patch); toast('Flags updated on ' + picked.length + ' booking' + (picked.length === 1 ? '' : 's'));
       } }] });
   };
+  const fbRoles = () => { const t = $('#fbRows table'); if (!t) return; t.setAttribute('role', 'table'); $$('thead,tbody', t).forEach(x => x.setAttribute('role', 'rowgroup')); $$('tr', t).forEach(x => x.setAttribute('role', 'row')); $$('th', t).forEach(x => x.setAttribute('role', 'columnheader')); $$('td', t).forEach(x => x.setAttribute('role', 'cell')); };   /* the phone layout turns the table into blocks, which drops its meaning for screen readers; say it again */
   const bindRows = () => {
+    fbRoles();
     const box = $('#fbRows'); if (!box) return;
     $$('[data-pay]', box).forEach(b => b.onclick = e => { e.stopPropagation(); const x = by(b.dataset.pay); if (x && x.student_id) paymentForm({ student: { id: x.student_id, first_name: (x.nex_students || {}).first_name || x.name, last_name: (x.nex_students || {}).last_name || '' }, after: () => payDone(x) }); });
     $$('[data-edit]', box).forEach(b => b.onclick = e => { e.stopPropagation(); bookingForm(cur, by(b.dataset.edit), books); });

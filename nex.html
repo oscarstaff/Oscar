@@ -1167,7 +1167,8 @@ body{font-variant-numeric:tabular-nums;text-rendering:optimizeLegibility}
 .fa-date{display:flex;align-items:center;gap:6px;color:var(--nx-ink-2);font-size:13px}
 .fa-range{margin-left:auto;margin-top:0}
 .fa-daysrow{padding:10px 16px 4px}
-#faDays{position:relative;gap:8px}
+#faDays{position:relative;gap:8px;flex-wrap:nowrap;overflow-x:auto;scroll-snap-type:x proximity;padding-bottom:6px}
+#faDays .nx-day{flex:none;scroll-snap-align:start}
 #faDays .nx-day{flex-direction:row;align-items:center;gap:8px;min-width:0;min-height:40px;padding:6px 12px;white-space:nowrap}
 #faDays .nx-day b{font-size:14px}
 .fa-sum{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;padding:8px 16px 12px}
@@ -1188,15 +1189,17 @@ body{font-variant-numeric:tabular-nums;text-rendering:optimizeLegibility}
 #faPlanBtn .nx-ico:last-child{transition:transform .26s var(--nx-move)}
 #faPlanBtn[aria-expanded="true"] .nx-ico:last-child{transform:rotate(180deg)}
 @media (prefers-reduced-motion:reduce){#faPlanBtn .nx-ico:last-child{transition:none}}
+.nx-pagehead:has(#faMore){position:relative;z-index:30}   /* the page slides in with an animation that gives each card its own layer; without this the next card paints over the open menu */
 .fa-menuwrap{position:relative}
 .fa-menu{position:absolute;top:calc(100% + 4px);right:0;left:auto;min-width:210px}
 .fa-menu>a,.fa-menu>button{display:flex;align-items:center;gap:10px;width:100%;height:40px;padding:0 12px;border:0;border-radius:4px;background:none;color:var(--nx-ink);font:inherit;font-weight:500;text-align:left;text-decoration:none;cursor:pointer}
+.nx-menu.fa-menu>a,.nx-menu.fa-menu>button{height:40px;box-sizing:border-box}
 .fa-menu>a:hover,.fa-menu>button:hover{background:var(--nx-hover);text-decoration:none}
 .fa-menu>a:focus-visible,.fa-menu>button:focus-visible{background:var(--nx-accent-weak);outline:2px solid var(--nx-accent);outline-offset:-2px}
 .fa-menu>button[aria-disabled="true"]{color:var(--nx-ink-3);cursor:not-allowed}
 .fa-menu .nx-ico{width:16px;height:16px;flex:none;color:var(--nx-ink-3)}
 @media (pointer:coarse),(max-width:760px){
-  .fa-menu>a,.fa-menu>button{height:44px}
+  .fa-menu>a,.fa-menu>button,.nx-menu.fa-menu>a,.nx-menu.fa-menu>button{height:44px}
   #faDays .nx-day{min-height:44px}
   .fa-top .fa-sum-act .nx-btn,.fa-btool .nx-btn,#faBook .nx-card-h .nx-btn{min-height:44px}
   .fa-btool .nx-btn.icon{min-width:44px}
@@ -1223,6 +1226,7 @@ body{font-variant-numeric:tabular-nums;text-rendering:optimizeLegibility}
   #faBook .nx-table tbody{display:block}
   #faBook .nx-table thead{display:block}
   #faBook .nx-table thead tr{display:flex;align-items:center;padding:6px 12px;border-bottom:1px solid var(--nx-line)}
+  #faBook .nx-table thead:not(:has(.nx-chk)){display:none}
   #faBook .nx-table thead th{display:none;padding:0}
   #faBook .nx-table thead th.nx-chk{border:0;display:flex;align-items:center;gap:8px;width:auto;padding:0;min-height:44px}
   #faBook .nx-table thead th.nx-chk::after{content:"Select everyone shown";font-size:12px;font-weight:500;color:var(--nx-ink-2)}
