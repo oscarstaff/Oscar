@@ -253,6 +253,17 @@ T('password errors use the Nexus wording', async () => {
   tab.run('siForm')(tab.card, null); tab.card.querySelector('#siName').value = fullName; await fire(tab.card.querySelector('#siForm'), 'submit'); assert.equal(formErr(tab), 'Please enter your password.');
   assert.deepEqual(allKeys(tab).filter(k => OWN_KEYS_SS.includes(k) || k.startsWith('nx_yt')), []);
 });
+T('opened from a signed-in Nexus: the name Nexus left is filled in; an old or empty hint is not; a typed name wins; it is cleared on sign-in', async () => {
+  const S = serverWithUsers(); let B = makeBrowser();
+  B.ls.setItem('nx_yt_hint', JSON.stringify({ n: fullName, t: Date.now() }));
+  let tab = openTab(B, S).load(); tab.run('siForm')(tab.card, null); assert.equal(tab.card.querySelector('#siName').value, fullName, 'the name is filled in');
+  tab.run('siForm')(tab.card, null, 'Someone Typed'); assert.equal(tab.card.querySelector('#siName').value, 'Someone Typed', 'a typed name beats the hint');
+  B = makeBrowser(); B.ls.setItem('nx_yt_hint', JSON.stringify({ n: fullName, t: Date.now() - 11 * 60 * 1000 }));
+  tab = openTab(B, S).load(); tab.run('siForm')(tab.card, null); assert.equal(tab.card.querySelector('#siName').value, '', 'a hint older than 10 minutes is ignored');
+  B = makeBrowser(); B.ls.setItem('nx_yt_hint', 'not json'); tab = openTab(B, S).load(); tab.run('siForm')(tab.card, null); assert.equal(tab.card.querySelector('#siName').value, '', 'a damaged hint is ignored');
+  B = makeBrowser(); B.ls.setItem('nx_yt_hint', JSON.stringify({ n: fullName, t: Date.now() })); tab = openTab(B, S).load();
+  tab.run('siDone')(true); assert.equal(B.ls.getItem('nx_yt_hint'), null, 'the hint is removed once signed in');
+});
 T('five wrong passwords in a row make the form wait 30 seconds (no request is sent while it waits)', async () => {
   const S = serverWithUsers(); const tab = openTab(makeBrowser(), S).load();
   for (let i = 0; i < 4; i++) { await typeAndSubmit(tab, fullName, 'bad' + i); assert.match(formErr(tab), /^Wrong password/); }

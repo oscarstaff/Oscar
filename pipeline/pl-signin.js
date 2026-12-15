@@ -100,6 +100,7 @@ function siKeep(s, info, t0) {
 }
 /* open Yatra. After a lock (the page was already running) the page starts over, so nothing from the last visit is left in memory. */
 function siDone(fresh) {
+  ytLs.del('nx_yt_hint');
   try { if (window.OscarIdle && typeof OscarIdle.start === 'function') OscarIdle.start(fresh ? undefined : { keep: true }); } catch (e) {}   /* a new sign-in starts the 12 hour idle clock; the idle guard would not notice a sign-in after a long wait on this card */
   const g = document.getElementById('__gate'), card = g && g.querySelector('.gate-card');
   const watch = typeof MutationObserver !== 'undefined';
@@ -171,6 +172,11 @@ async function siAttempt(card, typed, pass) {
   return { ok: true };
 }
 /* the sign-in form. note: { text, bad, nexus } shows above the fields (bad = red). */
+/* Yatra opened from a signed-in Nexus: Nexus leaves the name for 10 minutes (the name only, never a token). It is filled in for the person to check; the name is still matched and the password still asked. */
+function siHint() {
+  try { const j = JSON.parse(ytLs.get('nx_yt_hint') || 'null'); if (j && typeof j.n === 'string' && j.n && Date.now() - Number(j.t) < 10 * 60 * 1000) return j.n.slice(0, 80); } catch (e) {}
+  return '';
+}
 function siForm(card, note, typed) {
   const again = !!card.querySelector('#siForm');
   siPaint(card, '<div class="gate-t">Yatra</div><div class="gate-m">Sign in with your Nexus name and password.</div>' +
@@ -181,7 +187,7 @@ function siForm(card, note, typed) {
     '<button type="submit" class="mfa-btn" id="siGo">Sign in</button></form>' +
     '<p class="mfa-small"><a class="si-link" href="./">Forgot password? Open Nexus</a></p>', again);
   const form = card.querySelector('#siForm'), nameIn = card.querySelector('#siName'), passIn = card.querySelector('#siPass'), err = card.querySelector('#siErr'), nt = card.querySelector('#siNote'), go = card.querySelector('#siGo');
-  if (typed) nameIn.value = typed;
+  nameIn.value = typed || siHint();
   const eye = card.querySelector('#siEye');
   eye.addEventListener('click', () => {   /* Show / Hide password, like Nexus; the field keeps its text and focus */
     const on = passIn.type === 'password';

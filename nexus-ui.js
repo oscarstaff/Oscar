@@ -766,6 +766,7 @@ async function openGatedApp(ev,app,url){
   try{
     if(app==='nex'){
       /* Yatra has its own sign-in (name, password and code). Nothing is handed over from Nexus: no token, no code step here. */
+      try{ localStorage.setItem('nx_yt_hint',JSON.stringify({n:String(me||''),t:Date.now()})); }catch(e){}   /* only the name, so Yatra's sign-in page can fill it in; it expires after 10 minutes */
       window.open(url.split('#')[0],'_blank','noopener,noreferrer');
       return;
     }
