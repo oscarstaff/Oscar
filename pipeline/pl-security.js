@@ -388,7 +388,7 @@ async function withStepUp(call, again, codeOnly) {
     const t = String(e && e.message || '');
     if (!/code (or passkey )?first/i.test(t)) throw e;
     if (await stepUpCode(codeOnly ? { codeOnly: true } : undefined)) return await call();
-    throw new Error('Your own sign-in needs its second step first. Use your passkey or enter your 6-digit code when it asks, then ' + again + '.');
+    throw new Error(codeOnly ? 'Your own sign-in needs its 6-digit code first. Enter it when it asks, then ' + again + '.' : 'Your own sign-in needs its second step first. Use your passkey or enter your 6-digit code when it asks, then ' + again + '.');
   }
 }
 async function bindSec() {
