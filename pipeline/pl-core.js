@@ -340,10 +340,11 @@ function endSession(why, quiet) {
   const own = ownMode();   /* read before the keys are wiped */
   const taken = own && hubWhy === 'taken';   /* another person signed in on this browser: this tab ends but leaves their sign-in alone */
   if (taken) { why = 'gone'; quiet = true; }
-  const revokeAt = own && !quiet && why !== 'gone' ? ss.get('nex_sb_at') : '', revokeRt = revokeAt ? ytLs.get(YT_RT) : '';   /* for ownRevoke below */
+  const keep = own && why === 'ran_out';   /* could not renew (offline, a 5xx): the lock screen hides everything, but the stored sign-in stays so "Sign in" resumes when the connection is back; the 12 hour cap still clears it */
+  const revokeAt = own && !quiet && !keep && why !== 'gone' ? ss.get('nex_sb_at') : '', revokeRt = revokeAt ? ytLs.get(YT_RT) : '';   /* for ownRevoke below */
   if (typeof lockClear === 'function') lockClear();   /* the opening-hours lock screen gives way to this one */
   ['nex_sb_at', 'nex_sb_rt', 'ngate_nex', 'nex_user', 'nex_is_admin', 'nex_is_hub', 'nex_t0', 'nex_mode'].forEach(k => { try { sessionStorage.removeItem(k); } catch (e) {} });
-  if (own && !quiet) { ytWipe(); ownPost({ t: 'out' }); if (revokeAt) ownRevoke(revokeAt, revokeRt); }   /* quiet = another tab already ended it and wiped: do not wipe a newer sign-in */
+  if (own && !quiet && !keep) { ytWipe(); ownPost({ t: 'out' }); if (revokeAt) ownRevoke(revokeAt, revokeRt); }   /* quiet = another tab already ended it and wiped: do not wipe a newer sign-in */
   const v = $('#view'); if (v) v.innerHTML = '';
   const m = $('#modalRoot'); if (m) m.innerHTML = '';
   const d = $('#drawerRoot'); if (d) d.innerHTML = '';
