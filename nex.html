@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#ffffff">
 <meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-UN0YhwRSgPvQP9SmjVwXecz8z4IMjOcduY6IfIFcPuY=' 'sha256-4kelWK0laV9Gvphuq2/lZg6KvrqLCLwBGM3WpNgd3FU='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data: https://jcfgldqrdbfkgbixszds.supabase.co https://oscarstaff.github.io https://tile.openstreetmap.org; frame-src https://oscarstaff.github.io; connect-src https://jcfgldqrdbfkgbixszds.supabase.co wss://jcfgldqrdbfkgbixszds.supabase.co https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-kuUDs3udYXfaO4Ajtg+/halg93Gsg4l7XiHVtr5UbXA=' 'sha256-4kelWK0laV9Gvphuq2/lZg6KvrqLCLwBGM3WpNgd3FU='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data: https://jcfgldqrdbfkgbixszds.supabase.co https://oscarstaff.github.io https://tile.openstreetmap.org; frame-src https://oscarstaff.github.io; connect-src https://jcfgldqrdbfkgbixszds.supabase.co wss://jcfgldqrdbfkgbixszds.supabase.co https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>Yatra · Student management</title>
 <script src="pipeline/theme.js?v=5"></script>
 <script src="idleguard.js?v=3"></script>
@@ -2048,7 +2048,7 @@ html .hrs-adm .hrs-lk.is-armed,html[data-theme^="glass"] .hrs-adm .hrs-lk.is-arm
   /* Keep this card up and let pipeline/pl-signin.js draw Yatra's own sign-in in it. It loads after this script, so the request is also left on window. KEEP IN STEP with pl-signin.js. */
   function login(note){window.__nexLogin={note:note||''};try{window.dispatchEvent(new CustomEvent('nex-login',{detail:{note:note||''}}));}catch(e){}}
   function pass(){var g=document.getElementById('__gate');if(g)g.remove();try{window.dispatchEvent(new Event('nex-unlocked'));}catch(e){}}
-  try{if((location.hash||'').indexOf('t=')>=0)history.replaceState(null,'',location.pathname+location.search);}catch(e){}   /* an old launch link: the token never stays in the address bar or history */
+  try{if(/(^#|&)t=/.test(location.hash||''))history.replaceState(null,'',location.pathname+location.search);}catch(e){}   /* an old launch link: the token never stays in the address bar or history */
   if(sessionStorage.getItem('ngate_nex')==='1'){
     if(sessionStorage.getItem('nex_mode')==='own'){pass();return;}
     /* a tab left over from before Yatra had its own sign-in: forget it and sign in again */
@@ -2083,7 +2083,7 @@ html .hrs-adm .hrs-lk.is-armed,html[data-theme^="glass"] .hrs-adm .hrs-lk.is-arm
 <div id="mfa" class="lockov" hidden><div class="gate-card" id="mfaCard"></div></div>
 <div id="lock" class="lockov" hidden>
   <div class="gate-card"><div class="gate-ic"><svg viewBox="0 0 512 512" aria-hidden="true"><defs><linearGradient id="plT2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2F86FF"/><stop offset="1" stop-color="#0A2A7A"/></linearGradient><linearGradient id="plP2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#C4E0FF"/></linearGradient><linearGradient id="plF2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#9CCBFF"/></linearGradient></defs><rect width="512" height="512" rx="116" fill="url(#plT2)"/><rect x="112" y="188" width="288" height="136" fill="url(#plP2)"/><rect x="76" y="156" width="48" height="200" rx="18" fill="url(#plF2)"/><rect x="388" y="156" width="48" height="200" rx="18" fill="url(#plF2)"/><path d="M206 216l40 40-40 40" fill="none" stroke="#7CC4FF" stroke-width="32" stroke-linecap="round" stroke-linejoin="round"/><path d="M266 216l40 40-40 40" fill="none" stroke="#1D6BF0" stroke-width="32" stroke-linecap="round" stroke-linejoin="round"/></svg></div><div class="gate-t" id="lockHead">Your session ended</div>
-  <div class="gate-m" id="lockMsg">Your sign-in has run out. Go to Nexus, then open Yatra from the Nodes page to sign in again.</div><a class="gate-go" id="lockGo" href="./">Go to Nexus</a></div>
+  <div class="gate-m" id="lockMsg">Your sign-in has run out. Sign in again.</div><a class="gate-go" id="lockGo" href="./nex.html">Sign in</a></div>
 </div>
 <div id="modalRoot"></div>
 <div id="toasts" class="toasts" aria-live="polite"></div>

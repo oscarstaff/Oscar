@@ -78,14 +78,14 @@ T('Stay signed in: cancel or a wrong password signs out, the card says why, and 
 
 // ---------- changing the password in Profile ----------
 function passCtx(o) {
-  o = o || {}; const seen = { upd: 0, listFactors: 0, asked: [], toasts: [] };
+  o = o || {}; const seen = { upd: 0, listFactors: 0, asked: [], toasts: [], others: 0 };
   const el = () => { const e = { value: '', textContent: '', innerHTML: '', disabled: false, _cls: new Set(), classList: { add: c => e._cls.add(c), remove: c => e._cls.delete(c) } }; return e; };
   const els = {}; const byId = id => els[id] || (els[id] = el());
   byId('profPassCurrent').value = 'old-pass'; byId('profPassNew').value = 'new-password'; byId('profPassConfirm').value = 'new-password';
   const aal2 = { code: 'insufficient_aal', message: 'AAL2 session is required to update email or password when MFA is enabled.' };
-  const ctx = { console, me: 'Test Person', SB: 'https://x.test', KEY: 'k', encodeURIComponent, fetch: async () => ({ ok: true }), _sbBearer: () => 'b', document: { getElementById: byId }, showToast: (...a) => seen.toasts.push(a),
+  const ctx = { console, NEX_SIGNIN_TRIES: 5, me: 'Test Person', SB: 'https://x.test', KEY: 'k', encodeURIComponent, fetch: async () => ({ ok: true }), _sbBearer: () => 'b', document: { getElementById: byId }, showToast: (...a) => seen.toasts.push(a),
     synthEmailFromName: n => n + '@x', refreshSbAuthToken: async () => {},
-    getAuthClient: () => ({ signInWithPassword: async () => ({ data: {}, error: null }),
+    getAuthClient: () => ({ signInWithPassword: async () => ({ data: {}, error: null }), signOut: async (x) => { if (x && x.scope === 'others') seen.others++; return { error: null }; },
       updateUser: async () => { seen.upd++; if (o.alwaysAal2 || seen.upd === 1 && o.aal2) return { error: aal2 }; if (o.otherError) return { error: { message: 'Password is too weak.' } }; return { error: null }; },
       mfa: { listFactors: async () => { seen.listFactors++; return { data: { totp: o.noFactor ? [] : [{ id: 'f1' }] } }; } } }),
     _mfaAskCodeInline: async (ac, id, text) => { seen.asked.push([id, text]); return o.codeOk !== false; } };
@@ -93,7 +93,7 @@ function passCtx(o) {
   return { seen, byId, run: () => vm.runInContext('changePassword', ctx)(), err: () => byId('profPassErr'), ok: () => byId('profPassOk') };
 }
 T('changePassword: a plain change is unchanged (no code asked when Supabase does not want one)', async () => {
-  const p = passCtx(); await p.run(); assert.equal(p.seen.upd, 1); assert.equal(p.seen.asked.length, 0); assert.ok(p.ok()._cls.has('show')); assert.ok(!p.err()._cls.has('show'));
+  const p = passCtx(); await p.run(); assert.equal(p.seen.upd, 1); assert.equal(p.seen.others, 1, 'a new password ends the other sign-ins'); assert.equal(p.seen.asked.length, 0); assert.ok(p.ok()._cls.has('show')); assert.ok(!p.err()._cls.has('show'));
   assert.equal(p.byId('profPassNew').value, '');
 });
 T('changePassword: "AAL2 required" asks for the authenticator code on a card and retries once', async () => {
@@ -109,7 +109,7 @@ T('changePassword: closing the code card says what to do on the page, saves noth
 T('changePassword: a second refusal or any other error stays on the page, never a toast', async () => {
   let p = passCtx({ alwaysAal2: true }); await p.run(); assert.equal(p.seen.upd, 2); assert.ok(p.err()._cls.has('show')); assert.deepEqual(p.seen.toasts, []);
   p = passCtx({ otherError: true }); await p.run(); assert.equal(p.seen.asked.length, 0); assert.equal(p.err().textContent, 'Password is too weak.'); assert.deepEqual(p.seen.toasts, []);
-  p = passCtx({ aal2: true, noFactor: true }); await p.run(); assert.equal(p.seen.asked.length, 0); assert.ok(p.err()._cls.has('show'));
+  p = passCtx({ aal2: true, noFactor: true }); await p.run(); assert.equal(p.seen.asked.length, 0); assert.ok(p.err()._cls.has('show')); assert.match(p.err().textContent, /Sign out, sign in again/); assert.equal(p.seen.others, 0, 'nothing saved, nobody signed out');
 });
 
 let failed = 0;

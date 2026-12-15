@@ -1049,7 +1049,7 @@ async function changePassword(){
       /* Nexus sign-in no longer asks for a code, so the session has not given one. Supabase wants it for a password change when the person has an authenticator app: ask here, then try once more. */
       let ver=null; try{ const lf=await auth.mfa.listFactors(); ver=((lf&&lf.data&&lf.data.totp)||[])[0]; }catch(e){}
       if(ver){
-        if(await _mfaAskCodeInline(auth, ver.id, 'Enter the 6-digit code from your authenticator app to save your new password.')){
+        if(await _mfaAskCodeInline(auth, ver.id, 'Enter the 6-digit code from your authenticator app to save your new password.',{maxTries:NEX_SIGNIN_TRIES,clockHint:true})){
           ({ error: updErr } = await auth.updateUser({ password: newp }));
         }else{
           err.textContent="Enter your code to save a new password."; err.classList.add("show");   /* the code card was closed: say what to do, not the raw error */
@@ -1058,11 +1058,13 @@ async function changePassword(){
       }
     }
     if(updErr){
-      err.textContent=updErr.message||"Couldn't update your password. Please try again.";
+      const needCode=/AAL2|insufficient_aal/i.test(String(updErr.code||'')+' '+String(updErr.message||''));
+      err.textContent=needCode?"Couldn't save your password. Sign out, sign in again and retry.":(updErr.message||"Couldn't update your password. Please try again.");
       err.classList.add("show");
       return;
     }
     await refreshSbAuthToken();
+    try{ await auth.signOut({scope:'others'}); }catch(e){ console.warn('[auth] sign out others failed',e); }   /* a new password ends every other sign-in of this person, Yatra's included */
 
     try{
       await fetch(SB+"/rest/v1/staff_credentials?staff_name=eq."+encodeURIComponent(me),{
@@ -1072,7 +1074,7 @@ async function changePassword(){
       });
     }catch(e){ /* password already changed; flag cleanup is best-effort */ }
 
-    ok.textContent="Password updated successfully!";ok.classList.add("show");
+    ok.textContent="Password updated successfully! Your other sign-ins, including Yatra, will ask for the new password.";ok.classList.add("show");
     document.getElementById("profPassCurrent").value="";
     document.getElementById("profPassNew").value="";
     document.getElementById("profPassConfirm").value="";

@@ -305,7 +305,7 @@ async function bearer() {
 /* The idle lock is idleguard.js (12 hours with no activity in any Nexus or app tab, with a 30-second warning). MAX_SESSION_MS stays as a backstop. */
 const MAX_SESSION_MS = 12 * 60 * 60 * 1000;
 /* an own session older than the cap (or half written) is dropped as the page loads, before anything can renew it */
-if (ytLs.get(YT_RT) || ytLs.get(YT_T0)) { const t0 = Number(ytLs.get(YT_T0)) || 0; if (!ytLs.get(YT_RT) || !t0 || Date.now() - t0 > MAX_SESSION_MS) ytWipe(); }
+if (ytLs.get(YT_RT) || ytLs.get(YT_T0)) { const t0 = Number(ytLs.get(YT_T0)) || 0; if (!ytLs.get(YT_RT) || !t0 || Date.now() - t0 > MAX_SESSION_MS) { const oldRt = ytLs.get(YT_RT); ytWipe(); if (oldRt) ownRevoke(null, oldRt); } }   /* also end it at the sign-in service, so a copied token stops working */
 let locked = false;
 /* quiet = this tab was told by another Yatra tab, so it does not tell the others again */
 function endSession(why, quiet) {
