@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import assert from 'node:assert/strict';
 
 const src = fs.readFileSync('pipeline/pl-firstaid.js', 'utf8');
-const ctx = vm.createContext({ route() {}, console, ctCols: () => 'nex_students(id,first_name,deleted_at,email2)' });
+const ctx = vm.createContext({ route() {}, console, ctCols: () => 'nex_students(id,first_name,deleted_at,email2)', ctRec: x => { let r = x && x.nex_students; if (Array.isArray(r)) r = r[0]; return r && !r.deleted_at ? r : null; } });
 vm.runInContext(src + '\nthis.T = { faFree, faSeatLine, faBookingsText, faFiltLabel, faQsTone, faPpTone, bkAgentId, fbCols };', ctx);
 const { faFree, faSeatLine, faBookingsText, faFiltLabel, faQsTone, faPpTone, bkAgentId, fbCols } = ctx.T;
 const strip = h => h.replace(/<[^>]+>/g, '');
@@ -54,10 +54,12 @@ t('the booking or the student can carry the agent', () => {
   assert.equal(bkAgentId({ agent_id: 'a1', nex_students: { agent_id: 'a2' } }), 'a1');
   assert.equal(bkAgentId({ nex_students: { agent_id: null } }), null);
   assert.equal(bkAgentId({}), null);
+  assert.equal(bkAgentId({ nex_students: { agent_id: 'a3', deleted_at: '2026-01-01' } }), null, 'an archived student record does not count');
+  assert.equal(bkAgentId({ agent_id: 'a1', nex_students: { agent_id: 'a3', deleted_at: '2026-01-01' } }), 'a1');
 });
 t('the class bookings ask for the student agent, and the row draws an Agent tag', () => {
   assert.ok(/agent_id/.test(fbCols()), 'the select includes the student agent');
   assert.equal((src.match(/fbCols\(\)/g) || []).length, 3, 'every booking load uses fbCols');
-  assert.ok(/nx-tag agent[^>]*>Agent</.test(src), 'the row has an Agent tag');
+  assert.ok(/nx-tag agent[^>]*>Agent' \+ \(nm \? ': ' \+ esc\(nm\)/.test(src), 'the row has an Agent tag with the name');
 });
 console.log('test-firstaid: all ' + n + ' tests passed');
