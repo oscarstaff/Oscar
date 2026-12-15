@@ -132,7 +132,7 @@ function codeStep(host, o) {
     const cancelText = o.cancelText || 'Cancel';
     const secret = enrol ? enrol.secret.replace(/(.{4})/g, '$1 ').trim() : '';
     paint('<div class="gate-t mfa-t">' + (enrol ? 'Set up two-step login' : 'Enter your code') + '</div>' +
-      (o.note && !enrol ? '<p class="mfa-p" id="ccNote" role="status">' + esc(o.note) + '</p>' : '') +
+      (o.note && !enrol ? '<p class="mfa-p si-note" id="ccNote" role="status">' + esc(o.note) + '</p>' : '') +
       (enrol
         ? '<p class="mfa-p">' + esc(o.setupText || 'Yatra asks for a 6-digit code as well as your password.') + '</p><ol class="mfa-ol"><li>Install an authenticator app on your phone (Google Authenticator, Microsoft Authenticator or Authy).</li><li>In the app, add a new account. Scan the picture, or copy the key below and paste it into the app.</li><li>Type the 6 digits the app shows.</li></ol>' +
           (enrol.img ? '<div class="mfa-qr"><img src="' + enrol.img + '" alt="QR code for your authenticator app" width="168" height="168"></div>' : '') +
@@ -268,18 +268,18 @@ function pkStep(host, o) {
     if (first.ok) ready = first;
     const sub = tokenPayload(o.tok) && tokenPayload(o.tok).sub;
     const cancelText = o.cancelText || 'Cancel';
-    host.innerHTML = (o.icon || '') + '<div class="gate-t mfa-t">Confirm it is you</div><p class="mfa-p">' + esc(o.pkText || 'Use your passkey to finish signing in. Your browser will show a prompt, or a code to scan with your phone.') + '</p>' +
-      '<div class="mfa-f"><div class="mfa-err" id="pkErr" role="alert" hidden></div><button type="button" class="mfa-btn" id="pkUse">Use my passkey</button><button type="button" class="mfa-btn" id="pkCode">Use code instead</button><button type="button" class="si-link" id="pkNo">' + esc(cancelText) + '</button></div>';
-    const use = host.querySelector('#pkUse'), code = host.querySelector('#pkCode'), no = host.querySelector('#pkNo'), err = host.querySelector('#pkErr');
+    host.innerHTML = (o.icon || '') + '<div class="gate-t mfa-t">Confirm it is you</div><p class="mfa-p">' + esc(o.pkText || 'Use your passkey to finish signing in. Your device will ask for your fingerprint, face or screen lock.') + '</p>' +
+      '<div class="mfa-f"><div class="mfa-err" id="pkErr" role="alert" hidden></div><span class="nx-sr" id="pkLive" role="status"></span><button type="button" class="mfa-btn" id="pkUse">Use my passkey</button><button type="button" class="mfa-btn" id="pkCode">Use code instead</button><button type="button" class="si-link" id="pkNo">' + esc(cancelText) + '</button></div>';
+    const use = host.querySelector('#pkUse'), code = host.querySelector('#pkCode'), no = host.querySelector('#pkNo'), err = host.querySelector('#pkErr'), live = host.querySelector('#pkLive');
     const say = m => { err.textContent = m || ''; err.hidden = !m; };
-    const rest = () => { busy = false; verifying = false; use.disabled = false; code.disabled = false; no.disabled = false; use.textContent = 'Use my passkey'; use.removeAttribute('aria-busy'); };
+    const rest = () => { busy = false; verifying = false; use.disabled = false; code.disabled = false; no.disabled = false; use.textContent = 'Use my passkey'; use.removeAttribute('aria-busy'); use.removeAttribute('aria-disabled'); live.textContent = ''; };
     const bad = kind => {   /* back to the card with the reason; nothing is counted against the person */
       rest(); say(pkMsg(kind)); try { use.focus(); } catch (e) {}
       if (!ready) pkOptions().then(f => { if (!done && !busy && f.ok) ready = f; });   /* the next tap should open the prompt at once */
     };
     const run = async again => {
       if (busy || done) return;
-      busy = true; say(''); use.disabled = true; use.textContent = 'Waiting for your passkey...'; use.setAttribute('aria-busy', 'true');
+      busy = true; say(''); use.setAttribute('aria-disabled', 'true'); use.textContent = 'Waiting for your passkey...'; use.setAttribute('aria-busy', 'true'); live.textContent = 'Waiting for your passkey';   /* aria-disabled, not disabled: the keyboard focus stays on the button; the busy flag stops a second tap */
       let opt = ready; ready = null;   /* when it is ready, the prompt opens in this same tap (the first await is below it) */
       let cred;
       if (!opt) { const f = await pkOptions(); if (done) return; if (!f.ok) { bad(f.kind); return; } opt = f; }
@@ -356,7 +356,7 @@ async function stepUpRun(o) {
   try {
     const r = await secondStep(card, {
       abort: o.abort,
-      pkText: o.pkText || (o.must ? 'Use your passkey to open Yatra. Your browser will show a prompt, or a code to scan with your phone.' : o.abort ? 'Use your passkey to stay signed in. Your browser will show a prompt, or a code to scan with your phone.' : 'Use your passkey to carry on. Your browser will show a prompt, or a code to scan with your phone.'),
+      pkText: o.pkText || (o.must ? 'Use your passkey to open Yatra. Your device will ask for your fingerprint, face or screen lock.' : o.abort ? 'Use your passkey to stay signed in. Your device will ask for your fingerprint, face or screen lock.' : 'Use your passkey to carry on. Your device will ask for your fingerprint, face or screen lock.'),
       text: o.text || 'Enter the 6-digit code from your authenticator app.',
       setupText: 'Yatra now asks for a 6-digit code as well as your password.',
       cancelText: o.must ? 'Sign out' : 'Cancel', lockedText: o.must ? 'Too many wrong codes. Sign out and sign in again.' : 'Too many wrong codes. Close this and try again.', lockedCancelText: o.must ? 'Sign out' : 'Close'

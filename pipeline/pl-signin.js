@@ -141,7 +141,7 @@ async function siResume(card) {
   let s = { access_token: at, refresh_token: ytLs.get(YT_RT) };
   if (need === 'error') return soft();
   if (need === 'yes') {
-    const c = await secondStep(card, { tok: at, icon: siIcon, pkText: 'Use your passkey to carry on. Your browser will show a prompt, or a code to scan with your phone.', text: 'Enter the 6-digit code from your authenticator app to carry on.', cancelText: 'Cancel and sign out', lockedCancelText: 'Sign in again' });
+    const c = await secondStep(card, { tok: at, icon: siIcon, pkText: 'Use your passkey to carry on. Your device will ask for your fingerprint, face or screen lock.', text: 'Enter the 6-digit code from your authenticator app to carry on.', cancelText: 'Cancel and sign out', lockedCancelText: 'Sign in again' });
     if (!c.ok) return back(c.why === 'other' ? c.msg : '');
     s = c.s;
     if (c.fresh && !(await ownSwap(s))) { await pkEnd(s.access_token); return back(''); }   /* a passkey session replaces the stored one; the old one is ended at the login service */
@@ -163,7 +163,7 @@ async function siAttempt(card, typed, pass) {
   if (need === 'error') { await siLogoutTok(at); return { msg: "Couldn't check two-step login. Check your connection and try again." }; }
   let s = t.s;
   if (need === 'yes') {
-    const c = await secondStep(card, { tok: at, icon: siIcon, pkText: 'Use your passkey to finish signing in. Your browser will show a prompt, or a code to scan with your phone.', text: 'Enter the 6-digit code from your authenticator app to finish signing in.', setupText: 'Yatra asks for a 6-digit code as well as your password.', cancelText: 'Cancel and sign out', lockedText: 'Too many wrong codes. Sign in again.', lockedCancelText: 'Sign in again' });
+    const c = await secondStep(card, { tok: at, icon: siIcon, pkText: 'Use your passkey to finish signing in. Your device will ask for your fingerprint, face or screen lock.', text: 'Enter the 6-digit code from your authenticator app to finish signing in.', setupText: 'Yatra asks for a 6-digit code as well as your password.', cancelText: 'Cancel and sign out', lockedText: 'Too many wrong codes. Sign in again.', lockedCancelText: 'Sign in again' });
     if (!c.ok) {
       await siLogoutTok(at);   /* signed out of this browser only */
       return { msg: c.why === 'other' ? c.msg : c.why === 'tries' ? 'Too many wrong codes. Sign in again.' : c.why === 'error' ? "Couldn't check two-step login. Check your connection and try again." : 'You were signed out because the code was not entered. Sign in again to carry on.' };
