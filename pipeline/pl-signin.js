@@ -174,7 +174,7 @@ async function siAttempt(card, typed, pass) {
 function siForm(card, note, typed) {
   const again = !!card.querySelector('#siForm');
   siPaint(card, '<div class="gate-t">Yatra</div><div class="gate-m">Sign in with your Nexus name and password.</div>' +
-    '<form class="si-f" id="siForm" novalidate>' +
+    '<form class="si-f" id="siForm" method="post" action="#" novalidate>' +
     '<label class="si-l" for="siName">Your full name</label><input class="si-in" id="siName" name="username" type="text" autocomplete="username" autocapitalize="words" autocorrect="off" spellcheck="false" enterkeyhint="next">' +
     '<label class="si-l" for="siPass">Password</label><div class="si-pw"><input class="si-in" id="siPass" name="password" type="password" autocomplete="current-password" enterkeyhint="go"><button type="button" class="si-eye" id="siEye" aria-pressed="false" aria-label="Show password">Show</button></div>' +
     '<div class="si-note" id="siNote" role="status" hidden></div><div class="mfa-err" id="siErr" role="alert" hidden></div>' +
@@ -239,8 +239,9 @@ function siOpen(note) {
 }
 /* Sign Out: this browser's Yatra session only (the Nexus session is not touched). No confirmation: it is one tap and signing in again is quick. */
 async function siSignOut() {
-  const at = ss.get('nex_sb_at');
-  await siLogoutTok(at);
+  const at = ss.get('nex_sb_at'), rt = ytLs.get(YT_RT);
+  await Promise.race([ownRevoke(at, rt), ownSleep(2500)]);   /* renews an expired access token first, so the logout is not refused */
+  try { sessionStorage.removeItem('nex_sb_at'); } catch (e) {}   /* already revoked: endSession must not try again */
   if (!locked) endSession('out');   /* wipes the session keys, tells the other Yatra tabs, hides the page */
   ytWipe();                          /* nx_yt_rt and nx_yt_t0, even if the page was already locked */
   siOpen('');

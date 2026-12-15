@@ -216,12 +216,15 @@ if (hubBC) hubBC.addEventListener('message', ev => {
 let ownBC = null, ownRtSeen = '';
 try { if (typeof BroadcastChannel !== 'undefined') ownBC = new BroadcastChannel('nx-yatra'); } catch (e) { ownBC = null; }
 function ownPost(m) { try { if (ownBC) ownBC.postMessage(m); } catch (e) {} }
+/* the channel is stricter: both tokens must name the same person, and a tab with no token yet ignores the message */
+function ownSameStrict(a, b) { const x = tokenPayload(a), y = tokenPayload(b); return !!(x && x.sub && y && y.sub && x.sub === y.sub); }
 function ownSameUser(a, b) { const x = tokenPayload(a), y = tokenPayload(b); return !x || !x.sub || !y || x.sub === y.sub; }
 if (ownBC) ownBC.addEventListener('message', ev => {
   const m = ev && ev.data; if (!m || locked || !ownMode()) return;
   if (m.t === 'out') endSession('out', true);
   else if (m.t === 'tok' && m.at && tokenAlive(m.at, 30000)) {
-    if (!ownSameUser(ss.get('nex_sb_at'), m.at)) { endSession('gone', true); return; }
+    const cur = ss.get('nex_sb_at'); if (!cur) return;
+    if (!ownSameStrict(cur, m.at)) { endSession('gone', true); return; }
     ss.set('nex_sb_at', m.at); sessionWarn(false);
   }
 });
@@ -247,6 +250,16 @@ async function ownLocked(run) {
 }
 /* Renew an own session. force = the database turned the token down, so renew even if it still looks alive. Resolves true, or false with hubWhy saying why
    ('signed_out': the login service no longer knows this session, 'failed': could not reach it, try later). */
+/* Best effort: when this tab ends its own session, also end it at the login service so a copied refresh token stops working. An expired access token is renewed once first. Never throws, never waits for the caller. */
+async function ownRevoke(at, rt) {
+  try {
+    if (!tokenAlive(at, 5000) && rt) {
+      const r = await fetch(SB + '/auth/v1/token?grant_type=refresh_token', { method: 'POST', headers: { apikey: KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh_token: rt }) });
+      if (r.ok) { const j = await r.json(); at = j && j.access_token; }
+    }
+    if (at && tokenAlive(at, 0)) await fetch(SB + '/auth/v1/logout?scope=local', { method: 'POST', headers: { apikey: KEY, Authorization: 'Bearer ' + at } });
+  } catch (e) {}
+}
 async function ownRefresh(force) {
   return ownLocked(async () => {
     if (ytLs.get(YT_RT) && ytLs.get(YT_RT) !== ownRtSeen) await ownSleep(80);   /* another tab renewed: its new token may be on its way to us */
@@ -325,9 +338,10 @@ let locked = false;
 function endSession(why, quiet) {
   if (locked) return; locked = true;
   const own = ownMode();   /* read before the keys are wiped */
+  const revokeAt = own && !quiet && why !== 'gone' ? ss.get('nex_sb_at') : '', revokeRt = revokeAt ? ytLs.get(YT_RT) : '';   /* for ownRevoke below */
   if (typeof lockClear === 'function') lockClear();   /* the opening-hours lock screen gives way to this one */
   ['nex_sb_at', 'nex_sb_rt', 'ngate_nex', 'nex_user', 'nex_is_admin', 'nex_is_hub', 'nex_t0', 'nex_mode'].forEach(k => { try { sessionStorage.removeItem(k); } catch (e) {} });
-  if (own) { ytWipe(); if (!quiet) ownPost({ t: 'out' }); }
+  if (own && !quiet) { ytWipe(); ownPost({ t: 'out' }); if (revokeAt) ownRevoke(revokeAt, revokeRt); }   /* quiet = another tab already ended it and wiped: do not wipe a newer sign-in */
   const v = $('#view'); if (v) v.innerHTML = '';
   const m = $('#modalRoot'); if (m) m.innerHTML = '';
   const d = $('#drawerRoot'); if (d) d.innerHTML = '';
