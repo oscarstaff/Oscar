@@ -1,5 +1,5 @@
 'use strict';
-/* pl-signin.js · Yatra · Yatra's own sign-in page (name and password, then the authenticator code), and Sign Out.
+/* pl-signin.js · Yatra · Yatra's own sign-in page (name and password, then a passkey or the authenticator code), and Sign Out.
    One of the Yatra files loaded by nex.html (list and order: PL_FILES in the loader). All of them share one global scope. */
 /* =========================================================
    Nothing is handed over from Nexus (a launch token, #t=, in the address is ignored). The inline gate in nex.html keeps its card up unless this tab already holds
@@ -7,9 +7,10 @@
    (has_app_access, current_staff_name, the two admin flags) and the same sessionStorage keys, plus nex_mode = 'own'.
 
    Order: (1) try to carry on a visit that is already signed in (the refresh token in localStorage nx_yt_rt, while it is under 12 hours old);
-   (2) the form; (3) the same checks the gate makes; (4) the authenticator code, only when the database wants one and does not have it
-   (nex_second_step_ok), or the set-up card when the person has no authenticator app yet; (5) keep the session and open Yatra.
-   There are no passkeys on this page. Words on this page are plain and every problem shows on the card, never in a toast. Nothing here logs a password, a token or a code.
+   (2) the form; (3) the same checks the gate makes; (4) the second step (secondStep in pl-security.js), only when the database wants one and does not have it
+   (nex_second_step_ok): the passkey card for people with a passkey that counts, otherwise the authenticator code, or the set-up card when the person has no authenticator app yet;
+   (5) keep the session and open Yatra. Yatra can use a passkey as the second step, with the code as a fallback. A passkey makes a new session of the same person: it replaces the password's session
+   (that one is ended at the login service, for this browser only). Yatra's sign-in page asks for the password first. Words on this page are plain and every problem shows on the card, never in a toast. Nothing here logs a password, a token or a code.
 
    Keys written (own mode): sessionStorage ngate_nex, nex_user, nex_sb_at, nex_is_admin, nex_is_hub, nex_t0, nex_mode;
    localStorage nx_yt_rt (the one refresh token) and nx_yt_t0 (when the visit began). The refresh token is never in sessionStorage.
@@ -90,7 +91,7 @@ async function siLogoutTok(tok) {
 /* keep the session: the same sessionStorage keys the gate writes, plus nex_mode; the refresh token goes to localStorage only */
 function siKeep(s, info, t0) {
   ytLs.set(YT_T0, String(t0));
-  ownStore(s);                                  /* nx_yt_rt (localStorage) and nex_sb_at */
+  ownStore(s, true);                            /* nx_yt_rt (localStorage) and nex_sb_at; true = other Yatra tabs of the same person take this session */
   ss.set('ngate_nex', '1');
   ss.set('nex_user', info.name);
   ss.set('nex_is_admin', info.isAdmin ? '1' : '0');
@@ -140,9 +141,10 @@ async function siResume(card) {
   let s = { access_token: at, refresh_token: ytLs.get(YT_RT) };
   if (need === 'error') return soft();
   if (need === 'yes') {
-    const c = await codeStep(card, { tok: at, icon: siIcon, text: 'Enter the 6-digit code from your authenticator app to carry on.', cancelText: 'Cancel and sign out', lockedCancelText: 'Sign in again' });
-    if (!c.ok) return back('');
+    const c = await secondStep(card, { tok: at, icon: siIcon, pkText: 'Use your passkey to carry on. Your device will ask for your fingerprint, face or screen lock.', text: 'Enter the 6-digit code from your authenticator app to carry on.', cancelText: 'Cancel and sign out', lockedCancelText: 'Sign in again' });
+    if (!c.ok) return back(c.why === 'other' ? c.msg : '');
     s = c.s;
+    if (c.fresh && !(await ownSwap(s))) { await pkEnd(s.access_token); return back(''); }   /* a passkey session replaces the stored one; the old one is ended at the login service */
   }
   siKeep(s, info, t0);
   return { ok: true };
@@ -161,12 +163,13 @@ async function siAttempt(card, typed, pass) {
   if (need === 'error') { await siLogoutTok(at); return { msg: "Couldn't check two-step login. Check your connection and try again." }; }
   let s = t.s;
   if (need === 'yes') {
-    const c = await codeStep(card, { tok: at, icon: siIcon, text: 'Enter the 6-digit code from your authenticator app to finish signing in.', setupText: 'Yatra asks for a 6-digit code as well as your password.', cancelText: 'Cancel and sign out', lockedText: 'Too many wrong codes. Sign in again.', lockedCancelText: 'Sign in again' });
+    const c = await secondStep(card, { tok: at, icon: siIcon, pkText: 'Use your passkey to finish signing in. Your device will ask for your fingerprint, face or screen lock.', text: 'Enter the 6-digit code from your authenticator app to finish signing in.', setupText: 'Yatra asks for a 6-digit code as well as your password.', cancelText: 'Cancel and sign out', lockedText: 'Too many wrong codes. Sign in again.', lockedCancelText: 'Sign in again' });
     if (!c.ok) {
       await siLogoutTok(at);   /* signed out of this browser only */
-      return { msg: c.why === 'tries' ? 'Too many wrong codes. Sign in again.' : c.why === 'error' ? "Couldn't check two-step login. Check your connection and try again." : 'You were signed out because the code was not entered. Sign in again to carry on.' };
+      return { msg: c.why === 'other' ? c.msg : c.why === 'tries' ? 'Too many wrong codes. Sign in again.' : c.why === 'error' ? "Couldn't check two-step login. Check your connection and try again." : 'You were signed out because the code was not entered. Sign in again to carry on.' };
     }
     s = c.s;
+    if (c.fresh) await siLogoutTok(at);   /* the passkey made a new session: the password's one ends here (this browser only), the new one is kept below */
   }
   siKeep(s, info, Date.now());
   return { ok: true };

@@ -1,5 +1,6 @@
 // Tests for Yatra's own sign-in (pipeline/pl-signin.js, own mode in pl-core.js and pl-security.js, the inline gate in nex.html, the Yatra adapter in idleguard.js).
 // The real files are loaded into node `vm` contexts with a small fake browser (DOM, storage, BroadcastChannel, navigator.locks) and a fake login service.
+// The passkey step (pl-security.js: pkStep, secondStep) is tested with a stubbed navigator.credentials.get and fake passkey endpoints; the real browser prompt is not run here.
 // Nothing touches the network: every fetch goes to the fake server below. Two contexts sharing one localStorage stand in for two Yatra tabs.
 import fs from 'node:fs';
 import vm from 'node:vm';
@@ -48,13 +49,13 @@ const fire = async (el, type, ev) => { const e = Object.assign({ preventDefault(
 function makeServer() {
   const S = { staff: ['Test Person', 'Alex Example', 'Back Office'], users: {}, sessions: {}, calls: [], refreshCalls: 0, rtUsed: new Set(), n: 0, mfaRequired: true, stateBroken: false, nameListDown: false, tokenDown: false };
   S.addUser = (name, o) => { S.users[name] = Object.assign({ password: 'pw-' + name, uid: 'uid-' + name.replace(/\W/g, ''), access: true, hasName: true, admin: false, hub: false, mustReset: false, factor: null }, o); return S.users[name]; };
-  const tokens = sid => { const s = S.sessions[sid]; const now = Math.floor(Date.now() / 1000); s.rt = 'rt-' + (++S.n); S.rtUsed.delete(s.rt); return { access_token: jwt({ sub: s.uid, sid, aal: s.aal, exp: now + (S.ttl || 3600), amr: [{ method: 'password', timestamp: now }] }), refresh_token: s.rt, token_type: 'bearer', expires_in: 3600 }; };
+  const tokens = sid => { const s = S.sessions[sid]; const now = Math.floor(Date.now() / 1000); s.rt = 'rt-' + (++S.n); S.rtUsed.delete(s.rt); return { access_token: jwt({ sub: s.uid, session_id: sid, aal: s.aal, exp: now + (S.ttl || 3600), amr: s.amr || [{ method: 'password', timestamp: now }] }), refresh_token: s.rt, token_type: 'bearer', expires_in: 3600 }; };
   const newSession = (u) => { const sid = 'sid-' + (++S.n); S.sessions[sid] = { uid: u.uid, aal: 'aal1', user: u }; return sid; };
   const resp = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body, text: async () => JSON.stringify(body) });
-  const who = (init) => { const m = /Bearer (.+)/.exec((init.headers || {}).Authorization || ''); if (!m || m[1].split('.').length < 3) return null; try { const p = JSON.parse(Buffer.from(m[1].split('.')[1], 'base64url').toString()); const s = S.sessions[p.sid]; return s ? { p, s, u: s.user } : null; } catch (e) { return null; } };
+  const who = (init) => { const m = /Bearer (.+)/.exec((init.headers || {}).Authorization || ''); if (!m || m[1].split('.').length < 3) return null; try { const p = JSON.parse(Buffer.from(m[1].split('.')[1], 'base64url').toString()); const s = S.sessions[p.session_id]; return s ? { p, s, u: s.user } : null; } catch (e) { return null; } };
   S.fetch = async (url, init) => {
     init = init || {}; const body = init.body ? JSON.parse(init.body) : {}; const path = url.replace(SBURL, ''); const method = init.method || 'GET';
-    S.calls.push({ path, method, body, auth: (init.headers || {}).Authorization || '' });
+    S.calls.push({ path, method, body, auth: (init.headers || {}).Authorization || '', hdr: init.headers || {} });
     if (path.startsWith('/rest/v1/staff_names')) return S.nameListDown ? resp(500, {}) : resp(200, S.staff.map(name => ({ name })));
     if (path.startsWith('/auth/v1/token?grant_type=password')) {
       if (S.tokenDown) throw new TypeError('Failed to fetch');
@@ -70,8 +71,31 @@ function makeServer() {
       if (!sid || S.rtUsed.has(body.refresh_token)) return resp(400, { error_code: 'refresh_token_already_used', msg: 'Invalid Refresh Token: Already Used' });
       S.rtUsed.add(body.refresh_token); return resp(200, tokens(sid));
     }
-    if (path.startsWith('/auth/v1/logout')) { const w = who(init); S.loggedOut = (S.loggedOut || 0) + 1; if (w) delete S.sessions[w.p.sid]; return resp(204, {}); }
+    if (path === '/auth/v1/passkeys/authentication/options' && method === 'POST') {
+      S.optionsCalls = (S.optionsCalls || 0) + 1;
+      if (S.optionsNet) throw new TypeError('Failed to fetch');
+      if (S.optionsRate) return resp(429, { error_code: 'over_request_rate_limit' });
+      if (S.optionsOff) return resp(404, { msg: 'not found' });
+      const id = 'chal-' + (++S.n); S.challenges = S.challenges || {}; S.challenges[id] = { used: false };
+      return resp(200, { challenge_id: id, options: { challenge: Buffer.from('c-' + id).toString('base64url'), rpId: 'oscarstaff.github.io', timeout: 300000, userVerification: 'preferred', allowCredentials: [] } });
+    }
+    if (path === '/auth/v1/passkeys/authentication/verify' && method === 'POST') {
+      S.pkVerifyCalls = (S.pkVerifyCalls || 0) + 1;
+      if (S.verifyRate) return resp(429, {});
+      if (S.verifyNet) { S.verifyNet = false; throw new TypeError('Failed to fetch'); }
+      if (S.expireTimes > 0) { S.expireTimes--; return resp(400, { error_code: 'webauthn_challenge_expired', msg: 'expired' }); }
+      const ch = (S.challenges || {})[body.challenge_id], cr = body.credential || {}, b64ok = v => typeof v === 'string' && /^[A-Za-z0-9_-]+$/.test(v);
+      if (!ch || ch.used) return resp(400, { error_code: 'webauthn_challenge_not_found' });
+      ch.used = true;
+      if (!(b64ok(cr.id) && cr.rawId === cr.id && cr.type === 'public-key' && cr.response && b64ok(cr.response.authenticatorData) && b64ok(cr.response.clientDataJSON) && b64ok(cr.response.signature) && (cr.response.userHandle === undefined || b64ok(cr.response.userHandle)))) return resp(400, { error_code: 'validation_failed' });
+      const u = Object.values(S.users).find(x => (x.passkeys || []).some(p => Buffer.from(p.id).toString('base64url') === cr.id));
+      if (!u) return resp(400, { error_code: 'webauthn_credential_not_found' });
+      const sid = newSession(u); S.sessions[sid].amr = [{ method: 'passkey', timestamp: Math.floor(Date.now() / 1000) }]; S.passkeySids = (S.passkeySids || []).concat(sid);
+      return resp(200, Object.assign(tokens(sid), { user: { id: u.uid } }));
+    }
+    if (path.startsWith('/auth/v1/logout')) { const w = who(init); S.loggedOut = (S.loggedOut || 0) + 1; if (w) delete S.sessions[w.p.session_id]; return resp(204, {}); }
     const w = who(init);
+    if (path === '/auth/v1/passkeys' && method === 'GET') return !w ? resp(401, {}) : S.passkeysDown ? resp(500, {}) : resp(200, S.passkeyShape === 'wrapped' ? { passkeys: w.u.passkeys || [] } : (w.u.passkeys || []));
     if (path === '/auth/v1/user') return w ? resp(200, { id: w.u.uid, factors: w.u.factor ? [w.u.factor] : [] }) : resp(401, { msg: 'bad token' });
     if (path === '/auth/v1/factors' && method === 'POST') { if (!w) return resp(401, {}); w.u.factor = { id: 'f-' + (++S.n), factor_type: 'totp', status: 'unverified', secret: 'JBSWY3DPEHPK3PXP' }; S.enrolled = (S.enrolled || 0) + 1; return resp(200, { id: w.u.factor.id, type: 'totp', totp: { qr_code: 'data:image/svg+xml;utf-8,<svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>', secret: w.u.factor.secret } }); }
     if (/^\/auth\/v1\/factors\/[^/]+$/.test(path) && method === 'DELETE') { if (w && w.u.factor && w.u.factor.status !== 'verified') w.u.factor = null; return resp(200, {}); }
@@ -81,7 +105,7 @@ function makeServer() {
       if (!w || !w.u.factor || w.u.factor.id !== m[1]) return resp(404, {});
       S.verifyCalls = (S.verifyCalls || 0) + 1;
       if (body.code !== '123456') return resp(400, { error_code: 'mfa_verification_failed', msg: 'Invalid TOTP code entered' });
-      w.u.factor.status = 'verified'; w.s.aal = 'aal2'; return resp(200, tokens(w.p.sid));
+      w.u.factor.status = 'verified'; w.s.aal = 'aal2'; return resp(200, tokens(w.p.session_id));
     }
     if (path.startsWith('/rest/v1/rpc/')) {
       const fnName = path.slice('/rest/v1/rpc/'.length);
@@ -91,7 +115,10 @@ function makeServer() {
       if (fnName === 'is_current_user_hub_admin') return resp(200, w.u.hub);
       if (fnName === 'is_current_user_yatra_admin') return resp(200, w.u.admin);
       if (fnName === 'nex_mfa_state') return S.stateBroken ? resp(500, {}) : resp(200, { allowed: true, required: S.mfaRequired });
-      if (fnName === 'nex_second_step_ok') return resp(200, w.s.aal === 'aal2');
+      if (fnName === 'nex_second_step_ok') {   // the live rule: aal2, or a passkey sign-in in the last 16 hours with a verified app and no passkey older than the app
+        const f = w.u.factor, pk = w.u.passkeys || [], fresh = (w.s.amr || []).some(a => a.method === 'passkey' && Date.now() / 1000 - a.timestamp < 57600);
+        return resp(200, w.s.aal === 'aal2' || (!S.dbRefusesPasskey && fresh && !!f && f.status === 'verified' && !pk.some(p => Date.parse(p.created_at) < Date.parse(f.created_at))));
+      }
       return resp(404, {});
     }
     if (path.startsWith('/rest/v1/staff_credentials')) return w ? resp(200, [{ must_reset: w.u.mustReset }]) : resp(401, {});
@@ -129,6 +156,7 @@ function openTab(B, S, o) {
     Event: class { constructor(t) { this.type = t; } }, CustomEvent: class { constructor(t, i) { this.type = t; this.detail = i && i.detail; } },
     location: { hash: o.hash || '', pathname: '/nex.html', search: '?v=247', reload() { sandbox.__reloaded = true; } }, history: { replaceState(a, b, u) { replaced.push(u); } }
   };
+  if (o.pk) { sandbox.navigator.credentials = { get: o.pk.get }; sandbox.PublicKeyCredential = o.pk.parse ? { parseRequestOptionsFromJSON: o.pk.parse } : function PublicKeyCredential() {}; sandbox.AbortController = AbortController; }
   sandbox.window = sandbox; sandbox.self = sandbox; sandbox.top = sandbox;
   const wl = {}; sandbox.addEventListener = (t, f) => { (wl[t] = wl[t] || []).push(f); }; sandbox.removeEventListener = () => {};
   sandbox.dispatchEvent = ev => { events.push(ev.type + (ev.detail && ev.detail.note != null ? ':' + ev.detail.note : '')); (wl[ev.type] || []).forEach(f => f(ev)); return true; };
@@ -173,7 +201,7 @@ async function runGate(hash, S, ssInit, B) {
 
 T('a launch token is ignored: a valid #t lands on the own sign-in, is removed from the address, and nothing is kept from it', async () => {
   const S = serverWithUsers(); const u = S.users[fullName]; const sid = 'sid-launch'; S.sessions[sid] = { uid: u.uid, aal: 'aal2', user: u };
-  const at = jwt({ sub: u.uid, sid, aal: 'aal2', exp: Math.floor(Date.now() / 1000) + 3000 });
+  const at = jwt({ sub: u.uid, session_id: sid, aal: 'aal2', exp: Math.floor(Date.now() / 1000) + 3000 });
   const tab = await runGate('#t=' + encodeURIComponent(mkLaunchToken(at)), S);
   assert.deepEqual(tab.events, ['nex-login:']); assert.equal(tab.gate.removed, false); assert.equal(tab.ctx.__nexLogin.note, '');
   for (const k of OWN_KEYS_SS) assert.equal(tab.ss.getItem(k), null, k + ' must not be set by a launch token');
@@ -184,7 +212,7 @@ T('a launch token is ignored: a valid #t lands on the own sign-in, is removed fr
 T('a launch token does not beat a stored own session in localStorage, and does not open the page', async () => {
   const S = serverWithUsers(); const u = S.users[fullName]; S.sessions['s1'] = { uid: u.uid, aal: 'aal2', user: u };
   const B = makeBrowser(); B.ls.setItem('nx_yt_rt', 'old'); B.ls.setItem('nx_yt_t0', String(Date.now()));
-  const at = jwt({ sub: u.uid, sid: 's1', aal: 'aal2', exp: Math.floor(Date.now() / 1000) + 3000 });
+  const at = jwt({ sub: u.uid, session_id: 's1', aal: 'aal2', exp: Math.floor(Date.now() / 1000) + 3000 });
   const tab = await runGate('#t=' + encodeURIComponent(mkLaunchToken(at)), S, null, B);
   assert.deepEqual(tab.events, ['nex-login:']); assert.equal(tab.ss.getItem('nex_mode'), null); assert.equal(tab.ss.getItem('nex_sb_at'), null);
 });
@@ -379,7 +407,7 @@ T('mfaGate in own mode asks the database, not the token, and shows the code card
   const S = serverWithUsers(); S.users[fullName].factor = { id: 'f-1', factor_type: 'totp', status: 'verified' };
   const tab = openTab(makeBrowser(), S).load();
   const sid = 'sid-g'; S.sessions[sid] = { uid: S.users[fullName].uid, aal: 'aal1', user: S.users[fullName] };
-  tab.ss.setItem('nex_mode', 'own'); tab.ss.setItem('nex_sb_at', jwt({ sub: S.users[fullName].uid, sid, aal: 'aal2', exp: Math.floor(Date.now() / 1000) + 3000 }));   // token SAYS aal2, database says no
+  tab.ss.setItem('nex_mode', 'own'); tab.ss.setItem('nex_sb_at', jwt({ sub: S.users[fullName].uid, session_id: sid, aal: 'aal2', exp: Math.floor(Date.now() / 1000) + 3000 }));   // token SAYS aal2, database says no
   const p = tab.run('mfaGate')(); let resolved = false; p.then(() => { resolved = true; });
   const mfaCard = tab.doc.querySelector('#mfaCard');
   assert.ok(await waitFor(() => mfaCard.innerHTML.includes('id="ccForm"')), 'code card must show even though the token claims aal2');
@@ -390,7 +418,7 @@ T('mfaGate in own mode asks the database, not the token, and shows the code card
 T('mfaGate: a Nexus session (aal1 or aal2 token, no own session) is never accepted as the second step; the tab goes back to sign-in', async () => {
   const S = serverWithUsers(); const tab = openTab(makeBrowser(), S).load(); const u = S.users[fullName];
   const sid = 'sid-h'; S.sessions[sid] = { uid: u.uid, aal: 'aal1', user: u };
-  tab.ss.setItem('nex_mode', 'hub'); tab.ss.setItem('nex_sb_at', jwt({ sub: u.uid, sid, aal: 'aal2', exp: Math.floor(Date.now() / 1000) + 3000 }));
+  tab.ss.setItem('nex_mode', 'hub'); tab.ss.setItem('nex_sb_at', jwt({ sub: u.uid, session_id: sid, aal: 'aal2', exp: Math.floor(Date.now() / 1000) + 3000 }));
   let resolved = false; tab.run('mfaGate')().then(() => { resolved = true; }); await sleep(60);
   assert.equal(resolved, false); assert.equal(tab.run('locked'), true); assert.ok(!tab.doc.querySelector('#mfaCard').innerHTML.includes('Enter your code in Nexus'));
   assert.equal(tab.doc.querySelector('#lockGo').textContent, 'Sign in');
@@ -514,7 +542,7 @@ T('an admin action the database wants a code for asks for the code in own mode a
   const p = a.run('withStepUp')(call, 'try again'); const mc = a.doc.querySelector('#mfaCard'); assert.ok(await waitFor(() => mc.innerHTML.includes('id="ccForm"')));
   mc.querySelector('#ccCode').value = '123456'; await fire(mc.querySelector('#ccForm'), 'submit'); assert.equal(await p, 'done'); assert.equal(n, 2);
   const h = openTab(makeBrowser(), S).load(); h.ss.setItem('nex_mode', 'hub'); n = 0;
-  await assert.rejects(h.run('withStepUp')(call, 'try again'), /Enter your 6-digit code when it asks, then try again/);
+  await assert.rejects(h.run('withStepUp')(call, 'try again'), /Use your passkey or enter your 6-digit code when it asks, then try again/);
   assert.ok(!/Nexus/.test(await h.run('withStepUp')(call, 'try again').catch(e => e.message)), 'no sending people to Nexus for the code');
 });
 
@@ -564,6 +592,227 @@ T('idleguard: "Stay signed in" in an own session asks for the authenticator code
 T('every page loads the same idleguard.js version, and nex.html is bumped past the last release', async () => {
   const vs = ['index.html', 'nex.html', 'shiftops.html', 'formcraft.html', 'slip.html'].map(f => /idleguard\.js\?v=(\d+)/.exec(read(f))[1]); assert.equal(new Set(vs).size, 1); assert.ok(Number(vs[0]) >= 3);
   assert.ok(Number(/nex\.html\?v=(\d+)/.exec(read('index.html'))[1]) >= 247);
+});
+
+// ---------- passkey as the second step ----------
+const isoAt = ms => new Date(Date.now() + ms).toISOString();
+const claimsOf = t => JSON.parse(Buffer.from(t.split('.')[1], 'base64url').toString());
+function pkUser(S, name, pkAgeMs, noPasskey) {   // verified authenticator app made an hour ago; one passkey (newer than the app unless pkAgeMs says otherwise)
+  const u = S.users[name || fullName]; u.factor = { id: 'f-1', factor_type: 'totp', status: 'verified', created_at: isoAt(-3600000) };
+  u.passkeys = noPasskey ? [] : [{ id: 'pk-' + u.uid, friendly_name: 'Laptop', created_at: isoAt(pkAgeMs == null ? -60000 : pkAgeMs) }]; return u;
+}
+// a stand-in for navigator.credentials.get: st.who = whose passkey is presented, st.mode = 'ok' | 'cancel' | 'hang' | 'other', st.json = the browser can write the credential as JSON itself
+function pkStub(whoName) {
+  const st = { calls: [], signals: [], mode: 'ok', who: whoName || fullName, json: false, parsed: 0 };
+  const buf = s => Uint8Array.from(Buffer.from(s)).buffer;
+  st.get = opts => {
+    st.calls.push(opts); if (opts.signal) st.signals.push(opts.signal);
+    if (st.mode === 'cancel') return Promise.reject(Object.assign(new Error('cancelled'), { name: 'NotAllowedError' }));
+    if (st.mode === 'other') return Promise.reject(Object.assign(new Error('no'), { name: 'NotSupportedError' }));
+    if (st.mode === 'hang') return new Promise((res, rej) => { opts.signal.addEventListener('abort', () => rej(Object.assign(new Error('aborted'), { name: 'AbortError' }))); });
+    const id = Buffer.from(st.users[st.who].passkeys[0].id).toString('base64url');
+    const c = { id, rawId: buf('raw'), type: 'public-key', authenticatorAttachment: 'platform', getClientExtensionResults: () => ({}), response: { authenticatorData: buf('ad'), clientDataJSON: buf('cd'), signature: buf('sg'), userHandle: buf('uh') } };
+    if (st.json) c.toJSON = () => ({ id, rawId: id, type: 'public-key', authenticatorAttachment: 'platform', clientExtensionResults: {}, response: { authenticatorData: 'YWQ', clientDataJSON: 'Y2Q', signature: 'c2c', userHandle: 'dWg' } });
+    return Promise.resolve(c);
+  };
+  st.parse = o => { st.parsed++; return Object.assign({}, o, { parsed: true, challenge: new ArrayBuffer(4) }); };
+  return st;
+}
+const pkWorld = (o) => { o = o || {}; const S = serverWithUsers(); if (o.mfaRequired === false) S.mfaRequired = false; pkUser(S, fullName, o.pkAge, o.noPasskey); pkUser(S, 'Alex Example'); const st = pkStub(); st.users = S.users; return { S, st, B: makeBrowser() }; };
+const pkTab = (w, o) => openTab(w.B, w.S, Object.assign({ pk: { get: w.st.get, parse: w.st.parsedMode ? w.st.parse : null } }, o)).load();
+const onCard = (tab, id) => waitFor(() => tab.card.innerHTML.includes('id="' + id + '"'));
+const pkOn = async (tab, id) => assert.ok(await onCard(tab, id || 'pkUse'), 'passkey card not shown: ' + tab.card.innerHTML.slice(0, 160));
+const pkErrText = tab => tab.card.querySelector('#pkErr').textContent;
+const sidOfTab = tab => claimsOf(tab.ss.getItem('nex_sb_at')).session_id;
+
+T('passkey: after name and password the card has two buttons; the passkey passes with no code card; the passkey session replaces the password session', async () => {
+  const w = pkWorld(), { S, st, B } = w; const tab = pkTab(w);
+  const done = typeAndSubmit(tab, fullName, 'pw-' + fullName); await pkOn(tab);
+  const html = tab.card.innerHTML; assert.ok(html.includes('Confirm it is you') && html.includes('Use my passkey') && html.includes('Use code instead')); assert.ok(!html.includes('ccForm'));
+  const aSid = Object.keys(S.sessions)[0]; assert.equal(S.optionsCalls, 1, 'the challenge is fetched before the card is shown'); assert.equal(tab.ss.getItem('ngate_nex'), null, 'nothing is kept before the passkey passes');
+  const p = tab.card.querySelector('#pkUse').onclick();
+  assert.equal(st.calls.length, 1, 'the browser prompt opens straight from the tap, not after another request');
+  assert.equal(tab.card.querySelector('#pkUse').textContent, 'Waiting for your passkey...');
+  await p; await done;
+  const pub = st.calls[0].publicKey; assert.equal(pub.userVerification, 'required'); assert.ok(pub.challenge.byteLength > 0); assert.ok(!('allowCredentials' in pub), 'an empty list is not sent');
+  const oc = S.calls.find(c => c.path.endsWith('/options')), vc = S.calls.find(c => c.path.endsWith('/verify'));
+  assert.equal(oc.hdr['X-Supabase-Api-Version'], '2024-01-01'); assert.ok(oc.hdr.apikey); assert.ok(!oc.hdr.Authorization, 'no sign-in token is sent with the options request');
+  assert.ok(!vc.hdr.Authorization, 'none for the verify request either');
+  const cr = vc.body.credential; assert.equal(cr.type, 'public-key'); assert.equal(cr.rawId, cr.id); assert.deepEqual(Object.keys(cr.response).sort(), ['authenticatorData', 'clientDataJSON', 'signature', 'userHandle']); assert.equal(cr.authenticatorAttachment, 'platform');
+  for (const v of Object.values(cr.response)) assert.match(v, /^[A-Za-z0-9_-]+$/, 'every binary field is base64url');
+  const bSid = S.passkeySids[0]; assert.equal(S.passkeySids.length, 1);
+  assert.equal(tab.ss.getItem('ngate_nex'), '1'); assert.equal(sidOfTab(tab), bSid, 'Yatra holds the passkey session'); assert.equal(claimsOf(tab.ss.getItem('nex_sb_at')).amr[0].method, 'passkey');
+  assert.equal(B.ls.getItem('nx_yt_rt'), S.sessions[bSid].rt, 'the stored refresh token is the passkey session\'s');
+  assert.equal(S.sessions[aSid], undefined, 'the password session was ended'); assert.equal(S.calls.filter(c => c.path === '/auth/v1/logout?scope=local').length, 1);
+  assert.ok(!tab.card.innerHTML.includes('ccForm')); assert.deepEqual(tab.events, ['nex-unlocked']);
+  assert.equal(tab.run('passkeyNow')(), true); assert.equal(await tab.run('secStepOk')(), true);
+  assert.ok(!S.calls.some(c => /factors\/.*\/(challenge|verify)$/.test(c.path)), 'no code was asked');
+  assert.ok(await tab.run('refreshToken')(true)); assert.equal(claimsOf(tab.ss.getItem('nex_sb_at')).amr[0].method, 'passkey', 'a renewal keeps the passkey sign-in'); assert.equal(tab.run('passkeyNow')(), true);
+  assert.ok(!JSON.stringify(tab.logged).includes(tab.ss.getItem('nex_sb_at')), 'nothing secret is logged');
+});
+T('passkey: a browser that writes the credential as JSON and parses the options itself is used as is (the user check is still raised)', async () => {
+  const w = pkWorld(); w.st.json = true; w.st.parsedMode = true; const tab = pkTab(w);
+  const done = typeAndSubmit(tab, fullName, 'pw-' + fullName); await pkOn(tab); await tab.card.querySelector('#pkUse').onclick(); await done;
+  assert.equal(w.st.parsed, 1); assert.equal(w.st.calls[0].publicKey.parsed, true); assert.equal(w.st.calls[0].publicKey.userVerification, 'required');
+  assert.deepEqual(w.S.calls.find(c => c.path.endsWith('/verify')).body.credential.response, { authenticatorData: 'YWQ', clientDataJSON: 'Y2Q', signature: 'c2c', userHandle: 'dWg' });
+  assert.equal(tab.ss.getItem('ngate_nex'), '1');
+});
+T('passkey: the list may come wrapped in an object', async () => {
+  const w = pkWorld(); w.S.passkeyShape = 'wrapped'; const tab = pkTab(w); typeAndSubmit(tab, fullName, 'pw-' + fullName); await pkOn(tab);
+});
+T('passkey: a passkey of a different person is dropped, that new sign-in is ended, and the person is told', async () => {
+  const w = pkWorld(), { S, st } = w; st.who = 'Alex Example'; const tab = pkTab(w);
+  const done = typeAndSubmit(tab, fullName, 'pw-' + fullName); await pkOn(tab); await tab.card.querySelector('#pkUse').onclick(); await done;
+  assert.equal(formErr(tab), 'That passkey belongs to a different person. Sign in again.');
+  assert.deepEqual(Object.keys(S.sessions), [], 'the other person\'s new session and the password session are both ended'); assert.deepEqual(allKeys(tab), []);
+  assert.equal(S.calls.filter(c => c.path === '/auth/v1/logout?scope=local').length, 2);
+});
+T('passkey: cancelling the prompt returns to the card, is not a failed try, and the next tap works', async () => {
+  const w = pkWorld(), { S, st } = w; st.mode = 'cancel'; const tab = pkTab(w);
+  const done = typeAndSubmit(tab, fullName, 'pw-' + fullName); await pkOn(tab);
+  await tab.card.querySelector('#pkUse').onclick();
+  assert.equal(pkErrText(tab), 'No passkey was used. Try again, or use your code instead.'); assert.equal(tab.card.querySelector('#pkErr').hidden, false);
+  assert.equal(tab.card.querySelector('#pkUse').disabled, false); assert.equal(tab.card.querySelector('#pkUse').textContent, 'Use my passkey'); assert.equal(tab.card.querySelector('#pkCode').disabled, false);
+  assert.equal(S.pkVerifyCalls || 0, 0); assert.equal(S.verifyCalls || 0, 0); assert.equal(tab.ss.getItem('ngate_nex'), null);
+  await tab.card.querySelector('#pkUse').onclick(); await tab.card.querySelector('#pkUse').onclick(); await sleep(10); assert.equal(st.calls.length, 3, 'any number of cancels is fine');
+  st.mode = 'ok'; await waitFor(() => S.optionsCalls >= 4); const p = tab.card.querySelector('#pkUse').onclick(); assert.equal(st.calls.length, 4, 'a new challenge was ready, so the prompt opened in the tap'); await p; await done;
+  assert.equal(tab.ss.getItem('ngate_nex'), '1');
+});
+T('passkey: a device that cannot use the passkey says so and the code is one tap away', async () => {
+  const w = pkWorld(), { S, st } = w; st.mode = 'other'; const tab = pkTab(w);
+  const done = typeAndSubmit(tab, fullName, 'pw-' + fullName); await pkOn(tab); await tab.card.querySelector('#pkUse').onclick();
+  assert.equal(pkErrText(tab), 'This device could not use the passkey. Use your code instead.');
+  await tab.card.querySelector('#pkCode').onclick(); await onCard(tab, 'ccForm'); await typeCode(tab, '123456'); await done; assert.equal(tab.ss.getItem('ngate_nex'), '1');
+});
+T('passkey: "Use code instead" opens the code card; the code passes on the password session, which is kept (no passkey session is made)', async () => {
+  const w = pkWorld(), { S, st } = w; const tab = pkTab(w);
+  const done = typeAndSubmit(tab, fullName, 'pw-' + fullName); await pkOn(tab); const aSid = Object.keys(S.sessions)[0];
+  tab.card.querySelector('#pkCode').onclick(); await onCard(tab, 'ccForm'); assert.ok(tab.card.innerHTML.includes('Enter your code'));
+  await typeCode(tab, '123456'); await done;
+  assert.equal(sidOfTab(tab), aSid); assert.equal(claimsOf(tab.ss.getItem('nex_sb_at')).aal, 'aal2'); assert.equal(st.calls.length, 0); assert.equal(S.pkVerifyCalls || 0, 0); assert.equal(S.calls.filter(c => c.path === '/auth/v1/logout?scope=local').length, 0);
+});
+T('passkey: the card\'s cancel button signs out locally with the plain note', async () => {
+  const w = pkWorld(), { S } = w; const tab = pkTab(w);
+  const done = typeAndSubmit(tab, fullName, 'pw-' + fullName); await pkOn(tab); tab.card.querySelector('#pkNo').onclick(); await done;
+  assert.equal(formErr(tab), 'You were signed out because the code was not entered. Sign in again to carry on.'); assert.deepEqual(allKeys(tab), []); assert.deepEqual(Object.keys(S.sessions), []);
+});
+T('passkey older than the authenticator app: the plain sentence and the code card, no passkey prompt', async () => {
+  const w = pkWorld({ pkAge: -2 * 3600000 }), { S, st } = w; const tab = pkTab(w);
+  const done = typeAndSubmit(tab, fullName, 'pw-' + fullName); await onCard(tab, 'ccForm');
+  const html = tab.card.innerHTML; assert.ok(html.includes('Your passkey needs adding again. Use your code now, then add it again in Nexus &gt; Profile &gt; Passkeys.')); assert.ok(!html.includes('pkUse')); assert.ok(!html.includes('Faster next time'));
+  assert.equal(S.optionsCalls || 0, 0); await typeCode(tab, '123456'); await done; assert.equal(tab.ss.getItem('ngate_nex'), '1'); assert.equal(st.calls.length, 0);
+});
+T('one old passkey among new ones means none counts (the database ignores every passkey session then)', async () => {
+  const w = pkWorld(); w.S.users[fullName].passkeys.push({ id: 'pk-old', friendly_name: 'Old', created_at: isoAt(-5 * 3600000) }); const tab = pkTab(w);
+  typeAndSubmit(tab, fullName, 'pw-' + fullName); await onCard(tab, 'ccForm'); assert.ok(tab.card.innerHTML.includes('needs adding again')); assert.ok(!tab.card.innerHTML.includes('pkUse'));
+});
+T('no passkey at all: the code card with the one hint line and no mention of an old passkey', async () => {
+  const w = pkWorld({ noPasskey: true }); const tab = pkTab(w); typeAndSubmit(tab, fullName, 'pw-' + fullName); await onCard(tab, 'ccForm');
+  const html = tab.card.innerHTML; assert.ok(html.includes('Faster next time: add a passkey in Nexus &gt; Profile &gt; Passkeys.')); assert.ok(!html.includes('needs adding again')); assert.ok(!html.includes('pkUse')); assert.equal(w.S.optionsCalls || 0, 0);
+});
+T('no passkey support in the browser: straight to the code card, no passkey request at all', async () => {
+  const w = pkWorld(); const tab = openTab(w.B, w.S).load(); const done = typeAndSubmit(tab, fullName, 'pw-' + fullName); await onCard(tab, 'ccForm');
+  assert.ok(!tab.card.innerHTML.includes('needs adding again')); assert.ok(!w.S.calls.some(c => c.path.startsWith('/auth/v1/passkeys'))); await typeCode(tab, '123456'); await done; assert.equal(tab.ss.getItem('ngate_nex'), '1');
+});
+T('passkey: a list or challenge the service cannot give means the code card, quietly', async () => {
+  let w = pkWorld(); w.S.passkeysDown = true; let tab = pkTab(w); typeAndSubmit(tab, fullName, 'pw-' + fullName); await onCard(tab, 'ccForm'); assert.ok(!tab.card.innerHTML.includes('needs adding again'));
+  w = pkWorld(); w.S.optionsOff = true; tab = pkTab(w); typeAndSubmit(tab, fullName, 'pw-' + fullName); await onCard(tab, 'ccForm'); assert.ok(!tab.card.innerHTML.includes('pkUse'));
+});
+T('passkey: the database not counting the passkey session shows the code card on that session; the code upgrades it', async () => {
+  const w = pkWorld(), { S } = w; S.dbRefusesPasskey = true; const tab = pkTab(w);
+  const done = typeAndSubmit(tab, fullName, 'pw-' + fullName); await pkOn(tab); const aSid = Object.keys(S.sessions)[0]; await tab.card.querySelector('#pkUse').onclick(); await onCard(tab, 'ccForm');
+  assert.equal(tab.ss.getItem('ngate_nex'), null); await typeCode(tab, '123456'); await done;
+  const bSid = S.passkeySids[0]; assert.equal(sidOfTab(tab), bSid); assert.equal(claimsOf(tab.ss.getItem('nex_sb_at')).aal, 'aal2'); assert.equal(S.sessions[aSid], undefined, 'the password session is ended'); assert.equal(await tab.run('secStepOk')(), true);
+});
+T('passkey: the database not counting it and the code being cancelled ends both sessions', async () => {
+  const w = pkWorld(), { S } = w; S.dbRefusesPasskey = true; const tab = pkTab(w);
+  const done = typeAndSubmit(tab, fullName, 'pw-' + fullName); await pkOn(tab); await tab.card.querySelector('#pkUse').onclick(); await onCard(tab, 'ccForm'); tab.card.querySelector('#ccNo').onclick(); await done;
+  assert.deepEqual(Object.keys(S.sessions), []); assert.deepEqual(allKeys(tab), []); assert.match(formErr(tab), /signed out/);
+});
+T('passkey: an expired challenge is replaced and tried once more; a second expiry shows a plain message and the next tap works', async () => {
+  let w = pkWorld(); w.S.expireTimes = 1; let tab = pkTab(w);
+  let done = typeAndSubmit(tab, fullName, 'pw-' + fullName); await pkOn(tab); await tab.card.querySelector('#pkUse').onclick(); await done;
+  assert.equal(w.st.calls.length, 2); assert.equal(w.S.pkVerifyCalls, 2); assert.equal(w.S.optionsCalls, 2); assert.equal(tab.ss.getItem('ngate_nex'), '1');
+  w = pkWorld(); w.S.expireTimes = 2; tab = pkTab(w); done = typeAndSubmit(tab, fullName, 'pw-' + fullName); await pkOn(tab); await tab.card.querySelector('#pkUse').onclick();
+  assert.equal(w.st.calls.length, 2, 'only one retry'); assert.equal(pkErrText(tab), 'That took too long. Press Use my passkey to try again.'); assert.equal(tab.ss.getItem('ngate_nex'), null);
+  await waitFor(() => w.S.optionsCalls >= 3); await tab.card.querySelector('#pkUse').onclick(); await done; assert.equal(tab.ss.getItem('ngate_nex'), '1');
+});
+T('passkey: a rate limit (on the challenge or on the check) and a network error are plain words on the card, never a toast', async () => {
+  let w = pkWorld(); w.S.optionsRate = true; let tab = pkTab(w); let done = typeAndSubmit(tab, fullName, 'pw-' + fullName); await pkOn(tab);
+  assert.equal(pkErrText(tab), 'Too many attempts. Wait a few minutes and try again.'); w.S.optionsRate = false; await tab.card.querySelector('#pkUse').onclick(); await done; assert.equal(tab.ss.getItem('ngate_nex'), '1');
+  w = pkWorld(); w.S.verifyRate = true; tab = pkTab(w); done = typeAndSubmit(tab, fullName, 'pw-' + fullName); await pkOn(tab); await tab.card.querySelector('#pkUse').onclick();
+  assert.equal(pkErrText(tab), 'Too many attempts. Wait a few minutes and try again.'); assert.equal(tab.card.querySelector('#pkUse').disabled, false);
+  w.S.verifyRate = false; w.S.verifyNet = true; await waitFor(() => w.S.optionsCalls >= 2); await tab.card.querySelector('#pkUse').onclick(); assert.equal(pkErrText(tab), "Couldn't reach the sign-in service. Try again.");
+  const src = read('pipeline/pl-security.js'), blk = src.slice(src.indexOf('function pkStep'), src.indexOf('/* Ask for the second step'));
+  assert.ok(!/toast\(/.test(blk) && !/showError\(/.test(blk) && !/console\./.test(blk), 'the passkey card never uses a toast and logs nothing');
+});
+T('passkey: the stored sign-in on a new tab (resume) offers the passkey and swaps to the passkey session', async () => {
+  const w = pkWorld({ mfaRequired: false }), { S } = w; const t1 = pkTab(w); await typeAndSubmit(t1, fullName, 'pw-' + fullName); const aSid = sidOfTab(t1); S.mfaRequired = true;
+  const t2 = pkTab(w); const done = t2.run('siStart')(''); await pkOn(t2); await t2.card.querySelector('#pkUse').onclick(); await done;
+  assert.deepEqual(t2.events, ['nex-unlocked']); const bSid = S.passkeySids[0]; assert.equal(sidOfTab(t2), bSid); assert.equal(w.B.ls.getItem('nx_yt_rt'), S.sessions[bSid].rt); assert.ok(await waitFor(() => !S.sessions[aSid]), 'the old session was ended');
+});
+T('passkey: opening Yatra with the switch on (mfaGate) offers the passkey and resolves once it passes', async () => {
+  const w = pkWorld(), { S } = w; const u = S.users[fullName]; const tab = pkTab(w); const sid = 'sid-g'; S.sessions[sid] = { uid: u.uid, aal: 'aal1', user: u };
+  tab.ss.setItem('nex_mode', 'own'); tab.ss.setItem('nex_sb_at', jwt({ sub: u.uid, session_id: sid, aal: 'aal1', exp: Math.floor(Date.now() / 1000) + 3000 }));
+  const p = tab.run('mfaGate')(); const mc = tab.doc.querySelector('#mfaCard'); assert.ok(await waitFor(() => mc.innerHTML.includes('id="pkUse"')));
+  assert.ok(mc.innerHTML.includes('open Yatra')); mc.querySelector('#pkUse').onclick(); assert.equal(await p, true);
+  assert.equal(tab.doc.querySelector('#mfa').hidden, true); assert.equal(sidOfTab(tab), S.passkeySids[0]); assert.equal(await tab.run('secStepOk')(), true);
+});
+T('Stay signed in with a passkey: the card shows, a passkey passes, the session is swapped, the old one ended', async () => {
+  const w = pkWorld({ mfaRequired: false }), { S } = w; const tab = pkTab(w); await typeAndSubmit(tab, fullName, 'pw-' + fullName); const aSid = sidOfTab(tab);
+  const abort = {}; const p = tab.run('stepUpCode')({ abort, high: true, text: 'Enter the 6-digit code from your authenticator app to stay signed in.' });
+  const mc = tab.doc.querySelector('#mfaCard'); assert.ok(await waitFor(() => mc.innerHTML.includes('id="pkUse"'))); assert.ok(mc.innerHTML.includes('stay signed in') && mc.innerHTML.includes('Use code instead')); assert.equal(typeof abort.cancel, 'function');
+  mc.querySelector('#pkUse').onclick(); assert.equal(await p, true);
+  const bSid = S.passkeySids[0]; assert.equal(sidOfTab(tab), bSid); assert.equal(w.B.ls.getItem('nx_yt_rt'), S.sessions[bSid].rt); assert.ok(await waitFor(() => !S.sessions[aSid]), 'the old session was ended'); assert.equal(tab.doc.querySelector('#mfa').hidden, true);
+});
+T('Stay signed in: "Use code instead" gives the code card on the same session', async () => {
+  const w = pkWorld({ mfaRequired: false }), { S } = w; const tab = pkTab(w); await typeAndSubmit(tab, fullName, 'pw-' + fullName); const aSid = sidOfTab(tab);
+  const p = tab.run('stepUpCode')({ abort: {}, high: true }); const mc = tab.doc.querySelector('#mfaCard'); assert.ok(await waitFor(() => mc.innerHTML.includes('id="pkCode"')));
+  mc.querySelector('#pkCode').onclick(); assert.ok(await waitFor(() => mc.innerHTML.includes('id="ccForm"'))); mc.querySelector('#ccCode').value = '123456'; await fire(mc.querySelector('#ccForm'), 'submit'); assert.equal(await p, true); assert.equal(sidOfTab(tab), aSid);
+});
+T('Stay signed in: closing the card from outside stops an open passkey prompt', async () => {
+  const w = pkWorld({ mfaRequired: false }), { S, st } = w; const tab = pkTab(w); await typeAndSubmit(tab, fullName, 'pw-' + fullName); const aSid = sidOfTab(tab);
+  const abort = {}; const p = tab.run('stepUpCode')({ abort, high: true }); const mc = tab.doc.querySelector('#mfaCard'); assert.ok(await waitFor(() => mc.innerHTML.includes('id="pkUse"')));
+  st.mode = 'hang'; mc.querySelector('#pkUse').onclick(); assert.equal(st.calls.length, 1); abort.cancel(); assert.equal(await p, false);
+  assert.equal(st.signals[0].aborted, true, 'the prompt was aborted'); assert.equal(tab.doc.querySelector('#mfa').hidden, true); assert.equal(sidOfTab(tab), aSid, 'nothing was swapped'); assert.equal(S.pkVerifyCalls || 0, 0);
+});
+T('Stay signed in: a passkey of another person is refused and the session stays as it was', async () => {
+  const w = pkWorld({ mfaRequired: false }), { S, st } = w; st.who = 'Alex Example'; const tab = pkTab(w); await typeAndSubmit(tab, fullName, 'pw-' + fullName); const aSid = sidOfTab(tab);
+  const p = tab.run('stepUpCode')({ abort: {}, high: true }); const mc = tab.doc.querySelector('#mfaCard'); assert.ok(await waitFor(() => mc.innerHTML.includes('id="pkUse"'))); mc.querySelector('#pkUse').onclick();
+  assert.ok(await waitFor(() => mc.innerHTML.includes('different person'))); mc.querySelector('#ccBack').onclick(); assert.equal(await p, false); assert.equal(sidOfTab(tab), aSid); assert.ok(S.sessions[aSid]); assert.equal(S.passkeySids.every(s => !S.sessions[s]), true, 'the other person\'s session is ended');
+});
+T('two tabs and the swap: a renewal in the other tab at the same moment cannot overwrite the new passkey session', async () => {
+  const w = pkWorld({ mfaRequired: false }), { S } = w; S.ttl = 300;   // short tokens so the renewal really happens
+  const a = pkTab(w); await typeAndSubmit(a, fullName, 'pw-' + fullName); S.ttl = 3600; const aSid = sidOfTab(a);
+  const c = pkTab(w, { ss: Object.fromEntries(a.ss.keys().map(k => [k, a.ss.getItem(k)])) });
+  const p = a.run('stepUpCode')({ abort: {}, high: true }); const mc = a.doc.querySelector('#mfaCard'); assert.ok(await waitFor(() => mc.innerHTML.includes('id="pkUse"')));
+  const click = mc.querySelector('#pkUse').onclick(); const [ok] = await Promise.all([p, c.run('refreshToken')(true), click]); assert.equal(ok, true); await sleep(120);
+  const bSid = S.passkeySids[0]; assert.equal(S.refreshCalls >= 1, true);
+  assert.equal(S.sessions[aSid], undefined, 'the password session is gone'); assert.equal(S.sessions[bSid].rt, w.B.ls.getItem('nx_yt_rt'), 'the stored refresh token is the passkey session\'s latest');
+  assert.equal(sidOfTab(a), bSid); assert.equal(sidOfTab(c), bSid, 'both tabs hold the passkey session'); assert.equal(a.run('locked'), false); assert.equal(c.run('locked'), false);
+  assert.equal(await c.run('refreshToken')(true), true, 'the other tab can still renew'); assert.equal(c.run('locked'), false);
+});
+T('a late renewal of an older session of the same person is ignored by a tab that holds a newer one; a swap message is taken', async () => {
+  const S = serverWithUsers(); S.mfaRequired = false; const B = makeBrowser(); const a = openTab(B, S).load(); await typeAndSubmit(a, fullName, 'pw-' + fullName);
+  const u = S.users[fullName], now = Math.floor(Date.now() / 1000), mine = a.ss.getItem('nex_sb_at');
+  const old = jwt({ sub: u.uid, session_id: 'an-older-session', aal: 'aal1', exp: now + 3000 }), fresh = jwt({ sub: u.uid, session_id: 'a-newer-session', aal: 'aal1', exp: now + 3000 });
+  const other = new B.Bus('nx-yatra'); other.postMessage({ t: 'tok', at: old }); await sleep(30);
+  assert.equal(a.ss.getItem('nex_sb_at'), mine, 'a plain renewal message from a different session is ignored');
+  other.postMessage({ t: 'tok', at: fresh, swap: true }); await sleep(30);
+  assert.equal(a.ss.getItem('nex_sb_at'), fresh, 'a swap message is taken'); assert.equal(a.run('locked'), false);
+});
+T('admin actions that need a real code (aal2) skip the passkey card; a passkey that finishes after the card closed is ended; swap failures sign out when opening Yatra', async () => {
+  const src = read('pipeline/pl-security.js');
+  assert.ok(/if \(!pkCan\(\) \|\| o\.codeOnly\) return codeStep/.test(src), 'codeOnly goes straight to the code card');
+  assert.ok(/'turn it on again' : 'turn it off again', true\)/.test(src), 'the require-two-step switch asks for the code only');
+  assert.ok(/pkEnd\(v\.j\.access_token\)/.test(src) && /if \(done\) \{ pkEnd\(b\.access_token\)/.test(src), 'a passkey session made after the card closed is ended');
+  assert.ok(/o\.must && !locked && typeof siSignOut === 'function'\) await siSignOut\(\); \}   \/\* never a different person/.test(src), 'a failed swap while opening Yatra signs out');
+});
+T('the passkey card and its words: plain, no Nexus-only wording, and the Yatra FAQ and Nexus notes say passkeys now work in Yatra', async () => {
+  const faq = read('pipeline/pl-faq.js'); assert.ok(/How do I add a passkey\?/.test(faq) && /Profile, then Passkeys/.test(faq));
+  const idx = read('index.html'), prof = read('nexus-profile.js');
+  assert.ok(!/will come back for Yatra later|not used to sign in at the moment/.test(idx)); assert.ok(!/used for Yatra later|ready when Yatra uses/.test(prof)); assert.ok(/shared computer/.test(idx));
+  assert.ok(!/no passkeys on this page/i.test(read('pipeline/pl-signin.js')));
 });
 
 let failed = 0;

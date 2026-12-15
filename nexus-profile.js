@@ -886,7 +886,7 @@ async function loadPasskeys(){
   const seen=_pkSeen; _pkSeen={};
   _pkList=r.list; _pkLoaded=true;
   if(!r.list.length){
-    box.innerHTML='<div class="pk-empty'+(first?'':' pk-swapin')+'"><b>No passkeys yet</b>'+pkNote("Add one now and it will be ready when Yatra uses passkeys.")+'</div>';
+    box.innerHTML='<div class="pk-empty'+(first?'':' pk-swapin')+'"><b>No passkeys yet</b>'+pkNote("Add one now and you can use it to sign in to Yatra.")+'</div>';
   }else{
     box.innerHTML=r.list.map(function(p){
       const id=String(pkField(p,'id','id')), nm=pkField(p,'friendly_name','friendlyName')||'Passkey';
@@ -968,7 +968,7 @@ async function addPasskey(){
       return;
     }
     await loadPasskeys();
-    pkSay('ok','Passkey added. It will be used for Yatra later.');
+    pkSay('ok','Passkey added. Yatra can use it after your password.');
   }catch(e){ console.warn('[auth] add passkey threw',e); pkSay('err',"Couldn't add the passkey. Try again."); }
   finally{ pkBusy(false); pkRefocus('#pkAddBtn'); }
 }

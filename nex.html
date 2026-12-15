@@ -456,6 +456,11 @@
 .si-f .mfa-btn,.mfa-f .mfa-btn{min-height:44px}
 .si-link{background:none;border:0;padding:10px 0;min-height:40px;font:inherit;font-size:13px;color:#8fc3ff;text-decoration:underline;cursor:pointer;text-align:center}.si-link:hover{color:#bcdcff}.si-link:focus-visible{outline:2px solid #5aa9ff;outline-offset:2px;border-radius:4px}.si-link:disabled{opacity:.6;cursor:default}
 .mfa-small .si-link{display:inline-block;padding:10px 4px}
+/* passkey card: the two buttons are equal; while it waits the button stays focusable (aria-disabled) and is darker, not faded, so its words stay readable */
+.mfa-btn:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.mfa-btn[aria-disabled="true"]{background:#2c6cbd;color:#fff;cursor:default}
+.mfa-f .si-link{min-height:44px}
+.mfa-small{text-wrap:balance}.mfa-p,.mfa-err{overflow-wrap:anywhere}
 .mfa-f .si-l{margin-top:2px}
 /* The sign-in card is always the dark gate card, in every theme. The glass theme restyles every input under .nx (grey, see-through), so these fields are pinned: white, navy text, readable placeholder. The ids beat the glass rules. */
 #__gate .si-in,#__gate .mfa-in,#mfa .mfa-in{background-color:#fff;color:#0b1f4b;border:1px solid #cdd8ee;box-shadow:none}
@@ -472,7 +477,7 @@
 #__gate>.gate-card,#mfa>.gate-card,#lock>.gate-card{margin:auto}
 @media (max-width:420px){#__gate .gate-card,#mfa .gate-card{padding:28px 22px}}
 /* each step of the card fades in (opacity only, nothing slides); the logo stays still. With reduced motion there is no animation at all. */
-@media (prefers-reduced-motion:no-preference){#__gate .gate-card>:not(.gate-ic),#mfa .gate-card>:not(.gate-ic){animation:nxfade .2s var(--nx-move) both}#__gate .gate-card.si-still>*{animation:none}}   /* si-still: the same form drawn again after a wrong password does not blink */
+@media (prefers-reduced-motion:no-preference){#__gate .gate-card>:not(.gate-ic),#mfa .gate-card>:not(.gate-ic){animation:nxfade .2s var(--nx-move) both}#__gate .gate-card.si-still>*{animation:none}.mfa-f .mfa-err:not([hidden]){animation:nxfade .2s var(--nx-move) both}}   /* si-still: the same form drawn again after a wrong password does not blink */
 
 /* ---------- motion layer (13 Nov 2026) ----------
    Page content fades only (no sliding, so pages never read as jumping).
