@@ -886,7 +886,7 @@ async function loadPasskeys(){
   const seen=_pkSeen; _pkSeen={};
   _pkList=r.list; _pkLoaded=true;
   if(!r.list.length){
-    box.innerHTML='<div class="pk-empty'+(first?'':' pk-swapin')+'"><b>No passkeys yet</b>'+pkNote("Add one and Nexus will ask for it after your password, instead of the 6-digit code.")+'</div>';
+    box.innerHTML='<div class="pk-empty'+(first?'':' pk-swapin')+'"><b>No passkeys yet</b>'+pkNote("Add one now and it will be ready when Yatra uses passkeys.")+'</div>';
   }else{
     box.innerHTML=r.list.map(function(p){
       const id=String(pkField(p,'id','id')), nm=pkField(p,'friendly_name','friendlyName')||'Passkey';
@@ -914,7 +914,7 @@ async function pkEnsureAal2(ac,what,needApp){
   catch(e){ return "Couldn't check your two-step login. Try again."; }
   if(!ver){
     if(!needApp) return '';
-    const ok=await _mfaEnrol(ac,true,'Before you add a passkey, set up an authenticator app. You only do this once. After that, your passkey replaces the 6-digit code when you sign in.');
+    const ok=await _mfaEnrol(ac,true,'Before you add a passkey, set up an authenticator app. You only do this once.');
     return ok===true?'':'Set up your authenticator app first, then add a passkey.';
   }
   if(_mfaAal()==='aal2') return '';
@@ -968,7 +968,7 @@ async function addPasskey(){
       return;
     }
     await loadPasskeys();
-    pkSay('ok','Passkey added. Next time you sign in, you will use it after your password instead of the 6-digit code.');
+    pkSay('ok','Passkey added. It will be used for Yatra later.');
   }catch(e){ console.warn('[auth] add passkey threw',e); pkSay('err',"Couldn't add the passkey. Try again."); }
   finally{ pkBusy(false); pkRefocus('#pkAddBtn'); }
 }
@@ -997,7 +997,7 @@ async function removePasskey(id){
   pkSay('','');
   const cur=_pkList.filter(function(p){ return String(pkField(p,'id','id'))===String(id); })[0];
   const nm=(cur&&pkField(cur,'friendly_name','friendlyName'))||'this passkey';
-  const ok=await nxConfirm('You will no longer be able to sign in with "'+nm+'". You can still sign in with your password.',{title:'Remove this passkey?',okText:'Remove',danger:true});
+  const ok=await nxConfirm('This takes "'+nm+'" off your account. You sign in with your password as usual.',{title:'Remove this passkey?',okText:'Remove',danger:true});
   if(!ok){ pkRefocus('#pkList .pk-act[data-id="'+String(id).replace(/[^\w-]/g,'')+'"].pk-danger'); return; }
   pkBusy(true);
   try{
@@ -1044,13 +1044,27 @@ async function changePassword(){
       return;
     }
 
-    const { error: updErr } = await auth.updateUser({ password: newp });
+    let { error: updErr } = await auth.updateUser({ password: newp });
+    if(updErr && /AAL2|insufficient_aal/i.test(String(updErr.code||'')+' '+String(updErr.message||''))){
+      /* Nexus sign-in no longer asks for a code, so the session has not given one. Supabase wants it for a password change when the person has an authenticator app: ask here, then try once more. */
+      let ver=null; try{ const lf=await auth.mfa.listFactors(); ver=((lf&&lf.data&&lf.data.totp)||[])[0]; }catch(e){}
+      if(ver){
+        if(await _mfaAskCodeInline(auth, ver.id, 'Enter the 6-digit code from your authenticator app to save your new password.',{maxTries:NEX_SIGNIN_TRIES,clockHint:true})){
+          ({ error: updErr } = await auth.updateUser({ password: newp }));
+        }else{
+          err.textContent="Enter your code to save a new password."; err.classList.add("show");   /* the code card was closed: say what to do, not the raw error */
+          return;
+        }
+      }
+    }
     if(updErr){
-      err.textContent=updErr.message||"Couldn't update your password. Please try again.";
+      const needCode=/AAL2|insufficient_aal/i.test(String(updErr.code||'')+' '+String(updErr.message||''));
+      err.textContent=needCode?"Couldn't save your password. Sign out, sign in again and retry.":(updErr.message||"Couldn't update your password. Please try again.");
       err.classList.add("show");
       return;
     }
     await refreshSbAuthToken();
+    try{ await auth.signOut({scope:'others'}); }catch(e){ console.warn('[auth] sign out others failed',e); }   /* a new password ends every other sign-in of this person, Yatra's included */
 
     try{
       await fetch(SB+"/rest/v1/staff_credentials?staff_name=eq."+encodeURIComponent(me),{
@@ -1060,7 +1074,7 @@ async function changePassword(){
       });
     }catch(e){ /* password already changed; flag cleanup is best-effort */ }
 
-    ok.textContent="Password updated successfully!";ok.classList.add("show");
+    ok.textContent="Password updated successfully! Your other sign-ins, including Yatra, will ask for the new password.";ok.classList.add("show");
     document.getElementById("profPassCurrent").value="";
     document.getElementById("profPassNew").value="";
     document.getElementById("profPassConfirm").value="";

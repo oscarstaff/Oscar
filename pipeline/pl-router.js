@@ -61,7 +61,7 @@ function go(h) { if (location.hash === h) render(); else location.hash = h; }
    Ctrl/Cmd+click or the middle button starts with none of it. window.open from the page hands the new tab a copy, so those clicks
    are opened this way instead. The new tab cannot reach this one (opener cleared). The copy holds only the access token: an own sign-in keeps its one
    refresh token in localStorage (nx_yt_rt), so two tabs never hold separate ones. Right-click, Open in new tab cannot be caught: after an own sign-in
-   that tab finds the stored session and carries on by itself (pl-signin.js); after a Nexus launch it still needs Nexus. */
+   that tab finds the stored session and carries on by itself (pl-signin.js). */
 function openInTab(a) {
   try { const w = window.open(new URL(a.getAttribute('href'), location.href).href, '_blank'); if (w) w.opener = null; return !!w; } catch (e) { return false; }
 }

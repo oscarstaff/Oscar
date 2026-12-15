@@ -2,9 +2,8 @@
 /* pl-security.js · Yatra · Two-step login check and the Admin security card.
    One of the Yatra files loaded by nex.html (list and order: PL_FILES in the loader). All of them share one global scope. */
 /* =========================================================
-   Two-step login, Yatra side. Launched from Nexus ('hub' mode), the 6-digit code is asked in Nexus (it holds the refresh token that a code
-   check swaps), so Yatra never confirms codes itself. Signed in on Yatra's own page ('own' mode, pl-signin.js) Yatra holds its own session
-   and asks for the code itself (stepUpCode below); passkeys stay in Nexus. Either way this file (1) refuses to open without a code-verified
+   Two-step login, Yatra side. Yatra holds its own session (own sign-in page, pl-signin.js) and asks for the 6-digit code itself (stepUpCode below).
+   Nexus sign-in does not ask for a code, and nothing from a Nexus session counts as this second step. This file (1) refuses to open without a code-verified
    session when the switch is on, and (2) shows the admin card: switch, who has set up, reset, passkeys.
    A passkey sign-in (the session token's amr list, last 16 hours) counts as the second step for people who also have an authenticator app,
    so those people are not asked for a code. The database enforces the rule (nex_open() needs aal2 or that passkey). For a passkey session this file asks the same
@@ -55,15 +54,11 @@ function mfaGate() {
   return new Promise(async resolve => {
     try {
       const st = await (await api('rpc/nex_mfa_state', { method: 'POST', body: {} })).json();
-      if (st && st.required && !(!ownMode() && aalNow() === 'aal2') && !(await secStepOk())) {   /* the database's own answer, so the screen and the database cannot disagree */
-        if (ownMode()) {
-          /* this page signed in on its own, so it asks for the code itself (the card cannot be closed: the only way out is signing out) */
-          if (await stepUpCode({ must: true })) { resolve(true); return; }
-          return;
-        }
-        const box = $('#mfa'), card = $('#mfaCard');
-        card.innerHTML = '<div class="gate-t mfa-t">Enter your code in Nexus</div><p class="mfa-p">Yatra needs your 6-digit code. Go back to Nexus, open the Yatra card on the Nodes page, and enter the code from your authenticator app (or set it up if this is your first time).</p>';
-        box.hidden = false; return;
+      if (st && st.required && !(await secStepOk())) {   /* the database's own answer, so the screen and the database cannot disagree */
+        if (!ownMode()) { endSession('gone'); return; }   /* a tab with no sign-in of its own is never opened: it goes back to the sign-in card */
+        /* the page asks for the code itself (the card cannot be closed: the only way out is signing out) */
+        if (await stepUpCode({ must: true })) { resolve(true); return; }
+        return;
       }
     } catch (e) { if (e.message === 'session') return; }
     resolve(true);
@@ -173,7 +168,7 @@ function codeStep(host, o) {
     if (!enrol) setTimeout(() => { try { inp.focus(); } catch (e) {} }, 30);   /* set-up: no auto focus, the keyboard would hide the picture and the key */
   });
 }
-/* Ask for the code on the page's own session (own mode only; in a Nexus launch the code is asked in Nexus, so this says no at once).
+/* Ask for the code on the page's own session.
    Used to open Yatra after a switch-on, for "Stay signed in", and for the admin actions the database wants a code check for.
    o.must: the card cannot be closed (opening Yatra); its only way out is signing out. o.abort: see codeStep. o.high: show above the red idle panel.
    Resolves true when the session is now code-verified (the new tokens are kept like any renewal), false otherwise. */
@@ -204,17 +199,17 @@ async function stepUpRun(o) {
 
 /* ---------- Admin page card ---------- */
 function secCard() {
-  return '<div class="nx-card"><div class="nx-card-h"><div><h3>Two-step login</h3><div class="nx-muted">A 6-digit code from an authenticator app, asked when a person opens Yatra (in Nexus, or on Yatra’s own sign-in page). People who have set up the code and sign in to Nexus with a passkey are not asked for it.</div></div></div><div id="adSec" class="nx-card-b"><div class="nx-skel" style="width:50%"></div></div></div>';
+  return '<div class="nx-card"><div class="nx-card-h"><div><h3>Two-step login</h3><div class="nx-muted">A 6-digit code from an authenticator app, asked each time a person signs in to Yatra. Nexus sign-in does not ask for it.</div></div></div><div id="adSec" class="nx-card-b"><div class="nx-skel" style="width:50%"></div></div></div>';
 }
 /* The database wants this person's own code check first for some admin actions. In own mode the code is asked here and the action runs again;
-   after a Nexus launch the code can only be entered in Nexus, so the error says so. again = what to do after the code, in a few words. */
+   again = what to do after the code, in a few words. */
 async function withStepUp(call, again) {
   try { return await call(); }
   catch (e) {
     const t = String(e && e.message || '');
     if (!/code (or passkey )?first/i.test(t)) throw e;
-    if (ownMode()) { if (await stepUpCode()) return await call(); throw new Error('Your own sign-in needs its code check first. Enter your 6-digit code when it asks, then ' + again + '.'); }
-    throw new Error('Your own sign-in needs its code check first. Open Yatra from the Nexus Nodes page, enter your 6-digit code, then ' + again + '.');
+    if (await stepUpCode()) return await call();
+    throw new Error('Your own sign-in needs its code check first. Enter your 6-digit code when it asks, then ' + again + '.');
   }
 }
 async function bindSec() {
@@ -222,7 +217,7 @@ async function bindSec() {
   try {
     const st = await (await api('rpc/nex_mfa_state', { method: 'POST', body: {} })).json();
     const mine = (await mfaList())[0] || null, strong = aalNow() === 'aal2' || await passkeyStrong();
-    let h = '<div class="nx-row-s"><div><b>Your account</b><div class="nx-muted">' + (mine ? 'Two-step login is set up for you.' : (ownMode() ? 'Not set up yet.' : 'Not set up yet. Open Yatra from the Nexus Nodes page to set it up.')) + '</div></div>' + (!mine && ownMode() ? '<div class="nx-btnrow"><button class="nx-btn primary sm" id="secSetup">Set up now</button></div>' : '') + '</div>';
+    let h = '<div class="nx-row-s"><div><b>Your account</b><div class="nx-muted">' + (mine ? 'Two-step login is set up for you.' : 'Not set up yet.') + '</div></div>' + (!mine ? '<div class="nx-btnrow"><button class="nx-btn primary sm" id="secSetup">Set up now</button></div>' : '') + '</div>';
     const pkBy = {};   /* staff name -> their passkeys, filled for admins below */
     let pkKnown = false;   /* false when the passkey list could not be read: the column then says so instead of claiming nobody has one */
     if (ME.admin) {
@@ -230,7 +225,7 @@ async function bindSec() {
       try { roster = await (await api('rpc/nex_mfa_roster', { method: 'POST', body: {} })).json(); } catch (e) {} if (!Array.isArray(roster)) roster = [];
       const unset = roster.filter(r => !r.enrolled).length;
       h += '<hr class="nx-hr"><div class="nx-row-s"><div><b>Required for everyone: ' + (st.required ? 'On' : 'Off') + '</b><div class="nx-muted">' +
-        (st.required ? 'Yatra shows nothing to anyone who has not entered a code this sign-in.' : (mine && strong ? 'Once you turn this on, each person is walked through setup when they next open Yatra.' + (unset ? ' ' + unset + ' of ' + roster.length + ' have not set up yet.' : '') : 'Set up your own code first (' + (ownMode() ? 'press Set up now above' : 'open Yatra from Nexus') + '), then you can turn this on.')) +
+        (st.required ? 'Yatra shows nothing to anyone who has not entered a code this sign-in.' : (mine && strong ? 'Once you turn this on, each person is walked through setup when they next open Yatra.' + (unset ? ' ' + unset + ' of ' + roster.length + ' have not set up yet.' : '') : 'Set up your own code first (press Set up now above), then you can turn this on.')) +
         '</div></div><div class="nx-btnrow"><button class="nx-btn ' + (st.required ? '' : 'primary') + ' sm" id="secReq"' + (!st.required && !(mine && strong) ? ' disabled' : '') + '>' + (st.required ? 'Turn off' : 'Require for everyone') + '</button></div></div>';
       let pks = []; try { pks = await (await api('rpc/nex_admin_passkey_roster', { method: 'POST', body: {} })).json(); pkKnown = Array.isArray(pks); } catch (e) {} if (!Array.isArray(pks)) pks = [];
       pks.forEach(x => { pkBy[x.staff_name] = x; });
