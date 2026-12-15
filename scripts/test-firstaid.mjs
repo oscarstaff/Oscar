@@ -36,15 +36,15 @@ t('some shown while filtering', () => assert.equal(faBookingsText(2, 5), '2 of 5
 t('filter label shows how many are on', () => { assert.equal(strip(faFiltLabel(0)), 'Sort and filter'); assert.equal(strip(faFiltLabel(2)), 'Sort and filter (2)'); });
 
 
-// flag colours: quiz sent yes = blue, no = red; placement plan not set = grey, yes = blue, no = red, done = pink
+// flag colours: quiz sent yes = blue, no = red; placement plan not set = grey, yes = blue, no = red, done = brown
 t('quiz sent: yes is blue, no is red', () => { assert.equal(faQsTone(true), 'blue'); assert.equal(faQsTone(false), 'red'); assert.equal(faQsTone(null), 'red'); });
-t('placement plan: not set grey, yes blue, no red, done pink', () => {
+t('placement plan: not set grey, yes blue, no red, done brown', () => {
   assert.equal(faPpTone(null), 'grey'); assert.equal(faPpTone(undefined), 'grey'); assert.equal(faPpTone(''), 'grey');
-  assert.equal(faPpTone('yes'), 'blue'); assert.equal(faPpTone('no'), 'red'); assert.equal(faPpTone('done'), 'pink');
+  assert.equal(faPpTone('yes'), 'blue'); assert.equal(faPpTone('no'), 'red'); assert.equal(faPpTone('done'), 'brown');
 });
 t('the flags use the tone classes and the key explains them', () => {
   assert.ok(/faQsTone\(b\.quiz_sent\)/.test(src) && /faPpTone\(b\.placement_plan\)/.test(src), 'both flags take their tone');
-  assert.ok(/f-grey">Not set/.test(src) && /f-pink">Done/.test(src), 'the key names every colour');
+  assert.ok(/f-grey">Not set/.test(src) && /f-brown">Done/.test(src), 'the key names every colour');
 });
 
 // an agent student shows an Agent tag in the list
