@@ -1135,7 +1135,7 @@ body{font-variant-numeric:tabular-nums;text-rendering:optimizeLegibility}
 #faBook .nx-num{width:28px;padding-left:4px;padding-right:4px;text-align:center;color:var(--nx-ink-3)}
 #faBook .nx-sub{display:block;margin-top:1px;font-size:12px;font-weight:400;color:var(--nx-ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* the name column takes whatever room the fixed columns leave; long details are cut with an ellipsis instead of wrapping */
-#faBook .nx-namecell{width:100%;max-width:0;min-width:150px}
+#faBook .nx-namecell{width:38%;max-width:0;min-width:220px}   /* a share of the row, not all that is left, so the payment stays next to the name */
 #faBook .nx-nameline{display:flex;align-items:center;gap:6px;min-width:0}
 #faBook .nx-nameline b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;overflow-wrap:normal}
 #faBook .nx-nameline .nx-tag{flex:none;height:18px;line-height:18px;padding:0 6px;font-size:10px}
@@ -1160,7 +1160,103 @@ body{font-variant-numeric:tabular-nums;text-rendering:optimizeLegibility}
 #faBook .nx-chk{width:28px;padding-left:10px;padding-right:2px;text-align:center}
 #faBook .nx-seatcell{width:84px;min-width:84px;white-space:nowrap}
 #faBook .nx-flagcell{width:70px;min-width:70px}
-#faMass{min-width:190px}
+/* First Aid and CPR: a short top (title row, day chips, one summary line), then the bookings. Folded parts open with boxToggle (pl-motion.js). */
+.fa-top{overflow:visible}
+.fa-top .fa-fold + .fa-daysrow{padding-top:10px}
+.fa-filters{border-top:0;border-bottom:1px solid var(--nx-line);padding-top:10px;padding-bottom:10px}
+.fa-date{display:flex;align-items:center;gap:6px;color:var(--nx-ink-2);font-size:13px}
+.fa-range{margin-left:auto;margin-top:0}
+.fa-daysrow{padding:10px 16px 4px}
+#faDays{position:relative;gap:8px}
+#faDays .nx-day{flex-direction:row;align-items:center;gap:8px;min-width:0;min-height:40px;padding:6px 12px;white-space:nowrap}
+#faDays .nx-day b{font-size:14px}
+.fa-sum{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;padding:8px 16px 12px}
+.fa-sum-t{font-size:16px}
+.fa-sum-n{font-size:13px}
+.fa-sum-n b{font-size:15px;color:var(--nx-ink)}
+.fa-sum-act{margin-left:auto;gap:6px}
+.fa-sum-act .nx-btn .nx-ico:last-child:not(:first-child){margin-left:2px}
+.fa-planrow{padding:0 16px 12px}
+.fa-warn{margin:0 16px 12px}
+.fa-bh{display:flex;align-items:baseline;gap:10px;min-width:0}
+.fa-bh #fbCount{white-space:nowrap}
+.fa-closed{padding:10px 16px 0}
+.fa-btool{border-top:0;padding-top:10px;padding-bottom:10px;gap:8px}
+.fa-btool #fbQ{flex:1 1 220px;max-width:360px;min-width:0}
+.fa-btool2{border-top:0;padding-top:0;padding-bottom:10px;gap:8px}
+#faBook .fa-fold .nx-flaglegend{border-top:1px solid var(--nx-line);border-bottom:1px solid var(--nx-line)}
+#faPlanBtn .nx-ico:last-child{transition:transform .26s var(--nx-move)}
+#faPlanBtn[aria-expanded="true"] .nx-ico:last-child{transform:rotate(180deg)}
+@media (prefers-reduced-motion:reduce){#faPlanBtn .nx-ico:last-child{transition:none}}
+.fa-menuwrap{position:relative}
+.fa-menu{position:absolute;top:calc(100% + 4px);right:0;left:auto;min-width:210px}
+.fa-menu>a,.fa-menu>button{display:flex;align-items:center;gap:10px;width:100%;height:40px;padding:0 12px;border:0;border-radius:4px;background:none;color:var(--nx-ink);font:inherit;font-weight:500;text-align:left;text-decoration:none;cursor:pointer}
+.fa-menu>a:hover,.fa-menu>button:hover{background:var(--nx-hover);text-decoration:none}
+.fa-menu>a:focus-visible,.fa-menu>button:focus-visible{background:var(--nx-accent-weak);outline:2px solid var(--nx-accent);outline-offset:-2px}
+.fa-menu>button[aria-disabled="true"]{color:var(--nx-ink-3);cursor:not-allowed}
+.fa-menu .nx-ico{width:16px;height:16px;flex:none;color:var(--nx-ink-3)}
+@media (pointer:coarse),(max-width:760px){
+  .fa-menu>a,.fa-menu>button{height:44px}
+  #faDays .nx-day{min-height:44px}
+  .fa-top .fa-sum-act .nx-btn,.fa-btool .nx-btn,#faBook .nx-card-h .nx-btn{min-height:44px}
+  .fa-btool .nx-btn.icon{min-width:44px}
+  .fa-btool .nx-in,.fa-btool .nx-sel,.fa-btool2 .nx-sel,.fa-filters .nx-sel,.fa-filters .nx-in{min-height:44px}
+}
+@media (max-width:760px){
+  /* top row: Filter, More and New class day on one line */
+  .nx-pagehead:has(#faNew) .nx-btnrow{flex-wrap:nowrap;width:100%;gap:6px}
+  .nx-pagehead:has(#faNew) #faNew{flex:1 1 auto;justify-content:center}
+  .nx-pagehead:has(#faNew) #faFilterBtn,.nx-pagehead:has(#faNew) #faMore{padding-left:10px;padding-right:10px}
+  .fa-long{display:none}
+  .fa-cap{display:inline-block}
+  .fa-cap::first-letter{text-transform:uppercase}
+  /* bookings header: title and Add booking on the first line, the two quiet buttons under them */
+  #faBook .nx-card-h{flex-wrap:wrap;row-gap:8px}
+  #faBook .nx-card-h>.nx-btnrow{display:contents}
+  .fa-bh{flex:1 1 0;min-width:110px;order:0}
+  #faAdd{order:1}
+  #faMail{order:2}#faMass{order:3}
+  #faBook .nx-card-h>.nx-btnrow>.nx-pill{order:1}
+  /* each booking is a small block, not a wide table: nothing needs sideways scrolling */
+  #faBook .nx-tablewrap{overflow:visible}
+  #faBook .nx-table{display:block}
+  #faBook .nx-table tbody{display:block}
+  #faBook .nx-table thead{display:block}
+  #faBook .nx-table thead tr{display:flex;align-items:center;padding:6px 12px;border-bottom:1px solid var(--nx-line)}
+  #faBook .nx-table thead th{display:none;padding:0}
+  #faBook .nx-table thead th.nx-chk{border:0;display:flex;align-items:center;gap:8px;width:auto;padding:0;min-height:44px}
+  #faBook .nx-table thead th.nx-chk::after{content:"Select everyone shown";font-size:12px;font-weight:500;color:var(--nx-ink-2)}
+  #faBook .nx-table tr.nx-tr{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--nx-line)}
+  #faBook .nx-table tr.nx-tr>td{display:block;height:auto;padding:0;border:0;background:none}
+  #faBook tr.nx-conf{background:var(--nx-ok-weak)}
+  #faBook .nx-table tr.nx-tr>td.nx-chk{flex:none;width:28px;padding:0;text-align:left}
+  #faBook .nx-table tr.nx-tr>td.nx-num{flex:none;width:20px;padding:0}
+  #faBook .nx-table tr.nx-tr>td.nx-namecell{flex:1 1 calc(100% - 64px);width:auto;max-width:none;min-width:0}   /* the name takes the first line; payment, attendance and the buttons wrap under it */
+  #faBook .nx-table tr.nx-tr>td.nx-paytd,#faBook .nx-table tr.nx-tr>td.nx-atttd{flex:none}
+  #faBook .nx-paycell{width:auto;min-width:0}
+  #faBook .nx-table tr.nx-tr>td.nx-flagcell{flex:none;width:auto;min-width:0}
+  #faBook .nx-table tr.nx-tr>td.nx-seatcell{flex:none;width:auto;min-width:0}
+  #faBook .nx-table tr.nx-tr>td.nx-actcell{flex:none;margin-left:auto}
+  #faBook .nx-chk input{width:20px;height:20px}
+  #faBook .nx-flagbtn,#faBook .nx-flag{width:32px;height:32px}
+  #faBook .nx-table .nx-btn.sm{min-height:44px}
+  #faBook .nx-att-cell .nx-sel{min-height:44px}
+  #faBook .nx-att-cell,#faBook .nx-stack-cell{height:44px}
+  #faBook .nx-paycell{height:44px}
+  #faDays{flex-wrap:nowrap;overflow-x:auto;scroll-snap-type:x proximity;padding-bottom:6px;-webkit-overflow-scrolling:touch}
+  #faDays .nx-day{flex:none;scroll-snap-align:start}
+  .fa-daysrow,.fa-sum,.fa-planrow{padding-left:12px;padding-right:12px}
+  .fa-warn{margin-left:12px;margin-right:12px}
+  .fa-sum{gap:6px 12px}
+  .fa-sum-act{display:contents}
+  .fa-sum-t{flex:1 1 120px;min-width:0;order:0}
+  .fa-sum #faEdit{order:1}
+  .fa-sum-n{order:2;flex-basis:100%}
+  .fa-sum #faPlanBtn{order:3}
+  .fa-sum .fa-ren{order:4}
+  .fa-range{margin-left:0;width:100%}
+  .fa-btool #fbQ{max-width:none;flex:1 1 120px}
+}
 /* plan for the day on the class card */
 .nx-fusub{font-size:12px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:190px}
 .nx-dayplan{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12px;color:var(--nx-ink-2)}
