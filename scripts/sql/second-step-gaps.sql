@@ -1,4 +1,4 @@
--- NOT APPLIED. Needs Sanny's go-ahead. Draft for the "code only in Yatra" change.
+-- APPLIED to the live project on 2026-12-15 (migration second_step_gaps_review_rpc_and_form_rows). Part of the "code only in Yatra" change.
 -- Adds the same second-step check the other Yatra objects use to two more: the payment review function and reading enrolment form rows.
 -- Nothing in Nexus or Oprs EMS reads them.
 -- Rollback: part 1 re-create the function without the nex_open() line; part 2 re-create the policy with only the has_app_access test.
