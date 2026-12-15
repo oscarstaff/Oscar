@@ -140,7 +140,7 @@ function codeStep(host, o) {
         : '<p class="mfa-p">' + esc(o.text || 'Enter the 6-digit code from your authenticator app.') + '</p>') +
       '<form class="mfa-f" id="ccForm" novalidate><label class="si-l" for="ccCode">6-digit code</label><input class="mfa-in" id="ccCode" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="14" placeholder="000000" aria-describedby="ccErr">' +
       '<div class="mfa-err" id="ccErr" role="alert" hidden></div><button type="submit" class="mfa-btn" id="ccGo">' + (enrol ? 'Turn on' : 'Continue') + '</button><button type="button" class="si-link" id="ccNo">' + esc(cancelText) + '</button></form>' +
-      (enrol ? '' : '<p class="mfa-small">Lost your phone? Ask an admin to reset your two-step login.</p>' + (o.note ? '' : '<p class="mfa-small" id="ccHint">Faster next time: add a passkey in Nexus &gt; Profile &gt; Passkeys.</p>')));
+      (enrol ? '' : '<p class="mfa-small">Lost your phone? Ask an admin to reset your two-step login.</p>' + (o.note || o.hideHint ? '' : '<p class="mfa-small" id="ccHint">Faster next time: add a passkey in Nexus &gt; Profile &gt; Passkeys.</p>')));
     const form = host.querySelector('#ccForm'), inp = host.querySelector('#ccCode'), err = host.querySelector('#ccErr'), go = host.querySelector('#ccGo'), no = host.querySelector('#ccNo');
     const say = m => { err.textContent = m; err.hidden = !m; if (m) inp.setAttribute('aria-invalid', 'true'); else inp.removeAttribute('aria-invalid'); };
     inp.addEventListener('input', () => { const v = ccDigits(inp.value); if (v !== inp.value) inp.value = v; });
@@ -294,7 +294,7 @@ function pkStep(host, o) {
       if (!cred) { bad('cancel'); return; }
       verifying = true; code.disabled = true; no.disabled = true;
       let v; try { v = await pkVerify(opt.id, pkWire(cred)); } catch (e) { v = { kind: 'other' }; }
-      if (done) return;
+      if (done) { if (v && v.ok && v.j && v.j.access_token) pkEnd(v.j.access_token); return; }   /* the card was closed meanwhile: end the session just made */
       if (v.kind === 'expired' && !again) { const f = await pkOptions(); if (done) return; if (f.ok) { ready = f; busy = false; verifying = false; return run(true); } bad(f.kind); return; }
       if (!v.ok) { bad(v.kind); return; }
       const b = v.j || {};
@@ -304,12 +304,14 @@ function pkStep(host, o) {
         finish({ ok: false, why: 'other', msg: 'That passkey belongs to a different person. Sign in again.' }); return;
       }
       const agreed = await secStepOk(b.access_token);   /* the database's own answer for the new session */
+      if (done) { pkEnd(b.access_token); return; }
       finish({ ok: true, s: { access_token: b.access_token, refresh_token: b.refresh_token }, agreed: agreed });
     };
     use.onclick = () => run(false);
     code.onclick = () => { if (verifying || done) return; finish({ code: true }); };
     no.onclick = () => { if (verifying || done) return; finish({ ok: false, why: 'cancel' }); };
-    if (!first.ok) say(pkMsg(first.kind)); else topUp();
+    if (!first.ok) say(pkMsg(first.kind));
+    topUp();
     setTimeout(() => { try { use.focus(); } catch (e) {} }, 30);
   });
 }
@@ -318,7 +320,7 @@ function pkStep(host, o) {
    o: everything codeStep takes, plus pkText (the words on the passkey card). */
 async function secondStep(host, o) {
   o = o || {};
-  if (!pkCan()) return codeStep(host, o);
+  if (!pkCan() || o.codeOnly) return codeStep(host, o);   /* codeOnly: the database action wants a real code (aal2) */
   let gone = false; if (o.abort) o.abort.cancel = () => { gone = true; };
   host.innerHTML = (o.icon || '') + '<div class="gate-t mfa-t">Two-step login</div><p class="mfa-p">Checking…</p>';
   const tok = o.tok || (await bearer().catch(() => ''));
@@ -329,7 +331,7 @@ async function secondStep(host, o) {
   if (st === 'old') return codeStep(host, Object.assign(base, { note: PK_OLD }));
   if (st !== 'ok') return codeStep(host, base);
   const p = await pkStep(host, base);
-  if (p.code) return codeStep(host, base);
+  if (p.code) return codeStep(host, Object.assign({}, base, { hideHint: true }));   /* they already use passkeys: no hint */
   if (!p.ok) return p;
   if (p.agreed) return { ok: true, s: p.s, fresh: true };
   const c = await codeStep(host, Object.assign({}, o, { tok: p.s.access_token }));   /* the code check upgrades the passkey session */
@@ -355,14 +357,14 @@ async function stepUpRun(o) {
   let ok = false;
   try {
     const r = await secondStep(card, {
-      abort: o.abort,
+      abort: o.abort, codeOnly: o.codeOnly,
       pkText: o.pkText || (o.must ? 'Use your passkey to open Yatra. Your device will ask for your fingerprint, face or screen lock.' : o.abort ? 'Use your passkey to stay signed in. Your device will ask for your fingerprint, face or screen lock.' : 'Use your passkey to carry on. Your device will ask for your fingerprint, face or screen lock.'),
       text: o.text || 'Enter the 6-digit code from your authenticator app.',
       setupText: 'Yatra now asks for a 6-digit code as well as your password.',
       cancelText: o.must ? 'Sign out' : 'Cancel', lockedText: o.must ? 'Too many wrong codes. Sign out and sign in again.' : 'Too many wrong codes. Close this and try again.', lockedCancelText: o.must ? 'Sign out' : 'Close'
     });
     if (r.ok && r.fresh) {
-      if (await ownSwap(r.s)) { secStepMemo = null; ok = true; } else await pkEnd(r.s.access_token);   /* never a different person's session */
+      if (await ownSwap(r.s)) { secStepMemo = null; ok = true; } else { await pkEnd(r.s.access_token); if (o.must && !locked && typeof siSignOut === 'function') await siSignOut(); }   /* never a different person's session */
     }
     else if (r.ok) { ownStore(r.s); secStepMemo = null; ok = true; }
     else if (r.why === 'other') {   /* the passkey was somebody else's: say so on the card, then it closes (opening Yatra signs out) */
@@ -380,12 +382,12 @@ function secCard() {
 }
 /* The database wants this person's own second step first for some admin actions. In own mode the passkey or code is asked here and the action runs again;
    again = what to do after the code, in a few words. */
-async function withStepUp(call, again) {
+async function withStepUp(call, again, codeOnly) {
   try { return await call(); }
   catch (e) {
     const t = String(e && e.message || '');
     if (!/code (or passkey )?first/i.test(t)) throw e;
-    if (await stepUpCode()) return await call();
+    if (await stepUpCode(codeOnly ? { codeOnly: true } : undefined)) return await call();
     throw new Error('Your own sign-in needs its second step first. Use your passkey or enter your 6-digit code when it asks, then ' + again + '.');
   }
 }
@@ -415,7 +417,7 @@ async function bindSec() {
     if ($('#secReq')) $('#secReq').onclick = async () => {
       const on = !st.required;
       if (!await confirmBox(on ? 'Require two-step login for everyone?' : 'Stop requiring two-step login?', on ? 'Each person sets up an authenticator app the next time they open Yatra (about a minute). Until they do, they see nothing in Yatra.' : 'Yatra goes back to protecting student data with passwords only.', on ? 'Require it' : 'Turn off', !on)) return;
-      try { await withStepUp(() => api('rpc/nex_set_mfa_required', { method: 'POST', body: { p_on: on } }), on ? 'turn it on again' : 'turn it off again'); toast(on ? 'Required for everyone' : 'No longer required'); } catch (e) { showError(e); }
+      try { await withStepUp(() => api('rpc/nex_set_mfa_required', { method: 'POST', body: { p_on: on } }), on ? 'turn it on again' : 'turn it off again', true); toast(on ? 'Required for everyone' : 'No longer required'); } catch (e) { showError(e); }
       again();
     };
     /* an admin removes a lost passkey for someone else: the dialog names the person and the passkey, and any problem shows inside it */

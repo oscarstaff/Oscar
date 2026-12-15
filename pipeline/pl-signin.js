@@ -10,7 +10,7 @@
    (2) the form; (3) the same checks the gate makes; (4) the second step (secondStep in pl-security.js), only when the database wants one and does not have it
    (nex_second_step_ok): the passkey card for people with a passkey that counts, otherwise the authenticator code, or the set-up card when the person has no authenticator app yet;
    (5) keep the session and open Yatra. Yatra can use a passkey as the second step, with the code as a fallback. A passkey makes a new session of the same person: it replaces the password's session
-   (that one is ended at the login service, for this browser only). The password stays required. Words on this page are plain and every problem shows on the card, never in a toast. Nothing here logs a password, a token or a code.
+   (that one is ended at the login service, for this browser only). Yatra's sign-in page asks for the password first. Words on this page are plain and every problem shows on the card, never in a toast. Nothing here logs a password, a token or a code.
 
    Keys written (own mode): sessionStorage ngate_nex, nex_user, nex_sb_at, nex_is_admin, nex_is_hub, nex_t0, nex_mode;
    localStorage nx_yt_rt (the one refresh token) and nx_yt_t0 (when the visit began). The refresh token is never in sessionStorage.
@@ -91,7 +91,7 @@ async function siLogoutTok(tok) {
 /* keep the session: the same sessionStorage keys the gate writes, plus nex_mode; the refresh token goes to localStorage only */
 function siKeep(s, info, t0) {
   ytLs.set(YT_T0, String(t0));
-  ownStore(s);                                  /* nx_yt_rt (localStorage) and nex_sb_at */
+  ownStore(s, true);                            /* nx_yt_rt (localStorage) and nex_sb_at; true = other Yatra tabs of the same person take this session */
   ss.set('ngate_nex', '1');
   ss.set('nex_user', info.name);
   ss.set('nex_is_admin', info.isAdmin ? '1' : '0');

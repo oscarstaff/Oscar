@@ -205,7 +205,7 @@ if (ownBC) ownBC.addEventListener('message', ev => {
     const cur = ss.get('nex_sb_at'); if (!cur) return;
     if (!ownSameStrict(cur, m.at)) { endSession('gone', true); return; }
     const a = tokenPayload(cur), b = tokenPayload(m.at);
-    if (!m.swap && a && b && a.sid && b.sid && a.sid !== b.sid) return;   /* a late renewal of a session that a passkey swap has already replaced: only the swap itself may change the session */
+    if (!m.swap && a && b && (a.session_id || a.sid) && (b.session_id || b.sid) && (a.session_id || a.sid) !== (b.session_id || b.sid)) return;   /* a late renewal of a session that a passkey swap has already replaced: only the swap itself may change the session */
     ss.set('nex_sb_at', m.at); sessionWarn(false);
   }
 });
@@ -245,6 +245,7 @@ async function ownRevoke(at, rt) {
    the new tokens are kept like any renewal (the other Yatra tabs get the new access token), then the old session is ended at the login service. A token for a different person changes nothing and gives false. */
 async function ownSwap(s) {
   return ownLocked(async () => {
+    if (locked) return false;   /* this tab has already ended its session */
     const oldAt = ss.get('nex_sb_at'), oldRt = ytLs.get(YT_RT);
     if (oldAt && !ownSameStrict(oldAt, s.access_token)) return false;
     ownStore(s, true);
