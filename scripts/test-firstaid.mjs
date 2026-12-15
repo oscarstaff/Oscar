@@ -5,9 +5,9 @@ import vm from 'node:vm';
 import assert from 'node:assert/strict';
 
 const src = fs.readFileSync('pipeline/pl-firstaid.js', 'utf8');
-const ctx = vm.createContext({ route() {}, console });
-vm.runInContext(src + '\nthis.T = { faFree, faSeatLine, faBookingsText, faFiltLabel };', ctx);
-const { faFree, faSeatLine, faBookingsText, faFiltLabel } = ctx.T;
+const ctx = vm.createContext({ route() {}, console, ctCols: () => 'nex_students(id,first_name,deleted_at,email2)', ctRec: x => { let r = x && x.nex_students; if (Array.isArray(r)) r = r[0]; return r && !r.deleted_at ? r : null; } });
+vm.runInContext(src + '\nthis.T = { faFree, faSeatLine, faBookingsText, faFiltLabel, faQsTone, faPpTone, bkAgentId, fbCols };', ctx);
+const { faFree, faSeatLine, faBookingsText, faFiltLabel, faQsTone, faPpTone, bkAgentId, fbCols } = ctx.T;
 const strip = h => h.replace(/<[^>]+>/g, '');
 let n = 0; const t = (name, fn) => { fn(); n++; console.log('ok  ' + name); };
 
@@ -35,4 +35,32 @@ t('some shown while filtering', () => assert.equal(faBookingsText(2, 5), '2 of 5
 // the Sort and filter label counts the choices that are on
 t('filter label shows how many are on', () => { assert.equal(strip(faFiltLabel(0)), 'Sort and filter'); assert.equal(strip(faFiltLabel(2)), 'Sort and filter (2)'); });
 
+
+// flag colours: quiz sent yes = blue, no = red; placement plan not set = grey, yes = blue, no = red, done = pink
+t('quiz sent: yes is blue, no is red', () => { assert.equal(faQsTone(true), 'blue'); assert.equal(faQsTone(false), 'red'); assert.equal(faQsTone(null), 'red'); });
+t('placement plan: not set grey, yes blue, no red, done pink', () => {
+  assert.equal(faPpTone(null), 'grey'); assert.equal(faPpTone(undefined), 'grey'); assert.equal(faPpTone(''), 'grey');
+  assert.equal(faPpTone('yes'), 'blue'); assert.equal(faPpTone('no'), 'red'); assert.equal(faPpTone('done'), 'pink');
+});
+t('the flags use the tone classes and the key explains them', () => {
+  assert.ok(/faQsTone\(b\.quiz_sent\)/.test(src) && /faPpTone\(b\.placement_plan\)/.test(src), 'both flags take their tone');
+  assert.ok(/f-grey">Not set/.test(src) && /f-pink">Done/.test(src), 'the key names every colour');
+});
+
+// an agent student shows an Agent tag in the list
+t('the booking or the student can carry the agent', () => {
+  assert.equal(bkAgentId({ agent_id: 'a1' }), 'a1');
+  assert.equal(bkAgentId({ nex_students: { agent_id: 'a2' } }), 'a2');
+  assert.equal(bkAgentId({ agent_id: 'a1', nex_students: { agent_id: 'a2' } }), 'a1');
+  assert.equal(bkAgentId({ nex_students: { agent_id: null } }), null);
+  assert.equal(bkAgentId({}), null);
+  assert.equal(bkAgentId({ nex_students: { agent_id: 'a3', deleted_at: '2026-01-01' } }), null, 'an archived student record does not count');
+  assert.equal(bkAgentId({ agent_id: 'a1', nex_students: { agent_id: 'a3', deleted_at: '2026-01-01' } }), 'a1');
+});
+t('the class bookings ask for the student agent, and the row draws an Agent tag', () => {
+  assert.ok(/agent_id/.test(fbCols()), 'the select includes the student agent');
+  assert.equal((src.match(/fbCols\(\)/g) || []).length, 3, 'every booking load uses fbCols');
+  assert.ok(/nx-tag agent[^>]*>Agent' \+ \(nm \? '<span class="ag-n">: ' \+ esc\(nm\)/.test(src), 'the row has an Agent tag with the name');
+  assert.ok(/nx-nameline' \+ \(FB_DUP\[b\.id\] \? ' wrap'/.test(src), 'a row with the Duplicate pill lets its tags wrap');
+});
 console.log('test-firstaid: all ' + n + ' tests passed');
