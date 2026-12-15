@@ -165,8 +165,9 @@ function _mfaAal(){ try{ const t=window._sbAuthToken||''; return JSON.parse(atob
    When the last code was entered comes from the session token itself (its amr list stamps every sign-in method),
    and from this page's own clock right after a code is accepted, so a token without a stamp can never cause a loop. */
 const MFA_RECHECK_MS=4*60*60*1000;   /* 4 hours: how often a code is asked for again when opening Yatra. The inactivity sign-out (idleguard.js) is 12 hours; this check is separate and stays shorter. */
-/* Kill switch for the code at sign-in (see nexSignInGate): false = the sign-in works as before. Change it and bump nexus-ui.js ?v= in index.html. */
-const NEX_SIGNIN_CODE=true;
+/* Kill switch for the code at sign-in (see nexSignInGate). false = Nexus sign-in is name and password only; Yatra asks for the code on its own sign-in page.
+   Change it and bump nexus-ui.js ?v= in index.html. */
+const NEX_SIGNIN_CODE=false;
 /* Kill switch for the passkey after a password sign-in (see nexPasskeyStep). false = the sign-in is as the code step leaves it. It is also off whenever NEX_SIGNIN_CODE is false
    (without the code step the session is aal1 and adding a passkey would be refused). NEX_PASSKEY_SKIPS = how many times a person may press "Not now" on the add card (0 = never, no skip button; 100 or more = any number of times, not counted).
    Change either and bump nexus-ui.js ?v= in index.html. */
@@ -424,7 +425,7 @@ function _mfaEnrol(ac,mandatory,intro,cancelText){
     setTimeout(function(){ inp.focus(); },30);
   });
 }
-/* true = go ahead and open Nex. The database enforces the rule too, so a skipped check never opens data. */
+/* Not called any more: Yatra asks for its own code on its own sign-in page (pipeline/pl-signin.js). Kept for now; remove it in a later clean-up. */
 async function nexMfaGate(){
   const ac=getAuthClient(); if(!ac||!ac.mfa) return true;
   await refreshSbAuthToken();
@@ -634,9 +635,9 @@ async function _nexPasskeyAsk(ac,st,ver,opts){
   }catch(e){ console.warn('nex passkey ask',e); return {code:true}; }
 }
 /* ---------- "Stay signed in" (idleguard.js) ----------
-   The check behind the red 30-second panel. It runs in this (Nexus) tab only, because this tab holds the refresh token. It asks for what the person's own sign-in asks for:
-   a passkey (with "Use code instead") when they have one that counts, else the authenticator code, else the password (people with no authenticator app).
-   c.cancel is set so idleguard.js can close the card when its 2-minute limit runs out. Resolves true (extend), false (sign out) or 'other' (a passkey from a different person).
+   The check behind the red 30-second panel. It runs in this (Nexus) tab only, because this tab holds the refresh token. Nexus sign-in is name and password only,
+   so this asks for the password, for everyone. (Yatra asks for its own code in its own sign-in.)
+   c.cancel is set so idleguard.js can close the card when its 2-minute limit runs out. Resolves true (extend) or false (sign out).
    Every problem stays on the card, never in a toast. A success hands the apps the new token. */
 async function nexReconfirm(c){
   c=c||{};
@@ -644,61 +645,14 @@ async function nexReconfirm(c){
     const ac=getAuthClient(); if(!ac) return false;
     await refreshSbAuthToken();
     const sub=_gatePassSub(); if(!sub) return false;
-    let ver=null, listed=false;
-    if(ac.mfa){
-      for(let i=0;i<2&&!listed;i++){
-        try{ const lf=await ac.mfa.listFactors(); if(lf&&!lf.error&&lf.data){ listed=true; ver=(lf.data.totp||[])[0]||null; } }catch(e){}
-      }
-      if(!listed) return false;   /* could not tell which check this person uses: never fall back to something weaker */
-    }
     const done=async function(){
       await refreshSbAuthToken();
       try{
         const g=await ac.getSession(), s=g&&g.data&&g.data.session;
-        if(s&&s.access_token) _authBroadcast({t:'tok',at:s.access_token,exp:s.expires_at||0});   /* a passkey check makes a new session: the apps need its token */
+        if(s&&s.access_token) _authBroadcast({t:'tok',at:s.access_token,exp:s.expires_at||0});   /* a new sign-in makes a new session: the apps need its token */
       }catch(e){}
       return !!window._sbAuthToken;
     };
-    if(ver){
-      /* passkey first when one counts */
-      let pkOk=false;
-      try{ pkOk=typeof pkBrowserOk==='function'&&pkBrowserOk()&&!!ac.passkey&&typeof ac.signInWithPasskey==='function'&&typeof pkFetchList==='function'&&typeof pkServiceOn==='function'&&await pkServiceOn(); }catch(e){ pkOk=false; }
-      if(pkOk){
-        let l=await pkFetchList(ac); if(l.error) l=await pkFetchList(ac);
-        pkOk=!l.error&&_pkCounts(l.list,ver);
-      }
-      if(pkOk){
-        let other=false;
-        const r=await pkAsk({title:'Confirm it is you',text:'Use your passkey to stay signed in. Your browser will show a prompt, or a code to scan with your phone.',
-          noInput:true,okText:'Use my passkey',busyText:'Waiting for your passkey...',cancelText:'Cancel and sign out',altText:'Use code instead',abortToken:c,
-          check:async function(){
-            let x=await pkCall(function(){ return ac.signInWithPasskey(); });
-            if(x.error&&pkErrKind(x.error)==='expired') x=await pkCall(function(){ return ac.signInWithPasskey(); });
-            const ses=x.data&&x.data.session;
-            if(x.error||!ses){
-              const k=pkErrKind(x.error);
-              if(k==='cancel') return 'No passkey was used. Try again, or use your code instead.';
-              if(k==='rate') return 'Too many attempts. Wait a few minutes and try again.';
-              if(k==='network') return "Couldn't reach the sign-in service. Try again.";
-              console.warn('nex stay signed in: the passkey did not work',x.error&&(x.error.message||x.error));
-              return 'This device could not use the passkey. Use your code instead.';
-            }
-            const uid=(ses.user&&ses.user.id)||'';
-            if(!uid||uid!==sub){ other=true; window._authExpiredHandled=true; try{ await pkDropSession(ac,'local'); }catch(e){} return ''; }   /* the library swapped the session for the other person's: drop it here only */
-            const tok=ses.access_token||''; window._sbAuthToken=tok;
-            try{ await refreshSbAuthToken(); }catch(e){}
-            if(!window._sbAuthToken) window._sbAuthToken=tok;
-            if(!(_mfaPasskeyFresh(PK_OPEN_FRESH_S)&&await _mfaSecondStepOk())) return 'This passkey could not be confirmed. Use your code instead.';
-            return '';
-          }});
-        if(r===true) return other?'other':await done();
-        if(r!=='alt') return false;
-      }
-      const o={maxTries:NEX_SIGNIN_TRIES,clockHint:true,cancelText:'Cancel and sign out',lockedCancelText:'Sign out',abortToken:c,lockedText:'Too many wrong codes. You will be signed out.'};
-      const ok=await _mfaAskCodeInline(ac,ver.id,'Enter the 6-digit code from your authenticator app to stay signed in.',o);
-      return ok?await done():false;
-    }
-    /* password-only sign-in */
     let wrong=0;
     const pw=await pkAsk({title:'Confirm it is you',text:'Enter your password to stay signed in.',label:'Password',inputType:'password',autocomplete:'current-password',okText:'Continue',cancelText:'Cancel and sign out',abortToken:c,
       lockedMsg:function(){ return wrong>=NEX_SIGNIN_TRIES?'Too many wrong passwords. You will be signed out.':''; },lockedCancelText:'Sign out',
@@ -811,12 +765,12 @@ async function openGatedApp(ev,app,url){
   if(ev)ev.preventDefault();
   try{
     if(app==='nex'){
-      let ok=false;
-      try{ ok=await nexMfaGate(); }catch(e){ console.warn('nex mfa',e); showToast('Could not check the two-step code. Try again.','error'); return; }
-      if(!ok) return;
+      /* Yatra has its own sign-in (name, password and code). Nothing is handed over from Nexus: no token, no code step here. */
+      window.open(url.split('#')[0],'_blank','noopener,noreferrer');
+      return;
     }
     const token=await makeAppToken(app, me);
-    if(['shiftops','formcraft','slip','nex'].indexOf(app)>=0){
+    if(['shiftops','formcraft','slip'].indexOf(app)>=0){
       let hasSess=false;
       try{ const pl=JSON.parse(decodeURIComponent(escape(atob(token.split('.')[0])))); hasSess=!!pl.sb_at; }catch(e){}
       if(!hasSess){ showToast('Your Nexus session has ended. Sign in again, then open the app.','error'); return; }

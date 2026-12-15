@@ -2,15 +2,14 @@
 /* pl-signin.js · Yatra · Yatra's own sign-in page (name and password, then the authenticator code), and Sign Out.
    One of the Yatra files loaded by nex.html (list and order: PL_FILES in the loader). All of them share one global scope. */
 /* =========================================================
-   Launching from Nexus still works and wins: the inline gate in nex.html reads the launch token (#t=) first and never reaches this file.
-   With no launch token (or a bad one) the gate keeps its card up and fires 'nex-login' (it also sets window.__nexLogin, because this file
-   loads after the gate has run). This file then draws the sign-in form in that card. KEEP IN STEP with the gate: the same checks after a sign-in
+   Nothing is handed over from Nexus (a launch token, #t=, in the address is ignored). The inline gate in nex.html keeps its card up unless this tab already holds
+   an own session, and fires 'nex-login' (it also sets window.__nexLogin, because this file loads after the gate has run). This file then draws the sign-in form in that card. KEEP IN STEP with the gate: the same checks after a sign-in
    (has_app_access, current_staff_name, the two admin flags) and the same sessionStorage keys, plus nex_mode = 'own'.
 
    Order: (1) try to carry on a visit that is already signed in (the refresh token in localStorage nx_yt_rt, while it is under 12 hours old);
    (2) the form; (3) the same checks the gate makes; (4) the authenticator code, only when the database wants one and does not have it
    (nex_second_step_ok), or the set-up card when the person has no authenticator app yet; (5) keep the session and open Yatra.
-   Passkeys stay in Nexus. Words on this page are plain and every problem shows on the card, never in a toast. Nothing here logs a password, a token or a code.
+   There are no passkeys on this page. Words on this page are plain and every problem shows on the card, never in a toast. Nothing here logs a password, a token or a code.
 
    Keys written (own mode): sessionStorage ngate_nex, nex_user, nex_sb_at, nex_is_admin, nex_is_hub, nex_t0, nex_mode;
    localStorage nx_yt_rt (the one refresh token) and nx_yt_t0 (when the visit began). The refresh token is never in sessionStorage.
@@ -56,7 +55,7 @@ async function siPassword(name, pass) {
   if (!e) return { msg: SI_NET };
   return { msg: "Couldn't sign you in. If this keeps happening, ask an admin." };
 }
-/* the same questions the inline gate asks after a launch (nex.html): keep in step */
+/* the checks made once a password is accepted: access to Yatra, the person's name and the admin flags */
 async function siCheck(at) {
   const call = (fn, body) => fetch(SB + '/rest/v1/rpc/' + fn, { method: 'POST', headers: { apikey: KEY, Authorization: 'Bearer ' + at, 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
   const r = await call('has_app_access', { p_app: 'nex' });
@@ -223,7 +222,7 @@ function siForm(card, note, typed) {
   });
   setTimeout(() => { try { (nameIn.value ? passIn : nameIn).focus(); } catch (e) {} }, 30);
 }
-/* the launch gate found no usable launch token: try to carry on, otherwise show the form (note = why a launch link did not work) */
+/* the gate has no own session for this tab: try to carry on a stored one, otherwise show the form (note = a sentence to show above it) */
 async function siStart(note) {
   if (siStarted) return; siStarted = true;
   const card = siHost();

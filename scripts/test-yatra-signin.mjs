@@ -11,8 +11,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const b64u = o => Buffer.from(JSON.stringify(o)).toString('base64url');
 const jwt = (p) => b64u({ alg: 'HS256', typ: 'JWT' }) + '.' + b64u(p) + '.sig';
 const SBURL = 'https://jcfgldqrdbfkgbixszds.supabase.co';
-const SECRET_IN_PAGE = (/var SECRET='([^']+)'/.exec(read('nex.html')) || [])[1];
-assert.ok(SECRET_IN_PAGE, 'gate secret not found in nex.html');
+const LAUNCH_KEY = 'oscars_nexus_gate_v1_8f3a2c91';   // the old launch-token key: the gate no longer reads or checks it, tokens are only built here to prove they are ignored
 
 // ---------- fake storage, channels, locks ----------
 function makeStore(init) { const m = new Map(Object.entries(init || {})); return { getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => { m.set(k, String(v)); }, removeItem: k => { m.delete(k); }, key: i => [...m.keys()][i] ?? null, get length() { return m.size; }, keys: () => [...m.keys()], _m: m }; }
@@ -112,7 +111,7 @@ function makeBrowser() { return { ls: makeStore(), Bus: makeBus(), locks: makeLo
 const PLSRC = { core: read('pipeline/pl-core.js'), sec: read('pipeline/pl-security.js'), signin: read('pipeline/pl-signin.js') };
 function openTab(B, S, o) {
   o = o || {};
-  const events = [], docL = {}, shared = {};
+  const events = [], docL = {}, shared = {}, replaced = [];
   const gate = mkEl('gate'), card = gate.querySelector('.gate-card');
   const doc = Object.assign(mkEl('document'), {
     body: mkEl('body'), documentElement: mkEl('html'), hidden: false,
@@ -128,14 +127,14 @@ function openTab(B, S, o) {
     fetch: (u, i) => S.fetch(u, i), setTimeout, clearTimeout, setInterval, clearInterval, setImmediate, console: { log: (...a) => logged.push(a), warn: (...a) => logged.push(a), error: (...a) => logged.push(a) },
     TextEncoder, crypto: globalThis.crypto, atob, btoa, escape, unescape, encodeURIComponent, decodeURIComponent, Date, Math, JSON, Promise, Array, Object, String, Number, Set, Map, Error, TypeError, URL,
     Event: class { constructor(t) { this.type = t; } }, CustomEvent: class { constructor(t, i) { this.type = t; this.detail = i && i.detail; } },
-    location: { hash: o.hash || '', pathname: '/nex.html', search: '?v=246', reload() { sandbox.__reloaded = true; } }, history: { replaceState() {} }
+    location: { hash: o.hash || '', pathname: '/nex.html', search: '?v=247', reload() { sandbox.__reloaded = true; } }, history: { replaceState(a, b, u) { replaced.push(u); } }
   };
   sandbox.window = sandbox; sandbox.self = sandbox; sandbox.top = sandbox;
   const wl = {}; sandbox.addEventListener = (t, f) => { (wl[t] = wl[t] || []).push(f); }; sandbox.removeEventListener = () => {};
   sandbox.dispatchEvent = ev => { events.push(ev.type + (ev.detail && ev.detail.note != null ? ':' + ev.detail.note : '')); (wl[ev.type] || []).forEach(f => f(ev)); return true; };
   vm.createContext(sandbox);
   const run = (code, name) => vm.runInContext(code, sandbox, { filename: name || 'tab' });
-  const tab = { ctx: sandbox, run, events, doc, card, gate, logged, shared, ss: sandbox.sessionStorage, docL };
+  const tab = { ctx: sandbox, run, events, replaced, doc, card, gate, logged, shared, ss: sandbox.sessionStorage, docL };
   tab.get = expr => run(expr);
   tab.load = () => { run(PLSRC.core, 'pl-core.js'); run(PLSRC.sec, 'pl-security.js'); run(PLSRC.signin, 'pl-signin.js'); return tab; };
   return tab;
@@ -157,11 +156,11 @@ const tests = [];
 const T = (name, fn) => tests.push([name, fn]);
 
 // ---------- the inline gate (launch token) ----------
-const gateSrc = (() => { const re = /<script>([\s\S]*?)<\/script>/g; let m; const html = read('nex.html'); while ((m = re.exec(html))) if (m[1].includes('NEXUS_GATE') === false && m[1].includes("var APP='nex'")) return m[1]; throw new Error('gate script not found'); })();
+const gateSrc = (() => { const re = /<script>([\s\S]*?)<\/script>/g; let m; const html = read('nex.html'); while ((m = re.exec(html))) if (m[1].includes('clickjacking guard') && m[1].includes('nex-login')) return m[1]; throw new Error('gate script not found'); })();
 function mkLaunchToken(at, over) {
   const payload = Object.assign({ app: 'nex', name: 'ignored', exp: Date.now() + 60000, sb_at: at }, over || {});
   const b64 = Buffer.from(unescape(encodeURIComponent(JSON.stringify(payload))), 'binary').toString('base64');
-  return b64 + '.' + crypto.createHmac('sha256', SECRET_IN_PAGE).update(b64).digest('hex');
+  return b64 + '.' + crypto.createHmac('sha256', LAUNCH_KEY).update(b64).digest('hex');
 }
 async function runGate(hash, S, ssInit, B) {
   const tab = openTab(B || makeBrowser(), S, { hash, ss: ssInit });
@@ -172,47 +171,50 @@ async function runGate(hash, S, ssInit, B) {
   return tab;
 }
 
-T('launch token still wins: valid #t opens in hub mode and never shows the sign-in', async () => {
+T('a launch token is ignored: a valid #t lands on the own sign-in, is removed from the address, and nothing is kept from it', async () => {
   const S = serverWithUsers(); const u = S.users[fullName]; const sid = 'sid-launch'; S.sessions[sid] = { uid: u.uid, aal: 'aal2', user: u };
   const at = jwt({ sub: u.uid, sid, aal: 'aal2', exp: Math.floor(Date.now() / 1000) + 3000 });
   const tab = await runGate('#t=' + encodeURIComponent(mkLaunchToken(at)), S);
-  assert.deepEqual(tab.events, ['nex-unlocked']);
-  assert.equal(tab.ss.getItem('ngate_nex'), '1'); assert.equal(tab.ss.getItem('nex_mode'), 'hub'); assert.equal(tab.ss.getItem('nex_user'), fullName);
-  assert.equal(tab.ss.getItem('nex_sb_at'), at);
-  assert.equal(tab.ctx.localStorage.getItem('nx_yt_rt'), null); assert.equal(tab.ctx.__nexLogin, undefined);
+  assert.deepEqual(tab.events, ['nex-login:']); assert.equal(tab.gate.removed, false); assert.equal(tab.ctx.__nexLogin.note, '');
+  for (const k of OWN_KEYS_SS) assert.equal(tab.ss.getItem(k), null, k + ' must not be set by a launch token');
+  assert.equal(tab.ctx.localStorage.getItem('nx_yt_rt'), null);
+  assert.equal(S.calls.length, 0, 'the gate makes no request for a token');
+  assert.deepEqual(tab.replaced, ['/nex.html?v=247'], 'the #t is stripped from the address');
 });
-T('launch token wins even when a stored own session exists in localStorage', async () => {
+T('a launch token does not beat a stored own session in localStorage, and does not open the page', async () => {
   const S = serverWithUsers(); const u = S.users[fullName]; S.sessions['s1'] = { uid: u.uid, aal: 'aal2', user: u };
   const B = makeBrowser(); B.ls.setItem('nx_yt_rt', 'old'); B.ls.setItem('nx_yt_t0', String(Date.now()));
   const at = jwt({ sub: u.uid, sid: 's1', aal: 'aal2', exp: Math.floor(Date.now() / 1000) + 3000 });
   const tab = await runGate('#t=' + encodeURIComponent(mkLaunchToken(at)), S, null, B);
-  assert.deepEqual(tab.events, ['nex-unlocked']); assert.equal(tab.ss.getItem('nex_mode'), 'hub');
+  assert.deepEqual(tab.events, ['nex-login:']); assert.equal(tab.ss.getItem('nex_mode'), null); assert.equal(tab.ss.getItem('nex_sb_at'), null);
 });
 T('no #t and no session: the gate stays up and asks for the sign-in', async () => {
   const tab = await runGate('', serverWithUsers());
   assert.deepEqual(tab.events, ['nex-login:']); assert.equal(tab.gate.removed, false); assert.equal(tab.ctx.__nexLogin.note, '');
   assert.equal(tab.ss.getItem('ngate_nex'), null);
 });
-T('expired #t falls through to the sign-in with a note', async () => {
+T('an expired, badly signed or odd #t all land on the same plain sign-in (no note, no request)', async () => {
   const S = serverWithUsers();
-  const tab = await runGate('#t=' + encodeURIComponent(mkLaunchToken('x.y.z', { exp: Date.now() - 1000 })), S);
-  assert.equal(tab.events.length, 1); assert.match(tab.events[0], /^nex-login:That link from Nexus has run out/); assert.equal(tab.gate.removed, false);
+  for (const h of ['#t=' + encodeURIComponent(mkLaunchToken('x.y.z', { exp: Date.now() - 1000 })), '#t=nodots', '#t=' + encodeURIComponent(mkLaunchToken('x.y.z', { app: 'other' })), '#t=' + encodeURIComponent(mkLaunchToken('', {})), '#t=%E0%A4%A']) {
+    const tab = await runGate(h, S); assert.deepEqual(tab.events, ['nex-login:'], h); assert.equal(tab.gate.removed, false);
+  }
+  assert.equal(S.calls.length, 0);
 });
-T('a #t with a bad signature or the wrong shape falls through to the sign-in', async () => {
-  const S = serverWithUsers();
-  let tab = await runGate('#t=' + encodeURIComponent(mkLaunchToken('x.y.z').replace(/.$/, c => (c === '0' ? '1' : '0'))), S); assert.match(tab.events[0], /^nex-login:That link from Nexus was not valid/);
-  tab = await runGate('#t=nodots', S); assert.match(tab.events[0], /^nex-login:That link from Nexus was not valid/);
-  tab = await runGate('#t=' + encodeURIComponent(mkLaunchToken('x.y.z', { app: 'other' })), S); assert.match(tab.events[0], /^nex-login:/);
-  tab = await runGate('#t=' + encodeURIComponent(mkLaunchToken('', {})), S); assert.match(tab.events[0], /^nex-login:Nexus did not pass on a sign-in/);
-});
-T('a launch token whose session was refused (401) falls through to the sign-in', async () => {
-  const S = serverWithUsers();
-  const tab = await runGate('#t=' + encodeURIComponent(mkLaunchToken(jwt({ sub: 'x', sid: 'nope', exp: 9999999999 }))), S);
-  assert.match(tab.events[0], /^nex-login:Your Nexus sign-in has run out/);
-});
-T('a tab that is already signed in opens without any sign-in', async () => {
-  const tab = await runGate('', serverWithUsers(), { ngate_nex: '1' });
+T('a tab that holds an own session opens without any sign-in', async () => {
+  const tab = await runGate('', serverWithUsers(), { ngate_nex: '1', nex_mode: 'own' });
   assert.deepEqual(tab.events, ['nex-unlocked']);
+});
+T('a tab left over from a Nexus launch (before this change) is forgotten and asked to sign in', async () => {
+  const tab = await runGate('', serverWithUsers(), { ngate_nex: '1', nex_mode: 'hub', nex_sb_at: 'a.b.c', nex_user: fullName });
+  assert.deepEqual(tab.events, ['nex-login:']);
+  for (const k of OWN_KEYS_SS.concat(['nex_sb_rt'])) assert.equal(tab.ss.getItem(k), null, k);
+  const tab2 = await runGate('', serverWithUsers(), { ngate_nex: '1', nex_user: fullName });   // no mode at all: also a leftover
+  assert.deepEqual(tab2.events, ['nex-login:']);
+});
+T('the gate and the page no longer read a Nexus launch token or hold the launch key', async () => {
+  const html = read('nex.html'); assert.ok(!html.includes(LAUNCH_KEY), 'the launch key must not be in nex.html');
+  assert.ok(!/hmacHex|sb_at\b.*payload|nex_mode',?\s*'hub'/.test(gateSrc), 'no token check left in the gate');
+  for (const f of ['pl-core', 'pl-security', 'pl-signin', 'pl-faq']) { const src = read('pipeline/' + f + '.js'); assert.ok(!/askHub|Enter your code in Nexus|Open Yatra from the Nexus Nodes page/.test(src), f + ' still has a hub path'); }
 });
 T('the inline gate script parses and its sha256 is in the Content-Security-Policy', async () => {
   const html = read('nex.html'); const csp = /Content-Security-Policy"\s+content="([^"]*)"/.exec(html)[1];
@@ -374,12 +376,23 @@ T('mfaGate in own mode asks the database, not the token, and shows the code card
   mfaCard.querySelector('#ccCode').value = '123456'; await fire(mfaCard.querySelector('#ccForm'), 'submit'); await p;
   assert.equal(await tab.run('secStepOk')(), true); assert.equal(tab.doc.querySelector('#mfa').hidden, true);
 });
-T('mfaGate after a Nexus launch still says to enter the code in Nexus', async () => {
+T('mfaGate: a Nexus session (aal1 or aal2 token, no own session) is never accepted as the second step; the tab goes back to sign-in', async () => {
   const S = serverWithUsers(); const tab = openTab(makeBrowser(), S).load(); const u = S.users[fullName];
   const sid = 'sid-h'; S.sessions[sid] = { uid: u.uid, aal: 'aal1', user: u };
-  tab.ss.setItem('nex_mode', 'hub'); tab.ss.setItem('nex_sb_at', jwt({ sub: u.uid, sid, aal: 'aal1', exp: Math.floor(Date.now() / 1000) + 3000 }));
-  tab.run('mfaGate')(); await sleep(60);
-  assert.ok(tab.doc.querySelector('#mfaCard').innerHTML.includes('Enter your code in Nexus'));
+  tab.ss.setItem('nex_mode', 'hub'); tab.ss.setItem('nex_sb_at', jwt({ sub: u.uid, sid, aal: 'aal2', exp: Math.floor(Date.now() / 1000) + 3000 }));
+  let resolved = false; tab.run('mfaGate')().then(() => { resolved = true; }); await sleep(60);
+  assert.equal(resolved, false); assert.equal(tab.run('locked'), true); assert.ok(!tab.doc.querySelector('#mfaCard').innerHTML.includes('Enter your code in Nexus'));
+  assert.equal(tab.doc.querySelector('#lockGo').textContent, 'Sign in');
+});
+T('own sign-in: a Nexus-style session (aal1, password only) is asked for the code, and stays at the card until it is given', async () => {
+  const S = serverWithUsers(); S.users[fullName].factor = { id: 'f-1', factor_type: 'totp', status: 'verified' };
+  const tab = openTab(makeBrowser(), S).load(); const p = typeAndSubmit(tab, fullName, 'pw-' + fullName);
+  assert.ok(await waitFor(() => tab.card.innerHTML.includes('id="ccForm"')), 'the code card is shown'); assert.equal(tab.ss.getItem('ngate_nex'), null, 'nothing is kept before the code');
+  tab.card.querySelector('#ccCode').value = '123456'; await fire(tab.card.querySelector('#ccForm'), 'submit'); await p; assert.equal(tab.ss.getItem('ngate_nex'), '1');
+});
+T('own sign-in: a person with no authenticator app still sees the set-up card', async () => {
+  const S = serverWithUsers(); const tab = openTab(makeBrowser(), S).load(); typeAndSubmit(tab, fullName, 'pw-' + fullName);
+  assert.ok(await waitFor(() => tab.card.innerHTML.includes('Set up two-step login'))); assert.ok(tab.card.innerHTML.includes('mfa-qr') || tab.card.innerHTML.includes('mfa-key'));
 });
 
 // ---------- renewal and tabs ----------
@@ -437,13 +450,13 @@ T('a refused refresh token wipes the stored one; the warning and the lock screen
   assert.equal(A.run('locked'), true); assert.equal(A.ss.getItem('nex_sb_at'), null); assert.match(A.doc.querySelector('#lockMsg').textContent, /Sign in again/); assert.equal(A.doc.querySelector('#lockGo').textContent, 'Sign in');
   assert.ok(!/Nexus/.test(A.doc.querySelector('#lockMsg').textContent), 'no Nexus wording in an own session');
 });
-T('Nexus sign-out and tokens are ignored in own mode; a hub tab still obeys them', async () => {
+T('Nexus sign-out and tokens are ignored by Yatra', async () => {
   const S = serverWithUsers(); S.mfaRequired = false; const B = makeBrowser(); const own = openTab(B, S).load(); await typeAndSubmit(own, fullName, 'pw-' + fullName);
   const nexusSide = new B.Bus('nexus-auth'); const before = own.ss.getItem('nex_sb_at');
   nexusSide.postMessage({ t: 'out' }); nexusSide.postMessage({ t: 'tok', at: jwt({ sub: 'someone', exp: 9999999999 }) }); await sleep(30);
   assert.equal(own.run('locked'), false); assert.equal(own.ss.getItem('nex_sb_at'), before); assert.ok(B.ls.getItem('nx_yt_rt'));
   const hub = openTab(B, S).load(); hub.ss.setItem('nex_mode', 'hub'); hub.ss.setItem('nex_sb_at', 'a.b.c'); nexusSide.postMessage({ t: 'out' }); await sleep(30);
-  assert.equal(hub.run('locked'), true);
+  assert.equal(hub.run('locked'), false, 'Yatra no longer listens to Nexus at all');
 });
 T('another Yatra tab never lets a different person take over this tab', async () => {
   const S = serverWithUsers(); S.mfaRequired = false; const B = makeBrowser(); const a = openTab(B, S).load(); await typeAndSubmit(a, fullName, 'pw-' + fullName);
@@ -465,16 +478,16 @@ T('Sign Out: signs out here only, wipes every Yatra key, tells the other Yatra t
   a.card.querySelector('#siName').value = fullName; a.card.querySelector('#siPass').value = 'pw-' + fullName; await fire(a.card.querySelector('#siForm'), 'submit');
   assert.equal(a.ctx.__reloaded, true); assert.equal(a.ss.getItem('nex_mode'), 'own');
 });
-T('the lock screen of an own session turns "Go to Nexus" into "Sign in"; a Nexus launch keeps "Go to Nexus"', async () => {
+T('the lock screen always says "Sign in" (no "Go to Nexus")', async () => {
   const S = serverWithUsers(); S.mfaRequired = false; const B = makeBrowser(); const a = openTab(B, S).load(); await typeAndSubmit(a, fullName, 'pw-' + fullName);
   a.run("endSession('idle')"); const go = a.doc.querySelector('#lockGo'); assert.equal(go.textContent, 'Sign in'); assert.equal(go.dataset.own, '1'); assert.equal(B.ls.getItem('nx_yt_rt'), null);
-  const h = openTab(makeBrowser(), S).load(); h.ss.setItem('nex_mode', 'hub'); h.run("endSession('gone')"); assert.equal(h.doc.querySelector('#lockGo').textContent, 'Go to Nexus'); assert.equal(h.doc.querySelector('#lockGo').getAttribute('href'), './');
+  const h = openTab(makeBrowser(), S).load(); h.ss.setItem('nex_mode', 'hub'); h.run("endSession('gone')"); assert.equal(h.doc.querySelector('#lockGo').textContent, 'Sign in'); assert.ok(!/Nexus/.test(h.doc.querySelector('#lockMsg').textContent));
 });
 T('the 12 hour cap still applies in own mode (watchSession)', async () => {
   const S = serverWithUsers(); S.mfaRequired = false; const a = openTab(makeBrowser(), S).load(); await typeAndSubmit(a, fullName, 'pw-' + fullName);
   a.ss.setItem('nex_t0', String(Date.now() - 13 * 3600000)); a.run('watchSession')(); a.docL.visibilitychange.forEach(f => f()); assert.equal(a.run('locked'), true);
 });
-T('stepUpCode: asks for the code on the current session and keeps the new tokens; says no at once in a Nexus launch', async () => {
+T('stepUpCode: asks for the code on the current session and keeps the new tokens; says no at once with no sign-in of its own', async () => {
   const S = serverWithUsers(); S.mfaRequired = false; const u = S.users[fullName]; u.factor = { id: 'f-1', factor_type: 'totp', status: 'verified' };
   const B = makeBrowser(); const a = openTab(B, S).load(); await typeAndSubmit(a, fullName, 'pw-' + fullName);
   assert.equal(await a.run('secStepOk')(), false);
@@ -490,7 +503,8 @@ T('an admin action the database wants a code for asks for the code in own mode a
   const p = a.run('withStepUp')(call, 'try again'); const mc = a.doc.querySelector('#mfaCard'); assert.ok(await waitFor(() => mc.innerHTML.includes('id="ccForm"')));
   mc.querySelector('#ccCode').value = '123456'; await fire(mc.querySelector('#ccForm'), 'submit'); assert.equal(await p, 'done'); assert.equal(n, 2);
   const h = openTab(makeBrowser(), S).load(); h.ss.setItem('nex_mode', 'hub'); n = 0;
-  await assert.rejects(h.run('withStepUp')(call, 'try again'), /Open Yatra from the Nexus Nodes page/);
+  await assert.rejects(h.run('withStepUp')(call, 'try again'), /Enter your 6-digit code when it asks, then try again/);
+  assert.ok(!/Nexus/.test(await h.run('withStepUp')(call, 'try again').catch(e => e.message)), 'no sending people to Nexus for the code');
 });
 
 // ---------- the idle guard's Yatra adapter ----------
@@ -538,7 +552,7 @@ T('idleguard: "Stay signed in" in an own session asks for the authenticator code
 });
 T('every page loads the same idleguard.js version, and nex.html is bumped past the last release', async () => {
   const vs = ['index.html', 'nex.html', 'shiftops.html', 'formcraft.html', 'slip.html'].map(f => /idleguard\.js\?v=(\d+)/.exec(read(f))[1]); assert.equal(new Set(vs).size, 1); assert.ok(Number(vs[0]) >= 3);
-  assert.ok(Number(/nex\.html\?v=(\d+)/.exec(read('index.html'))[1]) >= 246);
+  assert.ok(Number(/nex\.html\?v=(\d+)/.exec(read('index.html'))[1]) >= 247);
 });
 
 let failed = 0;

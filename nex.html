@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#ffffff">
 <meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-ucRdoTfuIgCk50WdoXhY3emI2SqyJEnr48gXFdpWTcQ=' 'sha256-4kelWK0laV9Gvphuq2/lZg6KvrqLCLwBGM3WpNgd3FU='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data: https://jcfgldqrdbfkgbixszds.supabase.co https://oscarstaff.github.io https://tile.openstreetmap.org; frame-src https://oscarstaff.github.io; connect-src https://jcfgldqrdbfkgbixszds.supabase.co wss://jcfgldqrdbfkgbixszds.supabase.co https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-UN0YhwRSgPvQP9SmjVwXecz8z4IMjOcduY6IfIFcPuY=' 'sha256-4kelWK0laV9Gvphuq2/lZg6KvrqLCLwBGM3WpNgd3FU='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data: https://jcfgldqrdbfkgbixszds.supabase.co https://oscarstaff.github.io https://tile.openstreetmap.org; frame-src https://oscarstaff.github.io; connect-src https://jcfgldqrdbfkgbixszds.supabase.co wss://jcfgldqrdbfkgbixszds.supabase.co https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>Yatra · Student management</title>
 <script src="pipeline/theme.js?v=5"></script>
 <script src="idleguard.js?v=3"></script>
@@ -2038,57 +2038,23 @@ html .hrs-adm .hrs-lk.is-armed,html[data-theme^="glass"] .hrs-adm .hrs-lk.is-arm
 </style>
 </head>
 <body class="nx">
-<!-- YATRA GATE: opens from a Nexus launch token (#t=), or shows Yatra's own sign-in (pipeline/pl-signin.js) -->
+<!-- YATRA GATE: shows Yatra's own sign-in (pipeline/pl-signin.js: name, password, authenticator code) unless this tab already holds an own session -->
 <div id="__gate"><div class="gate-card"><div class="gate-ic"><svg viewBox="0 0 512 512" aria-hidden="true"><defs><linearGradient id="plT0" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2F86FF"/><stop offset="1" stop-color="#0A2A7A"/></linearGradient><linearGradient id="plP0" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#C4E0FF"/></linearGradient><linearGradient id="plF0" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#9CCBFF"/></linearGradient></defs><rect width="512" height="512" rx="116" fill="url(#plT0)"/><rect x="112" y="188" width="288" height="136" fill="url(#plP0)"/><rect x="76" y="156" width="48" height="200" rx="18" fill="url(#plF0)"/><rect x="388" y="156" width="48" height="200" rx="18" fill="url(#plF0)"/><path d="M206 216l40 40-40 40" fill="none" stroke="#7CC4FF" stroke-width="32" stroke-linecap="round" stroke-linejoin="round"/><path d="M266 216l40 40-40 40" fill="none" stroke="#1D6BF0" stroke-width="32" stroke-linecap="round" stroke-linejoin="round"/></svg></div><div class="gate-t">Yatra</div><div id="__gateMsg" class="gate-m">Checking access…</div></div></div>
 <script>
 (function(){
   /* clickjacking guard (GitHub Pages cannot send frame-ancestors): never run inside someone else's frame */
   if(window.top!==window.self){document.documentElement.style.display='none';return;}
-  var APP='nex';
-  var SECRET='oscars_nexus_gate_v1_8f3a2c91';
-  var SB='https://jcfgldqrdbfkgbixszds.supabase.co';
-  var KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpjZmdsZHFyZGJma2diaXhzemRzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ1Nzc3NzEsImV4cCI6MjA5MDE1Mzc3MX0.Wj8cCpnlsoZOPj5sKWeEdfvgjG4Nc-UuTTYgbcrPfeI';
-  function fail(m){var el=document.getElementById('__gateMsg');if(el){el.innerHTML=m+'<br><br><span style="color:#9fb4dc;font-size:12px;">Open this app from the Nodes page in Nexus.</span>';}}
-  /* No launch token (or one that did not work): keep this card up and let pipeline/pl-signin.js draw Yatra's own sign-in in it. It loads after this script, so the request is also left on window. KEEP IN STEP with pl-signin.js. */
+  /* Yatra signs in on its own: name, password and code. Nothing is handed over from Nexus, and a launch token (#t=) in the address is ignored (and removed). */
+  /* Keep this card up and let pipeline/pl-signin.js draw Yatra's own sign-in in it. It loads after this script, so the request is also left on window. KEEP IN STEP with pl-signin.js. */
   function login(note){window.__nexLogin={note:note||''};try{window.dispatchEvent(new CustomEvent('nex-login',{detail:{note:note||''}}));}catch(e){}}
   function pass(){var g=document.getElementById('__gate');if(g)g.remove();try{window.dispatchEvent(new Event('nex-unlocked'));}catch(e){}}
-  async function hmacHex(secret,msg){var enc=new TextEncoder();var k=await crypto.subtle.importKey('raw',enc.encode(secret),{name:'HMAC',hash:'SHA-256'},false,['verify','sign']);var s=await crypto.subtle.sign('HMAC',k,enc.encode(msg));return Array.from(new Uint8Array(s)).map(function(x){return x.toString(16).padStart(2,'0');}).join('');}
-  if(sessionStorage.getItem('ngate_'+APP)==='1'){pass();return;}
-  (async function(){
-    try{
-      var m=(location.hash||'').match(/t=([^&]+)/);
-      if(!m){login('');return;}
-      var token=decodeURIComponent(m[1]);
-      try{history.replaceState(null,'',location.pathname+location.search);}catch(e){}   /* token never stays in the address bar or history */
-      var parts=token.split('.');
-      if(parts.length!==2){login('That link from Nexus was not valid. Sign in below, or open Yatra from Nexus again.');return;}
-      var b64=parts[0], sig=parts[1];
-      if(await hmacHex(SECRET,b64)!==sig){login('That link from Nexus was not valid. Sign in below, or open Yatra from Nexus again.');return;}
-      var payload=JSON.parse(decodeURIComponent(escape(atob(b64))));
-      if(payload.app!==APP){login('That link from Nexus was not valid. Sign in below, or open Yatra from Nexus again.');return;}
-      if(Date.now()>payload.exp){login('That link from Nexus has run out. Sign in below, or open Yatra from Nexus again.');return;}
-      var at=payload.sb_at||'';
-      if(!at){login('Nexus did not pass on a sign-in. Sign in below, or open Yatra from Nexus again.');return;}
-      // The name in the launch token is never trusted: ask the database who this session belongs to.
-      async function rpc(fn){return fetch(SB+'/rest/v1/rpc/'+fn,{method:'POST',headers:{apikey:KEY,Authorization:'Bearer '+at,'Content-Type':'application/json'},body:fn==='has_app_access'?JSON.stringify({p_app:APP}):'{}'});}
-      var r=await rpc('has_app_access');
-      if(r.status===401||r.status===403){login('Your Nexus sign-in has run out. Sign in below, or open Yatra from Nexus again.');return;}
-      if(!(r.ok&&(await r.json())===true)){fail('You do not have access to this app.');return;}
-      var nr=await rpc('current_staff_name'); var name=nr.ok?await nr.json():null;
-      if(!name){fail('Could not verify your identity.');return;}
-      var hr=await rpc('is_current_user_hub_admin'); var isHub=hr.ok?(await hr.json())===true:false;
-      var ar=await rpc('is_current_user_yatra_admin'); var isAdmin=ar.ok?(await ar.json())===true:isHub;   /* until the database has the Yatra admin check, hub admins stay admins */
-      sessionStorage.setItem('ngate_'+APP,'1');
-      sessionStorage.setItem('nex_user',name);
-      sessionStorage.setItem('nex_sb_at',at);
-      /* the hub's refresh token is deliberately NOT kept: two apps rotating one refresh token ends the hub session */
-      sessionStorage.setItem('nex_is_admin',isAdmin?'1':'0');   /* Yatra admin (hub admins count) */
-      sessionStorage.setItem('nex_is_hub',isHub?'1':'0');       /* hub admin: only the Yatra admins card (changing who is a Yatra admin) */
-      sessionStorage.setItem('nex_t0',String(Date.now()));
-      sessionStorage.setItem('nex_mode','hub');   /* launched from Nexus: Nexus renews the token and ends the session (an own sign-in is 'own', see pl-signin.js) */
-      pass();
-    }catch(e){ fail('Access check failed.'); console.warn('gate',e); }
-  })();
+  try{if((location.hash||'').indexOf('t=')>=0)history.replaceState(null,'',location.pathname+location.search);}catch(e){}   /* an old launch link: the token never stays in the address bar or history */
+  if(sessionStorage.getItem('ngate_nex')==='1'){
+    if(sessionStorage.getItem('nex_mode')==='own'){pass();return;}
+    /* a tab left over from before Yatra had its own sign-in: forget it and sign in again */
+    ['ngate_nex','nex_user','nex_sb_at','nex_sb_rt','nex_is_admin','nex_is_hub','nex_t0','nex_mode'].forEach(function(k){try{sessionStorage.removeItem(k);}catch(e){}});
+  }
+  login('');
 })();
 </script>
 <!-- END GATE -->

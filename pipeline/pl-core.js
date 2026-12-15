@@ -179,11 +179,9 @@ function tokenPayload(t) {
   try { const p = t.split('.'); let b = p[1].replace(/-/g, '+').replace(/_/g, '/'); while (b.length % 4) b += '='; return JSON.parse(atob(b)); } catch (e) { return null; }
 }
 function tokenAlive(t, slack) { const c = tokenPayload(t); return !!(c && c.exp && c.exp * 1000 > Date.now() + (slack || 30000)); }
-/* Two ways in. Launched from Nexus ('hub', the default): Yatra never holds the Nexus refresh token (two tabs spending one refresh token ends the whole Nexus session),
-   so when the access token runs low it asks the open Nexus tab for a fresh one over a same-origin BroadcastChannel.
-   Signed in on Yatra's own page ('own', pipeline/pl-signin.js): Yatra has a session of its own. Its one refresh token lives in localStorage (nx_yt_rt, one copy for every Yatra tab),
-   and a tab renews it under a lock, then tells the other Yatra tabs on the 'nx-yatra' channel. Nexus messages (sign-out, idle sign-out, tokens) mean nothing to an own session.
-   nex_mode (sessionStorage) says which; a tab with no value is a hub tab. */
+/* One way in: Yatra's own sign-in (pipeline/pl-signin.js). Yatra has a session of its own. Its one refresh token lives in localStorage (nx_yt_rt, one copy for every Yatra tab),
+   and a tab renews it under a lock, then tells the other Yatra tabs on the 'nx-yatra' channel. Nexus messages (sign-out, idle sign-out, tokens) mean nothing to Yatra.
+   nex_mode (sessionStorage) is 'own' for a signed-in tab; a tab with any other value is signed out by the gate in nex.html. */
 function ownMode() { return ss.get('nex_mode') === 'own'; }
 const YT_RT = 'nx_yt_rt', YT_T0 = 'nx_yt_t0', YT_LOCK = 'nx_yt_lock';   /* own-session refresh token, when it began, the fallback lock. No "sb-" or "supabase.auth" in these names: Nexus sign-out wipes keys like that */
 const ytLs = {
@@ -192,26 +190,7 @@ const ytLs = {
   del(k) { try { localStorage.removeItem(k); } catch (e) {} }
 };
 function ytWipe() { ytLs.del(YT_RT); ytLs.del(YT_T0); }
-let hubBC = null;
-try { if (typeof BroadcastChannel !== 'undefined') hubBC = new BroadcastChannel('nexus-auth'); } catch (e) { hubBC = null; }
-let hubWhy = '';   /* why the last refresh failed: 'signed_out' (Nexus or the login service says so), 'silent' (no Nexus tab answered), 'failed' */
-function askHub(minLife) {
-  return new Promise(resolve => {
-    if (!hubBC) return resolve({ why: 'silent' });
-    const id = Math.random().toString(36).slice(2) + Date.now().toString(36);
-    let done = false;
-    const finish = r => { if (done) return; done = true; clearTimeout(to); hubBC.removeEventListener('message', on); resolve(r); };
-    const on = ev => { const m = ev && ev.data; if (m && m.id === id) finish(m.t === 'tok' ? { at: m.at } : { why: m.why || 'failed' }); };
-    const to = setTimeout(() => finish({ why: 'silent' }), 5000);
-    hubBC.addEventListener('message', on);
-    try { hubBC.postMessage({ t: 'req', id, app: 'nex', minLife: minLife || 0 }); } catch (e) { finish({ why: 'silent' }); }
-  });
-}
-if (hubBC) hubBC.addEventListener('message', ev => {
-  const m = ev && ev.data; if (!m || m.id || ownMode()) return;                          /* an own session ignores everything Nexus says */
-  if (m.t === 'out') { if (!locked) endSession('gone'); }                                  /* signed out of Nexus: lock straight away */
-  else if (m.t === 'tok' && m.at && tokenAlive(m.at, 30000) && !locked) { ss.set('nex_sb_at', m.at); sessionWarn(false); }   /* Nexus refreshed: take the new token */
-});
+let hubWhy = '';   /* why the last refresh failed: 'signed_out' (the login service says so), 'failed', 'taken' (another person signed in on this browser) */
 /* own session: the other Yatra tabs. 'tok' = a renewed access token, 'out' = signed out here. A token for a different person is never taken (it ends this tab instead). */
 let ownBC = null, ownRtSeen = '';
 try { if (typeof BroadcastChannel !== 'undefined') ownBC = new BroadcastChannel('nx-yatra'); } catch (e) { ownBC = null; }
@@ -288,17 +267,14 @@ async function refreshToken(force) {
   if (!refreshing) {
     refreshing = (async () => {
       try {
-        if (ownMode()) { const ok = await ownRefresh(force); if (ok) sessionWarn(false); return ok; }
-        const r = await askHub(20 * 60 * 1000);
-        if (!r.at || !tokenAlive(r.at, 30000)) { hubWhy = r.why || 'failed'; return false; }
-        ss.set('nex_sb_at', r.at); hubWhy = ''; sessionWarn(false);
-        return true;
+        if (!ownMode()) { hubWhy = 'signed_out'; return false; }   /* no own session in this tab: nothing to renew */
+        const ok = await ownRefresh(force); if (ok) sessionWarn(false); return ok;
       } catch (e) { hubWhy = 'failed'; return false; } finally { setTimeout(() => { refreshing = null; }, 0); }
     })();
   }
   return refreshing;
 }
-/* A banner while the sign-in is about to run out and Nexus can't hand over a fresh one (Nexus tab closed or signed out). */
+/* A banner while the sign-in is about to run out and could not be renewed. */
 function sessionWarn(on, mins) {
   let el = document.getElementById('sessWarn');
   if (!on) { if (el) el.remove(); return; }
@@ -307,10 +283,7 @@ function sessionWarn(on, mins) {
     el.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:99990;padding:9px 16px;text-align:center;font-size:13px;font-weight:700;background:#3a2410;color:#fdba74;border-bottom:1px solid #f59e0b';
     document.body.appendChild(el);
   }
-  const own = ownMode();
-  el.textContent = 'Your Yatra sign-in ends in about ' + Math.max(1, mins) + ' minute' + (mins === 1 ? '' : 's') + '. ' +
-    (own ? 'Yatra could not renew it. Finish what you are saving, then sign in again.'
-      : (hubWhy === 'signed_out' ? 'Nexus has been signed out. ' : 'Nexus is not open in another tab. ') + 'Finish what you are saving, then open Yatra again from Nexus.');
+  el.textContent = 'Your Yatra sign-in ends in about ' + Math.max(1, mins) + ' minute' + (mins === 1 ? '' : 's') + '. Yatra could not renew it. Finish what you are saving, then sign in again.';
 }
 /* checked every minute: top up the token early, warn if it can't be topped up */
 async function keepToken() {
@@ -351,22 +324,17 @@ function endSession(why, quiet) {
   const mf = $('#mfa'); if (mf) { mf.hidden = true; const mc = $('#mfaCard'); if (mc) mc.innerHTML = ''; }
   const a = $('#app'); if (a) a.hidden = true;
   const msg = $('#lockMsg'), head = $('#lockHead'), go = $('#lockGo');
-  const M = own ? {
+  const M = {
     idle: ['Yatra locked', 'You were signed out after 12 hours with no activity, so Yatra hid student details. Sign in again to carry on.'],
     gone: ['Your session ended', 'Your Yatra sign-in has ended, so Yatra closed and hid student details. Sign in again to carry on.'],
     old: ['Your session ended', 'For safety Yatra closes after 12 hours. Sign in again to carry on.'],
     ran_out: ['Your session ended', 'Yatra could not renew your sign-in, so it closed. Check your internet connection, then sign in again.'],
     out: ['You signed out', 'You signed out of Yatra in another tab. Sign in again to carry on.']
-  } : {
-    idle: ['Yatra locked', 'You were signed out after 12 hours with no activity, so Yatra hid student details. Sign in to Nexus, then launch Yatra again.'],
-    gone: ['Your session ended', 'You were signed out of Nexus, so Yatra closed and hid student details. Sign in to Nexus again, then open Yatra.'],
-    old: ['Your session ended', 'For safety Yatra closes after 12 hours. Open Nexus and launch Yatra again.'],
-    ran_out: ['Your session ended', 'Your sign-in lasts about an hour and Nexus was not open to renew it. Open Nexus (sign in again if it asks), then launch Yatra.']
   };
-  const mm = M[why] || ['Your session ended', own ? 'Your sign-in has run out. Sign in again to carry on.' : 'Your sign-in has run out. Open Nexus (sign in again if it asks), then launch Yatra.'];
+  const mm = M[why] || ['Your session ended', 'Your sign-in has run out. Sign in again to carry on.'];
   if (head) head.textContent = mm[0];
   if (msg) msg.textContent = mm[1];
-  if (go) { if (own) { go.textContent = 'Sign in'; go.setAttribute('href', '#'); go.dataset.own = '1'; } else { go.textContent = 'Go to Nexus'; go.setAttribute('href', './'); delete go.dataset.own; } }   /* an own session's button opens the sign-in card (pl-signin.js) */
+  if (go) { go.textContent = 'Sign in'; go.setAttribute('href', '#'); go.dataset.own = '1'; }   /* the button opens the sign-in card (pl-signin.js) */
   sessionWarn(false);
   const l = $('#lock'); if (l) { l.hidden = false; if (go) setTimeout(() => { try { go.focus(); } catch (e) {} }, 30); }   /* the button is the one next step: keyboard and screen reader users land on it */
 }
