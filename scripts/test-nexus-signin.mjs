@@ -31,13 +31,14 @@ T('NEX_SIGNIN_CODE is off, so nothing at Nexus sign-in asks for a code or a pass
 // ---------- the Yatra card ----------
 function openGated(over) {
   const opened = [], toasts = [], tokens = [];
-  const ctx = Object.assign({ console, window: { open: (u, t, f) => opened.push([u, t, f]) }, me: 'Test Person', showToast: (...a) => toasts.push(a), makeAppToken: async a => { tokens.push(a); return 'a.b'; }, nexMfaGate: async () => { throw new Error('no code step for Yatra here'); }, atob: s => Buffer.from(s, 'base64').toString('binary'), unescape, decodeURIComponent, encodeURIComponent }, over || {});
+  const store = {}; const ctx = Object.assign({ console, localStorage: { setItem: (k, v) => { store[k] = v; } }, window: { open: (u, t, f) => opened.push([u, t, f]) }, me: 'Test Person', showToast: (...a) => toasts.push(a), makeAppToken: async a => { tokens.push(a); return 'a.b'; }, nexMfaGate: async () => { throw new Error('no code step for Yatra here'); }, atob: s => Buffer.from(s, 'base64').toString('binary'), unescape, decodeURIComponent, encodeURIComponent }, over || {});
   vm.createContext(ctx); vm.runInContext(lift(UI, 'async function openGatedApp('), ctx);
-  return { ctx, opened, toasts, tokens, open: (ev, app, url) => vm.runInContext('openGatedApp', ctx)(ev, app, url) };
+  return { ctx, store, opened, toasts, tokens, open: (ev, app, url) => vm.runInContext('openGatedApp', ctx)(ev, app, url) };
 }
 T('the Yatra card opens the plain page: no token, no #t, no code step, no toast', async () => {
   const g = openGated(); let prevented = 0;
   await g.open({ preventDefault() { prevented++; } }, 'nex', 'https://oscarstaff.github.io/Oscar/nex.html?v=247');
+  const hint = JSON.parse(g.store.nx_yt_hint); assert.equal(hint.n, 'Test Person', 'Yatra gets the name to fill in'); assert.deepEqual(Object.keys(hint).sort(), ['n', 't'], 'the name only, never a token');
   assert.deepEqual(g.opened, [['https://oscarstaff.github.io/Oscar/nex.html?v=247', '_blank', 'noopener,noreferrer']]); assert.equal(prevented, 1);
   assert.deepEqual(g.tokens, []); assert.deepEqual(g.toasts, []);
   const g2 = openGated(); await g2.open(null, 'nex', 'https://oscarstaff.github.io/Oscar/nex.html?v=247#t=abc');   // a link that already had a token on it
