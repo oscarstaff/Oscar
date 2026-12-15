@@ -131,13 +131,14 @@ async function siResume(card) {
   if (!t0 || Date.now() - t0 > MAX_SESSION_MS || stale) { ytWipe(); return null; }
   let ok = false; try { ok = await ownRefresh(true); } catch (e) { ok = false; }
   const at = ss.get('nex_sb_at');
-  if (!ok || !at) { ytWipe(); try { sessionStorage.removeItem('nex_sb_at'); } catch (e) {} return null; }
+  const soft = () => { try { sessionStorage.removeItem('nex_sb_at'); } catch (e) {} return null; };   /* a blip (offline, a 5xx): show the form, leave the stored sign-in for the other tabs */
+  if (!ok || !at) return soft();   /* ownRefresh already wiped it if the login service said the sign-in is gone */
   const back = async msg => { await siLogoutTok(at); ytWipe(); try { sessionStorage.removeItem('nex_sb_at'); } catch (e) {} return msg ? { msg } : null; };
-  let info; try { info = await siCheck(at); } catch (e) { return back(''); }
+  let info; try { info = await siCheck(at); } catch (e) { return soft(); }
   if (!info.ok || info.mustReset) return back(info.ok ? '' : info.msg);
   let need; try { need = await siNeedsCode(at); } catch (e) { need = 'error'; }
   let s = { access_token: at, refresh_token: ytLs.get(YT_RT) };
-  if (need === 'error') return back('');
+  if (need === 'error') return soft();
   if (need === 'yes') {
     const c = await codeStep(card, { tok: at, icon: siIcon, text: 'Enter the 6-digit code from your authenticator app to carry on.', cancelText: 'Cancel and sign out', lockedCancelText: 'Sign in again' });
     if (!c.ok) return back('');

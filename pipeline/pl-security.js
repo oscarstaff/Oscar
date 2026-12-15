@@ -55,7 +55,7 @@ function mfaGate() {
   return new Promise(async resolve => {
     try {
       const st = await (await api('rpc/nex_mfa_state', { method: 'POST', body: {} })).json();
-      if (st && st.required && !(await secStepOk())) {   /* the database's own answer, so the screen and the database cannot disagree */
+      if (st && st.required && !(!ownMode() && aalNow() === 'aal2') && !(await secStepOk())) {   /* the database's own answer, so the screen and the database cannot disagree */
         if (ownMode()) {
           /* this page signed in on its own, so it asks for the code itself (the card cannot be closed: the only way out is signing out) */
           if (await stepUpCode({ must: true })) { resolve(true); return; }
@@ -140,7 +140,7 @@ function codeStep(host, o) {
           (enrol.img ? '<div class="mfa-qr"><img src="' + enrol.img + '" alt="QR code for your authenticator app" width="168" height="168"></div>' : '') +
           '<p class="mfa-small" style="margin:0 0 4px">Cannot scan the picture? Use this key instead:</p><div class="mfa-key" id="ccKey">' + esc(secret) + '</div><button type="button" class="si-link" id="ccCopy">Copy key</button>'
         : '<p class="mfa-p">' + esc(o.text || 'Enter the 6-digit code from your authenticator app.') + '</p>') +
-      '<form class="mfa-f" id="ccForm" novalidate><label class="si-l" for="ccCode">6-digit code</label><input class="mfa-in" id="ccCode" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000000" aria-describedby="ccErr">' +
+      '<form class="mfa-f" id="ccForm" novalidate><label class="si-l" for="ccCode">6-digit code</label><input class="mfa-in" id="ccCode" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="14" placeholder="000000" aria-describedby="ccErr">' +
       '<div class="mfa-err" id="ccErr" role="alert" hidden></div><button type="submit" class="mfa-btn" id="ccGo">' + (enrol ? 'Turn on' : 'Continue') + '</button><button type="button" class="si-link" id="ccNo">' + esc(cancelText) + '</button></form>' +
       (enrol ? '' : '<p class="mfa-small">Lost your phone? Ask an admin to reset your two-step login.</p>'));
     const form = host.querySelector('#ccForm'), inp = host.querySelector('#ccCode'), err = host.querySelector('#ccErr'), go = host.querySelector('#ccGo'), no = host.querySelector('#ccNo');

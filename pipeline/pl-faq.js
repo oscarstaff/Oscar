@@ -8,7 +8,7 @@ const NEXI_FAQ = [
     ['What is Yatra?', 'Yatra is where Oscars keeps track of leads and students: their enrolments, payments, First Aid bookings and placements. Rosters, clock-ins and leave are still in Nexus.', null],
     ['How do I find someone?', 'Type a name, email or phone number in the bar at the top and press Enter. Search covers leads and students together and labels each result.', ['#/search', 'Open search']],
     ['Where is the Admin tab?', 'Admin is only shown to Yatra admins. It holds the status lists, qualifications, agents and the two-step sign-in settings.', null],
-    ['How do I sign in to Yatra?', 'Open Yatra on its own page and sign in with your Nexus name and password. You enter the code from your authenticator app when you sign in, which is about once a day. Opening Yatra from the Nodes page in Nexus still works too.', null],
+    ['How do I sign in to Yatra?', 'Open Yatra on its own page and sign in with your Nexus name and password. You enter the code from your authenticator app each time you sign in, if two-step login is on. Opening Yatra from the Nodes page in Nexus still works too.', null],
     ['Why did Yatra lock me out?', 'Yatra signs you out after 12 hours with no activity, and after 12 hours in a row. Sign in again with your Nexus name and password. If you opened Yatra from Nexus, go back to Nexus and open it again from the Nodes page.', null]
   ]],
   ['Leads and students', [

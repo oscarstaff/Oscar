@@ -180,7 +180,7 @@ async function savePhoto(file) {
   const blob = await new Promise(res => c.toBlob(res, 'image/jpeg', 0.86));
   if (!blob) throw new Error('Yatra could not prepare the photo.');
   const tok = await bearer(), uid = (tokenPayload(tok) || {}).sub;
-  if (!uid) throw new Error('Sign in again from Nexus and retry.');
+  if (!uid) throw new Error(ownMode() ? 'Sign in again and retry.' : 'Sign in again from Nexus and retry.');
   const path = uid + '/' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) + '.jpg';
   let up; try { up = await fetch(SB + '/storage/v1/object/avatars/' + path, { method: 'POST', headers: { apikey: KEY, Authorization: 'Bearer ' + tok, 'Content-Type': 'image/jpeg', 'cache-control': 'max-age=31536000' }, body: blob }); } catch (e) { throw offlineError(); }
   if (!up.ok) throw new Error('The photo store refused it (' + up.status + ').');

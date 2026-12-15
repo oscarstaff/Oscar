@@ -277,7 +277,7 @@ async function ownRefresh(force) {
       if (r.status === 400 || r.status === 401 || r.status === 403) { ytWipe(); hubWhy = 'signed_out'; } else hubWhy = 'failed';
       return false;
     }
-    if (!ownSameUser(cur, j.access_token)) { ytLs.set(YT_RT, j.refresh_token); ownRtSeen = j.refresh_token; ownPost({ t: 'tok', at: j.access_token }); hubWhy = 'signed_out'; return false; }   /* someone else signed in on this browser: keep their new token for them, end this tab */
+    if (!ownSameUser(cur, j.access_token)) { ytLs.set(YT_RT, j.refresh_token); ownRtSeen = j.refresh_token; ownPost({ t: 'tok', at: j.access_token }); hubWhy = 'taken'; return false; }   /* someone else signed in on this browser: keep their new token for them, end this tab */
     ownStore(j); hubWhy = '';
     return true;
   });
@@ -338,6 +338,8 @@ let locked = false;
 function endSession(why, quiet) {
   if (locked) return; locked = true;
   const own = ownMode();   /* read before the keys are wiped */
+  const taken = own && hubWhy === 'taken';   /* another person signed in on this browser: this tab ends but leaves their sign-in alone */
+  if (taken) { why = 'gone'; quiet = true; }
   const revokeAt = own && !quiet && why !== 'gone' ? ss.get('nex_sb_at') : '', revokeRt = revokeAt ? ytLs.get(YT_RT) : '';   /* for ownRevoke below */
   if (typeof lockClear === 'function') lockClear();   /* the opening-hours lock screen gives way to this one */
   ['nex_sb_at', 'nex_sb_rt', 'ngate_nex', 'nex_user', 'nex_is_admin', 'nex_is_hub', 'nex_t0', 'nex_mode'].forEach(k => { try { sessionStorage.removeItem(k); } catch (e) {} });
