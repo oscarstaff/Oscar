@@ -504,14 +504,14 @@
 .nx-rowmenu[open]>summary.nx-btn.sm{background:var(--nx-hover)}
 .nx-rowmenu-l{position:fixed;z-index:8500;display:flex;flex-direction:column;gap:2px;min-width:180px;padding:6px;visibility:hidden;background:var(--nx-surface);border:1px solid var(--nx-line-strong);border-radius:var(--nx-r);box-shadow:var(--nx-shadow-pop)}   /* placed by pyMenuInit when it opens; hidden until then so it never flashes in the wrong place */
 .nx-rowmenu-l.is-on{visibility:visible}
-.nx-table .nx-rowmenu-l .nx-btn.sm:not(.primary):not(.quiet){width:100%;justify-content:flex-start;height:34px;border-color:transparent;background:transparent;background-image:none;box-shadow:none;font-size:13px}   /* one more class than the table's own button rule, so the items are plain list rows */
-.nx-table .nx-rowmenu-l .nx-btn.sm:not(.primary):not(.quiet):hover{background:var(--nx-hover)}
+.nx-rowmenu-l .nx-btn.sm:not(.primary):not(.quiet){width:100%;justify-content:flex-start;height:34px;border-color:transparent;background:transparent;background-image:none;box-shadow:none;font-size:13px}   /* more classes than the theme and table button rules, so the items are plain list rows (the open list lives in <body>, outside the table) */
+.nx-rowmenu-l .nx-btn.sm:not(.primary):not(.quiet):hover{background:var(--nx-hover)}
 .nx-nw{white-space:nowrap}
 .nx-acts .nx-btnrow,.nx-acts .nx-btnrow.nx-pmacts{display:flex;flex-wrap:nowrap;justify-content:flex-end;align-items:center;gap:6px}   /* the buttons on a payment row are always in one line, on a phone too (the table scrolls sideways) */
 .nx-acts .nx-btnrow.nx-pmacts .nx-btn,.nx-acts .nx-btn{width:auto;flex:none;white-space:nowrap}
 .nx-acts .nx-btnrow.nx-pmacts{min-width:0}
 @media (prefers-reduced-motion:no-preference){.nx-rowmenu-l.is-on{animation:nxRowMenuIn .12s var(--nx-ease)}@keyframes nxRowMenuIn{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:none}}}
-@media (max-width:760px),(pointer:coarse){.nx-rowmenu>summary.nx-btn.sm{width:44px;min-width:44px;height:44px}.nx-table .nx-rowmenu-l .nx-btn.sm:not(.primary):not(.quiet){height:44px}}
+@media (max-width:760px),(pointer:coarse){.nx-rowmenu>summary.nx-btn.sm{width:44px;min-width:44px;height:44px}.nx-rowmenu-l .nx-btn.sm:not(.primary):not(.quiet){height:44px}}
 .nx-table.auto{min-width:0}
 .nx-table.fixed{table-layout:fixed}
 .nx-money{font-variant-numeric:tabular-nums;font-weight:600}

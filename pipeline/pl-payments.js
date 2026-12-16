@@ -95,6 +95,7 @@ function bindPayments() {
   pyMenuInit();
   const body = $('#pyBody'); let rowsCache = [], seq = 0;
   const load = async () => {
+    $$('body > .nx-rowmenu-l').forEach(x => x.remove());   /* a list left open in <body> by a redraw */
     holdBody(body);
     const mine = ++seq;   /* a slow answer to an older search must not overwrite a newer one */
     try {
@@ -368,31 +369,48 @@ function pyMenu(p, inner) {
   const lbl = 'More actions for the payment of ' + money(p.amount) + ' on ' + fmtDate(p.paid_on);
   return '<details class="nx-rowmenu"><summary class="nx-btn sm nx-rowmenu-s" aria-label="' + esc(lbl) + '" title="More actions">' + ico('dots') + '</summary><div class="nx-rowmenu-l" role="group" aria-label="' + esc(lbl) + '">' + inner + '</div></details>';
 }
-/* one set of page-wide listeners, set up once: open one menu at a time, place it, close it on a click elsewhere, Escape, scroll or when focus leaves */
+/* one set of page-wide listeners, set up once: open one menu at a time, place it, close it on a click elsewhere, Escape, scroll or when focus leaves.
+   While open, the list is moved to the end of <body>: a card, a page transition or a glass theme further up the page can make `position:fixed` measure from the card and not from the window
+   (the list then opens far from its button) or clip it. It goes back inside its ⋯ button's <details> when it closes. */
 let PY_MENU_ON = false;
 function pyMenuInit() {
   if (PY_MENU_ON) return; PY_MENU_ON = true;
   let at = 0;   /* when a menu last opened: the browser may scroll the ⋯ button into view as it opens, and that scroll must not close it */
   const open = () => $$('.nx-rowmenu[open]');
-  const shut = (except, focus) => open().forEach(d => { if (d === except) return; d.removeAttribute('open'); const l = d.querySelector('.nx-rowmenu-l'); if (l) l.classList.remove('is-on'); if (focus) { const s = d.querySelector('summary'); if (s) s.focus(); } });
+  const home = l => { if (l && l._home && l.parentNode !== l._home) l._home.appendChild(l); if (l) l.classList.remove('is-on'); };
+  const ownerOf = el => { const l = el && el.closest && el.closest('.nx-rowmenu-l'); return l ? l._home || null : (el && el.closest ? el.closest('.nx-rowmenu') : null); };
+  const shut = (except, focus) => open().forEach(d => { if (d === except) return; d.removeAttribute('open'); home(d._list); if (focus) { const sm = d.querySelector('summary'); if (sm) sm.focus(); } });
   document.addEventListener('toggle', e => {   /* toggle does not bubble, so it is heard on the way down */
     const d = e.target; if (!d || !d.classList || !d.classList.contains('nx-rowmenu')) return;
-    const l = d.querySelector('.nx-rowmenu-l'), sm = d.querySelector('summary'); if (!l || !sm) return;
-    if (!d.open) { l.classList.remove('is-on'); return; }
+    const l = d._list || d.querySelector('.nx-rowmenu-l'), sm = d.querySelector('summary'); if (!l || !sm) return;
+    d._list = l; l._home = d;
+    if (!d.open) { home(l); return; }
     shut(d); at = Date.now();
+    document.body.appendChild(l);
     const r = sm.getBoundingClientRect(), w = l.offsetWidth, h = l.offsetHeight;
     let top = r.bottom + 4; if (top + h > innerHeight - 8) top = Math.max(8, r.top - h - 4);
     l.style.left = Math.min(Math.max(8, r.right - w), Math.max(8, innerWidth - w - 8)) + 'px'; l.style.top = top + 'px'; l.classList.add('is-on');
   }, true);
   /* a button inside the list: focus goes back to the ⋯ button first, so the dialog it opens hands focus back there; then the list closes */
   document.addEventListener('click', e => {
-    const inList = e.target.closest && e.target.closest('.nx-rowmenu-l'), d = e.target.closest && e.target.closest('.nx-rowmenu');
-    if (d && e.target.closest('summary')) at = Date.now();   /* stamped on the press itself: the scroll can arrive before the toggle does */
-    if (inList && e.target.closest('button')) { const sm = d.querySelector('summary'); if (sm) sm.focus({ preventScroll: true }); shut(null); return; }
+    const d = ownerOf(e.target), inList = e.target.closest && e.target.closest('.nx-rowmenu-l');
+    if (d && e.target.closest && e.target.closest('summary')) at = Date.now();   /* stamped on the press itself: the scroll can arrive before the toggle does */
+    if (inList && e.target.closest('button')) { const sm = d && d.querySelector('summary'); if (sm) sm.focus({ preventScroll: true }); shut(null); return; }
     shut(d);
   }, true);
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && open().length) shut(null, true); });
-  document.addEventListener('focusin', e => { const d = e.target.closest && e.target.closest('.nx-rowmenu'); shut(d || null); });
+  document.addEventListener('keydown', e => {
+    if (!open().length) return;
+    if (e.key === 'Escape') { shut(null, true); return; }
+    if (e.key !== 'Tab') return;
+    /* the open list is at the end of the page, so Tab is steered by hand: from the ⋯ button into the list, and out of the list back to where it came from */
+    const d = ownerOf(e.target), l = d && d._list; if (!d || !l) return;
+    const bs = $$('button', l); if (!bs.length) return;
+    if (e.target.closest('summary')) { if (!e.shiftKey) { e.preventDefault(); bs[0].focus(); } return; }
+    const i = bs.indexOf(e.target.closest('button'));
+    if (e.shiftKey && i === 0) { e.preventDefault(); d.querySelector('summary').focus(); }
+    else if (!e.shiftKey && i === bs.length - 1) { d.querySelector('summary').focus(); shut(null); }   /* the browser then moves on from the ⋯ button to the next thing on the page */
+  });
+  document.addEventListener('focusin', e => shut(ownerOf(e.target) || null));
   window.addEventListener('resize', () => shut(null));
   document.addEventListener('scroll', e => { if (open().length && Date.now() - at > 400 && !(e.target.closest && e.target.closest('.nx-rowmenu-l'))) shut(null); }, true);
 }
