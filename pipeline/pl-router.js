@@ -100,7 +100,7 @@ async function navTransferDot() {
     let d = $('.nx-navdot', a);
     if (!n) { if (d) d.remove(); return; }
     if (!d) { d = document.createElement('span'); d.className = 'nx-navdot'; a.appendChild(d); }
-    d.innerHTML = '<span class="nx-sr">' + n + (n === 1 ? ' payment transfer waits' : ' payment transfers wait') + ' for you</span>';
+    d.innerHTML = '<span class="nx-sr">, ' + n + (n === 1 ? ' payment transfer waits' : ' payment transfers wait') + ' for you</span>';   /* the words a screen reader says after "Payments" */
   } catch (e) { NAVT.at = 0; }
 }
 /* More menu (was Misc). It is fixed to the page (not inside the scrolling tab bar, which would clip it) and opens from the button it belongs to. */

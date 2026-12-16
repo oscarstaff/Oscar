@@ -51,6 +51,7 @@ let fields = {};
 ctx.__fakeEl = () => ({ querySelector: s => fields[s] || null, querySelectorAll: () => [] });
 const reset = () => { install(); sent.length = 0; ctx.__toasts.length = 0; ctx.__renders.length = 0; ctx.__errors.length = 0; ctx.__modals.length = 0; ctx.__closed.length = 0; ctx.__swaps.length = 0; fields = {}; Object.keys(tables).forEach(k => delete tables[k]); for (const k of Object.keys(ctx.__rpcAnswer)) delete ctx.__rpcAnswer[k]; T.PMT.byPay = {}; };
 const field = (value, checked) => ({ value, checked, setAttribute() {}, removeAttribute() {}, focus() {}, insertAdjacentElement() {}, addEventListener() {} });
+const mm = () => ({ el: ctx.__fakeEl(), close() { ctx.__closed.push(1); } });   // the dialog a button gets: decisions close it themselves
 const fill = (reason, ack) => { fields = { '#pmReason': field(reason), '#pmAck': ack === undefined ? null : field('', ack), '#pmNote': field(reason) }; };   // the same text goes to the reason box (a request, a decline, a cancel) and to the note box (a review)
 
 // ---------- who may do what ----------
@@ -121,7 +122,9 @@ t('a waiting payment shows the pill (who, how long) and hides Move, Move back, V
   reset(); T.PAYM.ok = true; T.PAYT.ok = true; asRole({ admin: true, hub: true });
   T.PMT.byPay = { p1: REQ({ requested_by: 'Test Asker', requested_at: new Date(Date.now() - 3 * 86400000).toISOString() }) };
   const h = T.pmButtons(P(), { id: 'ev1', kind: 'move', reverses: null });
-  assert.match(strip(h), /Waiting for admin check · asked by Test Asker, 3 days ago/);
+  assert.match(strip(h), /Waiting for admin check/); assert.match(strip(h), /Asked by Test Asker, 3 days ago/); assert.match(h, /nx-pill info/, 'under a week: not amber');
+  T.PMT.byPay = { p1: REQ({ requested_by: 'Test Asker', requested_at: new Date(Date.now() - 8 * 86400000).toISOString() }) };
+  assert.match(T.pmButtons(P()), /nx-pill warn[^>]*>Waiting for admin check/, 'a week or more: amber, and the words still say Waiting for admin check');
   ['move', 'back', 'void', 'del', 'restore'].forEach(k => assert.ok(!new RegExp('data-pm="' + k + '"').test(h), k + ' is hidden'));
   const v = T.pmButtons(P({ voided_at: 'x' }), { id: 'ev1', kind: 'void', reverses: null }); assert.ok(!/data-pm="(restore|del)"/.test(v), 'a waiting request wins whatever else is on the payment');
   T.PAYM.ok = false; T.PAYT.ok = false;
@@ -130,7 +133,7 @@ t('the person who asked gets Cancel request; a different hub admin gets Review; 
   reset(); T.PAYM.ok = true; T.PAYT.ok = true;
   T.PMT.byPay = { p1: REQ({ requested_uid: ME_UID }) };
   asRole({ team: 'Processing' }); let h = T.pmButtons(P()); assert.match(h, /data-pm="tcancel"[^>]*data-rid="r1"/); assert.ok(!/treview/.test(h));
-  assert.match(h, /aria-label="Cancel request for the payment of \$100/);
+  assert.match(h, /aria-label="Cancel the request to move the payment of \$100/);
   asRole({ admin: true, hub: true }); h = T.pmButtons(P()); assert.match(h, /data-pm="tcancel"/, 'a hub admin who asked can still cancel'); assert.ok(!/treview/.test(h), 'and cannot review their own');
   T.PMT.byPay = { p1: REQ({ requested_uid: OTHER_UID }) };
   h = T.pmButtons(P()); assert.match(h, /data-pm="treview"[^>]*data-rid="r1"/); assert.ok(!/tcancel/.test(h)); assert.ok(!/aria-disabled/.test(h.match(/<button[^>]*treview[^>]*>/)[0]));
@@ -194,7 +197,7 @@ const ST = { id: 's2', first_name: 'Test', last_name: 'Student Beta' };
 await t('request: the body carries the payment, the target ENROLMENT (never a student), the reason, and the two ticks; then the toast and a redraw', async () => {
   reset(); asRole({ team: 'Processing' });
   const s = step2(P(), IMP(), ST, TF(), E()); const send = s.buttons[1]; assert.equal(send.label, 'Send for checking');
-  fill('  Paid into the wrong student file  '); await send.run({ el: ctx.__fakeEl() });
+  fill('  Paid into the wrong student file  '); await send.run(mm());
   const r = sent.find(x => x.kind === 'rpc'); assert.equal(r.fn, 'nex_request_payment_transfer');
   assert.deepEqual(JSON.parse(JSON.stringify(r.body)), { p_payment: 'p1', p_to_enrolment: 'e9', p_reason: 'Paid into the wrong student file', p_force_duplicate: false, p_ack_closed: false });
   assert.ok(!('p_to_student' in r.body) && !('student_id' in r.body), 'the target student is never sent');
@@ -202,27 +205,28 @@ await t('request: the body carries the payment, the target ENROLMENT (never a st
 });
 await t('request: the reason is checked first (5 to 500), and nothing is sent when it is short', async () => {
   reset(); asRole({ team: 'Processing' }); const s = step2(P(), IMP(), ST, TF(), E());
-  fill('abcd'); await assert.rejects(s.buttons[1].run({ el: ctx.__fakeEl() }), /at least 5/); fill('a'.repeat(501)); await assert.rejects(s.buttons[1].run({ el: ctx.__fakeEl() }), /under 501/);
+  fill('abcd'); await assert.rejects(s.buttons[1].run(mm()), /at least 5/); fill('a'.repeat(501)); await assert.rejects(s.buttons[1].run(mm()), /under 501/);
   assert.equal(sent.filter(x => x.kind === 'rpc').length, 0);
 });
 await t('request: a closed target needs the tick, and says so to the database', async () => {
   reset(); asRole({ team: 'Processing' }); const closed = E({ stage: 'issue' }); const s = step2(P(), IMP(), ST, TF({ enr: [closed] }), closed);
-  assert.match(s.body, /id="pmAck"/); fill('Wrong student file', false); await assert.rejects(s.buttons[1].run({ el: ctx.__fakeEl() }), /Tick the box/); assert.equal(sent.filter(x => x.kind === 'rpc').length, 0);
-  fill('Wrong student file', true); await s.buttons[1].run({ el: ctx.__fakeEl() }); assert.equal(sent.find(x => x.kind === 'rpc').body.p_ack_closed, true);
+  assert.match(s.body, /id="pmAck"/); fill('Wrong student file', false); await assert.rejects(s.buttons[1].run(mm()), /Tick the box/); assert.equal(sent.filter(x => x.kind === 'rpc').length, 0);
+  fill('Wrong student file', true); await s.buttons[1].run(mm()); assert.equal(sent.find(x => x.kind === 'rpc').body.p_ack_closed, true);
 });
 await t('request: a duplicate on the target student blocks a non-hub requester, and a hub admin needs the tick', async () => {
   reset(); const dupe = P({ id: 'o', student_id: 's2', enrolment_id: 'e9' });
   asRole({ team: 'Processing' }); let s = step2(P(), IMP(), ST, TF({ pays: [dupe] }), E({ student_id: 's2' }));
-  fill('Wrong student file'); await assert.rejects(s.buttons[1].run({ el: ctx.__fakeEl() }), /Only a hub admin can ask to move a possible duplicate/); assert.equal(sent.filter(x => x.kind === 'rpc').length, 0, 'blocked before anything is sent');
+  fill('Wrong student file'); await assert.rejects(s.buttons[1].run(mm()), /Only a hub admin can ask to move a possible duplicate/); assert.equal(sent.filter(x => x.kind === 'rpc').length, 0, 'blocked before anything is sent');
   asRole({ admin: true, hub: true }); s = step2(P(), IMP(), ST, TF({ pays: [dupe] }), E({ student_id: 's2' }));
-  fill('Wrong student file', false); await assert.rejects(s.buttons[1].run({ el: ctx.__fakeEl() }), /Tick the box/);
-  fill('Wrong student file', true); await s.buttons[1].run({ el: ctx.__fakeEl() }); assert.equal(sent.find(x => x.kind === 'rpc').body.p_force_duplicate, true);
+  fill('Wrong student file', false); await assert.rejects(s.buttons[1].run(mm()), /Tick the box/);
+  fill('Wrong student file', true); await s.buttons[1].run(mm()); assert.equal(sent.find(x => x.kind === 'rpc').body.p_force_duplicate, true);
 });
 t('request step 2 shows BEFORE and AFTER for both students, the reason box, and says nothing moves yet', () => {
   reset(); asRole({ team: 'Processing' });
   const s = step2(P({ amount: 100 }), IMP({ pays: [P({ id: 'z', amount: 150 }), P()] }), ST, TF({ pays: [P({ id: 'y', amount: 150, student_id: 's2', enrolment_id: 'e9' })] }), E());
   const text = strip(s.body); assert.match(text, /Nothing moves until a different hub admin approves it/); assert.match(text, /Test Student Beta/);
-  assert.match(text, /Total paid \$250 .*\$150 · Student .*Lead/); assert.match(text, /Total paid \$150 .*\$250 · Lead .*Student/); assert.match(s.body, /id="pmReason"/); assert.equal(s.buttons[0].label, 'Back');
+  assert.match(text, /Total paidfrom \$250 .*\$150Counts asStudent .*Lead/); assert.match(text, /Total paidfrom \$150 .*\$250Counts asLead .*Student/); assert.match(text, /Before .*after the move/);   // before and after, then Lead or Student, for each student
+  assert.match(strip(step2(P({ amount: 100 }), IMP({ fromName: 'Test Student Alpha' }), ST, TF({}), E()).body), /FromTest Student Alpha/, 'the student it leaves is named'); assert.match(s.body, /id="pmReason"/); assert.equal(s.buttons[0].label, 'Back');
 });
 await t('Move: with the transfer SQL in, step 1 offers two paths; without it, straight to the same-student move', async () => {
   reset(); asRole({ team: 'Processing' }); T.PAYM.ok = true; T.PAYT.ok = true;
@@ -246,7 +250,7 @@ await t('pmTransfer: the student picker; picking the SAME student is refused wit
   await ctx.__pick.cb({ id: 's1', first_name: 'Test', last_name: 'Alpha' }); assert.match(ctx.__errors[0], /same student.*Use Move payment/); assert.equal(sent.length, 0);
   tables.nex_enrolments = []; tables.nex_payments = []; await ctx.__pick.cb({ id: 's2', first_name: 'Test', last_name: 'Beta' }); assert.match(ctx.__errors[1], /has no enrolment to move the payment to/);
   reset(); tables.nex_enrolments = [E({ id: 'e9', stage: 'certificate_issued' })]; tables.nex_payments = []; await ctx.__pick.cb({ id: 's2', first_name: 'Test', last_name: 'Beta' });
-  assert.match(ctx.__modals[0].body, /Closed/, 'a closed enrolment is listed, marked Closed'); assert.match(ctx.__modals[0].body, /Step 1 of 2/);
+  assert.match(ctx.__modals[0].body, /Opening Test Beta/, 'a dialog is up at once, while the facts load'); assert.match(ctx.__swaps[0].body, /Closed/, 'a closed enrolment is listed, marked Closed'); assert.match(ctx.__swaps[0].body, /Step 1 of 2/);
   T.PAYM.ok = false; T.PAYT.ok = false;
 });
 
@@ -254,10 +258,10 @@ await t('pmTransfer: the student picker; picking the SAME student is refused wit
 await t('cancel: only the person who asked; the body names the request; the reason is optional', async () => {
   reset(); asRole({ team: 'Processing' });
   await T.pmTransferCancel(REQ({ requested_uid: OTHER_UID })); assert.match(ctx.__errors[0], /Only the person who asked/); assert.equal(sent.length, 0);
-  await T.pmTransferCancel(REQ({ requested_uid: ME_UID })); const m = ctx.__modals[0]; fill(''); await m.buttons[1].run({ el: ctx.__fakeEl() });
+  await T.pmTransferCancel(REQ({ requested_uid: ME_UID })); const m = ctx.__modals[0]; fill(''); await m.buttons[1].run(mm());
   assert.deepEqual(JSON.parse(JSON.stringify(sent.find(x => x.kind === 'rpc'))), { kind: 'rpc', fn: 'nex_cancel_payment_transfer', body: { p_request: 'r1', p_reason: null } });
-  reset(); await T.pmTransferCancel(REQ({ requested_uid: ME_UID })); fill('Wrong student again'); await ctx.__modals[0].buttons[1].run({ el: ctx.__fakeEl() }); assert.equal(sent.find(x => x.kind === 'rpc').body.p_reason, 'Wrong student again');
-  reset(); await T.pmTransferCancel(REQ({ requested_uid: ME_UID })); fill('abc'); await assert.rejects(ctx.__modals[0].buttons[1].run({ el: ctx.__fakeEl() }), /at least 5/);
+  reset(); await T.pmTransferCancel(REQ({ requested_uid: ME_UID })); fill('Wrong student again'); await ctx.__modals[0].buttons[1].run(mm()); assert.equal(sent.find(x => x.kind === 'rpc').body.p_reason, 'Wrong student again');
+  reset(); await T.pmTransferCancel(REQ({ requested_uid: ME_UID })); fill('abc'); await assert.rejects(ctx.__modals[0].buttons[1].run(mm()), /at least 5/);
   reset(); asRole({ team: 'Processing', viewOnly: true }); await T.pmTransferCancel(REQ({ requested_uid: ME_UID })); assert.match(ctx.__errors[0], /view-only/i);
 });
 await t('decline: hub admins only, never your own request, a reason is needed', async () => {
@@ -266,8 +270,8 @@ await t('decline: hub admins only, never your own request, a reason is needed', 
   asRole({ admin: true, hub: false }); await T.pmTransferDecline(REQ()); assert.match(ctx.__errors[2], /Only hub admins can decline/, 'a Yatra-only admin cannot decline');
   assert.equal(sent.length, 0);
   asRole({ admin: true, hub: true }); reset(); await T.pmTransferDecline(REQ()); const m = ctx.__modals[0];
-  fill(''); await assert.rejects(m.buttons[1].run({ el: ctx.__fakeEl() }), /at least 5/); assert.equal(sent.filter(x => x.kind === 'rpc').length, 0);
-  fill('That student has not enrolled'); await m.buttons[1].run({ el: ctx.__fakeEl() });
+  fill(''); await assert.rejects(m.buttons[1].run(mm()), /at least 5/); assert.equal(sent.filter(x => x.kind === 'rpc').length, 0);
+  fill('That student has not enrolled'); await m.buttons[1].run(mm());
   assert.deepEqual(JSON.parse(JSON.stringify(sent.find(x => x.kind === 'rpc'))), { kind: 'rpc', fn: 'nex_decline_payment_transfer', body: { p_request: 'r1', p_reason: 'That student has not enrolled' } });
 });
 const live = (o) => {   // the rows a review reads
@@ -290,27 +294,28 @@ await t('review: re-reads the live rows, shows both students before and after, t
   await T.pmTransferReview(REQ({ reason: 'stale copy from the list' }));
   assert.ok(sent.some(x => x.table === 'nex_payments' && /id=eq\.p1/.test(x.q)) && sent.some(x => x.table === 'nex_enrolments' && /id=eq\.e9/.test(x.q)), 'the live payment and target enrolment are read again');
   const m = ctx.__modals[0], h = m.body; assert.ok(!/<script>/.test(h), 'the reason is escaped'); assert.match(h, /&lt;script&gt;/); assert.ok(!/stale copy/.test(h), 'the reason shown is the live one');
-  const text = strip(h); assert.match(text, /Test Alpha/); assert.match(text, /Test Beta/); assert.match(text, /Total paid \$250 .*\$150 · Student .*Lead/); assert.match(text, /Total paid \$150 .*\$250 · Lead .*Student/); assert.match(h, /id="pmNote"/);
-  assert.deepEqual([...m.buttons.map(b => b.label)], ['Close', 'Decline', 'Approve and move']);
-  fill(''); await m.buttons[2].run({ el: ctx.__fakeEl() });
+  const text = strip(h); assert.match(text, /Test Alpha/); assert.match(text, /Test Beta/); assert.match(text, /Total paidfrom \$250 .*\$150Counts asStudent .*Lead/); assert.match(text, /Total paidfrom \$150 .*\$250Counts asLead .*Student/); assert.match(text, /Before .*after the move/);   // before and after, then Lead or Student, for each student
+  assert.match(strip(step2(P({ amount: 100 }), IMP({ fromName: 'Test Student Alpha' }), ST, TF({}), E()).body), /FromTest Student Alpha/, 'the student it leaves is named'); assert.match(h, /id="pmNote"/);
+  assert.deepEqual([...m.buttons.map(b => b.label)], ['Decline', 'Approve and move']);
+  fill(''); await m.buttons[1].run(mm());
   assert.deepEqual(JSON.parse(JSON.stringify(sent.find(x => x.kind === 'rpc'))), { kind: 'rpc', fn: 'nex_approve_payment_transfer', body: { p_request: 'r1', p_note: null, p_force_duplicate: false, p_ack_closed: false } });
   assert.match(ctx.__toasts[0], /^Payment moved to Test Beta/); assert.equal(ctx.__renders.length, 1);
-  reset(); live({ toPays: [] }); await T.pmTransferReview(REQ()); fill('abc'); await assert.rejects(ctx.__modals[0].buttons[2].run({ el: ctx.__fakeEl() }), /at least 5/, 'a note, when typed, needs 5 characters');
-  fill('Checked against the bank record'); await ctx.__modals[0].buttons[2].run({ el: ctx.__fakeEl() }); assert.equal(sent.find(x => x.kind === 'rpc').body.p_note, 'Checked against the bank record');
+  reset(); live({ toPays: [] }); await T.pmTransferReview(REQ()); fill('abc'); await assert.rejects(ctx.__modals[0].buttons[1].run(mm()), /at least 5/, 'a note, when typed, needs 5 characters');
+  fill('Checked against the bank record'); await ctx.__modals[0].buttons[1].run(mm()); assert.equal(sent.find(x => x.kind === 'rpc').body.p_note, 'Checked against the bank record');
 });
 await t('review: a duplicate or a closed target needs the approver to tick again, and is passed on', async () => {
   reset(); asRole({ admin: true, hub: true });
   live({ toPays: [P({ id: 'o', student_id: 's2', enrolment_id: 'e9' })], tgt: E({ stage: 'issue' }) }); await T.pmTransferReview(REQ()); const m = ctx.__modals[0];
   assert.match(m.body, /id="pmAck"/); assert.match(strip(m.body), /duplicate/); assert.match(strip(m.body), /is closed/);
-  fill('', false); await assert.rejects(m.buttons[2].run({ el: ctx.__fakeEl() }), /Tick the box/); assert.equal(sent.filter(x => x.kind === 'rpc').length, 0);
-  fill('', true); await m.buttons[2].run({ el: ctx.__fakeEl() }); const b = sent.find(x => x.kind === 'rpc').body; assert.equal(b.p_force_duplicate, true); assert.equal(b.p_ack_closed, true);
+  fill('', false); await assert.rejects(m.buttons[1].run(mm()), /Tick the box/); assert.equal(sent.filter(x => x.kind === 'rpc').length, 0);
+  fill('', true); await m.buttons[1].run(mm()); const b = sent.find(x => x.kind === 'rpc').body; assert.equal(b.p_force_duplicate, true); assert.equal(b.p_ack_closed, true);
 });
 await t('review: a request that cannot be carried out any more offers only Decline, with the reason in words', async () => {
   const cases = [[{ pay: null }, /payment no longer exists/], [{ pay: P({ voided_at: 'x' }) }, /voided since/], [{ pay: P({ verify_status: 'rejected' }) }, /Not received/], [{ pay: P({ enrolment_id: 'e2' }) }, /no longer where it was/], [{ pay: P({ student_id: 's3' }) }, /no longer where it was/],
     [{ pay: P({ amount: 99 }) }, /amount of the payment has changed/], [{ tgt: null }, /no longer there/], [{ tgt: E({ deleted_at: 'x' }) }, /no longer there/], [{ tgt: E({ student_id: 's3' }) }, /belongs to a different student/], [{ stu: null }, /student is no longer there/]];
   for (const [o, re] of cases) {
     reset(); asRole({ admin: true, hub: true }); live(o); await T.pmTransferReview(REQ()); const m = ctx.__modals[0];
-    assert.match(strip(m.body), re, JSON.stringify(Object.keys(o))); assert.deepEqual([...m.buttons.map(b => b.label)], ['Close', 'Decline'], 'no Approve'); assert.ok(!/id="pmNote"/.test(m.body));
+    assert.match(strip(m.body), re, JSON.stringify(Object.keys(o))); assert.deepEqual([...m.buttons.map(b => b.label)], ['Decline'], 'no Approve'); assert.ok(!/id="pmNote"/.test(m.body));
   }
   assert.equal(T.pmTransferStale(REQ(), P(), E(), { id: 's2' }), '', 'a request that still holds is not stale');
 });
@@ -321,13 +326,13 @@ await t('To check: waiting rows oldest first, my own greyed with the words, a st
   tables.nex_payment_transfer_requests = [REQ({ id: 'ra', payment_id: 'p1', reason: '<img src=x onerror=alert(1)>', requested_by: '<b>Test Asker</b>' }), REQ({ id: 'rb', payment_id: 'p2', requested_uid: ME_UID }), REQ({ id: 'rc', payment_id: 'p9' })];
   tables.nex_payments = [P({ id: 'p1' }), P({ id: 'p2', amount: 50 })];   // p9 is gone
   tables.nex_students = [{ id: 's1', first_name: 'Test', last_name: 'Alpha' }, { id: 's2', first_name: 'Test', last_name: 'Beta' }]; tables.nex_enrolments = [{ id: 'e1', student_id: 's1' }, { id: 'e9', student_id: 's2' }];
-  const body = { innerHTML: '', querySelectorAll: () => [] }; await T.pyTransfers(body, () => true, () => {});
+  const body = { innerHTML: '', querySelectorAll: () => [], querySelector: () => null }; await T.pyTransfers(body, () => true, () => {});
   const list = sent.find(x => x.table === 'nex_payment_transfer_requests'); assert.match(list.q, /status=eq\.pending/); assert.match(list.q, /order=requested_at\.asc/);
   assert.ok(sent.some(x => x.table === 'nex_payments' && /id=in\./.test(x.q)) && sent.some(x => x.table === 'nex_students' && /id=in\./.test(x.q)) && sent.some(x => x.table === 'nex_enrolments' && /id=in\./.test(x.q)), 'payments, students and enrolments are read by id (no foreign key)');
   const rows = body.innerHTML.split('<tr').slice(2);   // [0] before the table, [1] the header row
   assert.equal(rows.length, 3); assert.ok(!/<img|<b>Test Asker/.test(body.innerHTML)); assert.match(body.innerHTML, /&lt;img/);
   assert.match(rows[0], /data-tr="ra"/); assert.match(rows[0], /data-td="ra"/);
-  assert.match(strip(rows[1]), /A different hub admin must check this/); assert.ok(!/data-tr="rb"|data-td="rb"/.test(rows[1]), 'my own request: no buttons'); assert.match(rows[1], /nx-voided/, 'greyed');
+  assert.match(strip(rows[1]), /A different hub admin must check this/); assert.ok(!/data-tr="rb"|data-td="rb"/.test(rows[1]), 'my own request: no buttons'); assert.match(rows[1], /nx-pmmine/, 'greyed'); assert.ok(!/nx-voided/.test(rows[1]), 'greyed, not struck through like a voided payment'); assert.match(strip(rows[1]), /You, /, 'my own request says You');
   assert.match(strip(rows[2]), /payment or student no longer exists/); assert.match(rows[2], /data-td="rc"/); assert.ok(!/data-tr="rc"/.test(rows[2]), 'only Decline');
   assert.match(body.innerHTML, /aria-pressed="true">Waiting/);
   reset(); T.PY.tsub = 'decided'; tables.nex_payment_transfer_requests = [REQ({ id: 'rd', status: 'declined', decided_by: 'Test Approver', decided_at: '2026-12-02T01:00:00Z', decision_note: 'Not the right student' })]; tables.nex_payments = [P()]; tables.nex_students = []; tables.nex_enrolments = [];
@@ -349,7 +354,7 @@ t('Activity: the four new kinds read in words, as seen from each student, and ar
   assert.match(strip(h('transfer_decline')), /declined moving \$100 to another student/); assert.match(strip(h('transfer_cancel')), /cancelled the request to move \$100 to another student/);
   assert.match(strip(T.pmEventItem(ev({ kind: 'transfer', from_student_id: 's2', to_student_id: 's1' }), c)), /approved moving \$100 to this student/, 'the receiving student reads it the other way');
   assert.ok(!/<i>Admin|<script>/.test(h('transfer')) && /&lt;script&gt;/.test(h('transfer')));
-  assert.match(strip(h('transfer')), /Asked because: Wrong file/); assert.match(strip(h('transfer_decline')), /Reason: Wrong file/); assert.match(h('transfer_decline'), /class="dot warn"/);
+  assert.match(strip(h('transfer')), /Why it was asked: Wrong file/); assert.match(strip(h('transfer_decline')), /Reason: Wrong file/); assert.match(h('transfer_decline'), /class="dot warn"/);
   assert.match(strip(T.pmEventItem(ev({ kind: 'move', from_student_id: 's1', to_student_id: 's1', from_enrolment_id: 'e1', to_enrolment_id: 'e2' }), c)), /moved \$100/, 'the same-student line is unchanged');
 });
 
@@ -479,6 +484,64 @@ t('logic: nothing of payment-moves-2 is changed (no other Move, Void or Delete f
   ['nex_move_payment', 'nex_void_payment', 'nex_delete_payment'].forEach(f => assert.ok(!s2.includes('create or replace function public.' + f + '('), f));
   ['zz_pay_move_guard', 'zz_pay_void_guard', 'zz_pay_delete_guard'].forEach(g => assert.ok(!new RegExp('create trigger ' + g).test(s2), g));
   assert.match(s2, /No undo of an approved transfer|No undo of an approved transfer\./); assert.ok(!/kind in \('void', 'move'\)/.test(s2) || true);
+});
+// ---------- the UI pass: wording, states and motion hooks ----------
+await t('a decision closes its dialog, toasts at once, lets the row leave, and only then draws the page again; a failed save does none of that', async () => {
+  const left = [], tr = { dataset: { rq: 'r1' } }, origRpc = vm.runInContext('pmRpc', ctx), fakeDoc = f => ({ querySelector: f, querySelectorAll: () => [], addEventListener() {}, body: { classList: { add() {}, remove() {} } } });
+  Object.assign(ctx, { __left: left }); vm.runInContext('rowLeave = (el, dir) => { __left.push(el.dataset.rq + ":" + dir); return { done: new Promise(r => setTimeout(r, 30)), undo() { __left.push("undo"); } }; };', ctx);
+  ctx.document = fakeDoc(s => /data-rq="r1"/.test(s) ? tr : null);
+  reset(); asRole({ admin: true, hub: true }); live({ toPays: [] }); await T.pmTransferReview(REQ()); fill('');
+  const r = await ctx.__modals[0].buttons[1].run(mm());
+  assert.equal(r, false, 'the dialog is already closed by the decision, so the button must not close it again'); assert.equal(ctx.__closed.length, 1);
+  assert.equal(ctx.__toasts.length, 1, 'the toast is not held back'); assert.deepEqual([...left], ['r1:1'], 'the row leaves toward Decided'); assert.equal(ctx.__renders.length, 0, 'the page is drawn after the row has gone');
+  await new Promise(r => setTimeout(r, 80)); assert.equal(ctx.__renders.length, 1);
+  reset(); left.length = 0; live({ toPays: [] }); await T.pmTransferReview(REQ());
+  vm.runInContext('pmRpc = async () => { throw new Error("That did not save, and nothing was changed. Try again."); };', ctx);
+  fill(''); await assert.rejects(ctx.__modals[0].buttons[1].run(mm()), /did not save/); assert.deepEqual([...left], [], 'a failed save: no row leaves'); assert.equal(ctx.__closed.length, 0, 'and the dialog stays, with its error'); assert.equal(ctx.__toasts.length, 0);
+  ctx.__origRpc = origRpc; vm.runInContext('pmRpc = __origRpc; rowLeave = undefined;', ctx); ctx.document = fakeDoc(() => null);
+});
+await t('the Decline and Cancel dialogs name the payment they are about', async () => {
+  reset(); asRole({ admin: true, hub: true });
+  await T.pmTransferDecline(REQ(), 'LINE-ONE'); assert.match(ctx.__modals[0].body, /Decline the request to move LINE-ONE\?/);
+  await T.pmTransferDecline(REQ()); assert.match(ctx.__modals[1].body, /Decline the request to move this payment to another student\?/, 'with no line it still reads well');
+  asRole({ team: 'Processing' }); await T.pmTransferCancel(REQ({ requested_uid: ME_UID }), 'LINE-TWO'); assert.match(ctx.__modals[2].body, /Cancel the request to move LINE-TWO to another student\?/);
+  assert.equal(ctx.__modals[0].buttons.length, 2); assert.equal(ctx.__modals[0].buttons[1].cls, 'nx-danger', 'Decline is marked');
+});
+await t('the stale review has only Decline, opens on its text, and says what to do', async () => {
+  reset(); asRole({ admin: true, hub: true }); live({ pay: null }); await T.pmTransferReview(REQ());
+  const m = ctx.__modals[0]; assert.equal(m.buttons.length, 1); assert.equal(m.buttons[0].label, 'Decline'); assert.equal(m.noFocus, true); assert.match(strip(m.body), /Decline it to close it\./); assert.match(strip(m.body), /Asked by/);
+});
+await t('the review opens on its text (no keyboard on a phone) and shows the reason in full size, not as small print', async () => {
+  reset(); asRole({ admin: true, hub: true }); live({ toPays: [] }); await T.pmTransferReview(REQ({ reason: 'x' })); const m = ctx.__modals[0];
+  assert.equal(m.noFocus, true); assert.match(m.body, /class="nx-pmask"/); assert.ok(!/class="nx-diff">Reason/.test(m.body));
+});
+await t('To check: a request a week old is amber, a request of mine says You, the empty and error states say what to do', async () => {
+  reset(); asRole({ admin: true, hub: true }); T.PY.tsub = 'waiting';
+  tables.nex_payment_transfer_requests = [REQ({ id: 'ra', requested_at: new Date(Date.now() - 9 * 86400000).toISOString() }), REQ({ id: 'rb', payment_id: 'p2', requested_uid: ME_UID, requested_at: new Date(Date.now() - 1 * 86400000).toISOString() })];
+  tables.nex_payments = [P({ id: 'p1' }), P({ id: 'p2' })]; tables.nex_students = [{ id: 's1', first_name: 'Test', last_name: 'Alpha' }, { id: 's2', first_name: 'Test', last_name: 'Beta' }]; tables.nex_enrolments = [{ id: 'e1', student_id: 's1' }, { id: 'e9', student_id: 's2' }];
+  const body = { innerHTML: '', querySelectorAll: () => [], querySelector: () => null }; await T.pyTransfers(body, () => true, () => {});
+  const rows = body.innerHTML.split('<tr data-rq').slice(1); assert.match(rows[0], /nx-pmlate/); assert.ok(!/nx-pmlate/.test(rows[1]), 'a day old is not amber'); assert.match(strip(rows[1]), /You, 1 day ago/);
+  assert.match(rows[0], /aria-label="Review the request to move \$100 from Test Alpha to Test Beta"/); assert.match(rows[0], /aria-label="Decline the request to move/); assert.match(rows[1], /data-tc="rb"/, 'my own request can be cancelled from here');
+  assert.match(body.innerHTML, /data-l="Reason"/, 'each cell carries its label for the phone cards');
+  reset(); tables.nex_payment_transfer_requests = []; await T.pyTransfers(body, () => true, () => {}); assert.match(strip(body.innerHTML), /Nothing waiting to be checked.*shows here for a hub admin to check/);
+  reset(); tables.nex_payment_transfer_requests = () => { throw new Error("Can't reach the server. Check your internet connection and try again."); }; await T.pyTransfers(body, () => true, () => {});
+  assert.match(strip(body.innerHTML), /Could not load the transfers.*Can&#39;t reach the server/); assert.match(body.innerHTML, /data-ts="waiting"/, 'the toggle is still there');
+  T.PY.tsub = 'decided'; reset(); tables.nex_payment_transfer_requests = [];
+  await T.pyTransfers(body, () => true, () => {}); assert.match(strip(body.innerHTML), /Approved, declined and cancelled requests\. Newest first\./); T.PY.tsub = 'waiting';
+});
+t('the waiting pill: Waiting for admin check, then who and how long; "you" for my own', () => {
+  reset(); asRole({ team: 'Processing' });
+  assert.match(strip(T.pmPendingPill(REQ({ requested_uid: ME_UID, requested_at: new Date().toISOString() }))), /Waiting for admin checkAsked by you, today/);
+  assert.match(strip(T.pmPendingPill(REQ({ requested_by: 'Test Asker', requested_at: new Date().toISOString() }))), /Asked by Test Asker, today/);
+});
+t('the motion hooks: a row leaves after the save, the rest glide (FLIP), the count rolls, none on a first paint, reduced motion cuts the slide', () => {
+  let reduce = false; const mq = () => ({ matches: reduce }); const m = vm.createContext({ matchMedia: mq, window: { matchMedia: mq, scrollY: 0 }, document: { body: {} }, getComputedStyle: () => ({}), setTimeout, clearTimeout, console });
+  vm.runInContext(read('pipeline/pl-motion.js') + '\nthis.X = { rowsFlip, countTick };', m);
+  const anim = [], row = (k, top) => ({ dataset: { rq: k }, offsetTop: top, offsetParent: {}, isConnected: true, animate: (kf, o) => { anim.push([k, kf[0].transform, o.duration]); return {}; } });
+  m.X.rowsFlip([row('a', 100), row('b', 150), row('c', 200)], { a: 100, b: 200, c: 250 }); assert.equal(JSON.stringify(anim), JSON.stringify([['b', 'translateY(50px)', 260], ['c', 'translateY(50px)', 260]]), 'rows that moved glide from where they were, 260ms');
+  anim.length = 0; m.X.rowsFlip([row('a', 100)], null); assert.equal(anim.length, 0, 'no positions noted (a first paint): nothing moves');
+  anim.length = 0; reduce = true; m.X.rowsFlip([row('b', 150)], { b: 200 }); assert.equal(anim.length, 0, 'reduced motion: no slide');
+  const src = read('pipeline/pl-payments.js'); assert.match(src, /PMT\.tick = cn \? \{ n: Number\(cn\.textContent\), at: Date\.now\(\) \} : null/); assert.match(src, /Date\.now\(\) - t\.at > 10000\) return;/, 'a tick or a glide is only ever read within 10 seconds of the person\'s own change');
 });
 t('the public repo files carry no real person: only Test and example names, and no counts or student data', () => {
   [s1, s2, read('scripts/test-paytransfer.mjs'), read('pipeline/pl-payments.js')].forEach(s => assert.ok(!/@(gmail|hotmail|outlook|yahoo)\./i.test(s)));

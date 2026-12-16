@@ -116,7 +116,7 @@ function openModal(opt) {
       $('.modal', bg).setAttribute('aria-label', next.title);
       $('.modal-b', bg).innerHTML = next.body;
       if (f) { f.innerHTML = ''; fillButtons(next.buttons || []); }
-      const i = $('input:not([type=hidden]):not([disabled]),select:not([disabled]),textarea:not([disabled]),.modal-b .nx-pick', bg); if (i) i.focus({ preventScroll: true });
+      const i = $('input:not([type=hidden]):not([disabled]),select:not([disabled]),textarea:not([disabled]),.modal-b .nx-pick', bg); if (i && !next.noFocus) i.focus({ preventScroll: true });   /* next.noFocus: the step opens on its text (a phone's keyboard must not cover it); its onShow puts focus on the dialog */
       if (next.onShow) next.onShow(m);
     };
     if (typeof modalSwap === 'function') modalSwap(bg, change); else change();
