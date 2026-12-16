@@ -233,3 +233,17 @@ function rowArrive(tr, kind) {
     if (tint) cells.forEach(td => td.animate([{ backgroundColor: tint }, { backgroundColor: 'transparent' }], { duration: 320, easing: NX_MOVE }));
   } catch (e) {}
 }
+
+/* Rows that stay when a list is drawn again glide from where they were to where they are (FLIP): a decided row has left and the ones below close the gap, 260ms ease-out, no overshoot.
+   before = { key: offsetTop of the row before the redraw }, key is the row's data-rq. A row that was not there, or did not move, is left alone. Reduced motion or no support: they simply stand
+   in their new place (the leaving row has already faded). Never run on a first paint: the caller only passes positions it noted just before a change the person made. */
+function rowsFlip(rows, before) {
+  if (!before || motionReduced()) return;
+  (rows || []).forEach(r => {
+    if (!motionOk(r)) return;
+    const was = before[r.dataset.rq]; if (was == null || !r.offsetParent) return;
+    const d = was - r.offsetTop;   /* offsetTop: where the row sits in its table, whatever else is moving on the page */
+    if (Math.abs(d) < 2 || Math.abs(d) > 600) return;
+    try { r.animate([{ transform: 'translateY(' + d + 'px)' }, { transform: 'none' }], { duration: 260, easing: NX_MOVE }); } catch (e) {}
+  });
+}

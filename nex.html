@@ -429,6 +429,8 @@
 .nx-btn.busy[data-pm]{pointer-events:none}
 /* Move, Void, Restore and Delete dialogs */
 .nx-pmlead{margin:0 0 12px}
+.modal[tabindex="-1"]:focus{outline:0}   /* a dialog that opens on its own text takes focus itself (pmFocusCard); the ring shows on the buttons and fields as soon as Tab is pressed */
+.modal-b p.nx-pmlead{hyphens:manual;-webkit-hyphens:manual}   /* names and amounts are never split across lines with a hyphen */
 .nx-pmstep{margin:0 0 4px}
 .nx-pmwarn{margin:0 0 12px}
 .nx-pmwarn ul{margin:0;padding-left:18px}
@@ -441,20 +443,49 @@
 .nx-pmcard{display:flex;flex-direction:column;gap:10px;padding:12px;margin:0 0 12px;border:1px solid var(--nx-line);border-radius:var(--nx-r)}
 .nx-pmside{display:flex;flex-direction:column;gap:2px}
 .nx-pmside .nx-lbl{margin:0}
-.nx-pmrow{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 12px}
-.nx-pmrow>span{white-space:nowrap}
+.nx-pmside+.nx-pmside{padding-top:10px;border-top:1px solid var(--nx-line)}
+.nx-pmname{overflow-wrap:anywhere}
+.nx-pmrow{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:2px 12px}
+.nx-pmrow>span:first-child{min-width:0;overflow-wrap:anywhere}   /* the words wrap; the figures (second span) stay in one piece and drop to the next line when the card is narrow */
+.nx-pmrow>span+span{white-space:nowrap;margin-left:auto}
 .nx-pmpicks{max-height:none}
 .nx-pmpicks .nx-pick{min-height:44px}
+/* a payment waiting for a transfer check: the pill, and who asked and how long ago under it. It is amber once the request is a week old (the words say how long as well). */
+.nx-pmwaitbox{display:inline-flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0}
+.nx-pmwaitbox small{font-size:12px;line-height:1.3}
+.nx-pmask{margin:0 0 12px;padding:10px 12px;border-radius:var(--nx-r);background:var(--nx-sunken);border:1px solid var(--nx-line)}   /* the reason the person gave, in full size: it is what the checker reads */
+.nx-pmask .nx-lbl{margin:0 0 2px}
+.nx-pmask div+div{overflow-wrap:anywhere}
+.nx-pmlate{color:var(--nx-warn);font-weight:600}
+.nx-pmmine td:not(:last-child){color:var(--nx-ink-3)}   /* your own request: greyed, because a different hub admin has to check it. Not struck through: it is not void. */
+.nx-pmact .nx-btnrow{display:inline-flex;gap:6px;flex-wrap:wrap}
+.nx-pmact .nx-muted{display:inline-block;margin-right:6px;max-width:220px}
+.nx-navdot{display:inline-block;width:8px;height:8px;margin-left:6px;border-radius:50%;background:var(--nx-warn);vertical-align:middle;box-shadow:0 0 0 2px var(--nx-surface)}   /* hub admins: a payment transfer is waiting for a check. The words are inside it for screen readers. */
 @media (max-width:760px){   /* a phone: two buttons across, Void and Delete on their own line, so a payment's buttons are three short rows and not a tall column */
   .nx-pmacts{display:grid;grid-template-columns:repeat(2,minmax(84px,1fr));min-width:190px;gap:6px}
+  .nx-pmacts .nx-pmwaitbox,.nx-pmacts .nx-pmwaitbox~.nx-btn{grid-column:1/-1}
+  /* To check: each request is a small card, so Review and Decline are under the facts and not off to the right */
+  .nx-table.nx-trtable{display:block;min-width:0;width:100%}
+  .nx-table.nx-trtable thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+  .nx-table.nx-trtable tbody{display:flex;flex-direction:column;gap:10px;padding:12px}
+  .nx-table.nx-trtable tr{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px;padding:12px;border:1px solid var(--nx-line);border-radius:var(--nx-r);background:var(--nx-surface)}
+  .nx-table.nx-trtable td{display:block;height:auto;padding:0;border:0;min-width:0;white-space:normal;overflow-wrap:anywhere}
+  html[data-theme] .nx-table.nx-trtable td,html[data-theme] .nx-table.nx-trtable td:first-child,html[data-theme] .nx-table.nx-trtable td:last-child{padding:0}   /* the theme rules pad the first and last cell: on a card they have none */
+  .nx-table.nx-trtable td[data-l]::before{content:attr(data-l);display:block;margin-bottom:2px;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--nx-ink-3)}
+  .nx-table.nx-trtable td[data-l="Reason"],.nx-table.nx-trtable .nx-pmact{grid-column:1/-1}
+  .nx-table.nx-trtable .nx-pmact{padding-top:8px;border-top:1px solid var(--nx-line)}
+  .nx-table.nx-trtable .nx-pmact .nx-btnrow{display:grid;grid-template-columns:1fr 1fr;width:100%}
+  .nx-table.nx-trtable .nx-pmact .nx-muted{display:block;max-width:none;margin:0 0 8px}
+  .nx-table.nx-trtable .nx-pmact .nx-btn{width:100%;margin:0}
+  .nx-table.nx-trtable tr.nx-pmmine{background:var(--nx-sunken)}
   .nx-pmacts .nx-btn{width:100%;justify-content:center;white-space:nowrap}
   .nx-pmedx .nx-btn{min-height:44px;flex:1 1 140px;justify-content:center}
 }
 @media (max-width:760px),(pointer:coarse){
   .nx-pmacts .nx-btn,.nx-pmacts .nx-btn.sm,[data-pm].nx-btn,.nx-btn.sm[data-pm],.nx-pmack .nx-check{min-height:44px}   /* .nx-btn.sm sets 36px later in the file: the extra class here makes the 44px win */
-  .modal-f:has(.nx-danger) .nx-btn,.modal-b:has(#pmReason)~.modal-f .nx-btn{min-height:44px}
+  .modal-f:has(.nx-danger) .nx-btn,.modal-b:has(#pmReason)~.modal-f .nx-btn,.modal-b:has(.nx-pmcard)~.modal-f .nx-btn,.modal-b:has(.nx-pmask)~.modal-f .nx-btn,.nx-table.nx-trtable .nx-btn.sm{min-height:44px}
 }
-@media (max-width:480px){.modal-b:has(#pmReason)~.modal-f{flex-direction:column-reverse}.modal-b:has(#pmReason)~.modal-f .nx-btn{width:100%}}   /* two or three buttons, thumb-sized and stacked on a phone, the main one on top */
+@media (max-width:480px){.modal-b:has(#pmReason)~.modal-f,.modal-b:has(.nx-pmcard)~.modal-f,.modal-b:has(.nx-pmask)~.modal-f{flex-direction:column-reverse}.modal-b:has(#pmReason)~.modal-f .nx-btn,.modal-b:has(.nx-pmcard)~.modal-f .nx-btn,.modal-b:has(.nx-pmask)~.modal-f .nx-btn{width:100%}}   /* two or three buttons, thumb-sized and stacked on a phone, the main one on top */
 @media (prefers-reduced-motion:no-preference){.nx-voided td{transition:color .26s var(--nx-move)}}
 .nx-paynote{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;overflow-wrap:anywhere;white-space:normal;min-width:120px;max-width:260px;color:var(--nx-ink-2)}
 .nx-table.auto{min-width:0}

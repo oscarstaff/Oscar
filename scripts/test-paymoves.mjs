@@ -481,7 +481,7 @@ await t('view-only: the dialogs refuse before they read anything, with the view-
   asRole({ admin: true, hub: true, team: 'Accounts', viewOnly: true }); const before = calls.length;
   await T.pmVoid(P()); await T.pmDelete(P()); await T.pmMove(P()); await T.pmUndo(P(), 'ev1', 'move'); await T.pmUndo(P(), 'ev1', 'void');
   assert.equal(calls.length, before, 'no network call'); assert.match(src['pl-payments'], /if \(ME\.viewOnly\) return showError\(new Error\(VIEW_ONLY_MSG\), 'Not allowed'\)/);
-  assert.equal((src['pl-payments'].match(/if \(ME\.viewOnly\) return showError\(new Error\(VIEW_ONLY_MSG\), 'Not allowed'\);/g) || []).length, 4);
+  assert.ok((src['pl-payments'].match(/if \(ME\.viewOnly\) return showError\(new Error\(VIEW_ONLY_MSG\), 'Not allowed'\);/g) || []).length >= 4, 'the four #331 dialogs, and the transfer dialogs after them');
   asRole({});
 });
 t('phone: the 44px rule beats .nx-btn.sm (36px) for the payment buttons', () => {
