@@ -416,6 +416,44 @@
 .nx-tag.walk{background:var(--nx-info-weak);color:var(--nx-info)}
 .nx-sens{display:flex;align-items:center;gap:6px}
 .nx-table.tight td{height:44px}
+/* a voided payment: kept on record, greyed (muted ink, not faded, so it stays readable), the amount struck through, never counted. The last cell (its buttons) stays at full strength. */
+.nx-voided td:not(:last-child){color:var(--nx-ink-3)}
+.nx-voided .nx-money{text-decoration:line-through}
+.nx-voidnote{font-size:12px;margin-top:4px;overflow-wrap:anywhere;white-space:normal;max-width:260px}
+/* the buttons on a payment: the everyday ones, then Void and Delete together in red text (quiet, so the main action stays the main action). They wrap as groups, never one by one. */
+.nx-pmacts{row-gap:6px}
+.nx-pmdz{display:inline-flex;gap:4px;flex-wrap:nowrap}
+.nx-btn.quiet.nx-pmbad:not([aria-disabled="true"]){color:var(--nx-bad)}
+.nx-btn.busy[data-pm]{pointer-events:none}
+/* Move, Void, Restore and Delete dialogs */
+.nx-pmlead{margin:0 0 12px}
+.nx-pmstep{margin:0 0 4px}
+.nx-pmwarn{margin:0 0 12px}
+.nx-pmwarn ul{margin:0;padding-left:18px}
+.nx-pmwarn li+li{margin-top:4px}
+.nx-pmfield{margin:0 0 12px}
+.nx-pmfield .nx-help{margin-top:4px}
+.nx-pmack .nx-check{height:auto;min-height:34px;flex-wrap:wrap;align-items:flex-start}
+.nx-pmack .nx-check input{margin-top:2px;flex:none}
+.nx-pmack .nx-ferr{flex-basis:100%;order:2}   /* the error sits under the words, not between the box and them */
+.nx-pmcard{display:flex;flex-direction:column;gap:10px;padding:12px;margin:0 0 12px;border:1px solid var(--nx-line);border-radius:var(--nx-r)}
+.nx-pmside{display:flex;flex-direction:column;gap:2px}
+.nx-pmside .nx-lbl{margin:0}
+.nx-pmrow{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 12px}
+.nx-pmrow>span{white-space:nowrap}
+.nx-pmpicks{max-height:none}
+.nx-pmpicks .nx-pick{min-height:44px}
+@media (max-width:760px){   /* a phone: two buttons across, Void and Delete on their own line, so a payment's buttons are three short rows and not a tall column */
+  .nx-pmacts{display:grid;grid-template-columns:repeat(2,minmax(84px,1fr));min-width:190px;gap:6px}
+  .nx-pmacts .nx-btn{width:100%;justify-content:center;white-space:nowrap}
+  .nx-pmacts .nx-pmdz{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+}
+@media (max-width:760px),(pointer:coarse){
+  .nx-pmacts .nx-btn,.nx-pmacts .nx-btn.sm,[data-pm].nx-btn,.nx-btn.sm[data-pm],.nx-pmack .nx-check{min-height:44px}   /* .nx-btn.sm sets 36px later in the file: the extra class here makes the 44px win */
+  .modal-f:has(.nx-danger) .nx-btn,.modal-b:has(#pmReason)~.modal-f .nx-btn{min-height:44px}
+}
+@media (max-width:480px){.modal-b:has(#pmReason)~.modal-f{flex-direction:column-reverse}.modal-b:has(#pmReason)~.modal-f .nx-btn{width:100%}}   /* two or three buttons, thumb-sized and stacked on a phone, the main one on top */
+@media (prefers-reduced-motion:no-preference){.nx-voided td{transition:color .26s var(--nx-move)}}
 .nx-paynote{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;overflow-wrap:anywhere;white-space:normal;min-width:120px;max-width:260px;color:var(--nx-ink-2)}
 .nx-table.auto{min-width:0}
 .nx-table.fixed{table-layout:fixed}
@@ -1903,6 +1941,11 @@ html[data-theme^="pro"] .nx-btn:not(.primary):not(.quiet).is-down:not(:disabled)
 html[data-theme^="pro"] .nx-btn.primary{background-color:var(--nx-accent-fill);border-color:var(--nx-accent-fill);color:#fff;font-weight:600}
 html[data-theme^="pro"] .nx-btn.primary:hover:not(:disabled):where(:not([aria-disabled="true"])){background-color:var(--nx-accent-fill-hover);border-color:var(--nx-accent-fill-hover);box-shadow:none}
 html[data-theme^="pro"] .nx-btn.primary.is-down:not(:disabled):where(:not([aria-disabled="true"])),html[data-theme^="pro"] .nx-btn.primary:active:not(:disabled):where(:not([aria-disabled="true"])){background-color:var(--nx-accent-fill-down);border-color:var(--nx-accent-fill-down);box-shadow:none;filter:none}
+/* the main button of a delete: red, not blue. Same shape as every primary button. After the pro and glass primary rules so it wins in every theme and state. */
+html[data-theme] .nx-btn.primary.nx-danger,html[data-theme] .nx-btn.primary.nx-danger:hover:not(:disabled):where(:not([aria-disabled="true"])),html[data-theme] .nx-btn.primary.nx-danger:active:not(:disabled):where(:not([aria-disabled="true"])),html[data-theme] .nx-btn.primary.nx-danger.is-down:not(:disabled):where(:not([aria-disabled="true"])){background-color:var(--nx-bad);background-image:none;border-color:var(--nx-bad);color:#fff;box-shadow:none}
+html[data-theme] .nx-btn.primary.nx-danger:hover:not(:disabled):where(:not([aria-disabled="true"])){filter:brightness(.9)}
+html[data-theme] .nx-btn.primary.nx-danger:focus-visible{outline-color:var(--nx-bad)}
+html[data-theme$="dark"] .nx-btn.primary.nx-danger,html[data-theme$="dark"] .nx-btn.primary.nx-danger:hover:not(:disabled):where(:not([aria-disabled="true"])){color:var(--nx-surface)}   /* the dark themes use a light red, so the label goes dark */
 html[data-theme^="pro"] .nx-btn.quiet{font-weight:500}
 html[data-theme^="pro"] .nx-btn.quiet[data-a="wipe"]:not([aria-disabled="true"]){color:var(--nx-bad)}   /* Delete permanently reads as the dangerous one; it is still confirmed in its own dialog */
 html[data-theme^="pro"] .nx-btn.quiet[data-a="wipe"]:not([aria-disabled="true"]):hover{background:var(--nx-bad-weak)}

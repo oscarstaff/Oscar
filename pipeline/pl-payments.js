@@ -17,14 +17,17 @@ route(/^\/payments(?:\?(.*))?$/, async m => {
   if (PY.view === 'cash' && !ME.admin) PY.view = 'drafts';   /* the cash receipts go to the admins */
   if (PY.view === 'autoreview' && !canVerify()) PY.view = 'drafts';   /* Accounts and admins review the payments a hub admin added */
   const autoOn = canVerify() ? payReady().catch(() => false) : Promise.resolve(false);
+  /* once the voided_at column exists (payment-moves-1-schema.sql) a voided payment is left out of every list and count below; payMovesReady also decides whether the Move, Void, Restore and Delete buttons show */
+  const vr = await payVoidReady().catch(() => false), vq = payVoidQ(vr);
+  await payMovesReady().catch(() => false);
   const [cNew, cReady, cDone, cUnm, cVer, cCash, cAuto] = await Promise.all([
     payQueueCount('new'),
     payQueueCount('ready'),
-    count('nex_payment_queue', 'processing_step=eq.processed'),
-    count('nex_payments', 'student_id=is.null'),
-    count('nex_payments', 'verify_status=eq.pending_verification'),
-    ME.admin ? count('nex_payments', 'handover_status=eq.awaiting') : 0,
-    autoOn.then(ok => ok ? count('nex_payments', PAY_AUTO_Q) : 0).catch(() => 0)
+    count('nex_payment_queue', 'processing_step=eq.processed' + (vr ? '&nex_payments.voided_at=is.null' : ''), vr ? 'id,' + PAY_QUEUE_EMBED : undefined),
+    count('nex_payments', 'student_id=is.null' + vq),
+    count('nex_payments', 'verify_status=eq.pending_verification' + vq),
+    ME.admin ? count('nex_payments', 'handover_status=eq.awaiting' + vq) : 0,
+    autoOn.then(ok => ok ? count('nex_payments', PAY_AUTO_Q + vq) : 0).catch(() => 0)
   ]);
   PY.cn = { new: cNew, ready: cReady };
   afterRender(() => bindPayments());
@@ -94,25 +97,29 @@ function bindPayments() {
       const from = PY.page * PY.size, to = from + PY.size - 1;
       if (['unmatched', 'all', 'verify', 'cash', 'autoreview'].indexOf(PY.view) >= 0) {
         let query = 'select=*&order=paid_on.desc.nullslast,created_at.desc';
-        if (PY.view === 'unmatched') query += '&student_id=is.null';
-        if (PY.view === 'verify') query += '&verify_status=eq.pending_verification';
-        if (PY.view === 'cash') query += '&handover_status=eq.awaiting';
-        if (PY.view === 'autoreview') query += '&' + PAY_AUTO_Q;
+        const vq = payVoidQ(PAYM.col);   /* All payments shows voided ones (greyed); every other list leaves them out */
+        if (PY.view === 'unmatched') query += '&student_id=is.null' + vq;
+        if (PY.view === 'verify') query += '&verify_status=eq.pending_verification' + vq;
+        if (PY.view === 'cash') query += '&handover_status=eq.awaiting' + vq;
+        if (PY.view === 'autoreview') query += '&' + PAY_AUTO_Q + vq;
         if (q) { const s = await pySearchFilter(q, PY.view); capNote = s.capped; query += s.filter; }
         ({ rows, total } = await selPage('nex_payments', query, from, to));
         if (mine !== seq) return;
         rowsCache = rows;
+        const evs = PAYM.ok && rows.length ? await pmNewest(rows.map(r => r.id)).catch(() => ({})) : {};   /* the newest history entry of each payment: it decides Restore and Move back */
+        if (mine !== seq) return;
         body.innerHTML = rows.length ? (PY.view === 'autoreview' ? '<div class="nx-autobar"><span>A hub admin added these and they were verified at once. Check each against the bank statement or the cash, then acknowledge it.</span><button class="nx-btn sm primary' + lockCls(canVerify()) + '" id="pyAckAll"' + lockIf(canVerify(), LOCK.verify) + '>' + lockIco(canVerify()) + 'Acknowledge all shown (' + Math.min(rows.length, PY_ACK_MAX) + ')</button></div>' : '') + '<div class="nx-tablewrap"><table class="nx-table tight"><thead><tr><th>Date</th><th>Paid by</th><th>Amount</th><th>Method</th><th>Reference</th><th>Note</th><th>Student</th><th>Status</th><th></th></tr></thead><tbody>' +
-          rows.map(p => '<tr><td>' + esc(fmtDate(p.paid_on)) + '</td><td>' + esc(p.payer_name || '–') + '</td><td class="nx-money">' + money(p.amount) + '</td><td>' + esc(p.method || '–') + '</td><td>' + esc(p.reference || '–') + '</td><td>' + (p.note ? '<span class="nx-paynote" title="' + esc(p.note) + '">' + esc(p.note) + '</span>' : '–') + '</td><td>' + (p.student_id ? '<a href="#/students/' + p.student_id + '">Open</a>' : '<span class="nx-pill warn">Unmatched</span>') + '</td><td>' + payStatusHtml(p) + '</td><td>' + payActions(p, PY.view) + '</td></tr>').join('') + '</tbody></table></div>' : empty(PY.view === 'unmatched' ? 'Every payment is linked to a student' : PY.view === 'verify' ? 'Nothing waiting for verification' : PY.view === 'autoreview' ? 'Nothing to review' : PY.view === 'cash' ? 'No cash receipts waiting for a check' : 'No payments found');
+          rows.map(p => '<tr' + (p.voided_at ? ' class="nx-voided"' : '') + '><td>' + esc(fmtDate(p.paid_on)) + '</td><td>' + esc(p.payer_name || '–') + '</td><td class="nx-money">' + money(p.amount) + '</td><td>' + esc(p.method || '–') + '</td><td>' + esc(p.reference || '–') + '</td><td>' + (p.note ? '<span class="nx-paynote" title="' + esc(p.note) + '">' + esc(p.note) + '</span>' : '–') + '</td><td>' + (p.student_id ? '<a href="#/students/' + p.student_id + '">Open</a>' : '<span class="nx-pill warn">Unmatched</span>') + '</td><td>' + payStatusHtml(p) + payVoidNote(p) + '</td><td>' + payActions(p, PY.view, evs[p.id]) + '</td></tr>').join('') + '</tbody></table></div>' : empty(PY.view === 'unmatched' ? 'Every payment is linked to a student' : PY.view === 'verify' ? 'Nothing waiting for verification' : PY.view === 'autoreview' ? 'Nothing to review' : PY.view === 'cash' ? 'No cash receipts waiting for a check' : 'No payments found');
       } else {
         await psReady();   /* its answer is PS.ready (the First Aid columns); Placement status needs only PS.plc, so read that flag */
         const plcCol = PS.plc ? ',placement_status' : '';   /* the drawer shows the enrolment's Placement status (read only) */
         const drafts = PY.view === 'drafts';   /* Drafts: confirmed payments only, so the payment is embedded as !inner and filtered */
         const plcOn = drafts && PY.sub === 'ready' && !!plcCol, plcF = plcOn ? PY.plc : '';
         const pg = $('#pyPlc'); if (pg) pg.hidden = !plcOn;
-        let query = 'select=*,nex_payments' + (drafts ? '!inner' : '') + '(id,amount,paid_on,payer_name,reference,method,student_id,verify_status),nex_enrolments' + (plcF ? '!inner' : '') + '(id,student_id,qualification_id,fee' + plcCol + ',nex_students(id,first_name,last_name,email),pays:nex_payments(id,amount,paid_on,created_at,verify_status))&order=nex_payments(paid_on).asc.nullslast,created_at.asc,id.asc';
+        const noVoid = PAYM.col && !drafts;   /* Processed leaves out voided payments (the Drafts filter already needs a confirmed payment) */
+        let query = 'select=*,nex_payments' + (drafts || noVoid ? '!inner' : '') + '(id,amount,paid_on,payer_name,reference,method,student_id,verify_status),nex_enrolments' + (plcF ? '!inner' : '') + '(id,student_id,qualification_id,fee' + plcCol + ',nex_students(id,first_name,last_name,email),pays:nex_payments(id,amount,paid_on,created_at,verify_status))&order=nex_payments(paid_on).asc.nullslast,created_at.asc,id.asc';
         if (drafts) query += '&' + payQueueFilter(PY.sub) + pyPlcQ(plcF);
-        else query += '&processing_step=eq.processed';
+        else query += '&processing_step=eq.processed' + (noVoid ? '&nex_payments.voided_at=is.null' : '');
         if (PY.qs === '__none') query += '&queue_status=is.null'; else if (PY.qs) query += '&queue_status=eq.' + encodeURIComponent(PY.qs);
         /* the search runs in the database (not on the 50 rows on screen), so the counts and the page buttons stay right */
         let noMatch = false;
@@ -141,6 +148,7 @@ function bindPayments() {
       $$('[data-vok]', body).forEach(b => b.onclick = () => verifyPayment(rowsCache.find(x => x.id === b.dataset.vok), 'confirmed', load));
       $$('[data-vno]', body).forEach(b => b.onclick = () => verifyPayment(rowsCache.find(x => x.id === b.dataset.vno), 'rejected', load));
       $$('[data-hand]', body).forEach(b => b.onclick = () => handoverCheck(rowsCache.find(x => x.id === b.dataset.hand), load));
+      pmBind(body, id => rowsCache.find(x => x.id === id), load); pmSettle(body, true);
       $$('[data-ack]', body).forEach(b => b.onclick = () => autoAckOne([b.dataset.ack]));
       $$('[data-nf]', body).forEach(b => b.onclick = () => autoNotFound(rowsCache.find(x => x.id === b.dataset.nf), load));
       if ($('#pyAckAll')) $('#pyAckAll').onclick = () => autoAckAll(rowsCache.slice(0, PY_ACK_MAX), load);
@@ -210,7 +218,7 @@ function linkPayment(p, queueRow) {
 /* fix a payment that was keyed or imported wrongly (date, amount, method, reference, note). The toast offers Undo; the change is kept in the audit trail. */
 function editPayment(p, after) {
   if (!p) return;
-  if (!canPay()) return toast('Only the Processing and Accounts teams can edit a payment.', true);
+  if (!canEditPay()) return toast(ME.viewOnly ? VIEW_ONLY_MSG : 'Only the Processing and Accounts teams can edit a payment.', true);
   const f = [
     { k: 'paid_on', label: 'Payment date', type: 'date', value: p.paid_on || '', required: true },
     { k: 'amount', label: 'Amount ($)', type: 'number', value: p.amount, required: true },
@@ -239,41 +247,48 @@ function globalAddPayment() {
     { k: 'paid_on', label: 'Payment date', type: 'date', value: sydToday(), required: true },
     { k: 'method', label: 'Method', type: 'select', options: payMethodOpts(), blank: 'Choose', required: true },
     { k: 'method_help', type: 'help', text: payMethodHelp() },
-    { k: 'reference', label: 'Reference', placeholder: 'Bank reference or receipt' }, { k: 'note', label: 'Note' }];
+    { k: 'reference', label: 'Reference', placeholder: 'Bank reference or receipt' }, { k: 'note', label: 'Note' },
+    { k: 'closed_ok', type: 'check', label: 'I understand and want to add it', full: true, help: ENR_CLOSED_WARN }];   /* shown only when the chosen enrolment is closed */
   let lk = null, enr = [];
   const m = formModal('Record payment', f, async v => {
     const st = lk ? lk.get() : null;
     if (!st && !v.payer_name) throw new Error('Enter the name of the person paying, or find them by phone or email.');
     if (st && enr.length > 1 && !v.enrolment_id) { const e = $('#f_enrolment_id', m.el); if (e) e.setAttribute('aria-invalid', 'true'); throw new Error('This student has more than one enrolment. Choose which one the payment is for.'); }
     const enrolmentId = st ? (v.enrolment_id || (enr.length === 1 ? enr[0].id : null)) : null;
-    const { phone, email, enrolment_id, ...pay } = v;
+    const { phone, email, enrolment_id, closed_ok, ...pay } = v;
+    if (enrolmentId && enrClosed(enr.find(x => x.id === enrolmentId)) && !closed_ok) throw fieldError('#f_closed_ok', 'Tick the box to add a payment to a closed enrolment.');
     const p = await ins('nex_payments', Object.assign(pay, { payer_name: pay.payer_name || fullName(st), student_id: st ? st.id : null, enrolment_id: enrolmentId, created_by: ME.name }));
     if (enrolmentId) await queuePayment(enrolmentId, p.id);
     toast(p && p.auto_verified ? payDoneMsg(v.method, p) : st ? payDoneMsg(v.method, p).replace(/^Payment recorded/, 'Payment recorded for ' + fullName(st)) : 'Payment recorded. Link it to a student later.'); render();
   }, 'Save payment', idBoxHtml('Start with the student’s name (or their phone or email). If they are already in Yatra, pick them and their details and enrolment fill in. Otherwise the payment is saved unmatched and can be linked later.'));
   const wrap = $('#f_enrolment_id', m.el).parentElement; wrap.hidden = true;
+  const ckWrap = $('#f_closed_ok', m.el).closest('.full'); ckWrap.hidden = true;
+  const syncClosed = () => { const id = $('#f_enrolment_id', m.el).value || (enr.length === 1 ? enr[0].id : ''); ckWrap.hidden = !enrClosed(enr.find(x => x.id === id)); };
+  $('#f_enrolment_id', m.el).addEventListener('change', syncClosed);
   lk = identityLookup(m, { ids: { phone: 'f_phone', email: 'f_email', name: 'f_payer_name' }, onChange: async st => {
     enr = []; const sel0 = $('#f_enrolment_id', m.el);
-    if (!st) { wrap.hidden = true; sel0.innerHTML = ''; return; }
+    if (!st) { wrap.hidden = true; sel0.innerHTML = ''; syncClosed(); return; }
     try { enr = await sel('nex_enrolments', 'select=id,qualification_id,year,stage&student_id=eq.' + st.id + '&deleted_at=is.null&order=enrolled_on.desc.nullslast'); } catch (e) { enr = []; }
     if (lk.get() !== st) return;
     sel0.innerHTML = selectOpts(enr.map(e => ({ id: e.id, label: (qualName(e.qualification_id) || 'Enrolment') + (e.year ? ' · ' + e.year : '') })), enr.length === 1 ? enr[0].id : '', enr.length > 1 ? 'Choose the enrolment' : null);
-    wrap.hidden = !enr.length;
+    wrap.hidden = !enr.length; syncClosed();
   } });
   return m;
 }
 
 /* The buttons on a payment row: link it to a student, Accounts verify a bank payment, an admin checks a cash handover. */
-function payActions(p, view) {
+function payActions(p, view, ev) {
   const b = [];
+  if (p.voided_at) return pmButtons(p, ev) ? '<div class="nx-btnrow nx-pmacts">' + pmButtons(p, ev) + '</div>' : '';   /* a voided payment can only be restored or deleted: no edit, verify or link */
   /* the state decides which buttons show; the role only greys them (lockIf), so everyone can see what can be done and who does it */
   const pay = canPay(), ver = canVerify(), adm = !!ME.admin;
   if (view === 'autoreview' && p.auto_verified && !p.auto_review_at) b.push('<button class="nx-btn sm primary' + lockCls(ver) + '" data-ack="' + p.id + '"' + lockIf(ver, LOCK.verify) + '>' + lockIco(ver) + 'Acknowledge</button><button class="nx-btn sm' + lockCls(ver) + '" data-nf="' + p.id + '"' + lockIf(ver, LOCK.verify) + '>' + lockIco(ver) + 'Not found</button>');
   if (!p.student_id) b.push('<button class="nx-btn sm' + lockCls(pay) + '" data-link="' + p.id + '"' + lockIf(pay, LOCK.pay) + '>' + lockIco(pay) + 'Link to student</button>');
   if (p.verify_status === 'pending_verification') b.push('<button class="nx-btn sm primary' + lockCls(ver) + '" data-vok="' + p.id + '"' + lockIf(ver, LOCK.verify) + '>' + lockIco(ver) + 'Verify</button><button class="nx-btn sm' + lockCls(ver) + '" data-vno="' + p.id + '"' + lockIf(ver, LOCK.verify) + '>' + lockIco(ver) + 'Not found</button>');
-  b.push('<button class="nx-btn sm' + lockCls(pay) + '" data-editpay="' + p.id + '"' + lockIf(pay, LOCK.pay) + '>' + lockIco(pay, 'edit') + 'Edit</button>');
+  b.push('<button class="nx-btn sm' + lockCls(canEditPay()) + '" data-editpay="' + p.id + '"' + lockIf(canEditPay(), payLockWhy(LOCK.pay)) + '>' + lockIco(canEditPay(), 'edit') + 'Edit</button>');
   if (p.handover_status === 'awaiting' && p.student_id) b.push('<button class="nx-btn sm primary' + lockCls(adm) + '" data-hand="' + p.id + '"' + lockIf(adm, LOCK.admin) + '>' + lockIco(adm) + 'Handover checked</button>');
-  return b.length ? '<div class="nx-btnrow">' + b.join('') + '</div>' : '';
+  b.push(pmButtons(p, ev));   /* Move, Move back, Void and Delete: only once the database has them (payMovesReady) */
+  return b.length ? '<div class="nx-btnrow' + (b.join('').indexOf('data-pm=') >= 0 ? ' nx-pmacts' : '') + '">' + b.join('') + '</div>' : '';
 }
 /* Accounts check a bank payment against the bank statement: confirm it, or say the money was not found (a reason is needed). A confirmed payment counts as received. */
 function verifyPayment(p, result, after) {
@@ -342,3 +357,235 @@ function autoNotFound(p, after) {
       await autoReview([p.id], 'reject', note); toast('Marked as not received'); render();
     } }] });
 }
+
+
+/* =========================================================
+   Move, Void, Restore and Delete a payment
+   (scripts/sql/payment-moves-1-schema.sql and payment-moves-2-logic.sql; the buttons stay hidden until payMovesReady() says the database has them)
+   Void, Restore and Delete: hub admins. Move and Move back: Processing, Accounts and admins. Moves are to another enrolment of the SAME student only:
+   a move to another student is not built yet (it will need two staff to check it). Every one of these goes through a database function, so a toast after one never offers Undo:
+   Restore and Move back are the way back, and each change is written to the payment's history (the student's Activity tab).
+   ========================================================= */
+/* the newest history entry of each payment: it decides whether Restore or Move back is shown */
+async function pmNewest(ids) {
+  const out = {}; if (!ids || !ids.length) return out;
+  const rows = await sel('nex_payment_events', 'select=id,payment_id,kind,reverses,from_enrolment_id,to_enrolment_id,created_at&payment_id=in.' + inList(ids) + '&order=created_at.desc,id.desc&limit=1000');
+  rows.forEach(r => { if (!out[r.payment_id]) out[r.payment_id] = r; });
+  return out;
+}
+/* the buttons for one payment (a Payments row or a Money tab row). ev = the newest history entry of that payment, if any. */
+function pmButtons(p, ev) {
+  if (!PAYM.ok || !p) return '';
+  const mv = canMovePay(), vd = canVoidPay(), b = [];
+  const btn = (k, label, ok, why, cls) => '<button type="button" class="nx-btn sm' + (cls || '') + lockCls(ok) + '" data-pm="' + k + '" data-id="' + esc(p.id) + '" aria-label="' + esc(label + ' payment of ' + money(p.amount) + ' on ' + fmtDate(p.paid_on)) + '"' + (ev ? ' data-ev="' + esc(ev.id) + '"' : '') + lockIf(ok, why) + '>' + lockIco(ok) + label + '</button>';
+  if (p.voided_at) {
+    if (ev && ev.kind === 'void' && !ev.reverses) b.push(btn('restore', 'Restore', vd, payLockWhy(LOCK.hub)));
+    b.push('<span class="nx-pmdz">' + btn('del', 'Delete', vd, payLockWhy(LOCK.hub), ' quiet nx-pmbad') + '</span>');
+  } else {
+    if (p.student_id && p.verify_status !== 'rejected') b.push(btn('move', 'Move', mv, payLockWhy(LOCK.pay)));
+    if (ev && ev.kind === 'move' && !ev.reverses) b.push(btn('back', 'Move back', mv, payLockWhy(LOCK.pay)));
+    b.push('<span class="nx-pmdz">' + btn('void', 'Void', vd, payLockWhy(LOCK.hub), ' quiet nx-pmbad') + btn('del', 'Delete', vd, payLockWhy(LOCK.hub), ' quiet nx-pmbad') + '</span>');   /* the two that take a payment out of the totals sit together, in red text, and wrap as one */
+  }
+  return b.join('');
+}
+/* wire the buttons inside root. find(id) returns the payment row; the page is drawn again after a change. */
+function pmBind(root, find) {
+  $$('[data-pm]', root).forEach(b => b.onclick = async () => {
+    if (b.dataset.busy) return;   /* a fast second press while the facts are loading does nothing */
+    const p = find(b.dataset.id); if (!p) return;
+    const k = b.dataset.pm;
+    b.dataset.busy = '1'; b.classList.add('busy'); b.setAttribute('aria-busy', 'true');   /* the dialog opens after a short read: the button shows it is working */
+    try {
+      if (k === 'move') return await pmMove(p); if (k === 'void') return await pmVoid(p); if (k === 'del') return await pmDelete(p);
+      if (k === 'restore') return await pmUndo(p, b.dataset.ev, 'void'); if (k === 'back') return await pmUndo(p, b.dataset.ev, 'move');
+    } finally { delete b.dataset.busy; b.classList.remove('busy'); b.removeAttribute('aria-busy'); }
+  });
+}
+/* after a change the page is drawn again (render). pmDone notes which payment changed and what each Paid figure was; the next draw of the list or the Money tab calls pmSettle, which
+   eases the changed row in, scrolls it into view and rolls the Paid figures that changed. Nothing here runs before the save has answered, so a failed save has nothing to put back. */
+let PMX = null;
+function pmSettle(root, listOnly) {
+  if (!PMX || Date.now() - PMX.at > 10000) { PMX = null; return; }
+  const b = root.querySelector('[data-pm][data-id="' + PMX.id + '"]'), tr = b && b.closest('tr');
+  const cur = PMX; PMX = null;
+  if (typeof rowArrive === 'function' && tr) rowArrive(tr, listOnly && cur.kind === 'move' ? 'tint' : cur.kind);   /* in the Payments list the row stays where it is: tint only */
+  if (typeof countTick === 'function') $$('[data-paidof]', root).forEach(el => { const was = cur.paid[el.dataset.paidof], now = Number(el.dataset.v); if (was != null && was !== now) countTick(el, now > was ? 1 : -1); });
+}
+/* call one of the functions. A 404 means the database step has not been run: say so, and stop showing the buttons. */
+async function pmRpc(fn, body) {
+  try { const r = await api('rpc/' + fn, { method: 'POST', body }); return await r.json(); }
+  catch (e) { if (e && e.status === 404) { PAYM.ok = false; PAYM.p = null; throw new Error('This is not switched on yet. Ask an admin to finish the database update, then try again.'); }
+    if (e && e.status && !e.offline && /^Request failed/.test(e.message || '')) throw new Error('That did not save, and nothing was changed. Try again. If it keeps happening, tell an admin.');
+    throw e; }
+}
+const pmEnrName = e => e ? (qualName(e.qualification_id) || 'Enrolment') + (e.year ? ' · ' + e.year : '') : 'an enrolment';
+/* what the student has paid on one enrolment: confirmed payments less its refunds (the same sum as the Money tab) */
+function pmPaidOn(pays, refunds, enrolmentId) {
+  return payCents(sumPaid((pays || []).filter(x => x.enrolment_id === enrolmentId)) - (refunds || []).filter(r => r.enrolment_id === enrolmentId).reduce((t, r) => t + Number(r.amount || 0), 0));
+}
+/* before and after on both enrolments of a move. The payment counts only while confirmed, and the refunds linked to it move with it. */
+function pmMovePreview(p, fromId, toId, pays, refunds) {
+  const counts = payConfirmed(p) ? Number(p.amount || 0) : 0;
+  const linked = (refunds || []).filter(r => r.payment_id === p.id).reduce((t, r) => t + Number(r.amount || 0), 0);
+  const a = pmPaidOn(pays, refunds, fromId), b = pmPaidOn(pays, refunds, toId);
+  return { from: { before: a, after: payCents(a - counts + linked) }, to: { before: b, after: payCents(b + counts - linked) } };
+}
+/* the student's total paid after this payment stops counting (void or delete) */
+const pmAfterPaid = (pays, p) => sumPaid((pays || []).filter(x => x.id !== p.id));
+const pmKindWord = total => total >= STUDENT_MIN ? 'Student' : 'Lead';
+/* what the person must read before they continue. kind: 'void', 'delete' or 'move'. imp comes from pmImpact. A warning with ack:true needs the tick. */
+function pmWarnings(kind, p, imp, target) {
+  const w = [], amt = money(p.amount), refunds = (imp.refunds || []).reduce((t, r) => t + Number(r.amount || 0), 0);
+  const processed = (imp.queue || []).some(q => q.processing_step === 'processed');
+  if (kind === 'move') {
+    if (processed) w.push({ text: 'Processing already processed this payment. It goes back to Drafts so Processing checks it again on the new enrolment.' });
+    if ((imp.refunds || []).length) w.push({ text: 'A refund of ' + money(refunds) + ' is recorded against this payment. It moves with the payment.' });
+    if (payDupes(imp.pays, p).length) w.push({ text: 'This looks like a duplicate of another payment for this student (same date and amount).' + (ME.hub ? ' You are a hub admin, so you can continue if you have checked it.' : ' Only a hub admin can move it.'), ack: !!ME.hub, dup: true });
+    if (target && enrClosed(target)) w.push({ text: ENR_CLOSED_WARN, ack: true });
+    if (!p.enrolment_id && payConfirmed(p) && !(imp.queue || []).length) w.push({ text: 'This payment has no enrolment yet, so Processing has no row for it. A new draft is added for Processing on the new enrolment.' });
+    return w;
+  }
+  if (kind === 'restore') {   /* putting it back counts it again: the same duplicate check as a move */
+    if (payDupes(imp.pays, p).length) w.push({ text: 'This looks like a duplicate of another payment for this student (same date and amount). Restoring it counts both.', ack: true, dup: true });
+    if (target && enrClosed(target)) w.push({ text: ENR_CLOSED_WARN, ack: true });
+    return w;
+  }
+  if (payConfirmed(p)) {
+    const before = sumPaid(imp.pays), after = pmAfterPaid(imp.pays, p);
+    w.push({ text: 'Their total paid goes from ' + money(before) + ' to ' + money(after) + '.' + (before >= STUDENT_MIN && after < STUDENT_MIN ? ' That is under ' + money(STUDENT_MIN) + ', so they become a Lead.' : '') });
+  } else if (p.verify_status === 'pending_verification') w.push({ text: 'This payment is still waiting for Accounts to verify it, so their total paid does not change.' });
+  if (processed) w.push({ text: 'Processing has already processed this payment.' });
+  if (imp.placed) w.push({ text: 'A placement is already set up on this enrolment.' });
+  if ((imp.refunds || []).length) w.push({ text: 'A refund of ' + money(refunds) + ' is recorded against this payment. The refund stays on record, and the enrolment\u2019s paid figure may go lower.', ack: true });
+  if (payConfirmed(p) && String(p.method || '').toLowerCase().indexOf('bank') >= 0) w.push({ text: 'Accounts verified this against the bank statement' + (p.verified_by ? ' (' + p.verified_by + ')' : '') + '.' });
+  if (kind === 'delete') w.push({ text: 'This erases the payment. Only a copy of it stays in the history, with who deleted it and why.' });
+  return w;
+}
+const pmWarnHtml = ws => ws.length ? '<div class="nx-warnbox nx-pmwarn"><ul>' + ws.map(x => '<li>' + esc(x.text) + '</li>').join('') + '</ul></div>' : '';
+const pmReasonHtml = keep => '<div class="nx-pmfield"><label class="nx-lbl" for="pmReason">Reason *</label><textarea class="nx-ta" id="pmReason" rows="3" maxlength="' + PAY_REASON.max + '" aria-required="true" aria-describedby="pmReasonHelp">' + esc(keep || '') + '</textarea><div class="nx-help" id="pmReasonHelp">Say why, so the team can see it later (' + PAY_REASON.min + ' to ' + PAY_REASON.max + ' characters).</div></div>';
+const pmAckHtml = text => '<div class="nx-pmfield nx-pmack"><label class="nx-check"><input type="checkbox" id="pmAck"> <span>' + esc(text || 'I have read this and want to continue') + '</span></label></div>';
+function pmReadReason(m) { const v = $('#pmReason', m.el).value.trim(), e = payReasonErr(v); if (e) throw fieldError('#pmReason', e); return v; }
+function pmNeedAck(m) { const a = $('#pmAck', m.el); if (a && !a.checked) throw fieldError('#pmAck', 'Tick the box to continue.'); }
+/* the facts around one payment, read-only: the student's other payments, refunds, the queue row, enrolments and whether a placement exists */
+async function pmImpact(p) {
+  const sid = p.student_id;
+  const enr = sid ? await sel('nex_enrolments', 'select=*&student_id=eq.' + sid + '&deleted_at=is.null&order=enrolled_on.desc.nullslast,created_at.desc') : [];
+  const eids = enr.map(e => e.id);
+  const [pays, allRefunds, queue, plc, req] = await Promise.all([
+    sid ? sel('nex_payments', 'select=*&student_id=eq.' + sid) : [],
+    eids.length ? sel('nex_refunds', 'select=id,amount,enrolment_id,payment_id&enrolment_id=in.' + inList(eids)).catch(() => []) : [],
+    sel('nex_payment_queue', 'select=id,processing_step,enrolment_id&payment_id=eq.' + p.id).catch(() => []),
+    p.enrolment_id ? sel('nex_placements', 'select=id&archived_at=is.null&enrolment_id=eq.' + p.enrolment_id + '&limit=1').catch(() => []) : [],
+    p.enrolment_id ? sel('nex_placement_requests', 'select=id&enrolment_id=eq.' + p.enrolment_id + '&limit=1').catch(() => []) : []
+  ]);
+  return { enr, pays, allRefunds, refunds: allRefunds.filter(r => r.payment_id === p.id), queue, placed: plc.length > 0 || req.length > 0 };
+}
+const pmWho = p => esc(p.payer_name || 'this payer');
+const pmLine = p => money(p.amount) + ' from ' + pmWho(p) + ' (' + esc(fmtDate(p.paid_on)) + ')';
+const pmDone = (msg, id, kind) => {
+  toast(msg);
+  const paid = {}; $$('[data-paidof]').forEach(el => { paid[el.dataset.paidof] = Number(el.dataset.v); });
+  PMX = id && kind ? { id, kind, at: Date.now(), paid } : null;
+  return render();
+};
+const pmLead = html => '<p class="nx-pmlead">' + html + '</p>';
+
+/* ---------- Void ---------- */
+async function pmVoid(p) {
+  if (ME.viewOnly) return showError(new Error(VIEW_ONLY_MSG), 'Not allowed');
+  if (!canVoidPay()) return showError(new Error('Only hub admins can void a payment.'), 'Not allowed');
+  if (!p || p.voided_at) return;
+  let imp; try { imp = await pmImpact(p); } catch (e) { return showError(e, 'Could not open that'); }
+  const ws = pmWarnings('void', p, imp);
+  return openModal({ title: 'Void payment', body: pmLead('Void ' + pmLine(p) + '? It stays on record, greyed out and marked Voided, and it no longer counts as received. A hub admin can restore it later.') + pmWarnHtml(ws) + pmReasonHtml() + pmAckHtml('I understand and want to void it'),
+    buttons: [{ label: 'Cancel', close: true }, { label: 'Void payment', primary: true, run: async m => {
+      const reason = pmReadReason(m); pmNeedAck(m);
+      await pmRpc('nex_void_payment', { p_payment: p.id, p_reason: reason });
+      pmDone('Payment voided', p.id, 'void');
+    } }] });
+}
+/* ---------- Delete for good ---------- */
+async function pmDelete(p) {
+  if (ME.viewOnly) return showError(new Error(VIEW_ONLY_MSG), 'Not allowed');
+  if (!canVoidPay()) return showError(new Error('Only hub admins can delete a payment.'), 'Not allowed');
+  if (!p) return;
+  let imp; try { imp = await pmImpact(p); } catch (e) { return showError(e, 'Could not open that'); }
+  const ws = pmWarnings('delete', p, imp);
+  return openModal({ title: 'Delete payment for good', body: pmLead('<b>Delete ' + pmLine(p) + ' for good?</b> It cannot be put back from here. If you only want it to stop counting, use Void instead.') + pmWarnHtml(ws) + pmReasonHtml() + pmAckHtml('I understand this erases the payment'),
+    buttons: [{ label: 'Cancel', close: true }, { label: 'Delete for good', primary: true, cls: 'nx-danger', run: async m => {
+      const reason = pmReadReason(m); pmNeedAck(m);
+      await pmRpc('nex_delete_payment', { p_payment: p.id, p_reason: reason });
+      pmDone('Payment deleted. A copy is in the history.');
+    } }] });
+}
+/* ---------- Move to another enrolment of the same student: step 1 choose, step 2 preview and reason. One dialog: step 2 takes the place of step 1 in the same card (m.swap). ---------- */
+async function pmMove(p) {
+  const NO = 'Cannot move this payment';
+  if (ME.viewOnly) return showError(new Error(VIEW_ONLY_MSG), 'Not allowed');
+  if (!canMovePay()) return showError(new Error('Only the Processing and Accounts teams can move a payment.'), 'Not allowed');
+  const why = p ? payMoveWhy(p, { id: '-', student_id: p.student_id }) : 'That payment is no longer there.';
+  if (why) return showError(new Error(why), NO);
+  let imp; try { imp = await pmImpact(p); } catch (e) { return showError(e, 'Could not open that'); }
+  const others = imp.enr.filter(e => e.id !== p.enrolment_id);
+  if (!others.length) return showError(new Error('This student has no other enrolment to move the payment to. Add the enrolment first, then move the payment.'), NO);
+  const draft = { reason: '' };   /* what was typed in step 2: Back keeps it */
+  const step1 = () => ({ title: 'Move payment', focusPick: true,
+    body: '<div class="nx-help nx-pmstep">Step 1 of 2</div>' + pmLead('Move ' + pmLine(p) + ' to another enrolment of the same student. Choose the enrolment.') + '<div class="nx-sel-opt nx-pmpicks">' +
+      others.map(e => '<button type="button" class="nx-pick" data-id="' + esc(e.id) + '"><span><b>' + esc(pmEnrName(e)) + '</b><small>' + esc(statusLabel('enrolment', e.stage)) + (enrClosed(e) ? ' · Closed' : '') + '</small></span><span class="nx-tag">Choose</span></button>').join('') + '</div>',
+    buttons: [{ label: 'Cancel', close: true }],
+    onShow: m => $$('.nx-pick', m.el).forEach(b => b.onclick = () => { const t = others.find(e => e.id === b.dataset.id); const w = payMoveWhy(p, t); if (w) return showError(new Error(w), NO); m.swap(pmMoveStep2(p, imp, t, () => m.swap(step1()), draft)); }) });
+  const first = step1();
+  const m = openModal({ title: first.title, body: first.body, buttons: first.buttons, focusPick: true });
+  first.onShow(m);
+}
+function pmMoveStep2(p, imp, tgt, back, draft) {
+  draft = draft || { reason: '' };
+  const src = imp.enr.find(e => e.id === p.enrolment_id), pv = pmMovePreview(p, p.enrolment_id, tgt.id, imp.pays, imp.allRefunds);
+  const ws = pmWarnings('move', p, imp, tgt), dup = payDupes(imp.pays, p).length > 0, blocked = dup && !ME.hub;
+  const side = (lbl, e, x) => '<div class="nx-pmside"><div class="nx-lbl">' + lbl + '</div><div class="nx-pmrow"><b>' + esc(e ? pmEnrName(e) : 'No enrolment yet') + (e && enrClosed(e) ? ' <span class="nx-pill">Closed</span>' : '') + '</b><span>Paid ' + money(x.before) + ' <span aria-hidden="true">→</span><span class="nx-sr"> to </span> <b>' + money(x.after) + '</b></span></div></div>';
+  return { title: 'Move payment',
+    body: '<div class="nx-help nx-pmstep">Step 2 of 2</div>' + pmLead('Move ' + pmLine(p) + '.') +
+      '<div class="nx-pmcard" role="group" aria-label="Paid before and after">' + side('From', src, pv.from) + side('To', tgt, pv.to) + '<div class="nx-help">The student’s total paid does not change.</div></div>' +
+      pmWarnHtml(ws) + pmReasonHtml(draft.reason) + (ws.some(x => x.ack) ? pmAckHtml('I understand and want to move it') : ''),
+    buttons: [{ label: 'Back', run: async m => { const r = $('#pmReason', m.el); if (r) draft.reason = r.value; back(); return false; } }, { label: 'Move payment', primary: true, run: async m => {
+      if (blocked) throw new Error('Only a hub admin can move a possible duplicate.');
+      const reason = pmReadReason(m); pmNeedAck(m);
+      const r = await pmRpc('nex_move_payment', { p_payment: p.id, p_to_enrolment: tgt.id, p_reason: reason, p_force_duplicate: dup && !!ME.hub });
+      pmDone('Payment moved' + (r && r.queue_reset ? '. Processing will check it again.' : ''), p.id, 'move');
+    } }] };
+}
+/* ---------- Restore (undo a void) and Move back (undo a move) ---------- */
+async function pmUndo(p, evId, kind) {
+  const restore = kind === 'void';
+  if (ME.viewOnly) return showError(new Error(VIEW_ONLY_MSG), 'Not allowed');
+  if (restore ? !canVoidPay() : !canMovePay()) return showError(new Error(restore ? 'Only hub admins can restore a payment.' : 'Only the Processing and Accounts teams can move a payment.'), 'Not allowed');
+  if (!evId) return showError(new Error('There is no history entry to undo for this payment.'), restore ? 'Cannot restore this payment' : 'Cannot move this payment back');
+  let ev, e, imp = null;
+  try {
+    if (restore) imp = await pmImpact(p);   /* Restore counts the payment again, so it gets the same duplicate check as a move */
+    ev = (await sel('nex_payment_events', 'select=id,kind,reverses,from_enrolment_id,to_enrolment_id,reason,by_name,created_at&id=eq.' + evId))[0];
+    const eid = restore ? p.enrolment_id : ev && ev.from_enrolment_id;
+    e = eid ? (await sel('nex_enrolments', 'select=*&id=eq.' + eid))[0] : null;
+  } catch (err) { return showError(err, 'Could not open that'); }
+  if (!ev) return showError(new Error('That history entry is no longer there. Reload the page.'), 'Could not open that');
+  const ws = pmWarnings('restore', p, imp || { pays: [], refunds: [], queue: [] }, e), closed = ws.some(x => x.ack), dup = restore && payDupes(imp.pays, p).length > 0;
+  if (!restore) { ws.length = 0; if (enrClosed(e)) ws.push({ text: ENR_CLOSED_WARN, ack: true }); }   /* Move back: only the closed warning applies */
+  return openModal({ title: restore ? 'Restore payment' : 'Move payment back', body: pmLead(restore ? 'Restore ' + pmLine(p) + '? It counts as received again.' : 'Move ' + pmLine(p) + ' back to ' + (e ? '<b>' + esc(pmEnrName(e)) + '</b>' : 'no enrolment') + '? Its Processing row goes back as it was.') +
+    '<p class="nx-muted nx-pmlead">' + esc(restore ? 'Voided' : 'Moved') + ' by ' + esc(ev.by_name || 'staff') + ' on ' + esc(fmtDate(ev.created_at)) + (ev.reason ? ': ' + esc(ev.reason) : '.') + '</p>' + pmWarnHtml(ws) + pmReasonHtml() + (ws.some(x => x.ack) ? pmAckHtml(restore ? 'I understand and want to restore it' : 'I understand and want to move it back') : ''),
+    buttons: [{ label: 'Cancel', close: true }, { label: restore ? 'Restore' : 'Move back', primary: true, run: async m => {
+      const reason = pmReadReason(m); pmNeedAck(m);
+      await pmRpc('nex_undo_payment_event', { p_event: evId, p_reason: reason, p_force_duplicate: dup });
+      pmDone(restore ? 'Payment restored' : 'Payment moved back', p.id, restore ? 'tint' : 'move');
+    } }] });
+}
+/* ---------- the history of a payment, as lines on the student's Activity tab ---------- */
+function pmEventItem(ev, c) {
+  const nm = id => id ? pmEnrName((c.enr || []).find(e => e.id === id)) : '', amt = money(ev.amount), who = '<b>' + esc(ev.by_name || 'Staff') + '</b>';
+  const mine = id => !id || id === c.s.id;
+  const other = (ev.from_student_id && !mine(ev.from_student_id)) || (ev.to_student_id && !mine(ev.to_student_id));
+  const what = ev.kind === 'move' || ev.kind === 'transfer' ? ' moved ' + esc(amt) + (ev.reverses ? ' back' : '') + (other ? (mine(ev.to_student_id) ? ' to this student' : ' to another student') : ' from <b>' + esc(nm(ev.from_enrolment_id)) + '</b> to <b>' + esc(nm(ev.to_enrolment_id)) + '</b>')
+    : ev.kind === 'void' ? ' voided ' + esc(amt)  : ev.kind === 'restore' ? ' restored ' + esc(amt) : ' deleted ' + esc(amt) + ' for good (a copy is kept in the history)';
+  return '<li><span class="dot ' + (ev.kind === 'delete' || ev.kind === 'void' ? 'warn' : 'info') + '">' + ico('list') + '</span><div>' + who + what + (ev.reason ? '<div class="nx-diff">Reason: ' + esc(ev.reason) + '</div>' : '') + '<time>' + fmtDT(ev.created_at) + '</time></div></li>';
+}
+/* the newest history entry of each of these payments, from a list already loaded (newest first) */
+function pmNewestOf(events) { const out = {}; (events || []).forEach(e => { if (!out[e.payment_id]) out[e.payment_id] = e; }); return out; }
