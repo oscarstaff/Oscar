@@ -449,7 +449,7 @@
   .nx-pmacts .nx-pmdz{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
 }
 @media (max-width:760px),(pointer:coarse){
-  .nx-pmacts .nx-btn,[data-pm].nx-btn,.nx-pmack .nx-check{min-height:44px}
+  .nx-pmacts .nx-btn,.nx-pmacts .nx-btn.sm,[data-pm].nx-btn,.nx-btn.sm[data-pm],.nx-pmack .nx-check{min-height:44px}   /* .nx-btn.sm sets 36px later in the file: the extra class here makes the 44px win */
   .modal-f:has(.nx-danger) .nx-btn,.modal-b:has(#pmReason)~.modal-f .nx-btn{min-height:44px}
 }
 @media (max-width:480px){.modal-b:has(#pmReason)~.modal-f{flex-direction:column-reverse}.modal-b:has(#pmReason)~.modal-f .nx-btn{width:100%}}   /* two or three buttons, thumb-sized and stacked on a phone, the main one on top */

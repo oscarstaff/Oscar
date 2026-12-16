@@ -218,7 +218,7 @@ function linkPayment(p, queueRow) {
 /* fix a payment that was keyed or imported wrongly (date, amount, method, reference, note). The toast offers Undo; the change is kept in the audit trail. */
 function editPayment(p, after) {
   if (!p) return;
-  if (!canPay()) return toast('Only the Processing and Accounts teams can edit a payment.', true);
+  if (!canEditPay()) return toast(ME.viewOnly ? VIEW_ONLY_MSG : 'Only the Processing and Accounts teams can edit a payment.', true);
   const f = [
     { k: 'paid_on', label: 'Payment date', type: 'date', value: p.paid_on || '', required: true },
     { k: 'amount', label: 'Amount ($)', type: 'number', value: p.amount, required: true },
@@ -285,7 +285,7 @@ function payActions(p, view, ev) {
   if (view === 'autoreview' && p.auto_verified && !p.auto_review_at) b.push('<button class="nx-btn sm primary' + lockCls(ver) + '" data-ack="' + p.id + '"' + lockIf(ver, LOCK.verify) + '>' + lockIco(ver) + 'Acknowledge</button><button class="nx-btn sm' + lockCls(ver) + '" data-nf="' + p.id + '"' + lockIf(ver, LOCK.verify) + '>' + lockIco(ver) + 'Not found</button>');
   if (!p.student_id) b.push('<button class="nx-btn sm' + lockCls(pay) + '" data-link="' + p.id + '"' + lockIf(pay, LOCK.pay) + '>' + lockIco(pay) + 'Link to student</button>');
   if (p.verify_status === 'pending_verification') b.push('<button class="nx-btn sm primary' + lockCls(ver) + '" data-vok="' + p.id + '"' + lockIf(ver, LOCK.verify) + '>' + lockIco(ver) + 'Verify</button><button class="nx-btn sm' + lockCls(ver) + '" data-vno="' + p.id + '"' + lockIf(ver, LOCK.verify) + '>' + lockIco(ver) + 'Not found</button>');
-  b.push('<button class="nx-btn sm' + lockCls(pay) + '" data-editpay="' + p.id + '"' + lockIf(pay, LOCK.pay) + '>' + lockIco(pay, 'edit') + 'Edit</button>');
+  b.push('<button class="nx-btn sm' + lockCls(canEditPay()) + '" data-editpay="' + p.id + '"' + lockIf(canEditPay(), payLockWhy(LOCK.pay)) + '>' + lockIco(canEditPay(), 'edit') + 'Edit</button>');
   if (p.handover_status === 'awaiting' && p.student_id) b.push('<button class="nx-btn sm primary' + lockCls(adm) + '" data-hand="' + p.id + '"' + lockIf(adm, LOCK.admin) + '>' + lockIco(adm) + 'Handover checked</button>');
   b.push(pmButtons(p, ev));   /* Move, Move back, Void and Delete: only once the database has them (payMovesReady) */
   return b.length ? '<div class="nx-btnrow' + (b.join('').indexOf('data-pm=') >= 0 ? ' nx-pmacts' : '') + '">' + b.join('') + '</div>' : '';
@@ -379,12 +379,12 @@ function pmButtons(p, ev) {
   const mv = canMovePay(), vd = canVoidPay(), b = [];
   const btn = (k, label, ok, why, cls) => '<button type="button" class="nx-btn sm' + (cls || '') + lockCls(ok) + '" data-pm="' + k + '" data-id="' + esc(p.id) + '" aria-label="' + esc(label + ' payment of ' + money(p.amount) + ' on ' + fmtDate(p.paid_on)) + '"' + (ev ? ' data-ev="' + esc(ev.id) + '"' : '') + lockIf(ok, why) + '>' + lockIco(ok) + label + '</button>';
   if (p.voided_at) {
-    if (ev && ev.kind === 'void' && !ev.reverses) b.push(btn('restore', 'Restore', vd, LOCK.hub));
-    b.push('<span class="nx-pmdz">' + btn('del', 'Delete', vd, LOCK.hub, ' quiet nx-pmbad') + '</span>');
+    if (ev && ev.kind === 'void' && !ev.reverses) b.push(btn('restore', 'Restore', vd, payLockWhy(LOCK.hub)));
+    b.push('<span class="nx-pmdz">' + btn('del', 'Delete', vd, payLockWhy(LOCK.hub), ' quiet nx-pmbad') + '</span>');
   } else {
-    if (p.student_id && p.verify_status !== 'rejected') b.push(btn('move', 'Move', mv, LOCK.pay));
-    if (ev && ev.kind === 'move' && !ev.reverses) b.push(btn('back', 'Move back', mv, LOCK.pay));
-    b.push('<span class="nx-pmdz">' + btn('void', 'Void', vd, LOCK.hub, ' quiet nx-pmbad') + btn('del', 'Delete', vd, LOCK.hub, ' quiet nx-pmbad') + '</span>');   /* the two that take a payment out of the totals sit together, in red text, and wrap as one */
+    if (p.student_id && p.verify_status !== 'rejected') b.push(btn('move', 'Move', mv, payLockWhy(LOCK.pay)));
+    if (ev && ev.kind === 'move' && !ev.reverses) b.push(btn('back', 'Move back', mv, payLockWhy(LOCK.pay)));
+    b.push('<span class="nx-pmdz">' + btn('void', 'Void', vd, payLockWhy(LOCK.hub), ' quiet nx-pmbad') + btn('del', 'Delete', vd, payLockWhy(LOCK.hub), ' quiet nx-pmbad') + '</span>');   /* the two that take a payment out of the totals sit together, in red text, and wrap as one */
   }
   return b.join('');
 }
@@ -492,6 +492,7 @@ const pmLead = html => '<p class="nx-pmlead">' + html + '</p>';
 
 /* ---------- Void ---------- */
 async function pmVoid(p) {
+  if (ME.viewOnly) return showError(new Error(VIEW_ONLY_MSG), 'Not allowed');
   if (!canVoidPay()) return showError(new Error('Only hub admins can void a payment.'), 'Not allowed');
   if (!p || p.voided_at) return;
   let imp; try { imp = await pmImpact(p); } catch (e) { return showError(e, 'Could not open that'); }
@@ -505,6 +506,7 @@ async function pmVoid(p) {
 }
 /* ---------- Delete for good ---------- */
 async function pmDelete(p) {
+  if (ME.viewOnly) return showError(new Error(VIEW_ONLY_MSG), 'Not allowed');
   if (!canVoidPay()) return showError(new Error('Only hub admins can delete a payment.'), 'Not allowed');
   if (!p) return;
   let imp; try { imp = await pmImpact(p); } catch (e) { return showError(e, 'Could not open that'); }
@@ -519,6 +521,7 @@ async function pmDelete(p) {
 /* ---------- Move to another enrolment of the same student: step 1 choose, step 2 preview and reason. One dialog: step 2 takes the place of step 1 in the same card (m.swap). ---------- */
 async function pmMove(p) {
   const NO = 'Cannot move this payment';
+  if (ME.viewOnly) return showError(new Error(VIEW_ONLY_MSG), 'Not allowed');
   if (!canMovePay()) return showError(new Error('Only the Processing and Accounts teams can move a payment.'), 'Not allowed');
   const why = p ? payMoveWhy(p, { id: '-', student_id: p.student_id }) : 'That payment is no longer there.';
   if (why) return showError(new Error(why), NO);
@@ -554,6 +557,7 @@ function pmMoveStep2(p, imp, tgt, back, draft) {
 /* ---------- Restore (undo a void) and Move back (undo a move) ---------- */
 async function pmUndo(p, evId, kind) {
   const restore = kind === 'void';
+  if (ME.viewOnly) return showError(new Error(VIEW_ONLY_MSG), 'Not allowed');
   if (restore ? !canVoidPay() : !canMovePay()) return showError(new Error(restore ? 'Only hub admins can restore a payment.' : 'Only the Processing and Accounts teams can move a payment.'), 'Not allowed');
   if (!evId) return showError(new Error('There is no history entry to undo for this payment.'), restore ? 'Cannot restore this payment' : 'Cannot move this payment back');
   let ev, e, imp = null;

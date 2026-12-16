@@ -96,8 +96,10 @@ function payMovesReady() {
 const PAY_NOT_VOID = 'voided_at=is.null';
 const payVoidQ = on => on ? '&' + PAY_NOT_VOID : '';
 /* who may do what (the database checks the same): Void, Restore and Delete are for HUB admins (ME.hub, from the sign-in; the database reads staff_settings.is_hub_admin); Move is for Processing, Accounts and admins */
-const canVoidPay = () => !!ME.hub;
-const canMovePay = () => canPay();
+const canVoidPay = () => !!ME.hub && !ME.viewOnly;   /* Void, Restore and Delete: hub admins only, and never a view-only account */
+const canMovePay = () => canPay() && !ME.viewOnly;   /* Move and Move back */
+const canEditPay = () => canPay() && !ME.viewOnly;   /* Edit payment */
+const payLockWhy = role => ME.viewOnly ? LOCK.vo : role;   /* the lock message: a view-only account hears that first, whatever its team */
 /* reasons: 5 to 500 characters once trimmed */
 const PAY_REASON = { min: 5, max: 500 };
 function payReasonErr(v) {

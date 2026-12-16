@@ -16,7 +16,7 @@ const ctx = vm.createContext({
 const files = ['pl-core', 'pl-ui', 'pl-payments', 'pl-students'];
 const src = {}; files.forEach(f => { src[f] = read('pipeline/' + f + '.js'); vm.runInContext(src[f], ctx, { filename: f }); });
 vm.runInContext(`this.T = { ME, PAYM, UNDO, sumPaid, sumPending, payConfirmed, payStatusHtml, payVoidNote, payVoided, payMoveWhy, payDupes, payDupKey, payReasonErr, PAY_REASON, canPay, canVoidPay, canMovePay,
-  enrClosed, ENR_CLOSED, ENR_CLOSED_WARN, STUDENT_MIN, kindOf, pmButtons, pmWarnings, pmMovePreview, pmPaidOn, pmAfterPaid, pmKindWord, pmRpc, payMovesReady, payVoidReady, payQueueFilter, payVoidQ, PAY_NOT_VOID, pmEventItem, pmNewestOf, payActions, pmVoid, pmDelete, pmMove };`, ctx);
+  enrClosed, ENR_CLOSED, ENR_CLOSED_WARN, STUDENT_MIN, kindOf, pmButtons, pmWarnings, pmMovePreview, pmPaidOn, pmAfterPaid, pmKindWord, pmRpc, payMovesReady, payVoidReady, payQueueFilter, payVoidQ, PAY_NOT_VOID, pmEventItem, pmNewestOf, payActions, pmVoid, pmDelete, pmMove, pmUndo, canMovePay, canEditPay, payLockWhy, LOCK, VIEW_ONLY_MSG };`, ctx);
 const T = ctx.T;
 const strip = h => h.replace(/<[^>]+>/g, '');
 let n = 0; const t = (name, fn) => { const r = fn(); n++; if (r && typeof r.then === 'function') return r.then(() => console.log('ok  ' + name)); console.log('ok  ' + name); };
@@ -294,11 +294,11 @@ t('logic: every function is security definer, pins search_path, starts with the 
 });
 t('logic: who may do what', () => {
   const sect = name => { const i = s2.indexOf('create or replace function public.' + name + '('); return s2.slice(i, s2.indexOf('$f$;', s2.indexOf('as $f$', i) + 6)); };
-  const HUB = /not \(coalesce\(auth\.role\(\), ''\) in \('', 'service_role'\) or coalesce\(public\.is_current_user_hub_admin\(\), false\)\)/;
+  const HUB = /not coalesce\(public\.is_current_user_hub_admin\(\), false\)/;
   assert.match(sect('nex_void_payment'), HUB); assert.match(sect('nex_delete_payment'), HUB);
   assert.ok(!/nex_admin_ok/.test(sect('nex_void_payment')) && !/nex_admin_ok/.test(sect('nex_delete_payment')), 'void and delete do not use the wider nex_admin_ok');
   assert.match(sect('nex_move_payment'), /nex_team_ok\(array\['Processing', 'Accounts'\]\)/);
-  assert.match(sect('nex_undo_payment_event'), /ev\.kind = 'void' and not \(coalesce\(auth\.role\(\), ''\) in \('', 'service_role'\) or coalesce\(public\.is_current_user_hub_admin\(\), false\)\)/);
+  assert.match(sect('nex_undo_payment_event'), /ev\.kind = 'void' and not coalesce\(public\.is_current_user_hub_admin\(\), false\)/);
   assert.match(sect('nex_move_payment'), /Only a hub admin can move a possible duplicate/);
   const mv = sect('nex_move_payment');
   assert.ok(!/if\s+(not\s+)?closed\b|closed\s+then|raise exception '[^']*(enrolment is closed|closed enrolment)/i.test(mv), 'a closed target is never refused (it is only reported back as closed_target)');
@@ -333,22 +333,24 @@ t('UI: each payment button names its payment, Void and Delete sit in one red gro
   assert.match(src['pl-ui'], /m\.swap = next =>/);
 });
 // ---------- the round of fixes: link stamp, immutable created_*, enrolment belongs to the student, queue rules, refund tick, restore duplicates ----------
+const TRUSTED = "auth\\.uid\\(\\) is null and \\(session_user <> 'authenticator' or auth\\.role\\(\\) = 'service_role'\\)";
 const sect2 = name => { const i = s2.indexOf('create or replace function public.' + name + '('); assert.ok(i > 0, name); return s2.slice(i, s2.indexOf('$f$;', s2.indexOf('as $f$', i) + 6)); };
 t('link and unlink: the database stamps who linked it, and only that person can undo it within 2 minutes', () => {
   const g = sect2('nex_pay_move_guard');
-  assert.match(g, /new\.linked_at := old\.linked_at; new\.linked_by := old\.linked_by;/, 'the browser never sets the stamp');
-  assert.match(g, /elsif old\.student_id is null then[\s\S]*new\.linked_at := now\(\); new\.linked_by := nullif\(btrim\(public\.current_staff_name\(\)\), ''\)/, 'Link to student stamps it');
-  assert.match(g, /new\.student_id is null and old\.linked_at > now\(\) - interval '2 minutes' and mine <> '' and lower\(btrim\(coalesce\(old\.linked_by, ''\)\)\) = mine/, 'unlink: the linker, within 2 minutes');
-  assert.match(g, /new\.linked_at := null; new\.linked_by := null;/, 'the stamp is cleared by the undo');
+  assert.match(g, /new\.linked_at := old\.linked_at; new\.linked_by := old\.linked_by; new\.linked_by_uid := old\.linked_by_uid;/, 'the browser never sets the stamp');
+  assert.match(g, /elsif old\.student_id is null then[\s\S]*new\.linked_at := now\(\); new\.linked_by := nullif\(btrim\(public\.current_staff_name\(\)\), ''\); new\.linked_by_uid := auth\.uid\(\)/, 'Link to student stamps it, name and user id');
+  assert.match(g, /new\.student_id is null and auth\.uid\(\) is not null and old\.linked_by_uid = auth\.uid\(\) and old\.linked_at > now\(\) - interval '2 minutes'/, 'unlink: the same signed-in user id, within 2 minutes (a same-name colleague cannot)');
+  assert.ok(!/lower\(btrim\(coalesce\(old\.linked_by/.test(g), 'the name is for display only, never the check');
+  assert.match(g, /new\.linked_at := null; new\.linked_by := null; new\.linked_by_uid := null;\s+new\.enrolment_id := null;/, 'the stamp is cleared and the enrolment goes with the link, so an unlink cannot name another student enrolment');
   assert.ok(!/updated_at/.test(g), 'the old "2 minutes since the last update" rule is gone');
-  assert.match(s2, /create trigger zz_pay_move_guard before update on public\.nex_payments for each row\s+when \(old\.student_id is distinct from new\.student_id or old\.enrolment_id is distinct from new\.enrolment_id or old\.linked_at is distinct from new\.linked_at or old\.linked_by is distinct from new\.linked_by\)/, 'a hand-set stamp wakes the guard');
-  assert.match(s1, /add column if not exists linked_at\s+timestamptz,\s+add column if not exists linked_by\s+text/); assert.match(s1, /drop column if exists linked_by, drop column if exists linked_at/, 'rolled back too');
-  assert.match(sect2('nex_pay_link_ins'), /new\.linked_at := null; new\.linked_by := null; new\.created_at := now\(\);/, 'a new payment starts clean');
+  assert.match(s2, /create trigger zz_pay_move_guard before update on public\.nex_payments for each row\s+when \(old\.student_id is distinct from new\.student_id or old\.enrolment_id is distinct from new\.enrolment_id or old\.linked_at is distinct from new\.linked_at or old\.linked_by is distinct from new\.linked_by or old\.linked_by_uid is distinct from new\.linked_by_uid\)/, 'a hand-set stamp wakes the guard');
+  assert.match(s1, /add column if not exists linked_at\s+timestamptz,\s+add column if not exists linked_by\s+text/); assert.match(s1, /add column if not exists linked_by_uid uuid/); assert.match(s1, /drop column if exists linked_by_uid, drop column if exists created_uid, drop column if exists linked_by, drop column if exists linked_at/, 'rolled back too');
+  assert.match(sect2('nex_pay_link_ins'), /new\.linked_at := null; new\.linked_by := null; new\.linked_by_uid := null; new\.created_at := now\(\); new\.created_uid := auth\.uid\(\);/, 'a new payment starts clean and is stamped with its creator login');
 });
 t('created_at and created_by cannot be changed by hand (the fresh-payment Undo relies on them)', () => {
   const g = sect2('nex_pay_created_guard');
-  assert.match(g, /new\.created_at := old\.created_at; new\.created_by := old\.created_by;/); assert.match(g, /auth\.uid\(\) is null and current_user not in \('anon', 'authenticated'\) then return new/, 'the SQL editor and service role are still trusted');
-  assert.match(s2, /create trigger zz_pay_created_guard before update on public\.nex_payments for each row\s+when \(old\.created_at is distinct from new\.created_at or old\.created_by is distinct from new\.created_by\)/);
+  assert.match(g, /new\.id := old\.id; new\.created_at := old\.created_at; new\.created_by := old\.created_by; new\.created_uid := old\.created_uid;/, 'id is immutable too'); assert.match(g, new RegExp(TRUSTED), 'the SQL editor and service role are still trusted');
+  assert.match(s2, /create trigger zz_pay_created_guard before update on public\.nex_payments for each row\s+when \(old\.id is distinct from new\.id or old\.created_at is distinct from new\.created_at or old\.created_by is distinct from new\.created_by or old\.created_uid is distinct from new\.created_uid\)/);
   assert.match(sect2('nex_pay_delete_guard'), /old\.created_at > now\(\) - interval '2 minutes' and old\.created_at <= now\(\)/, 'the window needs a creation time that is not in the future');
 });
 t('an enrolment must belong to the payment student: in the guard, Move, and Move back', () => {
@@ -356,7 +358,8 @@ t('an enrolment must belong to the payment student: in the guard, Move, and Move
   assert.match(sect2('nex_move_payment'), /tgt\.student_id is distinct from pay\.student_id/); assert.match(sect2('nex_undo_payment_event'), /src\.student_id is distinct from pay\.student_id/);
 });
 t('voided payments are locked: amount, method, handover, verification, student and enrolment', () => {
-  assert.match(s2, /old\.voided_at is not null and\s+\(old\.amount, old\.method, old\.handover_status, old\.handover_by, old\.handover_at, old\.handover_note, old\.verify_status, old\.verified_by, old\.verified_at, old\.verify_note, old\.student_id, old\.enrolment_id\)\s+is distinct from/);
+  assert.match(s2, /or \(old\.voided_at is not null and \(to_jsonb\(old\) - 'updated_at'\) is distinct from \(to_jsonb\(new\) - 'updated_at'\)\)\)/, 'every column, not a list');
+  assert.match(sect2('nex_pay_void_guard'), /if old\.voided_at is not null then raise exception 'A voided payment cannot be changed/);
 });
 t('move: only rows on the current enrolment travel; instalment_no is cleared only on a processed row; an enrolment-less payment gets a draft', () => {
   const mv = sect2('nex_move_payment');
@@ -424,5 +427,60 @@ t('Back to step 1 keeps the reason; the newest event comes from the shown paymen
 });
 t('the public repo files carry no real person: only Test and example names', () => {
   [s1, s2, read('scripts/test-paymoves.mjs'), read('pipeline/pl-payments.js')].forEach(s => assert.ok(!/@(gmail|hotmail|outlook|yahoo)\./i.test(s)));
+});
+
+// ---------- the final guard round: who counts as trusted, the creator and linker ids, the enrolment check on insert ----------
+t('trusted callers: no login and not an API request (or the service role); a definer function run by an API user is still checked', () => {
+  ['nex_pay_move_guard', 'nex_pay_link_ins', 'nex_pay_created_guard', 'nex_pay_void_guard', 'nex_pay_delete_guard'].forEach(fn => assert.match(sect2(fn), new RegExp(TRUSTED), fn));
+  assert.ok(!/current_user not in/.test(s2), 'the old current_user test is gone from every guard');
+  assert.ok(!/auth\.role\(\), ''\) in/.test(s2), 'no role-or-service clause in the functions');
+  assert.ok(!/payments-routing-2-logic/.test(s2.replace(/--.*$/gm, '')), 'the routing file is not touched by this change');
+});
+t('insert: the enrolment must belong to the student, and the creator is stamped by the database', () => {
+  const g = sect2('nex_pay_link_ins');
+  assert.match(g, /new\.enrolment_id is not null and not exists \(select 1 from public\.nex_enrolments e where e\.id = new\.enrolment_id and e\.student_id = new\.student_id\)/, 'a null student with an enrolment is refused too');
+  assert.match(g, /new\.created_by := btrim\(public\.current_staff_name\(\)\)/);
+  assert.match(s1, /add column if not exists created_uid uuid/);
+});
+t('fresh-payment delete and unlink compare user ids, never names; a row with no created_uid never qualifies', () => {
+  const d = sect2('nex_pay_delete_guard');
+  assert.match(d, /old\.created_uid is not null and old\.created_uid = auth\.uid\(\)/); assert.ok(!/created_by/.test(d), 'the name is not the check');
+});
+t('id is immutable for staff', () => {
+  assert.match(sect2('nex_pay_created_guard'), /new\.id := old\.id;/);
+});
+t('the headers say the functions need a signed-in hub admin', () => {
+  assert.match(s2, /needs a signed-in staff user \(auth\.uid\(\) is not null\)|need a signed-in staff user \(auth\.uid\(\) is not null\)/);
+  assert.match(s2, /request\.jwt\.claim\.sub/); assert.ok(!/SQL editor \/ service role\)? can (run|call) (them|it)/i.test(s2));
+  assert.ok(!/or the SQL editor \/ service role/.test(read('docs/ARCHITECTURE.md')), 'the doc no longer says the editor can void');
+});
+t('view-only accounts: Move, Move back, Void, Restore, Delete and Edit are locked with the view-only message', () => {
+  T.PAYM.ok = true; T.PAYM.col = true;
+  const lock = (h, k) => { const m = h.match(new RegExp('<button[^>]*data-pm="' + k + '"[^>]*>')); assert.ok(m, k + ' is drawn'); return m[0]; };
+  asRole({ admin: true, hub: true, team: 'Accounts', viewOnly: true });
+  assert.equal(T.canMovePay(), false); assert.equal(T.canVoidPay(), false); assert.equal(T.canEditPay(), false);
+  let h = T.pmButtons(P(), { kind: 'move', id: 'ev1' });
+  ['move', 'back', 'void', 'del'].forEach(k => { const b = lock(h, k); assert.match(b, /aria-disabled="true"/, k); assert.ok(b.includes('data-lock="' + T.LOCK.vo + '"'), k + ' says view-only: ' + b); });
+  h = T.pmButtons(P({ voided_at: 'x' }), { kind: 'void', id: 'ev2' });
+  ['restore', 'del'].forEach(k => assert.ok(lock(h, k).includes('data-lock="' + T.LOCK.vo + '"'), k));
+  assert.match(T.payActions(P(), 'all', null), /data-editpay="p1"[^>]*aria-disabled="true"/, 'Edit is locked too');
+  // the same person without the view-only flag can do it all
+  asRole({ admin: true, hub: true, team: 'Accounts' });
+  assert.equal(T.canMovePay(), true); assert.equal(T.canVoidPay(), true); assert.equal(T.canEditPay(), true);
+  h = T.pmButtons(P(), null); assert.ok(!/aria-disabled/.test(lock(h, 'move')) && !/aria-disabled/.test(lock(h, 'void')));
+  // a team that cannot move still hears the role reason, not the view-only one
+  asRole({ team: 'Enrolment' }); assert.ok(lock(T.pmButtons(P(), null), 'move').includes('data-lock="' + T.LOCK.pay + '"'));
+  assert.match(src['pl-students'], /lockIf\(canEditPay\(\), payLockWhy\(LOCK\.pay\)\)/);
+});
+await t('view-only: the dialogs refuse before they read anything, with the view-only message and no network call', async () => {
+  asRole({ admin: true, hub: true, team: 'Accounts', viewOnly: true }); const before = calls.length;
+  await T.pmVoid(P()); await T.pmDelete(P()); await T.pmMove(P()); await T.pmUndo(P(), 'ev1', 'move'); await T.pmUndo(P(), 'ev1', 'void');
+  assert.equal(calls.length, before, 'no network call'); assert.match(src['pl-payments'], /if \(ME\.viewOnly\) return showError\(new Error\(VIEW_ONLY_MSG\), 'Not allowed'\)/);
+  assert.equal((src['pl-payments'].match(/if \(ME\.viewOnly\) return showError\(new Error\(VIEW_ONLY_MSG\), 'Not allowed'\);/g) || []).length, 4);
+  asRole({});
+});
+t('phone: the 44px rule beats .nx-btn.sm (36px) for the payment buttons', () => {
+  const css = read('nex.html'); const m = css.match(/@media \(max-width:760px\),\(pointer:coarse\)\{\s*([^}]*\.nx-pmacts[^}]*)\}/); assert.ok(m, 'rule found');
+  assert.match(m[1], /\.nx-pmacts \.nx-btn\.sm/); assert.match(m[1], /\.nx-btn\.sm\[data-pm\]/); assert.match(m[1], /min-height:44px/);
 });
 console.log('test-paymoves: all ' + n + ' tests passed');

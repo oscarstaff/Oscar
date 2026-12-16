@@ -3,7 +3,8 @@
 -- Written from the plan and from the live facts read on 16 Dec 2026 (triggers on nex_payments, nex_pay_guard, nex_pay_status, nex_paid_after_payment, the nex_payments_del policy, nex_touch).
 --
 -- WHAT IT DOES
---  1. nex_void_payment(p_payment, p_reason)         HUB ADMINS ONLY (is_current_user_hub_admin(), or the SQL editor / service role; nex_admin_ok() is wider: it also takes Yatra-only admins).
+--  1. nex_void_payment(p_payment, p_reason)         HUB ADMINS ONLY (is_current_user_hub_admin(); nex_admin_ok() is wider: it also takes Yatra-only admins).
+--                                                    Every function below needs a signed-in staff user (auth.uid() is not null): the SQL editor and the service role cannot call them, which is stricter on purpose.
 --                                                    Keeps the row, sets verify_status = 'rejected' AND voided_at / voided_by / void_reason, so it never counts.
 --                                                    An auto-verified payment nobody has reviewed is stamped as reviewed, so it leaves the Accounts banner. A history row is written first.
 --  2. nex_move_payment(p_payment, p_to_enrolment, p_reason, p_force_duplicate)
@@ -20,14 +21,16 @@
 --                                                    Only the NEWEST history row of a payment can be undone, and only while the payment is still where that row left it. Move back also refuses when
 --                                                    Processing has changed the queue row since the move. A delete cannot be undone (the snapshot stays in the history).
 --  5. nex_payment_moves_ready()                     true when steps 1 and 2 are in. The app asks it, so the buttons stay hidden until now.
---  6. Guards (security INVOKER, so they can tell a browser from the SQL editor, same pattern as nex_pay_auto_cols_guard):
---       zz_pay_move_guard    student_id / enrolment_id change only through the functions above, or: a payment with no student can be linked (Link to student; the database stamps linked_at and linked_by),
---                            only the person who linked it can unlink it, within 2 minutes (the Undo toast), and a payment with no enrolment can be given one of the same student. An enrolment must belong
+--  6. Guards (security INVOKER). Trusted callers are the SQL editor, migrations and the service role: no signed-in user, and either not an API request (session_user is not 'authenticator') or the service role.
+--     Inside the functions above the guards are told "this change is mine" by a marker (below), because current_user there is the function owner.
+--       zz_pay_move_guard    student_id / enrolment_id change only through the functions above, or: a payment with no student can be linked (Link to student; the database stamps linked_at, linked_by and linked_by_uid),
+--                            only the person who linked it (same user id, not just the same name) can unlink it, within 2 minutes (the Undo toast); an unlinked payment has no enrolment, and a payment with no enrolment can be given one of the same student. An enrolment must belong
 --                            to the payment's student. The browser cannot set linked_at / linked_by.
---       zz_pay_link_ins      a new payment starts with no link stamp and the real creation time.
---       zz_pay_created_guard created_at and created_by cannot be changed by hand.
---       zz_pay_void_ins / zz_pay_void_guard   voided_* cannot be set or changed by hand; a voided payment's amount, method, verification, handover, student and enrolment cannot be changed by hand.
---       zz_pay_delete_guard  a payment is deleted only by nex_delete_payment, or by the Undo of a payment you added under 2 minutes ago (no refund, no history), or by the SQL editor / service role.
+--       zz_pay_link_ins      a new payment starts with no link stamp, the real creation time, and created_uid / created_by from the signed-in user; its enrolment must belong to its student.
+--       zz_pay_created_guard id, created_at, created_by and created_uid cannot be changed by hand.
+--       zz_pay_void_ins / zz_pay_void_guard   voided_* cannot be set or changed by hand; nothing on a voided payment can be changed by hand (only its updated_at moves).
+--       zz_pay_delete_guard  a payment is deleted only by nex_delete_payment, or by the Undo of a payment you added (same user id) under 2 minutes ago (no refund, no history), or by the SQL editor / service role.
+--                            A payment added before created_uid existed has no such Undo.
 --                            The existing policy nex_payments_del is left as it is: the guard is what closes the direct delete.
 --  The functions tell the guards "this change is mine" with a setting that holds the current transaction id, so it cannot be set ahead of time or carried to another request.
 --
@@ -45,7 +48,8 @@ do $$ begin
   end if;
   if to_regclass('public.nex_payment_events') is null
      or not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'nex_payments' and column_name = 'voided_at')
-     or not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'nex_payments' and column_name = 'linked_at')
+     or not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'nex_payments' and column_name = 'linked_by_uid')
+     or not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'nex_payments' and column_name = 'created_uid')
      or not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'nex_payment_events' and column_name = 'queue_after') then
     raise exception 'Run payment-moves-1-schema.sql first.';
   end if;
@@ -84,17 +88,15 @@ grant execute on function public.nex_payment_moves_ready() to authenticated;
 -- B1. who may change the student or the enrolment of a payment, and the link stamp
 create or replace function public.nex_pay_move_guard() returns trigger
 language plpgsql set search_path to 'public', 'pg_temp' as $f$
-declare mine text;
 begin
-  if auth.uid() is null and current_user not in ('anon', 'authenticated') then return new; end if;   -- the SQL editor, a migration or the service role
+  if auth.uid() is null and (session_user <> 'authenticator' or auth.role() = 'service_role') then return new; end if;   -- trusted: the SQL editor, a migration or the service role (no signed-in user, and not an API request)
   if coalesce(current_setting('nex.pay_move', true), '') = txid_current()::text then   -- one of the functions below: it keeps the link stamp, and the enrolment must still belong to the student
     if new.enrolment_id is not null and not exists (select 1 from public.nex_enrolments e where e.id = new.enrolment_id and e.student_id = new.student_id) then
       raise exception 'That enrolment does not belong to this payment''s student.' using errcode = '42501';
     end if;
     return new;
   end if;
-  new.linked_at := old.linked_at; new.linked_by := old.linked_by;   -- the browser never sets the link stamp
-  mine := lower(btrim(coalesce(public.current_staff_name(), '')));
+  new.linked_at := old.linked_at; new.linked_by := old.linked_by; new.linked_by_uid := old.linked_by_uid;   -- the browser never sets the link stamp
   if new.student_id is not distinct from old.student_id then
     if new.enrolment_id is not distinct from old.enrolment_id then return new; end if;   -- only the stamp was touched: nothing changes
     if old.enrolment_id is null then   -- give a payment with no enrolment one (an enrolment of this payment's student)
@@ -107,10 +109,11 @@ begin
     if new.enrolment_id is not null and not exists (select 1 from public.nex_enrolments e where e.id = new.enrolment_id and e.student_id = new.student_id) then
       raise exception 'That enrolment does not belong to this student.' using errcode = '42501';
     end if;
-    new.linked_at := now(); new.linked_by := nullif(btrim(public.current_staff_name()), '');
+    new.linked_at := now(); new.linked_by := nullif(btrim(public.current_staff_name()), ''); new.linked_by_uid := auth.uid();
     return new;
-  elsif new.student_id is null and old.linked_at > now() - interval '2 minutes' and mine <> '' and lower(btrim(coalesce(old.linked_by, ''))) = mine then   -- Undo of a link, by the person who made it
-    new.linked_at := null; new.linked_by := null;
+  elsif new.student_id is null and auth.uid() is not null and old.linked_by_uid = auth.uid() and old.linked_at > now() - interval '2 minutes' then   -- Undo of a link, by the same signed-in user
+    new.linked_at := null; new.linked_by := null; new.linked_by_uid := null;
+    new.enrolment_id := null;   -- an unlinked payment belongs to no enrolment
     return new;
   end if;
   raise exception 'A payment cannot be moved here. Use Move payment on the Payments page or the student''s Money tab.' using errcode = '42501';
@@ -118,40 +121,44 @@ end $f$;
 revoke all on function public.nex_pay_move_guard() from public, anon, authenticated;
 drop trigger if exists zz_pay_move_guard on public.nex_payments;
 create trigger zz_pay_move_guard before update on public.nex_payments for each row
-  when (old.student_id is distinct from new.student_id or old.enrolment_id is distinct from new.enrolment_id or old.linked_at is distinct from new.linked_at or old.linked_by is distinct from new.linked_by)
+  when (old.student_id is distinct from new.student_id or old.enrolment_id is distinct from new.enrolment_id or old.linked_at is distinct from new.linked_at or old.linked_by is distinct from new.linked_by or old.linked_by_uid is distinct from new.linked_by_uid)
   execute function public.nex_pay_move_guard();
 
--- B1b. a new payment starts with no link stamp and the real creation time
+-- B1b. a new payment starts with no link stamp, the real creation time and the signed-in user as its creator; its enrolment must belong to its student
 create or replace function public.nex_pay_link_ins() returns trigger
 language plpgsql set search_path to 'public', 'pg_temp' as $f$
 begin
-  if auth.uid() is null and current_user not in ('anon', 'authenticated') then return new; end if;
-  new.linked_at := null; new.linked_by := null; new.created_at := now();
+  if auth.uid() is null and (session_user <> 'authenticator' or auth.role() = 'service_role') then return new; end if;
+  new.linked_at := null; new.linked_by := null; new.linked_by_uid := null; new.created_at := now(); new.created_uid := auth.uid();
+  if nullif(btrim(public.current_staff_name()), '') is not null then new.created_by := btrim(public.current_staff_name()); end if;
+  if new.enrolment_id is not null and not exists (select 1 from public.nex_enrolments e where e.id = new.enrolment_id and e.student_id = new.student_id) then
+    raise exception 'That enrolment does not belong to this payment''s student.' using errcode = '42501';
+  end if;
   return new;
 end $f$;
 revoke all on function public.nex_pay_link_ins() from public, anon, authenticated;
 drop trigger if exists zz_pay_link_ins on public.nex_payments;
 create trigger zz_pay_link_ins before insert on public.nex_payments for each row execute function public.nex_pay_link_ins();
 
--- B1c. created_at and created_by cannot be changed by hand (the fresh-payment Undo depends on them)
+-- B1c. id, created_at, created_by and created_uid cannot be changed by hand (the fresh-payment Undo relies on them)
 create or replace function public.nex_pay_created_guard() returns trigger
 language plpgsql set search_path to 'public', 'pg_temp' as $f$
 begin
-  if auth.uid() is null and current_user not in ('anon', 'authenticated') then return new; end if;
-  new.created_at := old.created_at; new.created_by := old.created_by;
+  if auth.uid() is null and (session_user <> 'authenticator' or auth.role() = 'service_role') then return new; end if;
+  new.id := old.id; new.created_at := old.created_at; new.created_by := old.created_by; new.created_uid := old.created_uid;
   return new;
 end $f$;
 revoke all on function public.nex_pay_created_guard() from public, anon, authenticated;
 drop trigger if exists zz_pay_created_guard on public.nex_payments;
 create trigger zz_pay_created_guard before update on public.nex_payments for each row
-  when (old.created_at is distinct from new.created_at or old.created_by is distinct from new.created_by)
+  when (old.id is distinct from new.id or old.created_at is distinct from new.created_at or old.created_by is distinct from new.created_by or old.created_uid is distinct from new.created_uid)
   execute function public.nex_pay_created_guard();
 
 -- B2. the voided_* columns, and everything about a voided payment
 create or replace function public.nex_pay_void_guard() returns trigger
 language plpgsql set search_path to 'public', 'pg_temp' as $f$
 begin
-  if auth.uid() is null and current_user not in ('anon', 'authenticated') then return new; end if;   -- the SQL editor, a migration or the service role
+  if auth.uid() is null and (session_user <> 'authenticator' or auth.role() = 'service_role') then return new; end if;   -- trusted: the SQL editor, a migration or the service role (no signed-in user, and not an API request)
   if tg_op = 'INSERT' then   -- a new payment is never born voided
     new.voided_at := null; new.voided_by := null; new.void_reason := null;
     return new;
@@ -168,21 +175,17 @@ create trigger zz_pay_void_ins before insert on public.nex_payments for each row
 drop trigger if exists zz_pay_void_guard on public.nex_payments;
 create trigger zz_pay_void_guard before update on public.nex_payments for each row
   when (old.voided_at is distinct from new.voided_at or old.voided_by is distinct from new.voided_by or old.void_reason is distinct from new.void_reason
-        or (old.voided_at is not null and
-            (old.amount, old.method, old.handover_status, old.handover_by, old.handover_at, old.handover_note, old.verify_status, old.verified_by, old.verified_at, old.verify_note, old.student_id, old.enrolment_id)
-            is distinct from
-            (new.amount, new.method, new.handover_status, new.handover_by, new.handover_at, new.handover_note, new.verify_status, new.verified_by, new.verified_at, new.verify_note, new.student_id, new.enrolment_id)))
+        or (old.voided_at is not null and (to_jsonb(old) - 'updated_at') is distinct from (to_jsonb(new) - 'updated_at')))
   execute function public.nex_pay_void_guard();
 
--- B3. a payment is deleted only by nex_delete_payment, or by the Undo of a payment you just added
+-- B3. a payment is deleted only by nex_delete_payment, or by the Undo of a payment you just added (same signed-in user)
 create or replace function public.nex_pay_delete_guard() returns trigger
 language plpgsql set search_path to 'public', 'pg_temp' as $f$
 begin
   if coalesce(current_setting('nex.pay_move', true), '') = txid_current()::text then return old; end if;
-  if auth.uid() is null and current_user not in ('anon', 'authenticated') then return old; end if;
+  if auth.uid() is null and (session_user <> 'authenticator' or auth.role() = 'service_role') then return old; end if;
   if old.created_at > now() - interval '2 minutes' and old.created_at <= now()
-     and nullif(btrim(old.created_by), '') is not null
-     and lower(btrim(old.created_by)) = lower(btrim(coalesce(public.current_staff_name(), '-')))
+     and old.created_uid is not null and old.created_uid = auth.uid()
      and not exists (select 1 from public.nex_refunds r where r.payment_id = old.id)
      and not exists (select 1 from public.nex_payment_events e where e.payment_id = old.id) then
     return old;   -- the 6-second Undo of a payment you just added
@@ -200,7 +203,7 @@ declare pay public.nex_payments; nm text; rsn text := btrim(coalesce(p_reason, '
 begin
   if not public.yatra_lock_ok() then raise exception 'Yatra is closed.' using errcode = '42501'; end if;
   if auth.uid() is null or coalesce(public.nex_view_only(), false) then raise exception 'This account cannot change payments.' using errcode = '42501'; end if;
-  if not (coalesce(auth.role(), '') in ('', 'service_role') or coalesce(public.is_current_user_hub_admin(), false)) then raise exception 'Only hub admins can void a payment.' using errcode = '42501'; end if;
+  if not coalesce(public.is_current_user_hub_admin(), false) then raise exception 'Only hub admins can void a payment.' using errcode = '42501'; end if;
   if char_length(rsn) not between 5 and 500 then raise exception 'Say why, in 5 to 500 characters.' using errcode = '22023'; end if;
   select * into pay from public.nex_payments where id = p_payment for update;
   if not found then raise exception 'That payment no longer exists.' using errcode = 'P0002'; end if;
@@ -257,7 +260,7 @@ begin
     if not coalesce(p_force_duplicate, false) then
       raise exception 'This looks like a duplicate of another payment for this student (same date and amount). Check it before you move it.' using errcode = 'P0001';
     end if;
-    if not (coalesce(auth.role(), '') in ('', 'service_role') or coalesce(public.is_current_user_hub_admin(), false)) then raise exception 'Only a hub admin can move a possible duplicate.' using errcode = '42501'; end if;
+    if not coalesce(public.is_current_user_hub_admin(), false) then raise exception 'Only a hub admin can move a possible duplicate.' using errcode = '42501'; end if;
   end if;
   perform 1 from public.nex_payment_queue where payment_id = p_payment for update;
   -- only rows that sit on the payment's current enrolment travel with it
@@ -305,7 +308,7 @@ declare pay public.nex_payments; nm text; rsn text := btrim(coalesce(p_reason, '
 begin
   if not public.yatra_lock_ok() then raise exception 'Yatra is closed.' using errcode = '42501'; end if;
   if auth.uid() is null or coalesce(public.nex_view_only(), false) then raise exception 'This account cannot change payments.' using errcode = '42501'; end if;
-  if not (coalesce(auth.role(), '') in ('', 'service_role') or coalesce(public.is_current_user_hub_admin(), false)) then raise exception 'Only hub admins can delete a payment.' using errcode = '42501'; end if;
+  if not coalesce(public.is_current_user_hub_admin(), false) then raise exception 'Only hub admins can delete a payment.' using errcode = '42501'; end if;
   if char_length(rsn) not between 5 and 500 then raise exception 'Say why, in 5 to 500 characters.' using errcode = '22023'; end if;
   select * into pay from public.nex_payments where id = p_payment for update;
   if not found then raise exception 'That payment no longer exists.' using errcode = 'P0002'; end if;
@@ -337,7 +340,7 @@ begin
   select * into ev from public.nex_payment_events where id = p_event;
   if not found then raise exception 'That history entry no longer exists.' using errcode = 'P0002'; end if;
   if ev.kind not in ('void', 'move') or ev.reverses is not null then raise exception 'That change cannot be undone here.' using errcode = 'P0001'; end if;
-  if ev.kind = 'void' and not (coalesce(auth.role(), '') in ('', 'service_role') or coalesce(public.is_current_user_hub_admin(), false)) then raise exception 'Only hub admins can restore a payment.' using errcode = '42501'; end if;
+  if ev.kind = 'void' and not coalesce(public.is_current_user_hub_admin(), false) then raise exception 'Only hub admins can restore a payment.' using errcode = '42501'; end if;
   if ev.kind = 'move' and not (coalesce(public.nex_team_ok(array['Processing', 'Accounts']), false) or coalesce(public.nex_admin_ok(), false)) then
     raise exception 'Only the Processing and Accounts teams can move a payment.' using errcode = '42501';
   end if;
@@ -412,7 +415,10 @@ grant execute on function public.nex_undo_payment_event(uuid, text, boolean) to 
 
 notify pgrst, 'reload schema';
 commit;
--- VERIFY (as a hub admin, on a TEST student with two enrolments and a test payment; never on real money). Before each step run, and keep the answers to compare after:
+-- VERIFY (on a TEST student with two enrolments and a test payment; never on real money). The functions need a signed-in staff user, so in the SQL editor first run, for a hub admin:
+--     select set_config('request.jwt.claim.sub', '<the hub admin''s auth user id>', false), set_config('request.jwt.claim.role', 'authenticated', false);
+--   and run  set role authenticated;  before calling them (and  reset role;  to read as the owner). Use a second, non-hub staff id the same way for the refusals.
+--   Before each step run, and keep the answers to compare after:
 --     select p.verify_status, p.verified_by, p.verified_at, p.verify_note, p.voided_at, p.enrolment_id, sp.paid_total
 --       from public.nex_payments p left join public.nex_student_paid sp on sp.student_id = p.student_id where p.id = '<test payment>';
 --   select tgname from pg_trigger where tgrelid = 'public.nex_payments'::regclass and tgname in ('zz_pay_move_guard','zz_pay_link_ins','zz_pay_created_guard','zz_pay_void_ins','zz_pay_void_guard','zz_pay_delete_guard') order by 1;   -- six rows

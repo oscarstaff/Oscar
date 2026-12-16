@@ -7,7 +7,8 @@
 -- nex_payment_events                                 one row for every move, void, restore and delete of a payment: who, when, why, and the payment row as it was.
 --                                                    payment_id has NO foreign key on purpose: the history of a hard-deleted payment must stay.
 --                                                    Only the security definer functions in step 2 write to it. Nobody gets insert, update or delete on it.
---   linked_at / linked_by on nex_payments   who linked the payment to a student and when (database-set). Only that person can undo the link, within 2 minutes.
+--   linked_at / linked_by / linked_by_uid on nex_payments   who linked the payment to a student and when (database-set; the name is for display, the user id is what is checked). Only that user can undo the link, within 2 minutes.
+--   created_uid on nex_payments            the login that added the payment (database-set by step 2). Only that user can delete it again in the first 2 minutes. Older rows have none, so they never qualify.
 --   kind 'move'      same-student move to another enrolment (step 2).
 --   kind 'transfer'  reserved for a move to another STUDENT. Not built in this part: Sanny wants two staff to check it first. The check list already allows the word.
 --   kind 'void' / 'restore' / 'delete'.
@@ -34,7 +35,11 @@ alter table public.nex_payments
   add column if not exists voided_by   text,
   add column if not exists void_reason text,
   add column if not exists linked_at   timestamptz,
-  add column if not exists linked_by   text;
+  add column if not exists linked_by   text,
+  add column if not exists created_uid uuid,
+  add column if not exists linked_by_uid uuid;
+comment on column public.nex_payments.created_uid is 'The signed-in user who added the payment (auth.uid()), stamped by the database. Names can match between people; this cannot. Payments added before this column existed have none.';
+comment on column public.nex_payments.linked_by_uid is 'The signed-in user who linked the payment to its student (auth.uid()), stamped with linked_at by the database.';
 comment on column public.nex_payments.linked_at is 'When the payment was linked to its student, and linked_by who did it. Set by the database (zz_pay_move_guard) and never by the browser. It is what allows the 6-second Undo of a link: only the person who linked it, within 2 minutes. Payments linked before this column existed have no value and cannot be unlinked.';
 comment on column public.nex_payments.voided_at is 'Set when an admin voided this payment (nex_void_payment). A voided payment is kept, never counts as received, and can be restored (nex_undo_payment_event).';
 
@@ -85,7 +90,7 @@ end $$;
 
 notify pgrst, 'reload schema';
 commit;
--- VERIFY:  select column_name from information_schema.columns where table_schema = 'public' and table_name = 'nex_payments' and column_name in ('voided_at','voided_by','void_reason','linked_at','linked_by') order by 1;   -- five rows
+-- VERIFY:  select column_name from information_schema.columns where table_schema = 'public' and table_name = 'nex_payments' and column_name in ('voided_at','voided_by','void_reason','linked_at','linked_by','created_uid','linked_by_uid') order by 1;   -- seven rows
 --          select column_name from information_schema.columns where table_schema = 'public' and table_name = 'nex_payment_events' and column_name in ('verified_by_before','verified_at_before','verify_note_before','queue_after','queue_inserted') order by 1;   -- five rows
 --          select has_table_privilege('authenticated', 'public.nex_payment_events', 'INSERT'), has_table_privilege('authenticated', 'public.nex_payment_events', 'SELECT');   -- false, true
 --          select has_table_privilege('anon', 'public.nex_payment_events', 'SELECT');   -- false
@@ -93,6 +98,6 @@ commit;
 -- ROLLBACK (only after step 2's rollback, which removes the functions and triggers that use these):
 --   drop trigger if exists t_live_ping on public.nex_payment_events;
 --   drop table if exists public.nex_payment_events;
---   alter table public.nex_payments drop column if exists linked_by, drop column if exists linked_at, drop column if exists void_reason, drop column if exists voided_by, drop column if exists voided_at;
+--   alter table public.nex_payments drop column if exists linked_by_uid, drop column if exists created_uid, drop column if exists linked_by, drop column if exists linked_at, drop column if exists void_reason, drop column if exists voided_by, drop column if exists voided_at;
 --   notify pgrst, 'reload schema';
 --   (Dropping the table erases the history of every move, void and delete. Take a copy first: select * from public.nex_payment_events;)
