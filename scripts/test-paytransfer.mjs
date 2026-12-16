@@ -383,7 +383,7 @@ t('Overview row, student page, nav dot and tab are wired for hub admins only and
   assert.match(read('nex.html'), /\.nx-navdot\{/);
 });
 t('the cache-buster was bumped, the help entry and docs are in, and the workflow runs this file', () => {
-  const v = /nex\.html\?v=(\d+)/.exec(read('index.html'))[1]; assert.ok(Number(v) >= 260, 'now ' + v);
+  const v = /nex\.html\?v=(\d+)/.exec(read('index.html'))[1]; assert.ok(Number(v) >= 263, 'now ' + v);
   assert.match(read('.github/workflows/check.yml'), /test-paytransfer\.mjs/); assert.match(read('.github/workflows/check.yml'), /test-paymoves\.mjs/);
   assert.match(read('pipeline/pl-faq.js'), /How do I move a payment to a different student\?/); const d = read('docs/ARCHITECTURE.md');
   assert.match(d, /### Moving a payment to another student/); assert.ok(!/\*\*Not built:\*\* moving a payment to a different student/.test(d), 'the old "not built" bullet is gone'); assert.match(d, /No undo\.\*\* An approved transfer cannot be undone/);
@@ -429,6 +429,7 @@ t('logic: who may do what, and user ids (never names) decide who asked', () => {
   assert.match(cn, /req\.requested_uid is distinct from auth\.uid\(\) then raise exception 'Only the person who asked can cancel this request/); assert.ok(!/requested_by\s*(=|<>)/.test(ap + dc + cn), 'the name is never the check');
   assert.match(rq, /not coalesce\(public\.is_current_user_hub_admin\(\), false\) then raise exception 'Only a hub admin can move a possible duplicate/);
   assert.match(rq, /join public\.staff_credentials c on c\.staff_name = s\.name\s+where coalesce\(s\.is_hub_admin, false\) and c\.auth_uid is not null and c\.auth_uid <> auth\.uid\(\)/, 'a request needs another hub admin who can sign in (a linked login), not just a name');
+  assert.match(rq, /perform pg_advisory_xact_lock\(hashtext\(auth\.uid\(\)::text\)\);[^\n]*\n\s+if \(select count\(\*\) from public\.nex_payment_transfer_requests r where r\.requested_uid/, 'the cap takes a per-person lock first');
   assert.match(rq, /r\.requested_uid = auth\.uid\(\) and r\.status = 'pending'\) >= 5 then\s+raise exception 'You already have 5 transfers waiting for a check\. Wait for them to be decided, or cancel one\.'/, 'no more than 5 waiting per person (compared by user id)');
 });
 t('logic: request works out the target student from the enrolment, and refuses the same student, a removed target, a second request and a closed target without the tick', () => {
@@ -454,7 +455,8 @@ t('logic: approve locks in one order, checks everything again, then does what Mo
   assert.ok(!/verify_status\s*=|pay_verify|verified_by\s*=|handover/.test(ap.slice(at('update public.nex_payments'), at('for qr in')).replace(/--.*$/gm, '')), 'the verification state is not touched');
   assert.match(ap, /processing_step = case when qr\.processing_step = 'processed' then 'draft_not_made' else processing_step end/); assert.match(ap, /instalment_no = case when qr\.processing_step = 'processed' then null else instalment_no end/);
   assert.match(ap, /pay\.enrolment_id is null and pay\.verify_status = 'confirmed' and not exists \(select 1 from public\.nex_payment_queue where payment_id = pay\.id\)/);
-  assert.match(ap, /update public\.nex_refunds set enrolment_id = tgt\.id where payment_id = pay\.id and enrolment_id is not distinct from pay\.enrolment_id/);
+  assert.match(ap, /update public\.nex_refunds set enrolment_id = tgt\.id where payment_id = pay\.id;/, 'every refund linked to the payment moves, wherever it sits');
+  assert.match(ap, /into q from public\.nex_payment_queue x where x\.payment_id = pay\.id;/); assert.match(ap, /into rf from public\.nex_refunds x where x\.payment_id = pay\.id;/); assert.match(ap, /from public\.nex_payment_queue where payment_id = pay\.id order by id loop/, 'every queue row of the payment, not only those on its current enrolment');
   assert.match(ap, /to_regprocedure\('public\.nex_recalc_paid\(uuid\)'\) is not null[\s\S]*nex_recalc_paid\(req\.from_student_id\)[\s\S]*nex_recalc_paid\(req\.to_student_id\)/);
   assert.match(ap, /'transfer', pay\.amount, pay\.student_id, tgt\.student_id, pay\.enrolment_id, tgt\.id, req\.reason, nm, auth\.uid\(\)/, "the history row carries the requester's reason and the approver");
   assert.match(ap, /set status = 'approved', decided_by = nm, decided_uid = auth\.uid\(\), decided_at = now\(\), decision_note = note, event_id = ev where id = req\.id/);
@@ -486,15 +488,15 @@ t('logic: the freeze is one trigger, security definer, with the trusted callers,
   assert.match(g, /security definer set search_path to 'public', 'pg_temp'/); assert.match(g, /auth\.uid\(\) is null and \(session_user <> 'authenticator' or auth\.role\(\) = 'service_role'\)/);
   assert.match(g, /current_setting\('nex\.pay_transfer', true\), ''\) = txid_current\(\)::text/); assert.ok(!/nex\.pay_move/.test(g), 'the same-student marker does not let a change through');
   assert.match(g, /r\.payment_id = old\.id and r\.status = 'pending'/); assert.match(g, /array\['updated_at', 'auto_review_by', 'auto_review_at'\]/);
-  assert.match(g, /raise exception 'A transfer to another student is waiting for an admin to check\. Cancel it first\.'/);
+  assert.match(g, /raise exception 'A transfer to another student is waiting for an admin to check\. Ask the person who raised it to cancel it, or wait for an admin to decide\.'/);
   assert.match(s2, /create trigger zz_pay_pending_guard before update or delete on public\.nex_payments for each row execute function public\.nex_pay_pending_guard\(\);/); assert.equal((s2.match(/create trigger /g) || []).length, 3, 'the freeze on the payment, and one guard each on refunds and queue rows');
   assert.match(sect('nex_payment_transfers_ready'), /tgname = 'zz_pay_pending_guard'/, 'the app only switches on once the freeze exists'); ['zz_refund_pending_guard', 'zz_queue_pending_guard'].forEach(g => assert.match(sect('nex_payment_transfers_ready'), new RegExp("tgname = '" + g + "'"), g + ' is part of ready'));
 });
 t('logic: the undo function is payment-moves-2\'s own, with the request rows skipped and a waiting request refused', () => {
   const u = sect('nex_undo_payment_event'), orig = m2.slice(m2.indexOf('create or replace function public.nex_undo_payment_event('), m2.indexOf('$f$;', m2.indexOf('as $f$', m2.indexOf('create or replace function public.nex_undo_payment_event(')) + 6));
-  assert.match(u, /kind not in \('transfer_request', 'transfer_decline', 'transfer_cancel'\) order by created_at desc, id desc limit 1/); assert.match(u, /r\.payment_id = pay\.id and r\.status = 'pending'\) then\s+raise exception 'A transfer to another student is waiting for an admin to check\. Cancel it first\./);
+  assert.match(u, /kind not in \('transfer_request', 'transfer_decline', 'transfer_cancel'\) order by created_at desc, id desc limit 1/); assert.match(u, /r\.payment_id = pay\.id and r\.status = 'pending'\) then\s+raise exception 'A transfer to another student is waiting for an admin to check\. Ask the person who raised it to cancel it, or wait for an admin to decide\./);
   const norm = x => x.replace(/--.*$/gm, '').replace(/\s+/g, ' ');
-  const cut = norm(u).replace(/ if exists \(select 1 from public\.nex_payment_transfer_requests r where r\.payment_id = pay\.id and r\.status = 'pending'\) then raise exception 'A transfer to another student is waiting for an admin to check\. Cancel it first\.' using errcode = 'P0001'; end if;/, '').replace(" and kind not in ('transfer_request', 'transfer_decline', 'transfer_cancel')", '');
+  const cut = norm(u).replace(/ if exists \(select 1 from public\.nex_payment_transfer_requests r where r\.payment_id = pay\.id and r\.status = 'pending'\) then raise exception 'A transfer to another student is waiting for an admin to check\. Ask the person who raised it to cancel it, or wait for an admin to decide\.' using errcode = 'P0001'; end if;/, '').replace(" and kind not in ('transfer_request', 'transfer_decline', 'transfer_cancel')", '');
   assert.equal(cut, norm(orig), 'nothing else about the function changed');
   assert.match(s2, /grant execute on function public\.nex_undo_payment_event\(uuid, text, boolean\) to authenticated;/);
 });
@@ -523,6 +525,7 @@ await t('the Decline and Cancel dialogs name the payment they are about', async 
   await T.pmTransferDecline(REQ(), 'LINE-ONE'); assert.match(ctx.__modals[0].body, /Decline the request to move LINE-ONE\?/);
   await T.pmTransferDecline(REQ()); assert.match(ctx.__modals[1].body, /Decline the request to move this payment to another student\?/, 'with no line it still reads well');
   asRole({ team: 'Processing' }); await T.pmTransferCancel(REQ({ requested_uid: ME_UID }), 'LINE-TWO'); assert.match(ctx.__modals[2].body, /Cancel the request to move LINE-TWO to another student\?/);
+  await T.pmTransferCancel(REQ({ requested_uid: ME_UID }), '$40 paid by X on 3 Dec 2026 from <b>A</b> to <b>B</b>', true); assert.match(ctx.__modals[3].body, /Cancel the request to move \$40 paid by X on 3 Dec 2026 from <b>A<\/b> to <b>B<\/b>\?/); assert.ok(!/to another student/.test(ctx.__modals[3].body), 'the list line already names both students');
   assert.equal(ctx.__modals[0].buttons.length, 2); assert.equal(ctx.__modals[0].buttons[1].cls, 'nx-danger', 'Decline is marked');
 });
 await t('the stale review has only Decline, opens on its text, and says what to do', async () => {

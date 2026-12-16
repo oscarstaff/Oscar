@@ -437,6 +437,42 @@ RQ4 = jf(must_ok('Test Proc', rpc_req(CP6, E2), 'a fresh request for the editor 
 ok('the SQL editor (trusted) can still re-point a refund of a waiting payment', su("update nex_refunds set enrolment_id = '%s' where payment_id = '%s'" % (E1, CP6)) is not None)
 must_ok('Test Proc', "select nex_cancel_payment_transfer('%s')" % RQ4, 'cleanup')
 
+# ---------- 17. the cap holds under a race; queue rows and refunds on ANOTHER enrolment of the old student follow an approved transfer ----------
+race = [pay(S1, E1, 500 + i, paid_on='2025-05-0%d' % (i + 1)) for i in range(6)]
+race_ids = [jf(must_ok('Test Cap', rpc_req(race[i], E2), 'race setup: request %d of 4' % (i + 1)), 'request_id') for i in range(4)]
+a, b = {}, {}
+ta = session('Test Cap', "begin;\n" + rpc_req(race[4], E2) + ";\nselect pg_sleep(3);\ncommit;", 0, a)
+tb = session('Test Cap', rpc_req(race[5], E4) + ";", 1.0, b)   # a different target enrolment, so only the per-person lock can serialise them
+ta.join(); tb.join()
+ok('race: two requests by one person at the 5th place: one fits, the other is refused with the cap words', a['rc'] == 0 and b['rc'] != 0 and 'you already have 5 transfers waiting' in b['err'].lower(), (a, b))
+ok('race: exactly 5 are waiting for that person', su("select count(*) from nex_payment_transfer_requests where requested_uid='%s' and status='pending'" % U['Test Cap']) == '5')
+for r_ in su("select id from nex_payment_transfer_requests where requested_uid='%s' and status='pending'" % U['Test Cap']).split():
+    must_ok('Test Cap', "select nex_cancel_payment_transfer('%s')" % r_, 'cleanup')
+
+E7 = str(uuid.uuid4())
+su("insert into nex_enrolments (id, student_id, stage) values ('%s','%s','docs_completed')" % (E7, S1))
+MPAY = pay(S1, E1, 160, paid_on='2025-04-01')
+su("insert into nex_payment_queue (enrolment_id, payment_id, processing_step, instalment_no) values ('%s','%s','processed',1)" % (E1, MPAY))        # on the payment's enrolment, processed
+su("insert into nex_payment_queue (enrolment_id, payment_id, processing_step, queue_status, instalment_no) values ('%s','%s','processed','instalment',2)" % (E1b, MPAY))   # on ANOTHER enrolment of the same student, processed
+su("insert into nex_payment_queue (enrolment_id, payment_id, processing_step, queue_status, instalment_no) values ('%s','%s','ready_to_process','instalment',3)" % (E7, MPAY))  # on a third one, not processed
+su("insert into nex_refunds (payment_id, enrolment_id, amount, reason) values ('%s','%s',11,'Test refund on the payment enrolment'),('%s','%s',12,'Test refund on another enrolment')" % (MPAY, E1, MPAY, E1b))
+OTHERQ = pay(S1, E1, 17, paid_on='2025-04-02'); su("insert into nex_payment_queue (enrolment_id, payment_id, processing_step) values ('%s','%s','draft_not_made')" % (E1b, OTHERQ))   # another payment: must not be touched
+RM = jf(must_ok('Test Proc', rpc_req(MPAY, E2), 'ask for a payment whose queue rows and refund sit on several enrolments'), 'request_id')
+out = must_ok('Test Hub C', "select nex_approve_payment_transfer('%s')" % RM, 'approve')
+ok('all three queue rows follow the payment to the target enrolment', su("select count(*) from nex_payment_queue where payment_id='%s' and enrolment_id='%s'" % (MPAY, E2)) == '3')
+ok('nothing is left pointing at the payment on the old student', su("select count(*) from nex_payment_queue q join nex_enrolments e on e.id = q.enrolment_id where q.payment_id='%s' and e.student_id='%s'" % (MPAY, S1)) == '0' and su("select count(*) from nex_refunds r join nex_enrolments e on e.id = r.enrolment_id where r.payment_id='%s' and e.student_id='%s'" % (MPAY, S1)) == '0')
+ok('processed rows are new drafts with no instalment number; the other row keeps its step and instalment', su("select string_agg(processing_step||'/'||coalesce(instalment_no::text,'-'), ',' order by processing_step) from nex_payment_queue where payment_id='%s'" % MPAY) == 'draft_not_made/-,draft_not_made/-,ready_to_process/3')
+ok('both refunds are on the target enrolment', su("select count(*) from nex_refunds where payment_id='%s' and enrolment_id='%s'" % (MPAY, E2)) == '2' and jf(out, 'refunds_moved') == 2 and jf(out, 'queue_reset') == 2)
+ok('the event records all three queue rows before and after, and both refunds', su("select jsonb_array_length(queue_before)||'|'||jsonb_array_length(queue_after)||'|'||jsonb_array_length(refunds_before) from nex_payment_events where kind='transfer' and request_id='%s'" % RM) == '3|3|2')
+ok('queue_after says where each row was left', su("select count(*) from nex_payment_events e, jsonb_array_elements(e.queue_after) x where e.kind='transfer' and e.request_id='%s' and x->>'enrolment_id' = '%s'" % (RM, E2)) == '3')
+ok('another payment of the old student is untouched', su("select enrolment_id from nex_payment_queue where payment_id='%s'" % OTHERQ) == E1b)
+# same-student Move (#331) is unchanged: only rows on the payment's current enrolment move
+SMV = pay(S1, E1, 180, paid_on='2025-03-01')
+su("insert into nex_payment_queue (enrolment_id, payment_id, processing_step) values ('%s','%s','processed'),('%s','%s','draft_made')" % (E1, SMV, E7, SMV))
+su("insert into nex_refunds (payment_id, enrolment_id, amount, reason) values ('%s','%s',3,'Test refund here'),('%s','%s',4,'Test refund elsewhere')" % (SMV, E1, SMV, E7))
+must_ok('Test Proc', "select nex_move_payment('%s','%s','Wrong course picked at entry')" % (SMV, E1b), 'same-student Move')
+ok('Move moved only the row and the refund on its own enrolment', su("select string_agg(enrolment_id::text, ',' order by enrolment_id::text) from nex_payment_queue where payment_id='%s'" % SMV) == ','.join(sorted([E1b, E7])) and su("select string_agg(amount::text, ',' order by amount) from nex_refunds where payment_id='%s' and enrolment_id='%s'" % (SMV, E1b)) == '3' and su("select count(*) from nex_refunds where payment_id='%s' and enrolment_id='%s'" % (SMV, E7)) == '1')
+
 # ---------- 15. summary of the history ----------
 print(su("select kind, count(*) from nex_payment_events group by kind order by kind"))
 print('scratch checks passed: %d' % passed)

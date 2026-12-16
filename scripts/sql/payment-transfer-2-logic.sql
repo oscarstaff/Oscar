@@ -11,8 +11,8 @@
 --  2. nex_approve_payment_transfer(p_request, p_note, p_force_duplicate, p_ack_closed)     HUB ADMINS ONLY, and never the person who asked (user ids are compared, never names).
 --       Locks in one order (payment, request, queue rows, target enrolment), then checks everything again against the live rows: the payment is where it was, not voided, not Not received,
 --       same amount and date; the target enrolment is there and still belongs to the target student; the duplicate rule and the closed tick again (the approver ticks again).
---       Then it does what nex_move_payment does, across students: the student and the enrolment change together, the link stamp is cleared, the queue row follows (a processed row goes back to a new
---       draft; a confirmed payment with no queue row gets a draft), refunds linked to the payment move to the target enrolment, the verification state is left alone. Writes a 'transfer' history row.
+--       Then it does what nex_move_payment does, across students: the student and the enrolment change together, the link stamp is cleared, every queue row of the payment follows (even one that sits on another enrolment of the old student; a processed row goes back to a new
+--       draft; a confirmed payment with no queue row gets a draft), every refund linked to the payment moves to the target enrolment, the verification state is left alone. Writes a 'transfer' history row.
 --       A second approver, or an approver and a decliner, at the same moment: the first wins, the other hears "Already decided by ...".
 --  3. nex_decline_payment_transfer(p_request, p_reason)     hub admins, not the person who asked. A reason is needed. Touches only the request, so it works even when the payment is gone.
 --  4. nex_cancel_payment_transfer(p_request, p_reason)      only the login that asked, only while it waits.
@@ -89,7 +89,7 @@ begin
   if coalesce(current_setting('nex.pay_transfer', true), '') = txid_current()::text then return case when tg_op = 'DELETE' then old else new end; end if;   -- the approval: "this change is mine"
   if exists (select 1 from public.nex_payment_transfer_requests r where r.payment_id = old.id and r.status = 'pending') then
     if tg_op = 'UPDATE' and (to_jsonb(old) - array['updated_at', 'auto_review_by', 'auto_review_at']) = (to_jsonb(new) - array['updated_at', 'auto_review_by', 'auto_review_at']) then return new; end if;   -- only the time stamp or the Accounts acknowledgement
-    raise exception 'A transfer to another student is waiting for an admin to check. Cancel it first.' using errcode = '42501';
+    raise exception 'A transfer to another student is waiting for an admin to check. Ask the person who raised it to cancel it, or wait for an admin to decide.' using errcode = '42501';
   end if;
   return case when tg_op = 'DELETE' then old else new end;
 end $f$;
@@ -159,6 +159,7 @@ begin
   if exists (select 1 from public.nex_payment_transfer_requests r where r.payment_id = pay.id and r.status = 'pending') then
     raise exception 'A transfer to another student is already waiting for an admin to check for this payment.' using errcode = 'P0001';
   end if;
+  perform pg_advisory_xact_lock(hashtext(auth.uid()::text));   -- one request at a time per person, so two at once cannot both slip under the cap
   if (select count(*) from public.nex_payment_transfer_requests r where r.requested_uid = auth.uid() and r.status = 'pending') >= 5 then
     raise exception 'You already have 5 transfers waiting for a check. Wait for them to be decided, or cancel one.' using errcode = 'P0001';
   end if;
@@ -238,14 +239,15 @@ begin
       raise exception 'This looks like a duplicate of another payment for that student (same date and amount). Check it, tick the box, then approve again.' using errcode = 'P0001';
     end if;
   end if;
-  -- only rows that sit on the payment's current enrolment travel with it (the same as nex_move_payment)
-  select coalesce(jsonb_agg(to_jsonb(x) order by x.id), '[]'::jsonb) into q from public.nex_payment_queue x where x.payment_id = pay.id and x.enrolment_id is not distinct from pay.enrolment_id;
-  select coalesce(jsonb_agg(to_jsonb(x) order by x.id), '[]'::jsonb) into rf from public.nex_refunds x where x.payment_id = pay.id and x.enrolment_id is not distinct from pay.enrolment_id;
+  -- EVERY queue row and refund that points at this payment travels with it, wherever it sits now (unlike nex_move_payment, which moves only rows on the payment's current enrolment):
+  -- when the payment goes to another student, nothing may be left pointing at it on the old student
+  select coalesce(jsonb_agg(to_jsonb(x) order by x.id), '[]'::jsonb) into q from public.nex_payment_queue x where x.payment_id = pay.id;
+  select coalesce(jsonb_agg(to_jsonb(x) order by x.id), '[]'::jsonb) into rf from public.nex_refunds x where x.payment_id = pay.id;
   nm := coalesce(nullif(btrim(public.current_staff_name()), ''), 'Admin');
   perform set_config('nex.pay_move', txid_current()::text, true);       -- zz_pay_move_guard: this change is mine
   perform set_config('nex.pay_transfer', txid_current()::text, true);   -- zz_pay_pending_guard: this is the approval
   update public.nex_payments set student_id = tgt.student_id, enrolment_id = tgt.id, linked_at = null, linked_by = null, linked_by_uid = null where id = pay.id;   -- verify_status, verified_* and handover_* are not touched
-  for qr in select id, processing_step from public.nex_payment_queue where payment_id = pay.id and enrolment_id is not distinct from pay.enrolment_id order by id loop
+  for qr in select id, processing_step from public.nex_payment_queue where payment_id = pay.id order by id loop
     -- a processed row goes back to a new draft so Processing checks it again on the new student (the route trigger then works out the instalment); any other row just follows the payment
     update public.nex_payment_queue set enrolment_id = tgt.id, updated_by = nm,
            processing_step = case when qr.processing_step = 'processed' then 'draft_not_made' else processing_step end,
@@ -266,7 +268,7 @@ begin
   end if;
   select coalesce(jsonb_agg(jsonb_build_object('id', x.id, 'enrolment_id', x.enrolment_id, 'processing_step', x.processing_step) order by x.id), '[]'::jsonb) into qa
     from public.nex_payment_queue x where x.payment_id = pay.id and x.id::text = any (moved);
-  update public.nex_refunds set enrolment_id = tgt.id where payment_id = pay.id and enrolment_id is not distinct from pay.enrolment_id;   -- a refund linked to the payment goes with it
+  update public.nex_refunds set enrolment_id = tgt.id where payment_id = pay.id;   -- a refund linked to the payment goes with it
   get diagnostics n_ref = row_count;
   perform set_config('nex.pay_transfer', '', true);
   perform set_config('nex.pay_move', '', true);
@@ -344,7 +346,7 @@ begin
   select * into pay from public.nex_payments where id = ev.payment_id for update;
   if not found then raise exception 'This payment no longer exists.' using errcode = 'P0002'; end if;
   if exists (select 1 from public.nex_payment_transfer_requests r where r.payment_id = pay.id and r.status = 'pending') then
-    raise exception 'A transfer to another student is waiting for an admin to check. Cancel it first.' using errcode = 'P0001';
+    raise exception 'A transfer to another student is waiting for an admin to check. Ask the person who raised it to cancel it, or wait for an admin to decide.' using errcode = 'P0001';
   end if;
   if (select id from public.nex_payment_events where payment_id = ev.payment_id and kind not in ('transfer_request', 'transfer_decline', 'transfer_cancel') order by created_at desc, id desc limit 1) is distinct from ev.id then   -- a request that was declined or cancelled does not count as a change to the payment
     raise exception 'A newer change was made to this payment. Undo that one first.' using errcode = 'P0001';

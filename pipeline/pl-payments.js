@@ -590,7 +590,7 @@ async function pmMove(p) {
   if (!canMovePay()) return showError(new Error('Only the Processing and Accounts teams can move a payment.'), 'Not allowed');
   const why = p ? payMoveWhy(p, { id: '-', student_id: p.student_id }) : 'That payment is no longer there.';
   if (why) return showError(new Error(why), PM_NO);
-  if (pmPendingFor(p.id)) return showError(new Error('A transfer to another student is waiting for an admin to check. Cancel it first.'), PM_NO);
+  if (pmPendingFor(p.id)) return showError(new Error('A transfer to another student is waiting for an admin to check. Ask the person who raised it to cancel it, or wait for an admin to decide.'), PM_NO);
   if (!(await payTransferReady().catch(() => false))) return pmMoveSame(p);   /* the database has no transfers yet: only the same-student move */
   const m = openModal({ title: 'Move payment', focusPick: true,
     body: pmLead('Move ' + pmLine(p) + '. Where to?') + '<div class="nx-sel-opt nx-pmpicks">' +
@@ -764,11 +764,11 @@ function pmDecided(m, req, msg, payId, kind) {
   return false;
 }
 /* the asker takes a request back while it waits. line (optional) names the payment. */
-async function pmTransferCancel(req, line) {
+async function pmTransferCancel(req, line, named) {   /* named: line already says 'from A to B' (the To check list), so nothing is added after it */
   if (ME.viewOnly) return showError(new Error(VIEW_ONLY_MSG), 'Not allowed');
   if (!req) return showError(new Error('That request is no longer waiting. Reload the page.'), 'Could not open that');
   if (!payTransferMine(req)) return showError(new Error('Only the person who asked can cancel this request.'), 'Not allowed');
-  return openModal({ title: 'Cancel request', body: pmLead('Cancel the request to move ' + (line || 'this payment') + ' to another student? The payment stays where it is and can be changed again.') + '<div class="nx-pmfield"><label class="nx-lbl" for="pmReason">Reason (optional)</label><textarea class="nx-ta" id="pmReason" rows="2" maxlength="' + PAY_REASON.max + '"></textarea></div>',
+  return openModal({ title: 'Cancel request', body: pmLead('Cancel the request to move ' + (line || 'this payment') + (named ? '' : ' to another student') + '? The payment stays where it is and can be changed again.') + '<div class="nx-pmfield"><label class="nx-lbl" for="pmReason">Reason (optional)</label><textarea class="nx-ta" id="pmReason" rows="2" maxlength="' + PAY_REASON.max + '"></textarea></div>',
     buttons: [{ label: 'Keep it', close: true }, { label: 'Cancel request', primary: true, run: async m => {
       const v = $('#pmReason', m.el).value.trim(); if (v) { const e = payReasonErr(v); if (e) throw fieldError('#pmReason', e); }
       await pmRpc('nex_cancel_payment_transfer', { p_request: req.id, p_reason: v || null });
@@ -891,7 +891,7 @@ async function pyTransfers(body, alive, reload) {
   const find = id => rows.find(x => x.id === id), lineOf = id => { const r = find(id); if (!r) return ''; const p = P[r.payment_id]; return (p ? pmPaidLine(p) : esc(money(r.amount))) + ' from <b>' + esc(sName(r.from_student_id)) + '</b> to <b>' + esc(sName(r.to_student_id)) + '</b>'; };
   $$('[data-tr]', body).forEach(b => b.onclick = () => pmGuard(b, () => pmTransferReview(find(b.dataset.tr))));
   $$('[data-td]', body).forEach(b => b.onclick = () => pmTransferDecline(find(b.dataset.td), lineOf(b.dataset.td)));
-  $$('[data-tc]', body).forEach(b => b.onclick = () => pmTransferCancel(find(b.dataset.tc), lineOf(b.dataset.tc)));
+  $$('[data-tc]', body).forEach(b => b.onclick = () => pmTransferCancel(find(b.dataset.tc), lineOf(b.dataset.tc), true));
 }
 /* after the list is drawn AND on screen (the caller waits a moment: a hidden page has no layout to measure): rows that stayed glide up into the gap a decided row left, the count rolls, and keyboard focus goes back into the list (the button that was pressed is gone) */
 function pmTransfersSettle(body) {
