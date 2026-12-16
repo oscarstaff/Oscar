@@ -6,7 +6,7 @@
    If the SQL has not been run yet, nothing shows at all.
    The popup opens once a day for people who have not answered yet; the small "Christmas photo game" button stays until XM.closes. */
 const XM = {
-  enabled: true,                        /* false = locked: nothing shows to anyone and no requests are made */
+  enabled: false,                       /* false = locked: nothing shows to anyone and no requests are made. Closed on 17 Dec 2026 at Sanny's request; set true to open it again. The photos already uploaded stay in the private bucket. */
   title: 'Guess the Childhood Picture',
   bucket: 'xmas-photos',
   maxPhotos: 5,
