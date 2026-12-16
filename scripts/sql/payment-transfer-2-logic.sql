@@ -20,6 +20,8 @@
 --  6. Freeze: zz_pay_pending_guard on nex_payments. While a request waits, the payment cannot be changed or deleted (a hand edit, Verify, Void, Delete, Move, Move back): one friendly message.
 --     Only the approval can change it. The updated_at stamp and the auto_review_* acknowledgement still work, so Accounts' list does not stick.
 --     Same trusted callers as payment-moves-2 (no login and not an API request, or the service role). It is security definer so row level security can never hide a waiting request from it.
+--     Two more guards (B2): nex_refunds and nex_payment_queue rows tied to a waiting payment cannot be re-pointed by hand (zz_refund_pending_guard, zz_queue_pending_guard), so the
+--     refund and queue row that travel with the payment cannot be swapped for others while it waits. A request is also capped at 5 waiting per person, and needs another hub admin who can sign in.
 --  7. nex_undo_payment_event is made again (same as payment-moves-2) with two changes: the "newest change" lookup skips the request, decline and cancel rows (otherwise a declined request
 --     would block Move back and Restore for good), and Restore / Move back are refused while a request waits.
 --  No undo of an approved transfer. To put it back, a hub admin raises a new request the other way.
@@ -53,6 +55,12 @@ do $$ begin
      or not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'staff_settings' and column_name = 'name') then
     raise exception 'staff_settings.name or staff_settings.is_hub_admin is missing. Stop and read the live columns first.';
   end if;
+  if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'staff_credentials' and column_name = 'auth_uid')
+     or not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'staff_credentials' and column_name = 'staff_name')
+     or not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'nex_refunds' and column_name = 'payment_id')
+     or not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'nex_payment_queue' and column_name = 'payment_id') then
+    raise exception 'staff_credentials.auth_uid or staff_name, nex_refunds.payment_id or nex_payment_queue.payment_id is missing. Stop and read the live columns first.';
+  end if;
   if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'nex_students' and column_name = 'deleted_at')
      or not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'nex_enrolments' and column_name = 'deleted_at') then
     raise exception 'nex_students.deleted_at or nex_enrolments.deleted_at is missing. Stop and read the live columns first.';
@@ -67,6 +75,8 @@ language sql stable set search_path to 'public', 'pg_temp' as $f$
      and public.nex_payment_moves_ready()
      and exists (select 1 from pg_attribute where attrelid = 'public.nex_payment_events'::regclass and attname = 'request_id' and not attisdropped)
      and exists (select 1 from pg_trigger where tgrelid = 'public.nex_payments'::regclass and tgname = 'zz_pay_pending_guard' and not tgisinternal)
+     and exists (select 1 from pg_trigger where tgrelid = 'public.nex_refunds'::regclass and tgname = 'zz_refund_pending_guard' and not tgisinternal)
+     and exists (select 1 from pg_trigger where tgrelid = 'public.nex_payment_queue'::regclass and tgname = 'zz_queue_pending_guard' and not tgisinternal)
 $f$;
 revoke all on function public.nex_payment_transfers_ready() from public, anon;
 grant execute on function public.nex_payment_transfers_ready() to authenticated;
@@ -86,6 +96,42 @@ end $f$;
 revoke all on function public.nex_pay_pending_guard() from public, anon, authenticated;
 drop trigger if exists zz_pay_pending_guard on public.nex_payments;
 create trigger zz_pay_pending_guard before update or delete on public.nex_payments for each row execute function public.nex_pay_pending_guard();
+
+-- B2. while a request waits, the refunds linked to the payment and its queue row cannot be pointed somewhere else by hand (the approval moves them itself).
+--     Same trusted callers and the same "this change is mine" markers as the guards above; security definer so row level security cannot hide a waiting request.
+--     A refund may not be linked to a waiting payment, unlinked from it, or moved to another enrolment. A queue row of a waiting payment may not change enrolment or payment.
+--     Its processing_step, queue_status and instalment_no stay free: Processing can keep working a row while a request waits.
+create or replace function public.nex_refund_pending_guard() returns trigger
+language plpgsql security definer set search_path to 'public', 'pg_temp' as $f$
+begin
+  if auth.uid() is null and (session_user <> 'authenticator' or auth.role() = 'service_role') then return new; end if;
+  if coalesce(current_setting('nex.pay_transfer', true), '') = txid_current()::text or coalesce(current_setting('nex.pay_move', true), '') = txid_current()::text then return new; end if;
+  if tg_op = 'INSERT' or new.payment_id is distinct from old.payment_id or new.enrolment_id is distinct from old.enrolment_id then
+    if exists (select 1 from public.nex_payment_transfer_requests r where r.status = 'pending' and r.payment_id in (new.payment_id, case when tg_op = 'UPDATE' then old.payment_id end)) then
+      raise exception 'A transfer to another student is waiting for an admin to check this payment, so its refund cannot be linked or moved now. Cancel the transfer first.' using errcode = '42501';
+    end if;
+  end if;
+  return new;
+end $f$;
+revoke all on function public.nex_refund_pending_guard() from public, anon, authenticated;
+drop trigger if exists zz_refund_pending_guard on public.nex_refunds;
+create trigger zz_refund_pending_guard before insert or update on public.nex_refunds for each row execute function public.nex_refund_pending_guard();
+
+create or replace function public.nex_queue_pending_guard() returns trigger
+language plpgsql security definer set search_path to 'public', 'pg_temp' as $f$
+begin
+  if auth.uid() is null and (session_user <> 'authenticator' or auth.role() = 'service_role') then return new; end if;
+  if coalesce(current_setting('nex.pay_transfer', true), '') = txid_current()::text or coalesce(current_setting('nex.pay_move', true), '') = txid_current()::text then return new; end if;
+  if tg_op = 'INSERT' or new.payment_id is distinct from old.payment_id or new.enrolment_id is distinct from old.enrolment_id then
+    if exists (select 1 from public.nex_payment_transfer_requests r where r.status = 'pending' and r.payment_id in (new.payment_id, case when tg_op = 'UPDATE' then old.payment_id end)) then
+      raise exception 'A transfer to another student is waiting for an admin to check this payment, so its Processing row cannot be moved now. Cancel the transfer first.' using errcode = '42501';
+    end if;
+  end if;
+  return new;
+end $f$;
+revoke all on function public.nex_queue_pending_guard() from public, anon, authenticated;
+drop trigger if exists zz_queue_pending_guard on public.nex_payment_queue;
+create trigger zz_queue_pending_guard before insert or update on public.nex_payment_queue for each row execute function public.nex_queue_pending_guard();
 
 -- ---------- C. REQUEST ----------
 create or replace function public.nex_request_payment_transfer(p_payment uuid, p_to_enrolment uuid, p_reason text, p_force_duplicate boolean default false, p_ack_closed boolean default false) returns jsonb
@@ -113,7 +159,12 @@ begin
   if exists (select 1 from public.nex_payment_transfer_requests r where r.payment_id = pay.id and r.status = 'pending') then
     raise exception 'A transfer to another student is already waiting for an admin to check for this payment.' using errcode = 'P0001';
   end if;
-  if not exists (select 1 from public.staff_settings s where coalesce(s.is_hub_admin, false) and s.name is distinct from public.current_staff_name()) then
+  if (select count(*) from public.nex_payment_transfer_requests r where r.requested_uid = auth.uid() and r.status = 'pending') >= 5 then
+    raise exception 'You already have 5 transfers waiting for a check. Wait for them to be decided, or cancel one.' using errcode = 'P0001';
+  end if;
+  -- another hub admin who can actually sign in (a login linked to their staff name), not just a name in the settings
+  if not exists (select 1 from public.staff_settings s join public.staff_credentials c on c.staff_name = s.name
+                  where coalesce(s.is_hub_admin, false) and c.auth_uid is not null and c.auth_uid <> auth.uid()) then
     raise exception 'There is no other hub admin to check this, so it cannot be sent. Ask an admin for help.' using errcode = 'P0001';
   end if;
   closed := nullif(to_jsonb(tgt) ->> 'closed_at', '') is not null or tgt.stage = any (closing);
@@ -371,7 +422,10 @@ commit;
 --       left join public.nex_student_paid sp on sp.student_id in ('<student A>', '<student B>') where p.id = '<test payment>';
 --   select proname from pg_proc where proname in ('nex_request_payment_transfer','nex_approve_payment_transfer','nex_decline_payment_transfer','nex_cancel_payment_transfer','nex_payment_transfers_ready','nex_pay_pending_guard') order by 1;   -- six rows
 --   select has_function_privilege('anon', 'public.nex_approve_payment_transfer(uuid,text,boolean,boolean)', 'execute');   -- false  (same for the other four)
---   select tgname from pg_trigger where tgrelid = 'public.nex_payments'::regclass and tgname = 'zz_pay_pending_guard';   -- one row
+--   select tgname from pg_trigger where tgname in ('zz_pay_pending_guard', 'zz_refund_pending_guard', 'zz_queue_pending_guard') and not tgisinternal order by 1;   -- three rows
+--   While a request waits: update nex_refunds set enrolment_id = '<another>' where payment_id = '<test payment>';  and  update nex_payment_queue set enrolment_id = '<another>' where payment_id = '<test payment>';   -- both refused;
+--   update nex_payment_queue set processing_step = 'draft_made' where payment_id = '<test payment>';   -- allowed. After a decline or cancel all three are allowed again.
+--   A sixth request from the same person is refused ("You already have 5 transfers waiting").
 --   1. Request: the payment has NOT moved; one 'transfer_request' row in nex_payment_events; one 'pending' row in nex_payment_transfer_requests. Edit, Verify, Void, Delete, Move and Move back on it are refused with
 --      "A transfer to another student is waiting for an admin to check". A second request for the same payment is refused. A request to the SAME student is refused ("Use Move payment").
 --   2. Approve as the person who asked: refused. As another hub admin: the payment is on the target student and enrolment, a 'transfer' row is written, paid_total of BOTH students is right
@@ -381,6 +435,8 @@ commit;
 --   4. A possible duplicate on the target student: refused for a non-hub requester; a hub admin must tick; the approver must tick again. A closed target needs the tick at both steps.
 -- ROLLBACK (one transaction; nothing it did is undone: an approved transfer stays carried out, and a waiting request stays in the table with no freeze on the payment, so decline or cancel waiting requests first):
 --   drop trigger if exists zz_pay_pending_guard on public.nex_payments;  drop function if exists public.nex_pay_pending_guard();
+--   drop trigger if exists zz_refund_pending_guard on public.nex_refunds;  drop function if exists public.nex_refund_pending_guard();
+--   drop trigger if exists zz_queue_pending_guard on public.nex_payment_queue;  drop function if exists public.nex_queue_pending_guard();
 --   drop function if exists public.nex_cancel_payment_transfer(uuid, text);  drop function if exists public.nex_decline_payment_transfer(uuid, text);
 --   drop function if exists public.nex_approve_payment_transfer(uuid, text, boolean, boolean);  drop function if exists public.nex_request_payment_transfer(uuid, uuid, text, boolean, boolean);
 --   drop function if exists public.nex_payment_transfers_ready();

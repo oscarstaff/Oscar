@@ -428,7 +428,8 @@ t('logic: who may do what, and user ids (never names) decide who asked', () => {
   assert.match(ap, /req\.requested_uid = auth\.uid\(\) then raise exception 'You asked for this transfer/); assert.match(dc, /req\.requested_uid = auth\.uid\(\) then raise exception 'You asked for this transfer/);
   assert.match(cn, /req\.requested_uid is distinct from auth\.uid\(\) then raise exception 'Only the person who asked can cancel this request/); assert.ok(!/requested_by\s*(=|<>)/.test(ap + dc + cn), 'the name is never the check');
   assert.match(rq, /not coalesce\(public\.is_current_user_hub_admin\(\), false\) then raise exception 'Only a hub admin can move a possible duplicate/);
-  assert.match(rq, /select 1 from public\.staff_settings s where coalesce\(s\.is_hub_admin, false\) and s\.name is distinct from public\.current_staff_name\(\)/, 'a request needs another hub admin to exist');
+  assert.match(rq, /join public\.staff_credentials c on c\.staff_name = s\.name\s+where coalesce\(s\.is_hub_admin, false\) and c\.auth_uid is not null and c\.auth_uid <> auth\.uid\(\)/, 'a request needs another hub admin who can sign in (a linked login), not just a name');
+  assert.match(rq, /r\.requested_uid = auth\.uid\(\) and r\.status = 'pending'\) >= 5 then\s+raise exception 'You already have 5 transfers waiting for a check\. Wait for them to be decided, or cancel one\.'/, 'no more than 5 waiting per person (compared by user id)');
 });
 t('logic: request works out the target student from the enrolment, and refuses the same student, a removed target, a second request and a closed target without the tick', () => {
   const rq = sect('nex_request_payment_transfer');
@@ -458,6 +459,23 @@ t('logic: approve locks in one order, checks everything again, then does what Mo
   assert.match(ap, /'transfer', pay\.amount, pay\.student_id, tgt\.student_id, pay\.enrolment_id, tgt\.id, req\.reason, nm, auth\.uid\(\)/, "the history row carries the requester's reason and the approver");
   assert.match(ap, /set status = 'approved', decided_by = nm, decided_uid = auth\.uid\(\), decided_at = now\(\), decision_note = note, event_id = ev where id = req\.id/);
 });
+t('logic: refunds and queue rows of a waiting payment cannot be re-pointed by hand; the approval, the same-student functions and the SQL editor are let through', () => {
+  const TRUSTED = /auth\.uid\(\) is null and \(session_user <> 'authenticator' or auth\.role\(\) = 'service_role'\)/, MARK = /current_setting\('nex\.pay_transfer', true\), ''\) = txid_current\(\)::text or coalesce\(current_setting\('nex\.pay_move', true\), ''\) = txid_current\(\)::text/;
+  const r = sect('nex_refund_pending_guard'), q = sect('nex_queue_pending_guard');
+  [[r, 'refund'], [q, 'queue']].forEach(([g, nm]) => {
+    assert.match(g, /security definer set search_path to 'public', 'pg_temp'/, nm); assert.match(g, TRUSTED, nm + ' trusted callers'); assert.match(g, MARK, nm + ' markers (approval and the same-student functions)');
+    assert.match(g, /r\.status = 'pending' and r\.payment_id in \(new\.payment_id, case when tg_op = 'UPDATE' then old\.payment_id end\)/, nm + ' looks at the new and the old payment');
+    assert.match(g, /tg_op = 'INSERT' or new\.payment_id is distinct from old\.payment_id or new\.enrolment_id is distinct from old\.enrolment_id/, nm + ' fires only on a re-point');
+    assert.match(g, /raise exception 'A transfer to another student is waiting for an admin to check this payment/, nm + ' friendly words');
+  });
+  assert.ok(!/processing_step|queue_status|instalment_no/.test(q.replace(/--.*$/gm, '')), 'Processing may keep working a waiting queue row');
+  assert.match(s2, /create trigger zz_refund_pending_guard before insert or update on public\.nex_refunds for each row execute function public\.nex_refund_pending_guard\(\);/);
+  assert.match(s2, /create trigger zz_queue_pending_guard before insert or update on public\.nex_payment_queue for each row execute function public\.nex_queue_pending_guard\(\);/);
+  assert.match(s2, /revoke all on function public\.nex_refund_pending_guard\(\) from public, anon, authenticated;/); assert.match(s2, /revoke all on function public\.nex_queue_pending_guard\(\) from public, anon, authenticated;/);
+  const ap = sect('nex_approve_payment_transfer'); assert.ok(ap.indexOf("set_config('nex.pay_transfer', txid_current()::text, true)") < ap.indexOf('update public.nex_refunds set enrolment_id') && ap.indexOf('update public.nex_refunds set enrolment_id') < ap.indexOf("set_config('nex.pay_transfer', '', true)"), 'the approval moves the refund and the queue row while its marker is on');
+  assert.match(s2, /drop trigger if exists zz_refund_pending_guard on public\.nex_refunds;/); assert.match(s2, /drop trigger if exists zz_queue_pending_guard on public\.nex_payment_queue;/);
+  assert.match(s2, /select tgname from pg_trigger where tgname in \('zz_pay_pending_guard', 'zz_refund_pending_guard', 'zz_queue_pending_guard'\)/, 'VERIFY lists all three');
+});
 t('logic: decline needs a reason and locks only the request; cancel is the requester only and has the default words', () => {
   const dc = sect('nex_decline_payment_transfer'), cn = sect('nex_cancel_payment_transfer');
   assert.match(dc, /char_length\(rsn\) not between 5 and 500/); assert.ok(!/from public\.nex_payments/.test(dc), 'decline never reads or locks the payment'); assert.match(dc, /'transfer_decline'/);
@@ -469,8 +487,8 @@ t('logic: the freeze is one trigger, security definer, with the trusted callers,
   assert.match(g, /current_setting\('nex\.pay_transfer', true\), ''\) = txid_current\(\)::text/); assert.ok(!/nex\.pay_move/.test(g), 'the same-student marker does not let a change through');
   assert.match(g, /r\.payment_id = old\.id and r\.status = 'pending'/); assert.match(g, /array\['updated_at', 'auto_review_by', 'auto_review_at'\]/);
   assert.match(g, /raise exception 'A transfer to another student is waiting for an admin to check\. Cancel it first\.'/);
-  assert.match(s2, /create trigger zz_pay_pending_guard before update or delete on public\.nex_payments for each row execute function public\.nex_pay_pending_guard\(\);/); assert.equal((s2.match(/create trigger /g) || []).length, 1, 'one trigger only');
-  assert.match(sect('nex_payment_transfers_ready'), /tgname = 'zz_pay_pending_guard'/, 'the app only switches on once the freeze exists');
+  assert.match(s2, /create trigger zz_pay_pending_guard before update or delete on public\.nex_payments for each row execute function public\.nex_pay_pending_guard\(\);/); assert.equal((s2.match(/create trigger /g) || []).length, 3, 'the freeze on the payment, and one guard each on refunds and queue rows');
+  assert.match(sect('nex_payment_transfers_ready'), /tgname = 'zz_pay_pending_guard'/, 'the app only switches on once the freeze exists'); ['zz_refund_pending_guard', 'zz_queue_pending_guard'].forEach(g => assert.match(sect('nex_payment_transfers_ready'), new RegExp("tgname = '" + g + "'"), g + ' is part of ready'));
 });
 t('logic: the undo function is payment-moves-2\'s own, with the request rows skipped and a waiting request refused', () => {
   const u = sect('nex_undo_payment_event'), orig = m2.slice(m2.indexOf('create or replace function public.nex_undo_payment_event('), m2.indexOf('$f$;', m2.indexOf('as $f$', m2.indexOf('create or replace function public.nex_undo_payment_event(')) + 6));
