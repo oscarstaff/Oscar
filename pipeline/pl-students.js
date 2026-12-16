@@ -607,7 +607,7 @@ route(/^\/students\/([0-9a-f-]{36})$/, async m => {
   const id = m[1];
   const [two] = await Promise.all([ctReady(), psReady(), payMovesReady().then(ok => ok ? payTransferReady() : false).catch(() => false)]);   /* psReady: the Placement status item on the enrolment card shows for everyone, not only the Placement team */
   const [stu, det, enr, pays, books, followups, tasks, calls, logs, ppRows, facs, hands] = await Promise.all([
-    sel('nex_students', 'select=*&id=eq.' + id), api('rpc/nex_get_details', { method: 'POST', body: { p_student: id } }).then(r => r.json()),
+    sel('nex_students', 'select=*&id=eq.' + id), api('rpc/nex_get_details', { method: 'POST', body: { p_student: id } }).then(r => r.json()).catch(e => ({ failed: e })),   /* a student that is gone makes this fail first: say "not found" below, not "could not load" */
     sel('nex_enrolments', 'select=*&student_id=eq.' + id + '&deleted_at=is.null&order=enrolled_on.desc.nullslast,created_at.desc'),
     sel('nex_payments', 'select=*&student_id=eq.' + id + '&order=paid_on.desc.nullslast'),
     sel('nex_class_bookings', 'select=*,nex_class_sessions(class_date,kind)&student_id=eq.' + id),
@@ -620,6 +620,7 @@ route(/^\/students\/([0-9a-f-]{36})$/, async m => {
     sel('nex_logbook_handouts', 'select=id,qualification_id,enrolled_qualification_id,note,created_by,created_at&student_id=eq.' + id + '&order=created_at.desc&limit=50').catch(() => [])   /* logbooks handed out from the placement card (table is made by scripts/sql/logbook-qualification.sql) */
   ]);
   const s = stu[0]; if (!s) return empty('Student not found', 'They may have been archived.');
+  if (det && det.failed) throw det.failed;   /* the student is there, so a real failure (closed, no access) still shows as before */
   books.forEach(b => { b.nex_students = s; ctApplyBooking(b); });   /* their bookings show and send with the details on this record */
   /* the sensitive details come through a function that logs who looked (admins see this) and stops bulk opening */
   const limited = !!(det && det.limited), d = (det && det.details) || {};
