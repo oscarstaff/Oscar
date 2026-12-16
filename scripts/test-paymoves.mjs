@@ -256,7 +256,7 @@ t('errors are never shown in a toast: the dialogs use showError, and pl-ui route
   assert.match(src['pl-ui'], /if \(bad\) \{ showError\(msg\); return; \}/);
 });
 t('the help text and the docs say hub admins', () => {
-  const f = read('pipeline/pl-faq.js'); assert.match(f, /Only hub admins can void\./); assert.match(f, /Only hub admins, and only when/); assert.match(f, /Only hub admins can void, restore or delete a payment/);
+  const f = read('pipeline/pl-faq.js'); assert.match(f, /Only hub admins can void\./); assert.match(f, /Only hub admins \(open Edit on the payment\), and only when/); assert.match(f, /Only hub admins can void, restore or delete a payment/);
   assert.match(read('docs/ARCHITECTURE.md'), /HUB ADMINS only: `is_current_user_hub_admin\(\)`/); assert.match(read('docs/ARCHITECTURE.md'), /nex\.pay_verify/);
 });
 t('the help entries are in pl-faq.js', () => {
