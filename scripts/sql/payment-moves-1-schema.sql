@@ -7,6 +7,7 @@
 -- nex_payment_events                                 one row for every move, void, restore and delete of a payment: who, when, why, and the payment row as it was.
 --                                                    payment_id has NO foreign key on purpose: the history of a hard-deleted payment must stay.
 --                                                    Only the security definer functions in step 2 write to it. Nobody gets insert, update or delete on it.
+--   linked_at / linked_by on nex_payments   who linked the payment to a student and when (database-set). Only that person can undo the link, within 2 minutes.
 --   kind 'move'      same-student move to another enrolment (step 2).
 --   kind 'transfer'  reserved for a move to another STUDENT. Not built in this part: Sanny wants two staff to check it first. The check list already allows the word.
 --   kind 'void' / 'restore' / 'delete'.
@@ -31,7 +32,10 @@ end $$;
 alter table public.nex_payments
   add column if not exists voided_at   timestamptz,
   add column if not exists voided_by   text,
-  add column if not exists void_reason text;
+  add column if not exists void_reason text,
+  add column if not exists linked_at   timestamptz,
+  add column if not exists linked_by   text;
+comment on column public.nex_payments.linked_at is 'When the payment was linked to its student, and linked_by who did it. Set by the database (zz_pay_move_guard) and never by the browser. It is what allows the 6-second Undo of a link: only the person who linked it, within 2 minutes. Payments linked before this column existed have no value and cannot be unlinked.';
 comment on column public.nex_payments.voided_at is 'Set when an admin voided this payment (nex_void_payment). A voided payment is kept, never counts as received, and can be restored (nex_undo_payment_event).';
 
 create table if not exists public.nex_payment_events (
@@ -47,7 +51,12 @@ create table if not exists public.nex_payment_events (
   by_name               text,
   by_uid                uuid,
   verify_status_before  text,
+  verified_by_before    text,            -- the verification marks as they were, so Restore can put them back
+  verified_at_before    timestamptz,
+  verify_note_before    text,
   queue_before          jsonb,           -- the payment's queue row(s) as they were, so a Move back can put them back
+  queue_after           jsonb,           -- id, enrolment_id and processing_step of those rows (and of one the move added) as the move left them: Move back refuses if Processing has changed them since
+  queue_inserted        text,            -- the queue row a move added for a payment that had none (Move back removes it)
   refunds_before        jsonb,           -- the refund rows linked to the payment as they were
   row_snapshot          jsonb,           -- the whole payment row as it was before this event (the only copy left after a delete)
   reverses              uuid,            -- the event this one undoes
@@ -66,14 +75,24 @@ create policy nex_payment_events_sel on public.nex_payment_events for select to 
 drop policy if exists yatra_lock_hours on public.nex_payment_events;
 create policy yatra_lock_hours on public.nex_payment_events as restrictive for all to authenticated using ((select public.yatra_lock_ok())) with check ((select public.yatra_lock_ok()));
 
+-- live updates: a change to the history leaves one ping, like every other main table (only when the ping function exists; it carries no data)
+do $$ begin
+  if to_regprocedure('public.nex_live_ping_fn()') is not null then
+    drop trigger if exists t_live_ping on public.nex_payment_events;
+    create trigger t_live_ping after insert or delete or update on public.nex_payment_events for each statement execute function public.nex_live_ping_fn();
+  end if;
+end $$;
+
 notify pgrst, 'reload schema';
 commit;
--- VERIFY:  select column_name from information_schema.columns where table_schema = 'public' and table_name = 'nex_payments' and column_name in ('voided_at','voided_by','void_reason') order by 1;   -- three rows
+-- VERIFY:  select column_name from information_schema.columns where table_schema = 'public' and table_name = 'nex_payments' and column_name in ('voided_at','voided_by','void_reason','linked_at','linked_by') order by 1;   -- five rows
+--          select column_name from information_schema.columns where table_schema = 'public' and table_name = 'nex_payment_events' and column_name in ('verified_by_before','verified_at_before','verify_note_before','queue_after','queue_inserted') order by 1;   -- five rows
 --          select has_table_privilege('authenticated', 'public.nex_payment_events', 'INSERT'), has_table_privilege('authenticated', 'public.nex_payment_events', 'SELECT');   -- false, true
 --          select has_table_privilege('anon', 'public.nex_payment_events', 'SELECT');   -- false
 --          select policyname, permissive, cmd from pg_policies where tablename = 'nex_payment_events';   -- nex_payment_events_sel (SELECT) and yatra_lock_hours (restrictive, ALL)
 -- ROLLBACK (only after step 2's rollback, which removes the functions and triggers that use these):
+--   drop trigger if exists t_live_ping on public.nex_payment_events;
 --   drop table if exists public.nex_payment_events;
---   alter table public.nex_payments drop column if exists void_reason, drop column if exists voided_by, drop column if exists voided_at;
+--   alter table public.nex_payments drop column if exists linked_by, drop column if exists linked_at, drop column if exists void_reason, drop column if exists voided_by, drop column if exists voided_at;
 --   notify pgrst, 'reload schema';
 --   (Dropping the table erases the history of every move, void and delete. Take a copy first: select * from public.nex_payment_events;)

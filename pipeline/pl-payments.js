@@ -442,6 +442,12 @@ function pmWarnings(kind, p, imp, target) {
     if ((imp.refunds || []).length) w.push({ text: 'A refund of ' + money(refunds) + ' is recorded against this payment. It moves with the payment.' });
     if (payDupes(imp.pays, p).length) w.push({ text: 'This looks like a duplicate of another payment for this student (same date and amount).' + (ME.hub ? ' You are a hub admin, so you can continue if you have checked it.' : ' Only a hub admin can move it.'), ack: !!ME.hub, dup: true });
     if (target && enrClosed(target)) w.push({ text: ENR_CLOSED_WARN, ack: true });
+    if (!p.enrolment_id && payConfirmed(p) && !(imp.queue || []).length) w.push({ text: 'This payment has no enrolment yet, so Processing has no row for it. A new draft is added for Processing on the new enrolment.' });
+    return w;
+  }
+  if (kind === 'restore') {   /* putting it back counts it again: the same duplicate check as a move */
+    if (payDupes(imp.pays, p).length) w.push({ text: 'This looks like a duplicate of another payment for this student (same date and amount). Restoring it counts both.', ack: true, dup: true });
+    if (target && enrClosed(target)) w.push({ text: ENR_CLOSED_WARN, ack: true });
     return w;
   }
   if (payConfirmed(p)) {
@@ -450,13 +456,13 @@ function pmWarnings(kind, p, imp, target) {
   } else if (p.verify_status === 'pending_verification') w.push({ text: 'This payment is still waiting for Accounts to verify it, so their total paid does not change.' });
   if (processed) w.push({ text: 'Processing has already processed this payment.' });
   if (imp.placed) w.push({ text: 'A placement is already set up on this enrolment.' });
-  if ((imp.refunds || []).length) w.push({ text: 'A refund of ' + money(refunds) + ' is recorded against this payment. The refund stays on record.' });
+  if ((imp.refunds || []).length) w.push({ text: 'A refund of ' + money(refunds) + ' is recorded against this payment. The refund stays on record, and the enrolment\u2019s paid figure may go lower.', ack: true });
   if (payConfirmed(p) && String(p.method || '').toLowerCase().indexOf('bank') >= 0) w.push({ text: 'Accounts verified this against the bank statement' + (p.verified_by ? ' (' + p.verified_by + ')' : '') + '.' });
   if (kind === 'delete') w.push({ text: 'This erases the payment. Only a copy of it stays in the history, with who deleted it and why.' });
   return w;
 }
 const pmWarnHtml = ws => ws.length ? '<div class="nx-warnbox nx-pmwarn"><ul>' + ws.map(x => '<li>' + esc(x.text) + '</li>').join('') + '</ul></div>' : '';
-const pmReasonHtml = () => '<div class="nx-pmfield"><label class="nx-lbl" for="pmReason">Reason *</label><textarea class="nx-ta" id="pmReason" rows="3" maxlength="' + PAY_REASON.max + '" aria-required="true" aria-describedby="pmReasonHelp"></textarea><div class="nx-help" id="pmReasonHelp">Say why, so the team can see it later (' + PAY_REASON.min + ' to ' + PAY_REASON.max + ' characters).</div></div>';
+const pmReasonHtml = keep => '<div class="nx-pmfield"><label class="nx-lbl" for="pmReason">Reason *</label><textarea class="nx-ta" id="pmReason" rows="3" maxlength="' + PAY_REASON.max + '" aria-required="true" aria-describedby="pmReasonHelp">' + esc(keep || '') + '</textarea><div class="nx-help" id="pmReasonHelp">Say why, so the team can see it later (' + PAY_REASON.min + ' to ' + PAY_REASON.max + ' characters).</div></div>';
 const pmAckHtml = text => '<div class="nx-pmfield nx-pmack"><label class="nx-check"><input type="checkbox" id="pmAck"> <span>' + esc(text || 'I have read this and want to continue') + '</span></label></div>';
 function pmReadReason(m) { const v = $('#pmReason', m.el).value.trim(), e = payReasonErr(v); if (e) throw fieldError('#pmReason', e); return v; }
 function pmNeedAck(m) { const a = $('#pmAck', m.el); if (a && !a.checked) throw fieldError('#pmAck', 'Tick the box to continue.'); }
@@ -519,24 +525,26 @@ async function pmMove(p) {
   let imp; try { imp = await pmImpact(p); } catch (e) { return showError(e, 'Could not open that'); }
   const others = imp.enr.filter(e => e.id !== p.enrolment_id);
   if (!others.length) return showError(new Error('This student has no other enrolment to move the payment to. Add the enrolment first, then move the payment.'), NO);
+  const draft = { reason: '' };   /* what was typed in step 2: Back keeps it */
   const step1 = () => ({ title: 'Move payment', focusPick: true,
     body: '<div class="nx-help nx-pmstep">Step 1 of 2</div>' + pmLead('Move ' + pmLine(p) + ' to another enrolment of the same student. Choose the enrolment.') + '<div class="nx-sel-opt nx-pmpicks">' +
       others.map(e => '<button type="button" class="nx-pick" data-id="' + esc(e.id) + '"><span><b>' + esc(pmEnrName(e)) + '</b><small>' + esc(statusLabel('enrolment', e.stage)) + (enrClosed(e) ? ' · Closed' : '') + '</small></span><span class="nx-tag">Choose</span></button>').join('') + '</div>',
     buttons: [{ label: 'Cancel', close: true }],
-    onShow: m => $$('.nx-pick', m.el).forEach(b => b.onclick = () => { const t = others.find(e => e.id === b.dataset.id); const w = payMoveWhy(p, t); if (w) return showError(new Error(w), NO); m.swap(pmMoveStep2(p, imp, t, () => m.swap(step1()))); }) });
+    onShow: m => $$('.nx-pick', m.el).forEach(b => b.onclick = () => { const t = others.find(e => e.id === b.dataset.id); const w = payMoveWhy(p, t); if (w) return showError(new Error(w), NO); m.swap(pmMoveStep2(p, imp, t, () => m.swap(step1()), draft)); }) });
   const first = step1();
   const m = openModal({ title: first.title, body: first.body, buttons: first.buttons, focusPick: true });
   first.onShow(m);
 }
-function pmMoveStep2(p, imp, tgt, back) {
+function pmMoveStep2(p, imp, tgt, back, draft) {
+  draft = draft || { reason: '' };
   const src = imp.enr.find(e => e.id === p.enrolment_id), pv = pmMovePreview(p, p.enrolment_id, tgt.id, imp.pays, imp.allRefunds);
   const ws = pmWarnings('move', p, imp, tgt), dup = payDupes(imp.pays, p).length > 0, blocked = dup && !ME.hub;
   const side = (lbl, e, x) => '<div class="nx-pmside"><div class="nx-lbl">' + lbl + '</div><div class="nx-pmrow"><b>' + esc(e ? pmEnrName(e) : 'No enrolment yet') + (e && enrClosed(e) ? ' <span class="nx-pill">Closed</span>' : '') + '</b><span>Paid ' + money(x.before) + ' <span aria-hidden="true">→</span><span class="nx-sr"> to </span> <b>' + money(x.after) + '</b></span></div></div>';
   return { title: 'Move payment',
     body: '<div class="nx-help nx-pmstep">Step 2 of 2</div>' + pmLead('Move ' + pmLine(p) + '.') +
       '<div class="nx-pmcard" role="group" aria-label="Paid before and after">' + side('From', src, pv.from) + side('To', tgt, pv.to) + '<div class="nx-help">The student’s total paid does not change.</div></div>' +
-      pmWarnHtml(ws) + pmReasonHtml() + (ws.some(x => x.ack) ? pmAckHtml('I understand and want to move it') : ''),
-    buttons: [{ label: 'Back', run: async () => { back(); return false; } }, { label: 'Move payment', primary: true, run: async m => {
+      pmWarnHtml(ws) + pmReasonHtml(draft.reason) + (ws.some(x => x.ack) ? pmAckHtml('I understand and want to move it') : ''),
+    buttons: [{ label: 'Back', run: async m => { const r = $('#pmReason', m.el); if (r) draft.reason = r.value; back(); return false; } }, { label: 'Move payment', primary: true, run: async m => {
       if (blocked) throw new Error('Only a hub admin can move a possible duplicate.');
       const reason = pmReadReason(m); pmNeedAck(m);
       const r = await pmRpc('nex_move_payment', { p_payment: p.id, p_to_enrolment: tgt.id, p_reason: reason, p_force_duplicate: dup && !!ME.hub });
@@ -548,19 +556,21 @@ async function pmUndo(p, evId, kind) {
   const restore = kind === 'void';
   if (restore ? !canVoidPay() : !canMovePay()) return showError(new Error(restore ? 'Only hub admins can restore a payment.' : 'Only the Processing and Accounts teams can move a payment.'), 'Not allowed');
   if (!evId) return showError(new Error('There is no history entry to undo for this payment.'), restore ? 'Cannot restore this payment' : 'Cannot move this payment back');
-  let ev, e;
+  let ev, e, imp = null;
   try {
+    if (restore) imp = await pmImpact(p);   /* Restore counts the payment again, so it gets the same duplicate check as a move */
     ev = (await sel('nex_payment_events', 'select=id,kind,reverses,from_enrolment_id,to_enrolment_id,reason,by_name,created_at&id=eq.' + evId))[0];
     const eid = restore ? p.enrolment_id : ev && ev.from_enrolment_id;
     e = eid ? (await sel('nex_enrolments', 'select=*&id=eq.' + eid))[0] : null;
   } catch (err) { return showError(err, 'Could not open that'); }
   if (!ev) return showError(new Error('That history entry is no longer there. Reload the page.'), 'Could not open that');
-  const closed = enrClosed(e), ws = closed ? [{ text: ENR_CLOSED_WARN, ack: true }] : [];
-  return openModal({ title: restore ? 'Restore payment' : 'Move payment back', body: pmLead(restore ? 'Restore ' + pmLine(p) + '? It counts as received again.' : 'Move ' + pmLine(p) + ' back to <b>' + esc(pmEnrName(e)) + '</b>? Its Processing row goes back as it was.') +
-    '<p class="nx-muted nx-pmlead">' + esc(restore ? 'Voided' : 'Moved') + ' by ' + esc(ev.by_name || 'staff') + ' on ' + esc(fmtDate(ev.created_at)) + (ev.reason ? ': ' + esc(ev.reason) : '.') + '</p>' + pmWarnHtml(ws) + pmReasonHtml() + (closed ? pmAckHtml(restore ? 'I understand and want to restore it' : 'I understand and want to move it back') : ''),
+  const ws = pmWarnings('restore', p, imp || { pays: [], refunds: [], queue: [] }, e), closed = ws.some(x => x.ack), dup = restore && payDupes(imp.pays, p).length > 0;
+  if (!restore) { ws.length = 0; if (enrClosed(e)) ws.push({ text: ENR_CLOSED_WARN, ack: true }); }   /* Move back: only the closed warning applies */
+  return openModal({ title: restore ? 'Restore payment' : 'Move payment back', body: pmLead(restore ? 'Restore ' + pmLine(p) + '? It counts as received again.' : 'Move ' + pmLine(p) + ' back to ' + (e ? '<b>' + esc(pmEnrName(e)) + '</b>' : 'no enrolment') + '? Its Processing row goes back as it was.') +
+    '<p class="nx-muted nx-pmlead">' + esc(restore ? 'Voided' : 'Moved') + ' by ' + esc(ev.by_name || 'staff') + ' on ' + esc(fmtDate(ev.created_at)) + (ev.reason ? ': ' + esc(ev.reason) : '.') + '</p>' + pmWarnHtml(ws) + pmReasonHtml() + (ws.some(x => x.ack) ? pmAckHtml(restore ? 'I understand and want to restore it' : 'I understand and want to move it back') : ''),
     buttons: [{ label: 'Cancel', close: true }, { label: restore ? 'Restore' : 'Move back', primary: true, run: async m => {
       const reason = pmReadReason(m); pmNeedAck(m);
-      await pmRpc('nex_undo_payment_event', { p_event: evId, p_reason: reason });
+      await pmRpc('nex_undo_payment_event', { p_event: evId, p_reason: reason, p_force_duplicate: dup });
       pmDone(restore ? 'Payment restored' : 'Payment moved back', p.id, restore ? 'tint' : 'move');
     } }] });
 }

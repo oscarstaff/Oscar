@@ -314,12 +314,12 @@ t('logic: Void and Restore switch nex.pay_verify on for their UPDATE and off aft
   const v = sect('nex_void_payment'); around(v, "update public.nex_payments set verify_status = 'rejected'");
   const r = sect('nex_undo_payment_event'); around(r, "update public.nex_payments set verify_status = coalesce(ev.verify_status_before, 'confirmed')");
   const mv = sect('nex_move_payment'); assert.ok(!/pay_verify/.test(mv) && !/set (amount|method|verify_status)/.test(mv), 'a move touches neither amount, method nor verify_status');
-  assert.match(s2, /VERIFY[\s\S]*verify_status reads 'rejected'[\s\S]*Restore: verify_status reads its old value/, 'the VERIFY block proves both');
+  assert.match(s2, /VERIFY[\s\S]*verify_status reads 'rejected'[\s\S]*Restore: verify_status, verified_by, verified_at and verify_note read exactly as before the void/, 'the VERIFY block proves both');
+  assert.match(s2, /nex_student_paid sp/, 'and compares the paid total'); assert.match(s2, /4\. Delete: .*paid_total has dropped/, 'for a delete too');
 });
 t('logic: the guards exist and close the direct routes', () => {
   ['zz_pay_move_guard', 'zz_pay_void_ins', 'zz_pay_void_guard', 'zz_pay_delete_guard'].forEach(g => assert.match(s2, new RegExp('create trigger ' + g + ' ')));
   assert.match(s2, /before delete on public\.nex_payments/); assert.match(s2, /interval '2 minutes'/); assert.match(s2, /txid_current\(\)::text/);
-  assert.match(s2, /new\.student_id is null and new\.enrolment_id is null and old\.updated_at/); assert.match(s2, /if old\.student_id is null then return new; end if;/);
   assert.ok(!/drop policy[^;]*nex_payments_del/i.test(s2), 'the old policy is left as it is');
   assert.ok(!/create or replace function public\.nex_pay_(move|void|delete)_guard\(\) returns trigger\s+language plpgsql security definer/.test(s2), 'the guards are security invoker so they can tell a browser from the SQL editor');
 });
@@ -331,6 +331,96 @@ t('UI: each payment button names its payment, Void and Delete sit in one red gro
   assert.ok(/nx-pmbad/.test(h));
   assert.match(src['pl-payments'], /label: 'Delete for good', primary: true, cls: 'nx-danger'/);
   assert.match(src['pl-ui'], /m\.swap = next =>/);
+});
+// ---------- the round of fixes: link stamp, immutable created_*, enrolment belongs to the student, queue rules, refund tick, restore duplicates ----------
+const sect2 = name => { const i = s2.indexOf('create or replace function public.' + name + '('); assert.ok(i > 0, name); return s2.slice(i, s2.indexOf('$f$;', s2.indexOf('as $f$', i) + 6)); };
+t('link and unlink: the database stamps who linked it, and only that person can undo it within 2 minutes', () => {
+  const g = sect2('nex_pay_move_guard');
+  assert.match(g, /new\.linked_at := old\.linked_at; new\.linked_by := old\.linked_by;/, 'the browser never sets the stamp');
+  assert.match(g, /elsif old\.student_id is null then[\s\S]*new\.linked_at := now\(\); new\.linked_by := nullif\(btrim\(public\.current_staff_name\(\)\), ''\)/, 'Link to student stamps it');
+  assert.match(g, /new\.student_id is null and old\.linked_at > now\(\) - interval '2 minutes' and mine <> '' and lower\(btrim\(coalesce\(old\.linked_by, ''\)\)\) = mine/, 'unlink: the linker, within 2 minutes');
+  assert.match(g, /new\.linked_at := null; new\.linked_by := null;/, 'the stamp is cleared by the undo');
+  assert.ok(!/updated_at/.test(g), 'the old "2 minutes since the last update" rule is gone');
+  assert.match(s2, /create trigger zz_pay_move_guard before update on public\.nex_payments for each row\s+when \(old\.student_id is distinct from new\.student_id or old\.enrolment_id is distinct from new\.enrolment_id or old\.linked_at is distinct from new\.linked_at or old\.linked_by is distinct from new\.linked_by\)/, 'a hand-set stamp wakes the guard');
+  assert.match(s1, /add column if not exists linked_at\s+timestamptz,\s+add column if not exists linked_by\s+text/); assert.match(s1, /drop column if exists linked_by, drop column if exists linked_at/, 'rolled back too');
+  assert.match(sect2('nex_pay_link_ins'), /new\.linked_at := null; new\.linked_by := null; new\.created_at := now\(\);/, 'a new payment starts clean');
+});
+t('created_at and created_by cannot be changed by hand (the fresh-payment Undo relies on them)', () => {
+  const g = sect2('nex_pay_created_guard');
+  assert.match(g, /new\.created_at := old\.created_at; new\.created_by := old\.created_by;/); assert.match(g, /auth\.uid\(\) is null and current_user not in \('anon', 'authenticated'\) then return new/, 'the SQL editor and service role are still trusted');
+  assert.match(s2, /create trigger zz_pay_created_guard before update on public\.nex_payments for each row\s+when \(old\.created_at is distinct from new\.created_at or old\.created_by is distinct from new\.created_by\)/);
+  assert.match(sect2('nex_pay_delete_guard'), /old\.created_at > now\(\) - interval '2 minutes' and old\.created_at <= now\(\)/, 'the window needs a creation time that is not in the future');
+});
+t('an enrolment must belong to the payment student: in the guard, Move, and Move back', () => {
+  const g = sect2('nex_pay_move_guard'); assert.ok((g.match(/e\.student_id = new\.student_id/g) || []).length >= 3, 'checked on the function route, the attach route and the link route');
+  assert.match(sect2('nex_move_payment'), /tgt\.student_id is distinct from pay\.student_id/); assert.match(sect2('nex_undo_payment_event'), /src\.student_id is distinct from pay\.student_id/);
+});
+t('voided payments are locked: amount, method, handover, verification, student and enrolment', () => {
+  assert.match(s2, /old\.voided_at is not null and\s+\(old\.amount, old\.method, old\.handover_status, old\.handover_by, old\.handover_at, old\.handover_note, old\.verify_status, old\.verified_by, old\.verified_at, old\.verify_note, old\.student_id, old\.enrolment_id\)\s+is distinct from/);
+});
+t('move: only rows on the current enrolment travel; instalment_no is cleared only on a processed row; an enrolment-less payment gets a draft', () => {
+  const mv = sect2('nex_move_payment');
+  assert.match(mv, /where payment_id = p_payment and enrolment_id is not distinct from pay\.enrolment_id order by id loop/, 'queue rows');
+  assert.match(mv, /update public\.nex_refunds set enrolment_id = tgt\.id where payment_id = p_payment and enrolment_id is not distinct from pay\.enrolment_id/, 'refunds');
+  assert.match(mv, /instalment_no = case when qr\.processing_step = 'processed' then null else instalment_no end/);
+  assert.ok(!/set enrolment_id = tgt\.id, instalment_no = null/.test(mv), 'no blanket reset');
+  assert.match(mv, /pay\.enrolment_id is null and pay\.verify_status = 'confirmed' and not exists \(select 1 from public\.nex_payment_queue where payment_id = p_payment\)/);
+  assert.match(mv, /values \(tgt\.id, p_payment, 'draft_not_made', nm, 'instalment'\)/, 'an instalment when the enrolment already has another payment, like queuePayment()');
+  assert.match(mv, /values \(tgt\.id, p_payment, 'draft_not_made', nm\)/); assert.match(mv, /queue_after, queue_inserted/);
+  assert.match(src['pl-payments'], /const row = \{ enrolment_id: enrolmentId, payment_id: paymentId, processing_step: 'draft_not_made', updated_by: ME\.name \};\s+if \(later\) row\.queue_status = 'instalment';/, 'queuePayment() still does what the SQL copies');
+  assert.match(s1, /queue_after\s+jsonb/); assert.match(s1, /queue_inserted\s+text/);
+});
+t('move back refuses when Processing has worked on the row since, and removes the draft the move added', () => {
+  const u = sect2('nex_undo_payment_event');
+  assert.match(u, /Processing has worked on this payment since it was moved, so it cannot be moved back/); assert.match(u, /x\.processing_step::text is not distinct from el ->> 'processing_step'/); assert.match(u, /delete from public\.nex_payment_queue where id::text = ev\.queue_inserted/);
+  assert.match(u, /update public\.nex_payments set enrolment_id = ev\.from_enrolment_id/, 'back to no enrolment when it had none');
+  assert.match(s2, /After Processing has changed the row: Move back refuses/, 'the VERIFY wording says so');
+});
+t('restore puts the verification marks back and checks duplicates; the function takes p_force_duplicate', () => {
+  const u = sect2('nex_undo_payment_event');
+  assert.match(u, /verified_by = ev\.verified_by_before, verified_at = ev\.verified_at_before, verify_note = ev\.verify_note_before/);
+  assert.match(u, /Check it before you restore it/); assert.match(u, /p_force_duplicate boolean default false/);
+  assert.match(s1, /verified_by_before\s+text,[\s\S]*verified_at_before\s+timestamptz,[\s\S]*verify_note_before\s+text,/);
+  assert.match(s2, /drop function if exists public\.nex_undo_payment_event\(uuid, text\);/);
+});
+t('void and delete with a linked refund need the tick, and say the paid figure may go lower', () => {
+  const imp = { pays: [P({ id: 'a', amount: 500 })], refunds: [{ id: 'r', amount: 40, payment_id: 'a' }], queue: [] };
+  ['void', 'delete'].forEach(k => { const w = T.pmWarnings(k, P({ id: 'a', amount: 500 }), imp).find(x => /refund of \$40/.test(x.text)); assert.ok(w && w.ack === true, k); assert.match(w.text, /stays on record, and the enrolment.s paid figure may go lower/); });
+  const none = T.pmWarnings('void', P({ id: 'a', amount: 500 }), { pays: [P({ id: 'a', amount: 500 })], refunds: [], queue: [] }); assert.ok(!none.some(x => x.ack), 'no refund: no extra tick needed from the warnings');
+  const mv = T.pmWarnings('move', P({ id: 'a', amount: 500 }), imp, E()); assert.ok(mv.some(x => /moves with the payment/.test(x.text)) && !mv.some(x => x.ack), 'a move carries the refund and needs no tick for it');
+});
+t('restore warns about a duplicate, and about a closed enrolment, with a tick', () => {
+  const v = P({ id: 'v', voided_at: 'x', verify_status: 'rejected' });
+  const dupe = P({ id: 'o', amount: 100 }), me = P({ id: 'v', amount: 100, voided_at: 'x' });
+  let w = T.pmWarnings('restore', me, { pays: [dupe, me], refunds: [], queue: [] }, E());
+  assert.ok(w.some(x => x.dup && x.ack), 'duplicate');
+  w = T.pmWarnings('restore', me, { pays: [me], refunds: [], queue: [] }, E({ stage: 'issue' })); assert.ok(w.some(x => x.text === T.ENR_CLOSED_WARN && x.ack), 'closed');
+  assert.equal(T.pmWarnings('restore', me, { pays: [me], refunds: [], queue: [] }, E()).length, 0);
+});
+t('an enrolment-less move says a new draft is added', () => {
+  const p = P({ enrolment_id: null }); assert.ok(T.pmWarnings('move', p, { pays: [p], refunds: [], queue: [] }, E()).some(x => /new draft is added for Processing/.test(x.text)));
+  assert.ok(!T.pmWarnings('move', p, { pays: [p], refunds: [], queue: [{ processing_step: 'draft_made' }] }, E()).some(x => /new draft is added/.test(x.text)), 'not when a queue row exists');
+  assert.ok(!T.pmWarnings('move', P({ enrolment_id: null, verify_status: 'pending_verification' }), { pays: [], refunds: [], queue: [] }, E()).some(x => /new draft is added/.test(x.text)), 'not for a pending payment');
+});
+t('the Lead and Student numbers at exactly 200 in the warnings', () => {
+  const a = P({ id: 'a', amount: 150 }), b = P({ id: 'b', amount: 49.99 }), c = P({ id: 'c', amount: 50 });
+  assert.ok(T.pmWarnings('void', b, { pays: [a, b], refunds: [], queue: [] }).some(x => /\$199\.99 to \$150/.test(x.text) || /goes from \$199\.99/.test(x.text)) === true);
+  assert.ok(!T.pmWarnings('void', b, { pays: [a, b], refunds: [], queue: [] }).some(x => /become a Lead/.test(x.text)), '199.99 to 150: already a Lead');
+  assert.ok(T.pmWarnings('void', c, { pays: [a, c], refunds: [], queue: [] }).some(x => /goes from \$200 to \$150\. That is under \$200, so they become a Lead/.test(x.text)), '200 to 150');
+  assert.ok(!T.pmWarnings('void', P({ id: 'z', amount: 0.01 }), { pays: [P({ id: 'y', amount: 200 }), P({ id: 'z', amount: 0.01 })], refunds: [], queue: [] }).some(x => /become a Lead/.test(x.text)), '200.01 to 200 stays a Student');
+});
+t('the live list has the history table, and the schema pings on it', () => {
+  const lv = read('pipeline/pl-live.js'); assert.ok((lv.match(/'nex_payment_events'/g) || []).length >= 2, 'both the student page and the Payments page'); assert.match(s1, /on public\.nex_payment_events for each statement execute function public\.nex_live_ping_fn\(\)/); assert.match(s1, /drop trigger if exists t_live_ping on public\.nex_payment_events/);
+});
+t('the lists recover when voided_at goes away, and the ready check is a plain read', () => {
+  assert.match(src['pl-core'], /r\.status === 400 && \/voided_at\/\.test\(m\) && \(PAYM\.col \|\| PAYM\.ok\)\) payVoidReset\(\)/);
+  assert.match(src['pl-core'], /api\('rpc\/nex_payment_moves_ready'\);/); assert.ok(!/nex_payment_moves_ready', \{ method: 'POST'/.test(src['pl-core']), 'no POST, so lvWrote is not called');
+  T.PAYM.col = true; T.PAYM.ok = true; vm.runInContext('payVoidReset()', ctx); assert.equal(T.PAYM.col, false); assert.equal(T.PAYM.ok, false);
+});
+t('Back to step 1 keeps the reason; the newest event comes from the shown payments; a voided payment shows no processing pills', () => {
+  assert.match(src['pl-payments'], /draft\.reason = r\.value; back\(\)/); assert.match(src['pl-payments'], /pmReasonHtml\(draft\.reason\)/);
+  assert.match(src['pl-students'], /pmNewest\(pays\.map\(x => x\.id\)\)/); assert.match(src['pl-students'], /pev = c\.pnewest \|\| \{\}/); assert.ok(!/pmNewestOf\(c\.pevents\)/.test(src['pl-students']));
+  assert.match(src['pl-students'], /p\.voided_at \? '<span class="nx-muted">Voided<\/span>' : q \?/);
 });
 t('the public repo files carry no real person: only Test and example names', () => {
   [s1, s2, read('scripts/test-paymoves.mjs'), read('pipeline/pl-payments.js')].forEach(s => assert.ok(!/@(gmail|hotmail|outlook|yahoo)\./i.test(s)));

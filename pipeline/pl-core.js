@@ -70,6 +70,8 @@ const payQueueCount = sub => count('nex_payment_queue', payQueueFilter(sub), 'id
 /* Move, Void, Restore and Delete a payment (scripts/sql/payment-moves-1-schema.sql and -2-logic.sql). Until step 2 is in, nothing asks for the voided_at column and the buttons stay hidden.
    Same pattern as payReady(): a "not there" answer (404 or 400) is asked again after 5 minutes. */
 const PAYM = { col: false, cp: null, cat: 0, ok: false, p: null, at: 0 };
+/* forget a "yes": a query was refused because voided_at is not there (the SQL was rolled back), so the lists stop asking for it on the next draw */
+function payVoidReset() { PAYM.col = false; PAYM.cp = null; PAYM.cat = 0; PAYM.ok = false; PAYM.p = null; PAYM.at = 0; }
 /* the voided_at column is there (step 1): the Payments lists may filter on it. A plain read, so a view-only sign-in can ask too. */
 function payVoidReady() {
   if (PAYM.col) return Promise.resolve(true);
@@ -85,7 +87,7 @@ function payMovesReady() {
   return (PAYM.p = payVoidReady().then(ok => {
     if (!ok) return false;
     UNDO.mute++;   /* a check, not an action: it must not stop an Undo that is on screen */
-    const ask = api('rpc/nex_payment_moves_ready', { method: 'POST', body: {} });
+    const ask = api('rpc/nex_payment_moves_ready');   /* a plain read (the function is stable), so it never counts as a save and never hides someone else's live update */
     UNDO.mute--;
     return ask.then(r => r.json()).then(v => { PAYM.ok = v === true; return PAYM.ok; }, e => { if (!e || (e.status !== 404 && e.status !== 400)) { PAYM.p = null; throw e; } return false; });
   }));
@@ -447,6 +449,7 @@ async function api(path, opt) {
     if (!linkRefused && (r.status === 403 || code === '42501' || /Yatra is closed|row-level security|permission denied/i.test(m)) && typeof lockSuspect === 'function' && lockSuspect()) m = HRS_TEXT.maybeLocked;   /* it may be the opening-hours lock (pl-lock.js): check now */
     else if (/row-level security|permission denied/i.test(m)) m = "You don't have permission to do that.";
     else if (r.status >= 500) m = 'Yatra hit a problem saving or loading that. Try again in a moment.';
+    if (r.status === 400 && /voided_at/.test(m) && (PAYM.col || PAYM.ok)) payVoidReset();   /* we thought the column was there and it is gone (the SQL was rolled back): stop asking for it */
     const err = new Error(m || ('Request failed (' + r.status + ')')); err.status = r.status; throw err;
   }
   return r;
