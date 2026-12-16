@@ -420,9 +420,11 @@
 .nx-voided td:not(:last-child){color:var(--nx-ink-3)}
 .nx-voided .nx-money{text-decoration:line-through}
 .nx-voidnote{font-size:12px;margin-top:4px;overflow-wrap:anywhere;white-space:normal;max-width:260px}
-/* the buttons on a payment: the everyday ones, then Void and Delete together in red text (quiet, so the main action stays the main action). They wrap as groups, never one by one. */
+/* the buttons on a payment row, and the Void and Delete section inside Edit (red text, quiet) */
 .nx-pmacts{row-gap:6px}
-.nx-pmdz{display:inline-flex;gap:4px;flex-wrap:nowrap}
+.nx-pmedx{margin-top:16px;padding-top:12px;border-top:1px solid var(--nx-line,rgba(128,128,128,.25))}
+.nx-pmedx-h{font-weight:600;margin-bottom:4px}
+.nx-pmedx .nx-btnrow{gap:8px}
 .nx-btn.quiet.nx-pmbad:not([aria-disabled="true"]){color:var(--nx-bad)}
 .nx-btn.busy[data-pm]{pointer-events:none}
 /* Move, Void, Restore and Delete dialogs */
@@ -446,7 +448,7 @@
 @media (max-width:760px){   /* a phone: two buttons across, Void and Delete on their own line, so a payment's buttons are three short rows and not a tall column */
   .nx-pmacts{display:grid;grid-template-columns:repeat(2,minmax(84px,1fr));min-width:190px;gap:6px}
   .nx-pmacts .nx-btn{width:100%;justify-content:center;white-space:nowrap}
-  .nx-pmacts .nx-pmdz{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+  .nx-pmedx .nx-btn{min-height:44px;flex:1 1 140px;justify-content:center}
 }
 @media (max-width:760px),(pointer:coarse){
   .nx-pmacts .nx-btn,.nx-pmacts .nx-btn.sm,[data-pm].nx-btn,.nx-btn.sm[data-pm],.nx-pmack .nx-check{min-height:44px}   /* .nx-btn.sm sets 36px later in the file: the extra class here makes the 44px win */

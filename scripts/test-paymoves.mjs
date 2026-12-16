@@ -127,12 +127,13 @@ t('buttons: hidden until the database has the functions, greyed for the wrong ro
   T.PAYM.ok = true;
   asRole({ team: 'Processing' }); let h = T.pmButtons(P());
   assert.match(h, /data-pm="move"[^>]*>/); assert.ok(!/data-pm="move"[^>]*aria-disabled/.test(h), 'Processing may move');
-  assert.match(h, /data-pm="void"[^>]*aria-disabled="true"[^>]*data-lock="Hub admins only"/); assert.match(h, /data-pm="del"[^>]*aria-disabled="true"/);
-  asRole({ admin: true, hub: false }); h = T.pmButtons(P()); assert.match(h, /data-pm="void"[^>]*aria-disabled="true"/, 'a Yatra-only admin cannot void'); assert.ok(!/data-pm="move"[^>]*aria-disabled/.test(h), 'but can move');
+  assert.ok(!/data-pm="void"|data-pm="del"/.test(h), 'Void and Delete are not on the row: they are inside Edit');
+  asRole({ admin: true, hub: false }); h = T.pmButtons(P()); assert.ok(!/data-pm="void"|data-pm="del"/.test(h), 'no Void or Delete on the row for anyone'); assert.ok(!/data-pm="move"[^>]*aria-disabled/.test(h), 'a Yatra-only admin can move');
   asRole({ team: 'Enrolment' }); h = T.pmButtons(P()); assert.match(h, /data-pm="move"[^>]*aria-disabled="true"/);
   asRole({ admin: true, hub: true }); h = T.pmButtons(P()); assert.ok(!/aria-disabled/.test(h));
   h = T.pmButtons(P({ voided_at: 'x' }), { id: 'ev1', kind: 'void', reverses: null });
-  assert.match(h, /data-pm="restore"[^>]*data-ev="ev1"|data-ev="ev1"[^>]*>/); assert.ok(!/data-pm="move"|data-pm="void"/.test(h), 'a voided payment: Restore and Delete only');
+  assert.match(h, /data-pm="restore"[^>]*data-ev="ev1"|data-ev="ev1"[^>]*>/); assert.ok(!/data-pm="move"|data-pm="void"|data-pm="del"/.test(h), 'a voided payment: Restore, and More for a hub admin (Delete is behind it)'); assert.match(h, /data-pm="more"/, 'a hub admin gets More');
+  asRole({ admin: true, hub: false }); h = T.pmButtons(P({ voided_at: 'x' }), { id: 'ev1', kind: 'void', reverses: null }); assert.ok(!/data-pm="more"/.test(h), 'a Yatra-only admin gets no More'); asRole({ admin: true, hub: true });
   h = T.pmButtons(P({ voided_at: 'x' }), { id: 'ev1', kind: 'void', reverses: 'ev0' }); assert.ok(!/restore/.test(h), 'an undone void has no Restore');
   h = T.pmButtons(P(), { id: 'ev2', kind: 'move', reverses: null }); assert.match(h, /data-pm="back"/);
   h = T.pmButtons(P(), { id: 'ev3', kind: 'move', reverses: 'ev2' }); assert.ok(!/data-pm="back"/.test(h), 'a move back cannot be moved back again');
@@ -327,8 +328,11 @@ t('UI: each payment button names its payment, Void and Delete sit in one red gro
   T.PAYM.ok = true; asRole({ admin: true, hub: true });
   const h = T.pmButtons(P());
   assert.match(h, /data-pm="move"[^>]*aria-label="Move payment of \$100/);
-  assert.match(h, /<span class="nx-pmdz">[^]*data-pm="void"[^]*data-pm="del"[^]*<\/span>/);
-  assert.ok(/nx-pmbad/.test(h));
+  assert.ok(!/data-pm="void"|data-pm="del"/.test(h), 'Void and Delete are not on the row');
+  const ex = src['pl-payments'].match(/function pmEditExtras[^]*?\n}\n/)[0];
+  assert.match(ex, /!canVoidPay\(\)/, 'only hub admins get them inside Edit'); assert.match(ex, /!PAYM\.ok/, 'and only once the database has them'); assert.match(ex, /p\.voided_at/, 'not on a voided payment');
+  assert.match(ex, /nx-pmbad" data-pmx="void"[^]*nx-pmbad" data-pmx="del"/); assert.match(ex, /pmVoid\(p\)[^]*pmDelete\(p\)/);
+  assert.match(src['pl-payments'], /pmEditExtras\(m, p\);\s*return m;/, 'Edit adds them');
   assert.match(src['pl-payments'], /label: 'Delete for good', primary: true, cls: 'nx-danger'/);
   assert.match(src['pl-ui'], /m\.swap = next =>/);
 });
@@ -460,14 +464,15 @@ t('view-only accounts: Move, Move back, Void, Restore, Delete and Edit are locke
   asRole({ admin: true, hub: true, team: 'Accounts', viewOnly: true });
   assert.equal(T.canMovePay(), false); assert.equal(T.canVoidPay(), false); assert.equal(T.canEditPay(), false);
   let h = T.pmButtons(P(), { kind: 'move', id: 'ev1' });
-  ['move', 'back', 'void', 'del'].forEach(k => { const b = lock(h, k); assert.match(b, /aria-disabled="true"/, k); assert.ok(b.includes('data-lock="' + T.LOCK.vo + '"'), k + ' says view-only: ' + b); });
+  assert.ok(!/data-pm="void"|data-pm="del"/.test(h), 'no Void or Delete on the row');
+  ['move', 'back'].forEach(k => { const b = lock(h, k); assert.match(b, /aria-disabled="true"/, k); assert.ok(b.includes('data-lock="' + T.LOCK.vo + '"'), k + ' says view-only: ' + b); });
   h = T.pmButtons(P({ voided_at: 'x' }), { kind: 'void', id: 'ev2' });
-  ['restore', 'del'].forEach(k => assert.ok(lock(h, k).includes('data-lock="' + T.LOCK.vo + '"'), k));
+  assert.ok(lock(h, 'restore').includes('data-lock="' + T.LOCK.vo + '"'), 'restore'); assert.ok(!/data-pm="more"/.test(h), 'view-only: no More');
   assert.match(T.payActions(P(), 'all', null), /data-editpay="p1"[^>]*aria-disabled="true"/, 'Edit is locked too');
   // the same person without the view-only flag can do it all
   asRole({ admin: true, hub: true, team: 'Accounts' });
   assert.equal(T.canMovePay(), true); assert.equal(T.canVoidPay(), true); assert.equal(T.canEditPay(), true);
-  h = T.pmButtons(P(), null); assert.ok(!/aria-disabled/.test(lock(h, 'move')) && !/aria-disabled/.test(lock(h, 'void')));
+  h = T.pmButtons(P(), null); assert.ok(!/aria-disabled/.test(lock(h, 'move')));
   // a team that cannot move still hears the role reason, not the view-only one
   asRole({ team: 'Enrolment' }); assert.ok(lock(T.pmButtons(P(), null), 'move').includes('data-lock="' + T.LOCK.pay + '"'));
   assert.match(src['pl-students'], /lockIf\(canEditPay\(\), payLockWhy\(LOCK\.pay\)\)/);

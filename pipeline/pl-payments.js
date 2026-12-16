@@ -225,7 +225,7 @@ function editPayment(p, after) {
     { k: 'amount_help', type: 'help', text: 'Check the amount against the payment processing sheet before you change it.' },
     { k: 'method', label: 'Method', type: 'select', options: payMethodOpts(), value: p.method || '', blank: 'Not set' },
     { k: 'reference', label: 'Reference', value: p.reference || '', placeholder: 'Bank reference or receipt' }, { k: 'note', label: 'Note', value: p.note || '' }];
-  return formModal('Edit payment · ' + (p.payer_name || 'payment'), f, async v => {
+  const m = formModal('Edit payment · ' + (p.payer_name || 'payment'), f, async v => {
     const patch = {};
     if (v.paid_on && v.paid_on !== p.paid_on) patch.paid_on = v.paid_on;
     if (v.amount !== '' && v.amount != null && Number(v.amount) !== Number(p.amount)) { if (!(Number(v.amount) > 0)) throw new Error('Enter an amount above $0.'); patch.amount = Number(v.amount); }
@@ -236,6 +236,24 @@ function editPayment(p, after) {
     await upd('nex_payments', 'id=eq.' + p.id, patch);
     toast('Payment updated'); if (after) after(); else render();
   }, 'Save changes');
+  pmEditExtras(m, p);
+  return m;
+}
+/* Void and Delete for good live here, inside Edit, for hub admins only (and only once the database has them). Each closes this dialog and opens its own confirmation. */
+function pmEditExtras(m, p) {
+  if (!m || !m.el || !PAYM.ok || !canVoidPay() || !p || p.voided_at) return;
+  const box = document.createElement('div'); box.className = 'nx-pmedx';
+  box.innerHTML = '<div class="nx-pmedx-h">Take this payment out</div><p class="nx-help">Void keeps it on record, greyed out, and it stops counting. Delete for good erases it (a copy stays in the history). Hub admins only.</p>' +
+    '<div class="nx-btnrow"><button type="button" class="nx-btn sm quiet nx-pmbad" data-pmx="void">Void payment…</button><button type="button" class="nx-btn sm quiet nx-pmbad" data-pmx="del">Delete for good…</button></div>';
+  const form = $('.nx-form', m.el); (form ? form.parentElement : $('.modal-b', m.el)).appendChild(box);
+  $$('[data-pmx]', box).forEach(b => b.onclick = () => { const k = b.dataset.pmx; m.close(); setTimeout(() => { if (k === 'void') pmVoid(p); else pmDelete(p); }, 160); });   /* after this dialog has faded, so the focus returns cleanly */
+}
+/* a voided payment: Delete for good, behind More */
+function pmVoidedMore(p) {
+  if (!canVoidPay() || !p) return;
+  const m = openModal({ title: 'Voided payment', body: pmLead('This payment is voided and does not count. Restore it to count it again, or delete it for good.'),
+    buttons: [{ label: 'Close', close: true }, { label: 'Delete for good…', cls: 'nx-danger', run: async mm => { setTimeout(() => pmDelete(p), 160); } }] });
+  return m;
 }
 
 function globalAddPayment() {
@@ -373,18 +391,19 @@ async function pmNewest(ids) {
   rows.forEach(r => { if (!out[r.payment_id]) out[r.payment_id] = r; });
   return out;
 }
-/* the buttons for one payment (a Payments row or a Money tab row). ev = the newest history entry of that payment, if any. */
+/* the buttons for one payment (a Payments row or a Money tab row). ev = the newest history entry of that payment, if any.
+   Void and Delete for good are not here: they are inside the Edit dialog (pmEditExtras), hub admins only. A voided payment shows Restore, and More (hub admins) for Delete. */
 function pmButtons(p, ev) {
   if (!PAYM.ok || !p) return '';
   const mv = canMovePay(), vd = canVoidPay(), b = [];
   const btn = (k, label, ok, why, cls) => '<button type="button" class="nx-btn sm' + (cls || '') + lockCls(ok) + '" data-pm="' + k + '" data-id="' + esc(p.id) + '" aria-label="' + esc(label + ' payment of ' + money(p.amount) + ' on ' + fmtDate(p.paid_on)) + '"' + (ev ? ' data-ev="' + esc(ev.id) + '"' : '') + lockIf(ok, why) + '>' + lockIco(ok) + label + '</button>';
   if (p.voided_at) {
     if (ev && ev.kind === 'void' && !ev.reverses) b.push(btn('restore', 'Restore', vd, payLockWhy(LOCK.hub)));
-    b.push('<span class="nx-pmdz">' + btn('del', 'Delete', vd, payLockWhy(LOCK.hub), ' quiet nx-pmbad') + '</span>');
+    if (vd) b.push(btn('more', 'More', true, '', ' quiet'));   /* Delete for good sits behind this, for hub admins only */
   } else {
     if (p.student_id && p.verify_status !== 'rejected') b.push(btn('move', 'Move', mv, payLockWhy(LOCK.pay)));
     if (ev && ev.kind === 'move' && !ev.reverses) b.push(btn('back', 'Move back', mv, payLockWhy(LOCK.pay)));
-    b.push('<span class="nx-pmdz">' + btn('void', 'Void', vd, payLockWhy(LOCK.hub), ' quiet nx-pmbad') + btn('del', 'Delete', vd, payLockWhy(LOCK.hub), ' quiet nx-pmbad') + '</span>');   /* the two that take a payment out of the totals sit together, in red text, and wrap as one */
+    /* Void and Delete are not on the row: a hub admin finds them inside Edit (pmEditExtras) */
   }
   return b.join('');
 }
@@ -396,7 +415,7 @@ function pmBind(root, find) {
     const k = b.dataset.pm;
     b.dataset.busy = '1'; b.classList.add('busy'); b.setAttribute('aria-busy', 'true');   /* the dialog opens after a short read: the button shows it is working */
     try {
-      if (k === 'move') return await pmMove(p); if (k === 'void') return await pmVoid(p); if (k === 'del') return await pmDelete(p);
+      if (k === 'move') return await pmMove(p); if (k === 'more') return pmVoidedMore(p);
       if (k === 'restore') return await pmUndo(p, b.dataset.ev, 'void'); if (k === 'back') return await pmUndo(p, b.dataset.ev, 'move');
     } finally { delete b.dataset.busy; b.classList.remove('busy'); b.removeAttribute('aria-busy'); }
   });
