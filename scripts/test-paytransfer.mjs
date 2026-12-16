@@ -568,4 +568,11 @@ t('the public repo files carry no real person: only Test and example names, and 
   [s1, s2, read('scripts/test-paytransfer.mjs'), read('pipeline/pl-payments.js')].forEach(s => assert.ok(!/@(gmail|hotmail|outlook|yahoo)\./i.test(s)));
   assert.ok(!/\b\d[\d,]{2,} (students|payments|enrolments|hub admins)\b/i.test(s1 + s2), 'no live counts in the SQL comments');
 });
+t('the transfers list only asks for enrolment columns that exist today (closed_at is not a column yet)', () => {
+  const js = read('pipeline/pl-payments.js');
+  const sels = js.match(/sel\('nex_enrolments', 'select=[^']*'/g) || [];
+  assert.ok(sels.length >= 1);
+  sels.forEach(x => assert.ok(!/closed_at/.test(x), 'a query names closed_at: ' + x));
+  assert.ok(!/select=[^']*closed_at[^']*&id=in\./.test(js));
+});
 console.log('test-paytransfer: all ' + n + ' tests passed');

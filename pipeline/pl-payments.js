@@ -959,7 +959,7 @@ async function pyTransfers(body, alive, reload) {
     const [pays, stus, enrs] = await Promise.all([
       rows.length ? sel('nex_payments', 'select=id,amount,paid_on,payer_name,student_id,enrolment_id,verify_status,voided_at&id=in.' + inList(ids('payment_id'))) : [],
       rows.length ? sel('nex_students', 'select=id,first_name,last_name,deleted_at&id=in.' + inList(uniq(ids('from_student_id').concat(ids('to_student_id'))))) : [],
-      rows.length ? sel('nex_enrolments', 'select=id,student_id,qualification_id,year,stage,closed_at,deleted_at&id=in.' + inList(uniq(ids('from_enrolment_id').concat(ids('to_enrolment_id'))))) : []]);
+      rows.length ? sel('nex_enrolments', 'select=id,student_id,qualification_id,year,stage,deleted_at&id=in.' + inList(uniq(ids('from_enrolment_id').concat(ids('to_enrolment_id'))))) : []]);
     if (!alive()) return;
     pays.forEach(x => { P[x.id] = x; }); stus.forEach(x => { S[x.id] = x; }); enrs.forEach(x => { E[x.id] = x; });
   } catch (e) {
