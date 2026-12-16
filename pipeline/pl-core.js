@@ -27,11 +27,14 @@ const canClassNeeded = () => !ME.viewOnly;   /* Class needed on an enrolment (fu
 const canVerify = () => !!ME.admin || teamIs('Accounts');        /* Accounts check a bank payment against the bank statement (admins can too) */
 const canCash = () => true;                                         /* anyone may ADD a payment. Only Processing and Accounts change one, and Accounts verify everything but cash */
 /* Only confirmed money counts as received. A bank transfer is Pending verification until Accounts verify it; cash is confirmed as soon as it is entered. */
-const payConfirmed = p => !p || !p.verify_status || p.verify_status === 'confirmed';
-const sumPaid = list => (list || []).reduce((t, p) => t + (payConfirmed(p) ? Number(p.amount || 0) : 0), 0);
-const sumPending = list => (list || []).reduce((t, p) => t + (p && p.verify_status === 'pending_verification' ? Number(p.amount || 0) : 0), 0);
+const payVoided = p => !!(p && p.voided_at);   /* a voided payment is kept on record but never counts (nex_void_payment also sets verify_status to rejected) */
+const payConfirmed = p => !p || (!p.voided_at && (!p.verify_status || p.verify_status === 'confirmed'));
+const payCents = n => Math.round(n * 100) / 100;   /* money added in the browser is rounded to the cent, so 109.22 + 70.80 + 19.98 is 200 and not 199.99999999999997 (the $200 Lead or Student line) */
+const sumPaid = list => payCents((list || []).reduce((t, p) => t + (payConfirmed(p) ? Number(p.amount || 0) : 0), 0));
+const sumPending = list => (list || []).reduce((t, p) => t + (p && !p.voided_at && p.verify_status === 'pending_verification' ? Number(p.amount || 0) : 0), 0);
 function payStatusHtml(p) {
   if (!p) return '';
+  if (p.voided_at) return '<span class="nx-pill bad" title="' + esc(p.void_reason || '') + '">Voided</span>';   /* never "Confirmed", whatever verify_status says */
   let h = p.verify_status === 'pending_verification' ? '<span class="nx-pill warn">Pending verification</span>'
     : p.verify_status === 'rejected' ? '<span class="nx-pill bad" title="' + esc(p.verify_note || '') + '">Not received</span>' : '<span class="nx-pill ok">Confirmed</span>';
   if (p.auto_verified) h += ' <span class="nx-pill info" title="' + esc(p.auto_review_at ? 'Added by ' + (p.auto_verified_by || 'a hub admin') + ' and checked by ' + (p.auto_review_by || 'Accounts') : 'Added by ' + (p.auto_verified_by || 'a hub admin') + '. Accounts check it later.') + '">Auto-verified</span>';
@@ -41,6 +44,8 @@ function payStatusHtml(p) {
   else if (p.handover_status === 'verified') h += ' <span class="nx-pill ok" title="' + esc('Checked by ' + (p.handover_by || 'an admin')) + '">Cash handover checked</span>';
   return h;
 }
+/* the line under a voided payment's status: who voided it, when, and why */
+function payVoidNote(p) { return p && p.voided_at ? '<div class="nx-muted nx-voidnote">' + esc('Voided' + (p.voided_by ? ' by ' + p.voided_by : '') + ' on ' + fmtDate(p.voided_at) + (p.void_reason ? ': ' + p.void_reason : '')) + '</div>' : ''; }
 const PAY_METHODS = ['Bank transfer', 'Cash', 'Card', 'Agent', 'Other'];
 const payMethodOpts = () => PAY_METHODS;
 const payMethodHelp = () => ME.hub && PAYX.auto ? 'A payment you record is verified at once, cash too. Accounts check it later.'   /* ME.hub is only a hint (and only once the columns exist): the database decides, and the message after saving says what happened */
@@ -60,8 +65,64 @@ const PAY_AUTO_Q = 'auto_verified=eq.true&auto_review_at=is.null';   /* payments
 /* The Drafts lists (New, Ready to Process) hold CONFIRMED payments only: a pending or rejected payment shows under To verify or not at all.
    One place for the filter so the Payments tabs and the Overview count can never disagree. sub: 'new' (draft_not_made, draft_made) or 'ready' (ready_to_process). */
 const PAY_QUEUE_EMBED = 'nex_payments!inner(id)';
-const payQueueFilter = sub => 'processing_step=' + (sub === 'ready' ? 'eq.ready_to_process' : 'in.(draft_not_made,draft_made)') + '&nex_payments.verify_status=eq.confirmed';
+const payQueueFilter = sub => 'processing_step=' + (sub === 'ready' ? 'eq.ready_to_process' : 'in.(draft_not_made,draft_made)') + '&nex_payments.verify_status=eq.confirmed' + (PAYM.col ? '&nex_payments.voided_at=is.null' : '');   /* the voided filter once the column exists (payVoidReady); a voided payment is also never confirmed */
 const payQueueCount = sub => count('nex_payment_queue', payQueueFilter(sub), 'id,' + PAY_QUEUE_EMBED);
+/* Move, Void, Restore and Delete a payment (scripts/sql/payment-moves-1-schema.sql and -2-logic.sql). Until step 2 is in, nothing asks for the voided_at column and the buttons stay hidden.
+   Same pattern as payReady(): a "not there" answer (404 or 400) is asked again after 5 minutes. */
+const PAYM = { col: false, cp: null, cat: 0, ok: false, p: null, at: 0 };
+/* the voided_at column is there (step 1): the Payments lists may filter on it. A plain read, so a view-only sign-in can ask too. */
+function payVoidReady() {
+  if (PAYM.col) return Promise.resolve(true);
+  if (PAYM.cp && Date.now() - PAYM.cat < 5 * 60000) return PAYM.cp;
+  PAYM.cat = Date.now();
+  return (PAYM.cp = sel('nex_payments', 'select=voided_at&limit=1').then(() => { PAYM.col = true; return true; }, e => { if (!e || e.status !== 400) { PAYM.cp = null; throw e; } return false; }));
+}
+/* the functions are there too (step 2): the Move, Void, Restore and Delete buttons show. */
+function payMovesReady() {
+  if (PAYM.ok) return Promise.resolve(true);
+  if (PAYM.p && Date.now() - PAYM.at < 5 * 60000) return PAYM.p;
+  PAYM.at = Date.now();
+  return (PAYM.p = payVoidReady().then(ok => {
+    if (!ok) return false;
+    UNDO.mute++;   /* a check, not an action: it must not stop an Undo that is on screen */
+    const ask = api('rpc/nex_payment_moves_ready', { method: 'POST', body: {} });
+    UNDO.mute--;
+    return ask.then(r => r.json()).then(v => { PAYM.ok = v === true; return PAYM.ok; }, e => { if (!e || (e.status !== 404 && e.status !== 400)) { PAYM.p = null; throw e; } return false; });
+  }));
+}
+/* the Payments queries add this once the columns exist (payMovesReady): a voided payment never shows in To verify, Unmatched, Cash receipts, Auto-review, Drafts or Processed */
+const PAY_NOT_VOID = 'voided_at=is.null';
+const payVoidQ = on => on ? '&' + PAY_NOT_VOID : '';
+/* who may do what (the database checks the same): Void, Restore and Delete are for admins; Move is for Processing, Accounts and admins */
+const canVoidPay = () => !!ME.admin;
+const canMovePay = () => canPay();
+/* reasons: 5 to 500 characters once trimmed */
+const PAY_REASON = { min: 5, max: 500 };
+function payReasonErr(v) {
+  const n = String(v == null ? '' : v).trim().length;
+  return n < PAY_REASON.min ? 'Say why, in at least ' + PAY_REASON.min + ' characters.' : n > PAY_REASON.max ? 'Keep the reason under ' + (PAY_REASON.max + 1) + ' characters.' : '';
+}
+/* closed enrolments. The list is one constant: change it here. A move or a new payment into a closed enrolment is allowed, with a warning and a tick. */
+const ENR_CLOSED = ['certificate_issued', 'not_interested', 'blended', 'issue'];
+const enrClosed = e => !!(e && (e.closed_at || ENR_CLOSED.indexOf(e.stage) >= 0));
+const ENR_CLOSED_WARN = 'This enrolment is closed. The payment will be added to a closed enrolment.';
+/* the key that says two payments may be the same one: same student, date and amount, and the same reference when both have one. Voided and not-received payments are ignored. */
+function payDupKey(p) { return [p.student_id || '', p.paid_on || '', Number(p.amount || 0).toFixed(2)].join('|'); }
+function payDupes(list, p) {
+  const ref = x => String(x.reference || '').trim().toLowerCase(), k = payDupKey(p), mine = ref(p);
+  return (list || []).filter(x => x.id !== p.id && !x.voided_at && x.verify_status !== 'rejected' && payDupKey(x) === k && (!mine || !ref(x) || ref(x) === mine));
+}
+/* can this payment move to this enrolment? '' = yes, otherwise the words to show. Same rules as nex_move_payment. A closed target is allowed (see enrClosed). */
+function payMoveWhy(p, e) {
+  if (!p) return 'That payment is no longer there.';
+  if (p.voided_at) return 'This payment is voided. Restore it first.';
+  if (p.verify_status === 'rejected') return 'This payment is marked Not received, so it does not count. It cannot be moved.';
+  if (!p.student_id) return 'This payment is not linked to a student yet. Use Link to student.';
+  if (!e || e.deleted_at) return 'That enrolment is no longer there.';
+  if (e.student_id !== p.student_id) return 'A payment can only be moved to another enrolment of the same student.';
+  if (e.id === p.enrolment_id) return 'The payment is already on that enrolment.';
+  return '';
+}
 function payReady() {
   if (PAYX.auto) return Promise.resolve(true);
   if (PAYX.p && Date.now() - PAYX.at < 5 * 60000) return PAYX.p;

@@ -1,0 +1,310 @@
+// Tests for moving, voiding, restoring and deleting a payment (pipeline/pl-core.js, pl-ui.js, pl-payments.js, pl-students.js and the two payment-moves SQL files).
+// The real files are loaded into a node `vm` context with a stub browser. Every network call is stubbed: nothing here touches the network or a database.
+// Names and emails below are made up (Test Student Alpha, alpha@example.test).
+import fs from 'node:fs';
+import vm from 'node:vm';
+import assert from 'node:assert/strict';
+
+const read = f => fs.readFileSync(f, 'utf8');
+const stub = () => new Proxy(function () {}, { get: (t, k) => k === Symbol.toPrimitive ? () => '' : stub(), apply: () => stub(), set: () => true });
+const calls = [];   // every network attempt lands here, so a test can prove nothing was sent
+const ctx = vm.createContext({
+  console, document: stub(), window: stub(), navigator: {}, sessionStorage: { getItem() { return null; }, setItem() {} }, localStorage: { getItem() { return null; }, setItem() {}, removeItem() {} },
+  setTimeout, clearTimeout, setInterval() {}, route() {}, fetch: async (...a) => { calls.push(a); throw new Error('network is stubbed'); }, Element: { prototype: {} }, location: { hash: '' }, history: {},
+  URLSearchParams, HRS: { locked: false }, BroadcastChannel: class { addEventListener() {} postMessage() {} close() {} }
+});
+const files = ['pl-core', 'pl-ui', 'pl-payments', 'pl-students'];
+const src = {}; files.forEach(f => { src[f] = read('pipeline/' + f + '.js'); vm.runInContext(src[f], ctx, { filename: f }); });
+vm.runInContext(`this.T = { ME, PAYM, UNDO, sumPaid, sumPending, payConfirmed, payStatusHtml, payVoidNote, payVoided, payMoveWhy, payDupes, payDupKey, payReasonErr, PAY_REASON, canPay, canVoidPay, canMovePay,
+  enrClosed, ENR_CLOSED, ENR_CLOSED_WARN, STUDENT_MIN, kindOf, pmButtons, pmWarnings, pmMovePreview, pmPaidOn, pmAfterPaid, pmKindWord, pmRpc, payMovesReady, payVoidReady, payQueueFilter, payVoidQ, PAY_NOT_VOID, pmEventItem, pmNewestOf, payActions, pmVoid, pmDelete, pmMove };`, ctx);
+const T = ctx.T;
+const strip = h => h.replace(/<[^>]+>/g, '');
+let n = 0; const t = (name, fn) => { const r = fn(); n++; if (r && typeof r.then === 'function') return r.then(() => console.log('ok  ' + name)); console.log('ok  ' + name); };
+const asRole = (o) => { Object.assign(T.ME, { admin: false, hub: false, team: '', viewOnly: false, name: 'Test Person' }, o); };
+const P = (o) => Object.assign({ id: 'p1', student_id: 's1', enrolment_id: 'e1', amount: 100, paid_on: '2026-12-01', verify_status: 'confirmed', method: 'Cash', reference: null, payer_name: 'Test Student Alpha' }, o);
+const E = (o) => Object.assign({ id: 'e2', student_id: 's1', stage: 'docs_completed', deleted_at: null, closed_at: null }, o);
+
+// ---------- a voided payment never counts and never reads Confirmed ----------
+t('a voided payment is ignored by sumPaid and payConfirmed, even if verify_status still says confirmed', () => {
+  const list = [P({ amount: 150 }), P({ id: 'p2', amount: 80, voided_at: '2026-12-02T00:00:00Z', verify_status: 'confirmed' })];
+  assert.equal(T.sumPaid(list), 150);
+  assert.equal(T.payConfirmed(list[1]), false);
+  assert.equal(T.payConfirmed(list[0]), true);
+  assert.equal(T.payConfirmed(null), true, 'old behaviour for a missing row is unchanged');
+  assert.equal(T.sumPaid([P({ voided_at: 'x', verify_status: 'rejected' })]), 0);
+});
+t('a voided pending payment is not counted as pending either', () => assert.equal(T.sumPending([P({ amount: 40, verify_status: 'pending_verification', voided_at: 'x' }), P({ amount: 10, verify_status: 'pending_verification' })]), 10));
+t('payStatusHtml: a voided payment shows Voided, never Confirmed, whatever else is set', () => {
+  const h = T.payStatusHtml(P({ voided_at: '2026-12-02T00:00:00Z', verify_status: 'confirmed', auto_verified: true, handover_status: 'awaiting' }));
+  assert.match(h, />Voided</); assert.ok(!/Confirmed|Auto-verified|Cash: admin/.test(h), h);
+});
+t('payStatusHtml: the old statuses are unchanged', () => {
+  assert.match(T.payStatusHtml(P()), />Confirmed</); assert.match(T.payStatusHtml(P({ verify_status: 'pending_verification' })), />Pending verification</); assert.match(T.payStatusHtml(P({ verify_status: 'rejected' })), />Not received</);
+});
+t('the void reason is shown as escaped text, never as markup', () => {
+  const bad = '<img src=x onerror=alert(1)> "quoted"';
+  const h = T.payStatusHtml(P({ voided_at: 'x', void_reason: bad })) + T.payVoidNote(P({ voided_at: '2026-12-02T00:00:00Z', voided_by: '<b>Admin</b>', void_reason: bad }));
+  assert.ok(!/<img|<b>Admin/.test(h), h); assert.match(h, /&lt;img/);
+  assert.equal(T.payVoidNote(P()), '');
+});
+
+// ---------- move rules ----------
+t('move matrix: what is allowed and what is refused', () => {
+  assert.equal(T.payMoveWhy(P(), E()), '', 'a normal move to another enrolment of the same student');
+  assert.match(T.payMoveWhy(P(), E({ id: 'e1' })), /already on that enrolment/, 'same enrolment');
+  assert.match(T.payMoveWhy(P({ student_id: null }), E()), /Link to student/, 'no student');
+  assert.match(T.payMoveWhy(P({ voided_at: 'x' }), E()), /voided/, 'voided');
+  assert.match(T.payMoveWhy(P({ verify_status: 'rejected' }), E()), /Not received/, 'rejected');
+  assert.match(T.payMoveWhy(P(), E({ student_id: 's2' })), /same student/, 'another student is not in this part');
+  assert.match(T.payMoveWhy(P(), E({ deleted_at: '2026-12-01' })), /no longer there/, 'a removed enrolment');
+  assert.match(T.payMoveWhy(P(), null), /no longer there/);
+  assert.match(T.payMoveWhy(null, E()), /no longer there/);
+  assert.equal(T.payMoveWhy(P({ verify_status: 'pending_verification' }), E()), '', 'a pending payment can move');
+});
+t('a closed target is NOT refused (Sanny, 16 Dec): it only warns', () => {
+  assert.equal(T.payMoveWhy(P(), E({ stage: 'certificate_issued' })), '');
+  assert.equal(T.payMoveWhy(P(), E({ closed_at: '2026-11-01' })), '');
+});
+t('enrClosed: closed_at, or one of the four closing stages', () => {
+  assert.deepEqual([...T.ENR_CLOSED], ['certificate_issued', 'not_interested', 'blended', 'issue']);
+  T.ENR_CLOSED.forEach(s => assert.equal(T.enrClosed({ stage: s }), true, s));
+  assert.equal(T.enrClosed({ stage: 'docs_completed' }), false); assert.equal(T.enrClosed({ stage: 'placement' }), false);
+  assert.equal(T.enrClosed({ stage: 'processed', closed_at: '2026-01-01T00:00:00Z' }), true);
+  assert.equal(T.enrClosed(null), false); assert.equal(T.enrClosed({}), false);
+});
+t('moving into a closed enrolment warns and needs the tick', () => {
+  const w = T.pmWarnings('move', P(), { pays: [P()], refunds: [], queue: [] }, E({ stage: 'certificate_issued' }));
+  const c = w.find(x => x.text === T.ENR_CLOSED_WARN); assert.ok(c && c.ack === true);
+  assert.equal(T.pmWarnings('move', P(), { pays: [P()], refunds: [], queue: [] }, E()).length, 0, 'an open target has no warning');
+});
+t('a processed queue row and a linked refund are named in the move preview', () => {
+  const w = T.pmWarnings('move', P(), { pays: [P()], refunds: [{ id: 'r1', amount: 25, payment_id: 'p1', enrolment_id: 'e1' }], queue: [{ processing_step: 'processed' }] }, E());
+  assert.ok(w.some(x => /goes back to Drafts/.test(x.text))); assert.ok(w.some(x => /refund of \$25 .* moves with the payment/.test(x.text)));
+});
+
+// ---------- duplicates ----------
+t('duplicate key: same student, date and amount (100 and 100.00 are the same)', () => {
+  assert.equal(T.payDupKey(P({ amount: '100.00' })), T.payDupKey(P({ amount: 100 })));
+  assert.notEqual(T.payDupKey(P({ amount: 100.01 })), T.payDupKey(P()));
+  assert.notEqual(T.payDupKey(P({ paid_on: '2026-12-02' })), T.payDupKey(P()));
+  assert.notEqual(T.payDupKey(P({ student_id: 's9' })), T.payDupKey(P()));
+});
+t('duplicates: reference is compared only when both have one; voided and rejected are ignored; the payment is not its own duplicate', () => {
+  const me = P({ reference: 'ABC1' });
+  assert.equal(T.payDupes([me], me).length, 0, 'itself');
+  assert.equal(T.payDupes([me, P({ id: 'p2', reference: 'abc1 ' })], me).length, 1, 'same reference, case and spaces ignored');
+  assert.equal(T.payDupes([me, P({ id: 'p2', reference: 'ZZZ' })], me).length, 0, 'different references');
+  assert.equal(T.payDupes([me, P({ id: 'p2', reference: null })], me).length, 1, 'one has no reference');
+  assert.equal(T.payDupes([P({ reference: null }), P({ id: 'p2', reference: 'ZZZ' })], P({ reference: null })).length, 1, 'mine has none');
+  assert.equal(T.payDupes([me, P({ id: 'p2', voided_at: 'x' })], me).length, 0, 'voided');
+  assert.equal(T.payDupes([me, P({ id: 'p2', verify_status: 'rejected' })], me).length, 0, 'rejected');
+  assert.equal(T.payDupes([me, P({ id: 'p2', amount: 101 })], me).length, 0, 'other amount');
+});
+t('a duplicate move: an admin may continue (with the tick), anyone else is blocked', () => {
+  const imp = { pays: [P(), P({ id: 'p2' })], refunds: [], queue: [] };
+  asRole({ admin: false, team: 'Processing' }); let w = T.pmWarnings('move', P(), imp, E()).find(x => x.dup);
+  assert.ok(w && w.ack === false && /Only an admin/.test(w.text));
+  asRole({ admin: true }); w = T.pmWarnings('move', P(), imp, E()).find(x => x.dup);
+  assert.ok(w && w.ack === true);
+});
+
+// ---------- reason length ----------
+t('reason: 4 is too short, 5 and 500 pass, 501 is too long, spaces do not count', () => {
+  assert.ok(T.payReasonErr('abcd')); assert.equal(T.payReasonErr('abcde'), ''); assert.equal(T.payReasonErr('a'.repeat(500)), ''); assert.ok(T.payReasonErr('a'.repeat(501)));
+  assert.ok(T.payReasonErr('  ab  ')); assert.ok(T.payReasonErr('   ')); assert.ok(T.payReasonErr('')); assert.ok(T.payReasonErr(null)); assert.equal(T.payReasonErr('  abcde  '), '');
+  assert.equal(T.PAY_REASON.min, 5); assert.equal(T.PAY_REASON.max, 500);
+});
+
+// ---------- roles ----------
+t('role matrix: void, restore and delete are admins only; move is admin, Processing and Accounts', () => {
+  const rows = [[{ admin: true }, true, true], [{ team: 'Processing' }, false, true], [{ team: 'Accounts' }, false, true], [{ team: 'Enrolment' }, false, false], [{ team: 'Placement' }, false, false], [{ team: 'Evershine' }, false, false], [{ team: '' }, false, false]];
+  rows.forEach(([r, vd, mv]) => { asRole(r); assert.equal(T.canVoidPay(), vd, JSON.stringify(r) + ' void'); assert.equal(T.canMovePay(), mv, JSON.stringify(r) + ' move'); });
+});
+t('buttons: hidden until the database has the functions, greyed for the wrong role', () => {
+  T.PAYM.ok = false; asRole({ admin: true }); assert.equal(T.pmButtons(P()), '', 'hidden before the SQL is run');
+  T.PAYM.ok = true;
+  asRole({ team: 'Processing' }); let h = T.pmButtons(P());
+  assert.match(h, /data-pm="move"[^>]*>/); assert.ok(!/data-pm="move"[^>]*aria-disabled/.test(h), 'Processing may move');
+  assert.match(h, /data-pm="void"[^>]*aria-disabled="true"[^>]*data-lock="Admins only"/); assert.match(h, /data-pm="del"[^>]*aria-disabled="true"/);
+  asRole({ team: 'Enrolment' }); h = T.pmButtons(P()); assert.match(h, /data-pm="move"[^>]*aria-disabled="true"/);
+  asRole({ admin: true }); h = T.pmButtons(P()); assert.ok(!/aria-disabled/.test(h));
+  h = T.pmButtons(P({ voided_at: 'x' }), { id: 'ev1', kind: 'void', reverses: null });
+  assert.match(h, /data-pm="restore"[^>]*data-ev="ev1"|data-ev="ev1"[^>]*>/); assert.ok(!/data-pm="move"|data-pm="void"/.test(h), 'a voided payment: Restore and Delete only');
+  h = T.pmButtons(P({ voided_at: 'x' }), { id: 'ev1', kind: 'void', reverses: 'ev0' }); assert.ok(!/restore/.test(h), 'an undone void has no Restore');
+  h = T.pmButtons(P(), { id: 'ev2', kind: 'move', reverses: null }); assert.match(h, /data-pm="back"/);
+  h = T.pmButtons(P(), { id: 'ev3', kind: 'move', reverses: 'ev2' }); assert.ok(!/data-pm="back"/.test(h), 'a move back cannot be moved back again');
+  h = T.pmButtons(P({ student_id: null })); assert.ok(!/data-pm="move"/.test(h), 'no student: no Move');
+  h = T.pmButtons(P({ verify_status: 'rejected' })); assert.ok(!/data-pm="move"/.test(h), 'not received: no Move');
+  T.PAYM.ok = false;
+});
+t('payActions on a voided row offers no Edit, Verify or Link', () => {
+  T.PAYM.ok = true; asRole({ admin: true });
+  const h = T.payActions(P({ voided_at: 'x', student_id: null, verify_status: 'pending_verification' }), 'all', { id: 'e', kind: 'void', reverses: null });
+  assert.ok(!/data-editpay|data-vok|data-link/.test(h)); T.PAYM.ok = false;
+});
+
+// ---------- the Lead and Student line ($200) ----------
+t('the line is exactly 200: 199.99 is a Lead, 200 is a Student', () => {
+  assert.equal(T.STUDENT_MIN, 200);
+  assert.equal(T.pmKindWord(199.99), 'Lead'); assert.equal(T.pmKindWord(200), 'Student'); assert.equal(T.pmKindWord(200.01), 'Student');
+  assert.equal(T.kindOf({ paid_total: 199.99 }), 'lead'); assert.equal(T.kindOf({ paid_total: 200 }), 'student');
+});
+t('adding cents in the browser does not fall just under 200', () => {
+  assert.equal(T.sumPaid([P({ amount: 109.22 }), P({ amount: 70.8 }), P({ amount: 19.98 })]), 200);
+  assert.equal(T.kindOf({ paid_total: T.sumPaid([P({ amount: 189.17 }), P({ amount: 10.32 }), P({ amount: 0.51 })]) }), 'student');
+});
+t('voiding takes a student below 200: the preview says they become a Lead', () => {
+  const a = P({ id: 'a', amount: 199.99 }), b = P({ id: 'b', amount: 0.01 });
+  assert.equal(T.pmAfterPaid([a, b], b), 199.99);
+  let w = T.pmWarnings('void', b, { pays: [a, b], refunds: [], queue: [] });
+  assert.ok(w.some(x => /become a Lead/.test(x.text)), 'from 200 to 199.99');
+  const c = P({ id: 'c', amount: 200 }), d = P({ id: 'd', amount: 50 });
+  w = T.pmWarnings('void', d, { pays: [c, d], refunds: [], queue: [] });
+  assert.ok(!w.some(x => /become a Lead/.test(x.text)), 'from 250 to 200 stays a Student');
+  w = T.pmWarnings('delete', c, { pays: [c, d], refunds: [], queue: [] });
+  assert.ok(w.some(x => /become a Lead/.test(x.text)), 'delete: from 250 to 50');
+  assert.ok(w.some(x => /erases the payment/.test(x.text)), 'delete wording is stronger');
+  w = T.pmWarnings('void', P({ id: 'z', verify_status: 'pending_verification', amount: 30 }), { pays: [c, P({ id: 'z', verify_status: 'pending_verification', amount: 30 })], refunds: [], queue: [] });
+  assert.ok(!w.some(x => /become a Lead/.test(x.text)), 'a pending payment never counted, so nothing changes');
+});
+t('void and delete warnings: processed, placement, refund and bank-verified', () => {
+  const p = P({ method: 'Bank transfer', verified_by: 'Test Accounts' });
+  const w = T.pmWarnings('void', p, { pays: [p], refunds: [{ id: 'r', amount: 40, payment_id: 'p1' }], queue: [{ processing_step: 'processed' }], placed: true }).map(x => x.text).join(' | ');
+  assert.match(w, /already processed/); assert.match(w, /placement is already set up/); assert.match(w, /refund of \$40 .* stays on record/); assert.match(w, /verified this against the bank statement \(Test Accounts\)/);
+});
+t('move preview: before and after on both enrolments, refunds linked to the payment travel with it', () => {
+  const pays = [P({ id: 'p1', amount: 300, enrolment_id: 'e1' }), P({ id: 'p9', amount: 50, enrolment_id: 'e1' }), P({ id: 'p5', amount: 120, enrolment_id: 'e2' })];
+  const refunds = [{ id: 'r1', amount: 20, enrolment_id: 'e1', payment_id: 'p1' }, { id: 'r2', amount: 10, enrolment_id: 'e1', payment_id: null }];
+  assert.equal(T.pmPaidOn(pays, refunds, 'e1'), 320);
+  const pv = T.pmMovePreview(pays[0], 'e1', 'e2', pays, refunds);
+  assert.deepEqual(JSON.parse(JSON.stringify(pv)), { from: { before: 320, after: 40 }, to: { before: 120, after: 400 } });
+  const pend = T.pmMovePreview(P({ id: 'p1', amount: 300, enrolment_id: 'e1', verify_status: 'pending_verification' }), 'e1', 'e2', [P({ id: 'p1', amount: 300, enrolment_id: 'e1', verify_status: 'pending_verification' })], []);
+  assert.deepEqual(JSON.parse(JSON.stringify(pend)), { from: { before: 0, after: 0 }, to: { before: 0, after: 0 } }, 'a pending payment does not count on either side');
+});
+
+// ---------- the Activity line ----------
+t('a history line names who, what and why, as escaped text', () => {
+  const c = { s: { id: 's1' }, enr: [{ id: 'e1', qualification_id: 'q1', year: 2026 }, { id: 'e2', qualification_id: 'q2', year: 2026 }] };
+  const h = T.pmEventItem({ kind: 'move', by_name: '<i>Admin</i>', amount: 100, from_enrolment_id: 'e1', to_enrolment_id: 'e2', from_student_id: 's1', to_student_id: 's1', reason: 'Wrong course <script>', created_at: '2026-12-01T01:00:00Z' }, c);
+  assert.ok(!/<i>Admin|<script>/.test(h)); assert.match(h, /moved \$100/); assert.match(h, /Wrong course &lt;script&gt;/);
+  assert.match(T.pmEventItem({ kind: 'delete', by_name: 'A', amount: 5, reason: 'dup entry', created_at: '2026-12-01T01:00:00Z' }, c), /deleted \$5 for good/);
+  assert.match(T.pmEventItem({ kind: 'void', by_name: 'A', amount: 5, reason: 'dup entry', created_at: '2026-12-01T01:00:00Z' }, c), /voided/);
+  assert.match(T.pmEventItem({ kind: 'restore', by_name: 'A', amount: 5, reason: 'dup entry', created_at: '2026-12-01T01:00:00Z' }, c), /restored/);
+  assert.deepEqual(JSON.parse(JSON.stringify(T.pmNewestOf([{ payment_id: 'a', id: '2' }, { payment_id: 'a', id: '1' }, { payment_id: 'b', id: '3' }]))), { a: { payment_id: 'a', id: '2' }, b: { payment_id: 'b', id: '3' } }, 'the list is newest first, so the first one wins');
+});
+
+// ---------- the queries leave voided payments out (source checks on the real files) ----------
+t('every list query carries the voided filter once the column exists', () => {
+  const py = src['pl-payments'];
+  assert.match(py, /'&student_id=is\.null' \+ vq/, 'Unmatched'); assert.match(py, /'&handover_status=eq\.awaiting' \+ vq/, 'Cash receipts');
+  assert.match(py, /PAY_AUTO_Q \+ vq/, 'Auto-review'); assert.match(py, /'&verify_status=eq\.pending_verification' \+ vq/, 'To verify');
+  assert.match(py, /processing_step=eq\.processed' \+ \(noVoid \? '&nex_payments\.voided_at=is\.null' : ''\)/, 'Processed list');
+  assert.match(py, /processing_step=eq\.processed' \+ \(vr \? '&nex_payments\.voided_at=is\.null' : ''\)/, 'Processed count');
+  assert.match(py, /'!inner' : ''\) \+ '\(id,amount/, 'the Processed embed is inner so the filter drops the rows');
+  assert.match(py, /PAY_AUTO_Q \+ vq/, 'Auto-review count and banner');
+  const st = src['pl-students'];
+  assert.match(st, /'student_id=is\.null' \+ vq/, 'Overview Unmatched'); assert.match(st, /PAY_AUTO_Q \+ vq/, 'Overview banner'); assert.match(st, /handover_status=eq\.awaiting' \+ vq/, 'Overview cash');
+  assert.match(src['pl-core'], /nex_payments\.voided_at=is\.null/, 'Drafts');
+  assert.equal(T.PAY_NOT_VOID, 'voided_at=is.null'); assert.equal(T.payVoidQ(true), '&voided_at=is.null'); assert.equal(T.payVoidQ(false), '', 'nothing asked for before the SQL is run');
+});
+t('before the SQL is run no query asks for voided_at', () => {
+  T.PAYM.col = false; assert.ok(!/voided_at/.test(T.payQueueFilter('new') + T.payQueueFilter('ready')));
+  T.PAYM.col = true; assert.match(T.payQueueFilter('ready'), /nex_payments\.voided_at=is\.null/); T.PAYM.col = false;
+});
+t('the voided_at read is a plain read, so a view-only sign-in can ask too', () => assert.match(src['pl-core'], /sel\('nex_payments', 'select=voided_at&limit=1'\)/));
+
+// ---------- readiness and the call wrappers (all stubbed) ----------
+await t('payMovesReady: a missing column or function (400 or 404) means not ready, and the buttons stay hidden', async () => {
+  T.PAYM.col = false; T.PAYM.cp = null; T.PAYM.ok = false; T.PAYM.p = null;
+  const err = s => Object.assign(new Error('x'), { status: s });
+  vm.runInContext('sel = async () => { throw Object.assign(new Error("no column"), { status: 400 }); };', ctx);
+  assert.equal(await T.payMovesReady(), false); assert.equal(T.PAYM.ok, false);
+  T.PAYM.cp = null; T.PAYM.p = null; T.PAYM.at = 0; T.PAYM.cat = 0;
+  vm.runInContext('sel = async () => []; api = async () => { throw Object.assign(new Error("not found"), { status: 404 }); };', ctx);
+  assert.equal(await T.payMovesReady(), false); assert.equal(T.PAYM.ok, false); assert.equal(T.PAYM.col, true, 'the column is there, the functions are not');
+  T.PAYM.p = null; T.PAYM.at = 0;
+  vm.runInContext('api = async () => ({ json: async () => true });', ctx);
+  assert.equal(await T.payMovesReady(), true); assert.equal(T.PAYM.ok, true);
+  assert.equal(T.UNDO.mute, 0, 'the check never leaves Undo muted');
+});
+await t('a function that is not there (404) says what to do and hides the buttons again', async () => {
+  T.PAYM.ok = true;
+  vm.runInContext('api = async () => { throw Object.assign(new Error("Request failed (404)"), { status: 404 }); };', ctx);
+  await assert.rejects(T.pmRpc('nex_void_payment', {}), /not switched on yet.*Ask an admin/); assert.equal(T.PAYM.ok, false);
+  vm.runInContext('api = async () => { throw Object.assign(new Error("Say why, in 5 to 500 characters."), { status: 400 }); };', ctx);
+  await assert.rejects(T.pmRpc('nex_void_payment', {}), /Say why/, 'the database words pass through');
+});
+await t('a button pressed by the wrong role asks nothing and sends nothing', async () => {
+  calls.length = 0; let shown = [];
+  vm.runInContext('sel = async () => { throw new Error("must not read"); }; api = async () => { throw new Error("must not call"); }; showError = function (e) { this.__e = e && e.message; };', ctx);
+  asRole({ team: 'Processing' }); await T.pmVoid(P()); assert.match(ctx.__e, /Only admins can void/);
+  asRole({ team: 'Processing' }); await T.pmDelete(P()); assert.match(ctx.__e, /Only admins can delete/);
+  asRole({ team: 'Enrolment' }); await T.pmMove(P()); assert.match(ctx.__e, /Only the Processing and Accounts teams can move/);
+  asRole({ admin: true }); await T.pmMove(P({ voided_at: 'x' })); assert.match(ctx.__e, /voided/);
+  assert.equal(calls.length, 0);
+});
+
+// ---------- the wording and the plumbing in the real files ----------
+t('errors are never shown in a toast: the dialogs use showError, and pl-ui routes toast(msg, true) to it too', () => {
+  const tail = src['pl-payments'].slice(src['pl-payments'].indexOf('Move, Void, Restore and Delete a payment'));
+  assert.ok(!/toast\([^)]*,\s*true\)/.test(tail), 'the new code never calls toast(..., true)');
+  assert.match(src['pl-ui'], /if \(bad\) \{ showError\(msg\); return; \}/);
+});
+t('the help entries are in pl-faq.js', () => {
+  const f = read('pipeline/pl-faq.js');
+  ['How do I move a payment to another enrolment?', 'How do I void a wrong payment?', 'Can a payment be deleted for good?', 'Where can I see what was moved, voided or deleted?'].forEach(q => assert.ok(f.includes(q), q));
+});
+t('the page, its docs and its workflow are wired', () => {
+  assert.match(read('docs/ARCHITECTURE.md'), /Moving, voiding and deleting a payment/);
+  assert.match(read('.github/workflows/check.yml'), /test-paymoves\.mjs/);
+  const v = /nex\.html\?v=(\d+)/.exec(read('index.html'))[1]; assert.ok(Number(v) >= 257, 'the cache-buster was bumped, now ' + v);
+});
+
+// ---------- the SQL files (read as text; nothing is run) ----------
+const s1 = read('scripts/sql/payment-moves-1-schema.sql'), s2 = read('scripts/sql/payment-moves-2-logic.sql');
+t('both SQL files say NOT APPLIED first and carry a rollback and a verify block', () => {
+  [s1, s2].forEach(s => { assert.match(s.split('\n')[0], /^-- NOT APPLIED/); assert.match(s, /-- ROLLBACK/); assert.match(s, /-- VERIFY/); });
+});
+t('schema: the events table has no foreign key, read-only for staff, anon locked out, a restrictive lock policy', () => {
+  assert.match(s1, /payment_id\s+uuid not null,/); assert.ok(!/references/i.test(s1), 'no foreign key anywhere');
+  assert.match(s1, /kind in \('transfer', 'move', 'void', 'restore', 'delete'\)/); assert.match(s1, /between 5 and 500/);
+  assert.match(s1, /enable row level security/); assert.match(s1, /revoke all on public\.nex_payment_events from public, anon, authenticated/);
+  assert.match(s1, /grant select on public\.nex_payment_events to authenticated/); assert.ok(!/grant (insert|update|delete|all)/i.test(s1));
+  assert.ok(!/create policy [^;]* for (insert|update|delete)/i.test(s1)); assert.match(s1, /as restrictive for all to authenticated using \(\(select public\.yatra_lock_ok\(\)\)\)/);
+  assert.match(s1, /using \(\(select public\.nex_open\(\)\)\)/); assert.match(s1, /add column if not exists voided_at/);
+});
+t('logic: every function is security definer, pins search_path, starts with the lock check, is revoked from public and anon', () => {
+  ['nex_void_payment', 'nex_move_payment', 'nex_delete_payment', 'nex_undo_payment_event'].forEach(fn => {
+    const i = s2.indexOf('create or replace function public.' + fn + '('); assert.ok(i > 0, fn);
+    const body = s2.slice(i, s2.indexOf('$f$;', s2.indexOf('as $f$', i) + 6));
+    assert.match(body, /security definer set search_path to 'public', 'pg_temp'/, fn);
+    const first = body.slice(body.indexOf('begin\n') + 6).split('\n')[0]; assert.match(first, /yatra_lock_ok\(\)/, fn + ' first line');
+    assert.match(body, /nex_view_only\(\)/, fn); assert.match(body, /auth\.uid\(\) is null/, fn);
+    assert.match(s2, new RegExp('revoke all on function public\\.' + fn + '\\([^)]*\\) from public, anon;')); assert.match(s2, new RegExp('grant execute on function public\\.' + fn + '\\([^)]*\\) to authenticated;'));
+    assert.match(body, /for update/, fn + ' locks the row');
+  });
+});
+t('logic: who may do what', () => {
+  const sect = name => { const i = s2.indexOf('create or replace function public.' + name + '('); return s2.slice(i, s2.indexOf('$f$;', s2.indexOf('as $f$', i) + 6)); };
+  assert.match(sect('nex_void_payment'), /not coalesce\(public\.nex_admin_ok\(\), false\)/); assert.match(sect('nex_delete_payment'), /not coalesce\(public\.nex_admin_ok\(\), false\)/);
+  assert.match(sect('nex_move_payment'), /nex_team_ok\(array\['Processing', 'Accounts'\]\)/);
+  assert.match(sect('nex_undo_payment_event'), /ev\.kind = 'void' and not coalesce\(public\.nex_admin_ok\(\), false\)/);
+  const mv = sect('nex_move_payment');
+  assert.ok(!/if\s+(not\s+)?closed\b|closed\s+then|raise exception '[^']*(enrolment is closed|closed enrolment)/i.test(mv), 'a closed target is never refused (it is only reported back as closed_target)');
+  assert.match(mv, /raise exception 'A payment can only be moved to another enrolment of the same student\./); assert.match(mv, /closing constant text\[\] := array\['certificate_issued', 'not_interested', 'blended', 'issue'\]/);
+  assert.match(mv, /processing_step = case when qr\.processing_step = 'processed' then 'draft_not_made'/); assert.match(mv, /update public\.nex_refunds set enrolment_id = tgt\.id where payment_id = p_payment/);
+  assert.match(mv, /Only an admin can move a possible duplicate/); assert.match(sect('nex_delete_payment'), /insert into public\.nex_payment_events[\s\S]*delete from public\.nex_payments/, 'the history row is written before the delete');
+  assert.match(sect('nex_void_payment'), /verify_status = 'rejected', voided_at = now\(\)/); assert.match(sect('nex_void_payment'), /nex\.auto_ack/);
+  assert.match(sect('nex_undo_payment_event'), /A newer change was made to this payment/); assert.match(sect('nex_undo_payment_event'), /no longer where that move left it/);
+});
+t('logic: the guards exist and close the direct routes', () => {
+  ['zz_pay_move_guard', 'zz_pay_void_ins', 'zz_pay_void_guard', 'zz_pay_delete_guard'].forEach(g => assert.match(s2, new RegExp('create trigger ' + g + ' ')));
+  assert.match(s2, /before delete on public\.nex_payments/); assert.match(s2, /interval '2 minutes'/); assert.match(s2, /txid_current\(\)::text/);
+  assert.match(s2, /new\.student_id is null and new\.enrolment_id is null and old\.updated_at/); assert.match(s2, /if old\.student_id is null then return new; end if;/);
+  assert.ok(!/drop policy[^;]*nex_payments_del/i.test(s2), 'the old policy is left as it is');
+  assert.ok(!/create or replace function public\.nex_pay_(move|void|delete)_guard\(\) returns trigger\s+language plpgsql security definer/.test(s2), 'the guards are security invoker so they can tell a browser from the SQL editor');
+});
+t('the public repo files carry no real person: only Test and example names', () => {
+  [s1, s2, read('scripts/test-paymoves.mjs'), read('pipeline/pl-payments.js')].forEach(s => assert.ok(!/@(gmail|hotmail|outlook|yahoo)\./i.test(s)));
+});
+console.log('test-paymoves: all ' + n + ' tests passed');

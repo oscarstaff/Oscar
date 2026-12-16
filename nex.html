@@ -416,6 +416,17 @@
 .nx-tag.walk{background:var(--nx-info-weak);color:var(--nx-info)}
 .nx-sens{display:flex;align-items:center;gap:6px}
 .nx-table.tight td{height:44px}
+/* a voided payment: kept on record, greyed, never counted. The last cell (its buttons) stays at full strength. */
+.nx-voided td:not(:last-child){opacity:.55}
+.nx-voided td:not(:last-child) .nx-pill{opacity:1}
+.nx-voidnote{font-size:12px;margin-top:4px;overflow-wrap:anywhere;white-space:normal;max-width:260px}
+/* Move, Void, Restore and Delete dialogs */
+.nx-pmwarn{margin:0 0 12px}
+.nx-pmwarn ul{margin:0;padding-left:18px}
+.nx-pmwarn li+li{margin-top:4px}
+.nx-pmfield{margin:0 0 12px}
+.nx-pmcard{display:flex;flex-direction:column;gap:6px;padding:12px;margin:0 0 12px;border:1px solid var(--nx-line);border-radius:var(--nx-r)}
+.nx-pmrow{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 12px}
 .nx-paynote{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;overflow-wrap:anywhere;white-space:normal;min-width:120px;max-width:260px;color:var(--nx-ink-2)}
 .nx-table.auto{min-width:0}
 .nx-table.fixed{table-layout:fixed}
