@@ -93,8 +93,8 @@ function payMovesReady() {
 /* the Payments queries add this once the columns exist (payMovesReady): a voided payment never shows in To verify, Unmatched, Cash receipts, Auto-review, Drafts or Processed */
 const PAY_NOT_VOID = 'voided_at=is.null';
 const payVoidQ = on => on ? '&' + PAY_NOT_VOID : '';
-/* who may do what (the database checks the same): Void, Restore and Delete are for admins; Move is for Processing, Accounts and admins */
-const canVoidPay = () => !!ME.admin;
+/* who may do what (the database checks the same): Void, Restore and Delete are for HUB admins (ME.hub, from the sign-in; the database reads staff_settings.is_hub_admin); Move is for Processing, Accounts and admins */
+const canVoidPay = () => !!ME.hub;
 const canMovePay = () => canPay();
 /* reasons: 5 to 500 characters once trimmed */
 const PAY_REASON = { min: 5, max: 500 };

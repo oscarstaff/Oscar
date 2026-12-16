@@ -362,7 +362,7 @@ function autoNotFound(p, after) {
 /* =========================================================
    Move, Void, Restore and Delete a payment
    (scripts/sql/payment-moves-1-schema.sql and payment-moves-2-logic.sql; the buttons stay hidden until payMovesReady() says the database has them)
-   Void, Restore and Delete: admins. Move and Move back: Processing, Accounts and admins. Moves are to another enrolment of the SAME student only:
+   Void, Restore and Delete: hub admins. Move and Move back: Processing, Accounts and admins. Moves are to another enrolment of the SAME student only:
    a move to another student is not built yet (it will need two staff to check it). Every one of these goes through a database function, so a toast after one never offers Undo:
    Restore and Move back are the way back, and each change is written to the payment's history (the student's Activity tab).
    ========================================================= */
@@ -379,12 +379,12 @@ function pmButtons(p, ev) {
   const mv = canMovePay(), vd = canVoidPay(), b = [];
   const btn = (k, label, ok, why, cls) => '<button type="button" class="nx-btn sm' + (cls || '') + lockCls(ok) + '" data-pm="' + k + '" data-id="' + esc(p.id) + '"' + (ev ? ' data-ev="' + esc(ev.id) + '"' : '') + lockIf(ok, why) + '>' + lockIco(ok) + label + '</button>';
   if (p.voided_at) {
-    if (ev && ev.kind === 'void' && !ev.reverses) b.push(btn('restore', 'Restore', vd, LOCK.admin));
-    b.push(btn('del', 'Delete', vd, LOCK.admin, ' quiet'));
+    if (ev && ev.kind === 'void' && !ev.reverses) b.push(btn('restore', 'Restore', vd, LOCK.hub));
+    b.push(btn('del', 'Delete', vd, LOCK.hub, ' quiet'));
   } else {
     if (p.student_id && p.verify_status !== 'rejected') b.push(btn('move', 'Move', mv, LOCK.pay));
     if (ev && ev.kind === 'move' && !ev.reverses) b.push(btn('back', 'Move back', mv, LOCK.pay));
-    b.push(btn('void', 'Void', vd, LOCK.admin, ' quiet'), btn('del', 'Delete', vd, LOCK.admin, ' quiet'));
+    b.push(btn('void', 'Void', vd, LOCK.hub, ' quiet'), btn('del', 'Delete', vd, LOCK.hub, ' quiet'));
   }
   return b.join('');
 }
@@ -424,7 +424,7 @@ function pmWarnings(kind, p, imp, target) {
   if (kind === 'move') {
     if (processed) w.push({ text: 'Processing already processed this payment. It goes back to Drafts so Processing checks it again on the new enrolment.' });
     if ((imp.refunds || []).length) w.push({ text: 'A refund of ' + money(refunds) + ' is recorded against this payment. It moves with the payment.' });
-    if (payDupes(imp.pays, p).length) w.push({ text: 'This looks like a duplicate of another payment for this student (same date and amount).' + (ME.admin ? ' You are an admin, so you can continue if you have checked it.' : ' Only an admin can move it.'), ack: !!ME.admin, dup: true });
+    if (payDupes(imp.pays, p).length) w.push({ text: 'This looks like a duplicate of another payment for this student (same date and amount).' + (ME.hub ? ' You are a hub admin, so you can continue if you have checked it.' : ' Only a hub admin can move it.'), ack: !!ME.hub, dup: true });
     if (target && enrClosed(target)) w.push({ text: ENR_CLOSED_WARN, ack: true });
     return w;
   }
@@ -464,7 +464,7 @@ const pmDone = msg => { toast(msg); return render(); };
 
 /* ---------- Void ---------- */
 async function pmVoid(p) {
-  if (!canVoidPay()) return showError(new Error('Only admins can void a payment.'));
+  if (!canVoidPay()) return showError(new Error('Only hub admins can void a payment.'));
   if (!p || p.voided_at) return;
   let imp; try { imp = await pmImpact(p); } catch (e) { return showError(e, 'Could not open that'); }
   const ws = pmWarnings('void', p, imp);
@@ -477,7 +477,7 @@ async function pmVoid(p) {
 }
 /* ---------- Delete for good ---------- */
 async function pmDelete(p) {
-  if (!canVoidPay()) return showError(new Error('Only admins can delete a payment.'));
+  if (!canVoidPay()) return showError(new Error('Only hub admins can delete a payment.'));
   if (!p) return;
   let imp; try { imp = await pmImpact(p); } catch (e) { return showError(e, 'Could not open that'); }
   const ws = pmWarnings('delete', p, imp);
@@ -503,22 +503,22 @@ async function pmMove(p) {
 function pmMovePreviewDialog(p, imp, tgt) {
   const why = payMoveWhy(p, tgt); if (why) return showError(new Error(why));
   const src = imp.enr.find(e => e.id === p.enrolment_id), pv = pmMovePreview(p, p.enrolment_id, tgt.id, imp.pays, imp.allRefunds);
-  const ws = pmWarnings('move', p, imp, tgt), dup = payDupes(imp.pays, p).length > 0, blocked = dup && !ME.admin;
+  const ws = pmWarnings('move', p, imp, tgt), dup = payDupes(imp.pays, p).length > 0, blocked = dup && !ME.hub;
   const row = (e, x) => '<div class="nx-pmrow"><b>' + esc(e ? pmEnrName(e) : 'No enrolment yet') + '</b><span>Paid ' + money(x.before) + ' <span aria-hidden="true">→</span><span class="nx-sr"> to </span> <b>' + money(x.after) + '</b></span></div>';
   return openModal({ title: 'Move payment', body: '<p style="margin:0 0 12px">Move ' + pmLine(p) + '.</p>' +
     '<div class="nx-pmcard"><div class="nx-lbl">From</div>' + row(src, pv.from) + '<div class="nx-lbl">To</div>' + row(tgt, pv.to) + '<div class="nx-help">The student’s total paid does not change.</div></div>' +
     pmWarnHtml(ws) + pmReasonHtml() + (ws.some(x => x.ack) ? pmAckHtml() : ''),
     buttons: [{ label: 'Back', run: async m => { m.close(); pmMove(p); return false; } }, { label: 'Move payment', primary: true, run: async m => {
-      if (blocked) throw new Error('Only an admin can move a possible duplicate.');
+      if (blocked) throw new Error('Only a hub admin can move a possible duplicate.');
       const reason = pmReadReason(m); pmNeedAck(m);
-      const r = await pmRpc('nex_move_payment', { p_payment: p.id, p_to_enrolment: tgt.id, p_reason: reason, p_force_duplicate: dup && !!ME.admin });
+      const r = await pmRpc('nex_move_payment', { p_payment: p.id, p_to_enrolment: tgt.id, p_reason: reason, p_force_duplicate: dup && !!ME.hub });
       pmDone('Payment moved' + (r && r.queue_reset ? '. Processing will check it again.' : ''));
     } }] });
 }
 /* ---------- Restore (undo a void) and Move back (undo a move) ---------- */
 async function pmUndo(p, evId, kind) {
   const restore = kind === 'void';
-  if (restore ? !canVoidPay() : !canMovePay()) return showError(new Error(restore ? 'Only admins can restore a payment.' : 'Only the Processing and Accounts teams can move a payment.'));
+  if (restore ? !canVoidPay() : !canMovePay()) return showError(new Error(restore ? 'Only hub admins can restore a payment.' : 'Only the Processing and Accounts teams can move a payment.'));
   if (!evId) return showError(new Error('There is no history entry to undo for this payment.'));
   let ev, e;
   try {

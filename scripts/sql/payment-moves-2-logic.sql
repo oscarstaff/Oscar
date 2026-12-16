@@ -4,17 +4,17 @@
 -- The bodies of nex_pay_status and nex_view_only were NOT read: see "NOT KNOWN" at the bottom, and run the VERIFY queries as a hub admin on a test payment before telling staff.
 --
 -- WHAT IT DOES
---  1. nex_void_payment(p_payment, p_reason)         ADMINS ONLY (nex_admin_ok). Keeps the row, sets verify_status = 'rejected' AND voided_at / voided_by / void_reason, so it never counts.
+--  1. nex_void_payment(p_payment, p_reason)         HUB ADMINS ONLY (is_current_user_hub_admin(), or the SQL editor / service role; nex_admin_ok() is wider: it also takes Yatra-only admins). Keeps the row, sets verify_status = 'rejected' AND voided_at / voided_by / void_reason, so it never counts.
 --                                                    An auto-verified payment nobody has reviewed is stamped as reviewed, so it leaves the Accounts banner. A history row is written first.
 --  2. nex_move_payment(p_payment, p_to_enrolment, p_reason, p_force_duplicate)
 --                                                    SAME STUDENT ONLY (another enrolment of the student the payment is already on). Processing, Accounts and admins.
 --                                                    The payment's queue row follows it; a PROCESSED queue row is reset to a new draft so Processing checks it again. Refunds linked to the payment move with it.
---                                                    A possible duplicate (same student, date, amount, and reference when both have one; voided and rejected ignored) is refused unless an admin passes p_force_duplicate.
+--                                                    A possible duplicate (same student, date, amount, and reference when both have one; voided and rejected ignored) is refused unless a hub admin passes p_force_duplicate.
 --                                                    A closed (certificate issued and so on) target is NOT refused: the app warns and asks for a tick.
 --                                                    Cross-student move is NOT built. Its name will be nex_transfer_payment, its history rows use kind 'transfer', and a request/approval table (two staff) can be added beside nex_payment_events.
---  3. nex_delete_payment(p_payment, p_reason)       ADMINS ONLY. Writes the history row with the whole payment row, its queue rows and its refund links FIRST, then erases the payment and its queue rows.
+--  3. nex_delete_payment(p_payment, p_reason)       HUB ADMINS ONLY. Writes the history row with the whole payment row, its queue rows and its refund links FIRST, then erases the payment and its queue rows.
 --                                                    Linked refunds stay on the enrolment (their payment link is cleared).
---  4. nex_undo_payment_event(p_event, p_reason)     Restore (undoes a void; admins) and Move back (undoes a move; Processing, Accounts, admins). Only the NEWEST history row of a payment can be undone,
+--  4. nex_undo_payment_event(p_event, p_reason)     Restore (undoes a void; hub admins) and Move back (undoes a move; Processing, Accounts, admins). Only the NEWEST history row of a payment can be undone,
 --                                                    and only while the payment is still where that row left it. A delete cannot be undone (the snapshot stays in the history).
 --  5. nex_payment_moves_ready()                     true when steps 1 and 2 are in. The app asks it, so the buttons stay hidden until now.
 --  6. Guards (security INVOKER, so they can tell a browser from the SQL editor, same pattern as nex_pay_auto_cols_guard):
@@ -26,7 +26,9 @@
 --  The functions tell the guards "this change is mine" with a setting that holds the current transaction id, so it cannot be set ahead of time or carried to another request.
 --
 -- NOT CHANGED: nex_pay_guard, nex_pay_status, nex_verify_payment, nex_paid_after_payment, nex_recalc_paid, the nex_payments_del policy.
--- NOT KNOWN (not readable from the repo): (a) nex_pay_status may limit who can change verify_status. The void and restore run inside a definer function as the signed-in admin. If it refuses, the admin sees its own message and nothing is changed.
+-- nex_pay_status (read live on 16 Dec 2026) does not raise: on UPDATE, unless the transaction-local setting nex.pay_verify = 'on', it copies the old verify_status, verified_* and handover_* back over the new row.
+-- So Void and Restore switch nex.pay_verify on just for their one UPDATE and switch it off straight after. It also puts a bank payment back to pending_verification when the amount or method changes: no function here touches either.
+-- NOT KNOWN (not readable from the repo): (a) whatever else nex_pay_status does with nex.pay_verify on (the VERIFY block checks the result after a void and a restore).
 -- (b) nex_view_only() is called as a boolean function with no arguments (the file refuses to install if it is not). (c) nex_refunds.payment_id and nex_payments.updated_at / created_by must exist (the file refuses if not).
 
 begin;
@@ -49,8 +51,8 @@ do $$ begin
     raise exception 'nex_payments.updated_at, nex_payments.created_by or nex_refunds.payment_id is missing. Stop and read the live columns first.';
   end if;
   if to_regprocedure('public.yatra_lock_ok()') is null or to_regprocedure('public.nex_admin_ok()') is null or to_regprocedure('public.nex_team_ok(text[])') is null
-     or to_regprocedure('public.current_staff_name()') is null or to_regprocedure('public.nex_view_only()') is null then
-    raise exception 'A helper function is missing (yatra_lock_ok, nex_admin_ok, nex_team_ok, current_staff_name or nex_view_only).';
+     or to_regprocedure('public.current_staff_name()') is null or to_regprocedure('public.nex_view_only()') is null or to_regprocedure('public.is_current_user_hub_admin()') is null then
+    raise exception 'A helper function is missing (yatra_lock_ok, nex_admin_ok, nex_team_ok, current_staff_name, nex_view_only or is_current_user_hub_admin).';
   end if;
   if (select prorettype from pg_proc where oid = to_regprocedure('public.nex_view_only()')) <> 'boolean'::regtype then
     raise exception 'nex_view_only() does not return a boolean. Read its body first.';
@@ -134,7 +136,7 @@ declare pay public.nex_payments; nm text; rsn text := btrim(coalesce(p_reason, '
 begin
   if not public.yatra_lock_ok() then raise exception 'Yatra is closed.' using errcode = '42501'; end if;
   if auth.uid() is null or coalesce(public.nex_view_only(), false) then raise exception 'This account cannot change payments.' using errcode = '42501'; end if;
-  if not coalesce(public.nex_admin_ok(), false) then raise exception 'Only admins can void a payment.' using errcode = '42501'; end if;
+  if not (coalesce(auth.role(), '') in ('', 'service_role') or coalesce(public.is_current_user_hub_admin(), false)) then raise exception 'Only hub admins can void a payment.' using errcode = '42501'; end if;
   if char_length(rsn) not between 5 and 500 then raise exception 'Say why, in 5 to 500 characters.' using errcode = '22023'; end if;
   select * into pay from public.nex_payments where id = p_payment for update;
   if not found then raise exception 'That payment no longer exists.' using errcode = 'P0002'; end if;
@@ -146,9 +148,11 @@ begin
   stamp := coalesce(pay.auto_verified, false) and pay.auto_review_at is null;   -- an auto-verified payment nobody reviewed leaves the Accounts banner
   perform set_config('nex.pay_move', txid_current()::text, true);
   if stamp then perform set_config('nex.auto_ack', 'on', true); end if;
+  perform set_config('nex.pay_verify', 'on', true);   -- nex_pay_status silently puts verify_status back unless this is on
   update public.nex_payments set verify_status = 'rejected', voided_at = now(), voided_by = nm, void_reason = rsn,
          auto_review_by = case when stamp then nm else auto_review_by end, auto_review_at = case when stamp then now() else auto_review_at end
    where id = p_payment;
+  perform set_config('nex.pay_verify', '', true);
   perform set_config('nex.auto_ack', 'off', true);
   perform set_config('nex.pay_move', '', true);
   insert into public.nex_payment_events (payment_id, kind, amount, from_student_id, to_student_id, from_enrolment_id, to_enrolment_id, reason, by_name, by_uid, verify_status_before, queue_before, refunds_before, row_snapshot)
@@ -189,7 +193,7 @@ begin
     if not coalesce(p_force_duplicate, false) then
       raise exception 'This looks like a duplicate of another payment for this student (same date and amount). Check it before you move it.' using errcode = 'P0001';
     end if;
-    if not coalesce(public.nex_admin_ok(), false) then raise exception 'Only an admin can move a possible duplicate.' using errcode = '42501'; end if;
+    if not (coalesce(auth.role(), '') in ('', 'service_role') or coalesce(public.is_current_user_hub_admin(), false)) then raise exception 'Only a hub admin can move a possible duplicate.' using errcode = '42501'; end if;
   end if;
   perform 1 from public.nex_payment_queue where payment_id = p_payment for update;
   select coalesce(jsonb_agg(to_jsonb(x) order by x.id), '[]'::jsonb) into q from public.nex_payment_queue x where x.payment_id = p_payment;
@@ -222,7 +226,7 @@ declare pay public.nex_payments; nm text; rsn text := btrim(coalesce(p_reason, '
 begin
   if not public.yatra_lock_ok() then raise exception 'Yatra is closed.' using errcode = '42501'; end if;
   if auth.uid() is null or coalesce(public.nex_view_only(), false) then raise exception 'This account cannot change payments.' using errcode = '42501'; end if;
-  if not coalesce(public.nex_admin_ok(), false) then raise exception 'Only admins can delete a payment.' using errcode = '42501'; end if;
+  if not (coalesce(auth.role(), '') in ('', 'service_role') or coalesce(public.is_current_user_hub_admin(), false)) then raise exception 'Only hub admins can delete a payment.' using errcode = '42501'; end if;
   if char_length(rsn) not between 5 and 500 then raise exception 'Say why, in 5 to 500 characters.' using errcode = '22023'; end if;
   select * into pay from public.nex_payments where id = p_payment for update;
   if not found then raise exception 'That payment no longer exists.' using errcode = 'P0002'; end if;
@@ -254,7 +258,7 @@ begin
   select * into ev from public.nex_payment_events where id = p_event;
   if not found then raise exception 'That history entry no longer exists.' using errcode = 'P0002'; end if;
   if ev.kind not in ('void', 'move') or ev.reverses is not null then raise exception 'That change cannot be undone here.' using errcode = 'P0001'; end if;
-  if ev.kind = 'void' and not coalesce(public.nex_admin_ok(), false) then raise exception 'Only admins can restore a payment.' using errcode = '42501'; end if;
+  if ev.kind = 'void' and not (coalesce(auth.role(), '') in ('', 'service_role') or coalesce(public.is_current_user_hub_admin(), false)) then raise exception 'Only hub admins can restore a payment.' using errcode = '42501'; end if;
   if ev.kind = 'move' and not (coalesce(public.nex_team_ok(array['Processing', 'Accounts']), false) or coalesce(public.nex_admin_ok(), false)) then
     raise exception 'Only the Processing and Accounts teams can move a payment.' using errcode = '42501';
   end if;
@@ -272,10 +276,12 @@ begin
     if pay.voided_at is null then raise exception 'This payment is not voided any more.' using errcode = 'P0001'; end if;
     auto := coalesce(pay.auto_verified, false);
     if auto then perform set_config('nex.auto_ack', 'on', true); end if;
+    perform set_config('nex.pay_verify', 'on', true);   -- nex_pay_status silently puts verify_status back unless this is on
     update public.nex_payments set verify_status = coalesce(ev.verify_status_before, 'confirmed'), voided_at = null, voided_by = null, void_reason = null,
            auto_review_by = case when auto then ev.row_snapshot ->> 'auto_review_by' else auto_review_by end,
            auto_review_at = case when auto then nullif(ev.row_snapshot ->> 'auto_review_at', '')::timestamptz else auto_review_at end   -- back in the Accounts banner if it was waiting there
      where id = pay.id;
+    perform set_config('nex.pay_verify', '', true);
     perform set_config('nex.auto_ack', 'off', true);
     nid := gen_random_uuid();
     insert into public.nex_payment_events (id, payment_id, kind, amount, from_student_id, to_student_id, from_enrolment_id, to_enrolment_id, reason, by_name, by_uid, verify_status_before, queue_before, refunds_before, row_snapshot, reverses)
@@ -314,7 +320,8 @@ commit;
 --   select has_function_privilege('anon', 'public.nex_void_payment(uuid,text)', 'execute');   -- false  (same for the other four)
 --   1. Move: the payment shows on the other enrolment, a 'move' row is in nex_payment_events, a processed queue row is a draft again, the student's total paid has not changed.
 --   2. Move back from the history: everything is as it was (queue step, instalment, refunds).
---   3. Void: verify_status is rejected, voided_at is set, the student's total paid drops by the amount; Restore: it is back.
+--   3. Void: verify_status reads 'rejected' (select verify_status, voided_at, void_reason from public.nex_payments where id = '<test payment>'; it must NOT still say confirmed), voided_at is set, the student's total paid drops by the amount.
+--      Restore: verify_status reads its old value again (confirmed or pending_verification), voided_at is null, the total is back.
 --   4. Delete: the payment is gone, the history row holds the whole payment row.
 --   5. As a non-admin: Void and Delete are refused. As anyone: a direct  delete from nex_payments  or  update nex_payments set student_id = ...  through the API is refused.
 --   6. Undo within the 6 seconds of a payment you just added still works.

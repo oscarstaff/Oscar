@@ -100,11 +100,13 @@ t('duplicates: reference is compared only when both have one; voided and rejecte
   assert.equal(T.payDupes([me, P({ id: 'p2', verify_status: 'rejected' })], me).length, 0, 'rejected');
   assert.equal(T.payDupes([me, P({ id: 'p2', amount: 101 })], me).length, 0, 'other amount');
 });
-t('a duplicate move: an admin may continue (with the tick), anyone else is blocked', () => {
+t('a duplicate move: a hub admin may continue (with the tick), anyone else is blocked', () => {
   const imp = { pays: [P(), P({ id: 'p2' })], refunds: [], queue: [] };
   asRole({ admin: false, team: 'Processing' }); let w = T.pmWarnings('move', P(), imp, E()).find(x => x.dup);
-  assert.ok(w && w.ack === false && /Only an admin/.test(w.text));
-  asRole({ admin: true }); w = T.pmWarnings('move', P(), imp, E()).find(x => x.dup);
+  assert.ok(w && w.ack === false && /Only a hub admin/.test(w.text));
+  asRole({ admin: true, hub: false }); w = T.pmWarnings('move', P(), imp, E()).find(x => x.dup);
+  assert.ok(w && w.ack === false, 'a Yatra-only admin is not a hub admin');
+  asRole({ admin: true, hub: true }); w = T.pmWarnings('move', P(), imp, E()).find(x => x.dup);
   assert.ok(w && w.ack === true);
 });
 
@@ -116,18 +118,19 @@ t('reason: 4 is too short, 5 and 500 pass, 501 is too long, spaces do not count'
 });
 
 // ---------- roles ----------
-t('role matrix: void, restore and delete are admins only; move is admin, Processing and Accounts', () => {
-  const rows = [[{ admin: true }, true, true], [{ team: 'Processing' }, false, true], [{ team: 'Accounts' }, false, true], [{ team: 'Enrolment' }, false, false], [{ team: 'Placement' }, false, false], [{ team: 'Evershine' }, false, false], [{ team: '' }, false, false]];
+t('role matrix: void, restore and delete are HUB admins only; move is admin, Processing and Accounts', () => {
+  const rows = [[{ admin: true, hub: true }, true, true], [{ admin: true, hub: false }, false, true], [{ team: 'Processing' }, false, true], [{ team: 'Accounts' }, false, true], [{ team: 'Enrolment' }, false, false], [{ team: 'Placement' }, false, false], [{ team: 'Evershine' }, false, false], [{ team: '' }, false, false]];
   rows.forEach(([r, vd, mv]) => { asRole(r); assert.equal(T.canVoidPay(), vd, JSON.stringify(r) + ' void'); assert.equal(T.canMovePay(), mv, JSON.stringify(r) + ' move'); });
 });
 t('buttons: hidden until the database has the functions, greyed for the wrong role', () => {
-  T.PAYM.ok = false; asRole({ admin: true }); assert.equal(T.pmButtons(P()), '', 'hidden before the SQL is run');
+  T.PAYM.ok = false; asRole({ admin: true, hub: true }); assert.equal(T.pmButtons(P()), '', 'hidden before the SQL is run');
   T.PAYM.ok = true;
   asRole({ team: 'Processing' }); let h = T.pmButtons(P());
   assert.match(h, /data-pm="move"[^>]*>/); assert.ok(!/data-pm="move"[^>]*aria-disabled/.test(h), 'Processing may move');
-  assert.match(h, /data-pm="void"[^>]*aria-disabled="true"[^>]*data-lock="Admins only"/); assert.match(h, /data-pm="del"[^>]*aria-disabled="true"/);
+  assert.match(h, /data-pm="void"[^>]*aria-disabled="true"[^>]*data-lock="Hub admins only"/); assert.match(h, /data-pm="del"[^>]*aria-disabled="true"/);
+  asRole({ admin: true, hub: false }); h = T.pmButtons(P()); assert.match(h, /data-pm="void"[^>]*aria-disabled="true"/, 'a Yatra-only admin cannot void'); assert.ok(!/data-pm="move"[^>]*aria-disabled/.test(h), 'but can move');
   asRole({ team: 'Enrolment' }); h = T.pmButtons(P()); assert.match(h, /data-pm="move"[^>]*aria-disabled="true"/);
-  asRole({ admin: true }); h = T.pmButtons(P()); assert.ok(!/aria-disabled/.test(h));
+  asRole({ admin: true, hub: true }); h = T.pmButtons(P()); assert.ok(!/aria-disabled/.test(h));
   h = T.pmButtons(P({ voided_at: 'x' }), { id: 'ev1', kind: 'void', reverses: null });
   assert.match(h, /data-pm="restore"[^>]*data-ev="ev1"|data-ev="ev1"[^>]*>/); assert.ok(!/data-pm="move"|data-pm="void"/.test(h), 'a voided payment: Restore and Delete only');
   h = T.pmButtons(P({ voided_at: 'x' }), { id: 'ev1', kind: 'void', reverses: 'ev0' }); assert.ok(!/restore/.test(h), 'an undone void has no Restore');
@@ -138,7 +141,7 @@ t('buttons: hidden until the database has the functions, greyed for the wrong ro
   T.PAYM.ok = false;
 });
 t('payActions on a voided row offers no Edit, Verify or Link', () => {
-  T.PAYM.ok = true; asRole({ admin: true });
+  T.PAYM.ok = true; asRole({ admin: true, hub: true });
   const h = T.payActions(P({ voided_at: 'x', student_id: null, verify_status: 'pending_verification' }), 'all', { id: 'e', kind: 'void', reverses: null });
   assert.ok(!/data-editpay|data-vok|data-link/.test(h)); T.PAYM.ok = false;
 });
@@ -237,10 +240,11 @@ await t('a function that is not there (404) says what to do and hides the button
 await t('a button pressed by the wrong role asks nothing and sends nothing', async () => {
   calls.length = 0; let shown = [];
   vm.runInContext('sel = async () => { throw new Error("must not read"); }; api = async () => { throw new Error("must not call"); }; showError = function (e) { this.__e = e && e.message; };', ctx);
-  asRole({ team: 'Processing' }); await T.pmVoid(P()); assert.match(ctx.__e, /Only admins can void/);
-  asRole({ team: 'Processing' }); await T.pmDelete(P()); assert.match(ctx.__e, /Only admins can delete/);
+  asRole({ team: 'Processing' }); await T.pmVoid(P()); assert.match(ctx.__e, /Only hub admins can void/);
+  asRole({ admin: true, hub: false }); await T.pmVoid(P()); assert.match(ctx.__e, /Only hub admins can void/);
+  asRole({ team: 'Processing' }); await T.pmDelete(P()); assert.match(ctx.__e, /Only hub admins can delete/);
   asRole({ team: 'Enrolment' }); await T.pmMove(P()); assert.match(ctx.__e, /Only the Processing and Accounts teams can move/);
-  asRole({ admin: true }); await T.pmMove(P({ voided_at: 'x' })); assert.match(ctx.__e, /voided/);
+  asRole({ admin: true, hub: true }); await T.pmMove(P({ voided_at: 'x' })); assert.match(ctx.__e, /voided/);
   assert.equal(calls.length, 0);
 });
 
@@ -249,6 +253,10 @@ t('errors are never shown in a toast: the dialogs use showError, and pl-ui route
   const tail = src['pl-payments'].slice(src['pl-payments'].indexOf('Move, Void, Restore and Delete a payment'));
   assert.ok(!/toast\([^)]*,\s*true\)/.test(tail), 'the new code never calls toast(..., true)');
   assert.match(src['pl-ui'], /if \(bad\) \{ showError\(msg\); return; \}/);
+});
+t('the help text and the docs say hub admins', () => {
+  const f = read('pipeline/pl-faq.js'); assert.match(f, /Only hub admins can void\./); assert.match(f, /Only hub admins, and only when/); assert.match(f, /Only hub admins can void, restore or delete a payment/);
+  assert.match(read('docs/ARCHITECTURE.md'), /HUB ADMINS only: `is_current_user_hub_admin\(\)`/); assert.match(read('docs/ARCHITECTURE.md'), /nex\.pay_verify/);
 });
 t('the help entries are in pl-faq.js', () => {
   const f = read('pipeline/pl-faq.js');
@@ -286,16 +294,27 @@ t('logic: every function is security definer, pins search_path, starts with the 
 });
 t('logic: who may do what', () => {
   const sect = name => { const i = s2.indexOf('create or replace function public.' + name + '('); return s2.slice(i, s2.indexOf('$f$;', s2.indexOf('as $f$', i) + 6)); };
-  assert.match(sect('nex_void_payment'), /not coalesce\(public\.nex_admin_ok\(\), false\)/); assert.match(sect('nex_delete_payment'), /not coalesce\(public\.nex_admin_ok\(\), false\)/);
+  const HUB = /not \(coalesce\(auth\.role\(\), ''\) in \('', 'service_role'\) or coalesce\(public\.is_current_user_hub_admin\(\), false\)\)/;
+  assert.match(sect('nex_void_payment'), HUB); assert.match(sect('nex_delete_payment'), HUB);
+  assert.ok(!/nex_admin_ok/.test(sect('nex_void_payment')) && !/nex_admin_ok/.test(sect('nex_delete_payment')), 'void and delete do not use the wider nex_admin_ok');
   assert.match(sect('nex_move_payment'), /nex_team_ok\(array\['Processing', 'Accounts'\]\)/);
-  assert.match(sect('nex_undo_payment_event'), /ev\.kind = 'void' and not coalesce\(public\.nex_admin_ok\(\), false\)/);
+  assert.match(sect('nex_undo_payment_event'), /ev\.kind = 'void' and not \(coalesce\(auth\.role\(\), ''\) in \('', 'service_role'\) or coalesce\(public\.is_current_user_hub_admin\(\), false\)\)/);
+  assert.match(sect('nex_move_payment'), /Only a hub admin can move a possible duplicate/);
   const mv = sect('nex_move_payment');
   assert.ok(!/if\s+(not\s+)?closed\b|closed\s+then|raise exception '[^']*(enrolment is closed|closed enrolment)/i.test(mv), 'a closed target is never refused (it is only reported back as closed_target)');
   assert.match(mv, /raise exception 'A payment can only be moved to another enrolment of the same student\./); assert.match(mv, /closing constant text\[\] := array\['certificate_issued', 'not_interested', 'blended', 'issue'\]/);
   assert.match(mv, /processing_step = case when qr\.processing_step = 'processed' then 'draft_not_made'/); assert.match(mv, /update public\.nex_refunds set enrolment_id = tgt\.id where payment_id = p_payment/);
-  assert.match(mv, /Only an admin can move a possible duplicate/); assert.match(sect('nex_delete_payment'), /insert into public\.nex_payment_events[\s\S]*delete from public\.nex_payments/, 'the history row is written before the delete');
+  assert.match(sect('nex_delete_payment'), /insert into public\.nex_payment_events[\s\S]*delete from public\.nex_payments/, 'the history row is written before the delete');
   assert.match(sect('nex_void_payment'), /verify_status = 'rejected', voided_at = now\(\)/); assert.match(sect('nex_void_payment'), /nex\.auto_ack/);
   assert.match(sect('nex_undo_payment_event'), /A newer change was made to this payment/); assert.match(sect('nex_undo_payment_event'), /no longer where that move left it/);
+});
+t('logic: Void and Restore switch nex.pay_verify on for their UPDATE and off after (nex_pay_status would otherwise put verify_status back)', () => {
+  const sect = name => { const i = s2.indexOf('create or replace function public.' + name + '('); return s2.slice(i, s2.indexOf('$f$;', s2.indexOf('as $f$', i) + 6)); };
+  const around = (body, upd) => { const u = body.indexOf(upd); assert.ok(u > 0, upd); const on = body.lastIndexOf("set_config('nex.pay_verify', 'on', true)", u), off = body.indexOf("set_config('nex.pay_verify', '', true)", u); assert.ok(on > 0 && on < u && off > u, 'on before, off after: ' + upd); assert.ok(u - on < 400, 'on is right before the update'); };
+  const v = sect('nex_void_payment'); around(v, "update public.nex_payments set verify_status = 'rejected'");
+  const r = sect('nex_undo_payment_event'); around(r, "update public.nex_payments set verify_status = coalesce(ev.verify_status_before, 'confirmed')");
+  const mv = sect('nex_move_payment'); assert.ok(!/pay_verify/.test(mv) && !/set (amount|method|verify_status)/.test(mv), 'a move touches neither amount, method nor verify_status');
+  assert.match(s2, /VERIFY[\s\S]*verify_status reads 'rejected'[\s\S]*Restore: verify_status reads its old value/, 'the VERIFY block proves both');
 });
 t('logic: the guards exist and close the direct routes', () => {
   ['zz_pay_move_guard', 'zz_pay_void_ins', 'zz_pay_void_guard', 'zz_pay_delete_guard'].forEach(g => assert.match(s2, new RegExp('create trigger ' + g + ' ')));

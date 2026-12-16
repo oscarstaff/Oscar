@@ -169,7 +169,7 @@ function confirmBox(title, msg, okLabel, danger) {
    A button the person's role does not allow is shown greyed with a small lock, not hidden, so they know it exists and who can use it.
    Role locks use aria-disabled (not disabled): a disabled button gets no tap, so a phone user could never learn why.
    `disabled` stays for state rules (already sent, class passed, and so on). Each handler still checks the role itself. */
-const LOCK = { admin: 'Admins only', pay: 'Processing and Accounts teams only', verify: 'Accounts team only', flag: 'Evershine team only',
+const LOCK = { admin: 'Admins only', hub: 'Hub admins only', pay: 'Processing and Accounts teams only', verify: 'Accounts team only', flag: 'Evershine team only',
   welcome: 'Enrolment and Follow-Up teams only', placement: 'Placement team only', classMail: 'Evershine team only', classNeed: 'View-only accounts cannot change this', lead: 'Team leads only', vo: VIEW_ONLY_MSG };
 /* lockIf(ok, reason): '' when allowed, otherwise the attributes that lock a button. lockCls(ok): the matching class.
    lockIco(ok, name): the button's own icon (name, or none) when allowed, the lock icon when locked, so a lock is never shown by colour alone.
