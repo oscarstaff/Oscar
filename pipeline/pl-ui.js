@@ -97,9 +97,9 @@ function openModal(opt) {
   bg.addEventListener('mousedown', e => { if (e.target === bg) m.close(); });
   $('[data-x]', bg).onclick = () => m.close();
   const f = $('.modal-f', bg);
-  if (f && opt.buttons) {
-    opt.buttons.forEach(b => {
-      const btn = document.createElement('button'); btn.className = 'nx-btn ' + (b.primary ? 'primary' : ''); btn.textContent = b.label;
+  const fillButtons = list => {
+    list.forEach(b => {
+      const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'nx-btn ' + (b.primary ? 'primary ' : '') + (b.cls || ''); btn.textContent = b.label;   /* b.cls: an extra class, e.g. nx-danger for a destructive main button */
       btn.onclick = async () => {
         if (b.close) return m.close();
         btn.disabled = true; btn.classList.add('busy');
@@ -107,8 +107,21 @@ function openModal(opt) {
       };
       f.appendChild(btn);
     });
-  }
-  setTimeout(() => { const i = $('input:not([type=hidden]):not([disabled]),select:not([disabled]),textarea:not([disabled])', bg); if (i && !opt.noFocus) i.focus(); }, 30);   /* a read-only (disabled) first field must not leave focus behind the dialog */
+  };
+  if (f && opt.buttons) fillButtons(opt.buttons);
+  /* m.swap({ title, body, buttons }): the next step of a two-step dialog, in the same card (no close and reopen). The height eases to the new size (pl-motion.js modalSwap); with no motion it just changes. */
+  m.swap = next => {
+    const change = () => {
+      const h3 = $('.modal-h h3', bg); if (h3) h3.textContent = next.title;
+      $('.modal', bg).setAttribute('aria-label', next.title);
+      $('.modal-b', bg).innerHTML = next.body;
+      if (f) { f.innerHTML = ''; fillButtons(next.buttons || []); }
+      const i = $('input:not([type=hidden]):not([disabled]),select:not([disabled]),textarea:not([disabled]),.modal-b .nx-pick', bg); if (i) i.focus({ preventScroll: true });
+      if (next.onShow) next.onShow(m);
+    };
+    if (typeof modalSwap === 'function') modalSwap(bg, change); else change();
+  };
+  setTimeout(() => { const i = $('input:not([type=hidden]):not([disabled]),select:not([disabled]),textarea:not([disabled])' + (opt.focusPick ? ',.nx-pick' : ''), bg); if (i && !opt.noFocus) i.focus(); }, 30);   /* a read-only (disabled) first field must not leave focus behind the dialog */
   return m;
 }
 function showErr(m, e) {

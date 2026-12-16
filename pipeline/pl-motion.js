@@ -193,3 +193,43 @@ function countTick(el, dir) {
     else if (motionFadeOk(el)) el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, easing: 'linear' });
   } catch (e) {}
 }
+
+/* ---------- Motion for the payment screens (Move, Void, Restore, Delete) ----------
+   Same family: ease-out, no overshoot, nothing over ~300ms. Every one is a no-op when motion is reduced or unsupported (a fade stands in), and none of them waits for, or runs before, a database write:
+   they run after the answer is in. */
+/* Step 1 to step 2 of a dialog, in the same card. The card's height is measured before and after, and eases between the two (200ms); the new content arrives with a short rise (6px, 160ms).
+   A second swap mid-way starts from where the card has got to. Reduced motion: no height change, a 120ms fade. change() does the actual swap and always runs. */
+function modalSwap(bg, change) {
+  const card = bg && bg.querySelector('.modal');
+  if (!card || !motionOk(card) && !motionFadeOk(card)) return change();
+  const body = card.querySelector('.modal-b');
+  if (motionFadeOk(card)) { change(); try { card.animate([{ opacity: 0.45 }, { opacity: 1 }], { duration: 120, easing: 'linear' }); } catch (e) {} return; }
+  let from; try { from = card.getBoundingClientRect().height; (card._nxSwap || { cancel() {} }).cancel(); } catch (e) { return change(); }
+  change();
+  try {
+    const to = card.getBoundingClientRect().height;
+    if (body) body.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 160, easing: NX_MOVE });
+    if (Math.abs(to - from) < 2) return;
+    card.style.overflow = 'hidden';
+    const a = card._nxSwap = card.animate([{ height: from + 'px' }, { height: to + 'px' }], { duration: 200, easing: NX_MOVE });
+    const end = () => { if (card._nxSwap === a) { card._nxSwap = null; card.style.overflow = ''; } };
+    a.finished.then(end, end);
+  } catch (e) { card.style.overflow = ''; }
+}
+
+/* A payment row that has just changed (moved here, voided, restored): it eases in at its new place with a short tint that says "this one" (accent for a move or restore, red for a void),
+   and the page scrolls it into view if it is off screen. kind 'void': the text also eases from full strength to the greyed colour. Reduced motion: the tint only, and no smooth scroll. */
+function rowArrive(tr, kind) {
+  if (!tr || !tr.isConnected) return;
+  try { const r = tr.getBoundingClientRect(); if (r.top < 70 || r.bottom > innerHeight) tr.scrollIntoView({ block: 'center', behavior: motionReduced() ? 'auto' : 'smooth' }); } catch (e) {}
+  if (!motionOk(tr) && !motionFadeOk(tr)) return;
+  const cs = getComputedStyle(document.documentElement), tint = (cs.getPropertyValue(kind === 'void' ? '--nx-bad-weak' : '--nx-accent-weak') || '').trim();
+  const cells = [...tr.children];
+  try {
+    if (!motionReduced()) {
+      if (kind === 'move') tr.animate([{ opacity: 0, transform: 'translateX(-12px)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: NX_MOVE });   /* arrives from the side it came from */
+      if (kind === 'void') cells.slice(0, -1).forEach(td => td.animate([{ color: cs.getPropertyValue('--nx-ink').trim() }, { color: getComputedStyle(td).color }], { duration: 260, easing: NX_MOVE }));
+    }
+    if (tint) cells.forEach(td => td.animate([{ backgroundColor: tint }, { backgroundColor: 'transparent' }], { duration: 320, easing: NX_MOVE }));
+  } catch (e) {}
+}

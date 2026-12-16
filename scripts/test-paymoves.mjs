@@ -323,6 +323,15 @@ t('logic: the guards exist and close the direct routes', () => {
   assert.ok(!/drop policy[^;]*nex_payments_del/i.test(s2), 'the old policy is left as it is');
   assert.ok(!/create or replace function public\.nex_pay_(move|void|delete)_guard\(\) returns trigger\s+language plpgsql security definer/.test(s2), 'the guards are security invoker so they can tell a browser from the SQL editor');
 });
+t('UI: each payment button names its payment, Void and Delete sit in one red group, and the delete dialog button is the danger kind', () => {
+  T.PAYM.ok = true; asRole({ admin: true, hub: true });
+  const h = T.pmButtons(P());
+  assert.match(h, /data-pm="move"[^>]*aria-label="Move payment of \$100/);
+  assert.match(h, /<span class="nx-pmdz">[^]*data-pm="void"[^]*data-pm="del"[^]*<\/span>/);
+  assert.ok(/nx-pmbad/.test(h));
+  assert.match(src['pl-payments'], /label: 'Delete for good', primary: true, cls: 'nx-danger'/);
+  assert.match(src['pl-ui'], /m\.swap = next =>/);
+});
 t('the public repo files carry no real person: only Test and example names', () => {
   [s1, s2, read('scripts/test-paymoves.mjs'), read('pipeline/pl-payments.js')].forEach(s => assert.ok(!/@(gmail|hotmail|outlook|yahoo)\./i.test(s)));
 });
