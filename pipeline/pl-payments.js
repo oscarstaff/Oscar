@@ -92,6 +92,7 @@ async function pySearchFilter(q, view) {
 }
 
 function bindPayments() {
+  pyMenuInit();
   const body = $('#pyBody'); let rowsCache = [], seq = 0;
   const load = async () => {
     holdBody(body);
@@ -118,8 +119,8 @@ function bindPayments() {
         const evs = PAYM.ok && rows.length ? await pmNewest(rows.map(r => r.id)).catch(() => ({})) : {};   /* the newest history entry of each payment: it decides Restore and Move back */
         if (PAYT.ok && rows.length) await pmPendingOf(rows.map(r => r.id)).catch(() => ({}));   /* a payment waiting for a transfer check shows that instead of its buttons */
         if (mine !== seq) return;
-        body.innerHTML = rows.length ? (PY.view === 'autoreview' ? '<div class="nx-autobar"><span>A hub admin added these and they were verified at once. Check each against the bank statement or the cash, then acknowledge it.</span><button class="nx-btn sm primary' + lockCls(canVerify()) + '" id="pyAckAll"' + lockIf(canVerify(), LOCK.verify) + '>' + lockIco(canVerify()) + 'Acknowledge all shown (' + Math.min(rows.length, PY_ACK_MAX) + ')</button></div>' : '') + '<div class="nx-tablewrap"><table class="nx-table tight"><thead><tr><th>Date</th><th>Paid by</th><th>Amount</th><th>Method</th><th>Reference</th><th>Note</th><th>Student</th><th>Status</th><th></th></tr></thead><tbody>' +
-          rows.map(p => '<tr' + (p.voided_at ? ' class="nx-voided"' : '') + '><td>' + esc(fmtDate(p.paid_on)) + '</td><td>' + esc(p.payer_name || '–') + '</td><td class="nx-money">' + money(p.amount) + '</td><td>' + esc(p.method || '–') + '</td><td>' + esc(p.reference || '–') + '</td><td>' + (p.note ? '<span class="nx-paynote" title="' + esc(p.note) + '">' + esc(p.note) + '</span>' : '–') + '</td><td>' + (p.student_id ? '<a href="#/students/' + p.student_id + '">Open</a>' : '<span class="nx-pill warn">Unmatched</span>') + '</td><td>' + payStatusHtml(p) + payVoidNote(p) + '</td><td>' + payActions(p, PY.view, evs[p.id]) + '</td></tr>').join('') + '</tbody></table></div>' : empty(PY.view === 'unmatched' ? 'Every payment is linked to a student' : PY.view === 'verify' ? 'Nothing waiting for verification' : PY.view === 'autoreview' ? 'Nothing to review' : PY.view === 'cash' ? 'No cash receipts waiting for a check' : 'No payments found');
+        body.innerHTML = rows.length ? (PY.view === 'autoreview' ? '<div class="nx-autobar"><span>A hub admin added these and they were verified at once. Check each against the bank statement or the cash, then acknowledge it.</span><button class="nx-btn sm primary' + lockCls(canVerify()) + '" id="pyAckAll"' + lockIf(canVerify(), LOCK.verify) + '>' + lockIco(canVerify()) + 'Acknowledge all shown (' + Math.min(rows.length, PY_ACK_MAX) + ')</button></div>' : '') + '<div class="nx-tablewrap"><table class="nx-table tight"><thead><tr><th>Date</th><th>Paid by</th><th class="nx-r">Amount</th><th>Method</th><th>Reference and note</th><th>Status</th><th><span class="nx-sr">Actions</span></th></tr></thead><tbody>' +
+          rows.map(p => '<tr' + pyRowCls(p) + '><td class="nx-nw">' + esc(fmtDate(p.paid_on)) + '</td><td>' + pyWho(p) + '</td><td class="nx-money nx-r">' + money(p.amount) + '</td><td class="nx-nw">' + esc(p.method || '–') + '</td><td>' + pyRefNote(p) + '</td><td>' + pyStatusCell(p) + '</td><td class="nx-acts">' + payActions(p, PY.view, evs[p.id]) + '</td></tr>').join('') + '</tbody></table></div>' : empty(PY.view === 'unmatched' ? 'Every payment is linked to a student' : PY.view === 'verify' ? 'Nothing waiting for verification' : PY.view === 'autoreview' ? 'Nothing to review' : PY.view === 'cash' ? 'No cash receipts waiting for a check' : 'No payments found');
       } else {
         await psReady();   /* its answer is PS.ready (the First Aid columns); Placement status needs only PS.plc, so read that flag */
         const plcCol = PS.plc ? ',placement_status' : '';   /* the drawer shows the enrolment's Placement status (read only) */
@@ -304,19 +305,96 @@ function globalAddPayment() {
   return m;
 }
 
-/* The buttons on a payment row: link it to a student, Accounts verify a bank payment, an admin checks a cash handover. */
+/* The buttons on a payment row. What needs doing now stays on the row: link it to a student, Accounts verify a bank payment, an admin checks a cash handover.
+   Edit, Move and Move back sit behind the ⋯ menu (pyMenu), so a row that needs nothing shows one quiet button. */
 function payActions(p, view, ev) {
-  const b = [];
+  const b = [], m = [];
   if (p.voided_at || pmPendingFor(p.id)) return pmButtons(p, ev) ? '<div class="nx-btnrow nx-pmacts">' + pmButtons(p, ev) + '</div>' : '';   /* a voided payment can only be restored or deleted, and one waiting for a transfer check cannot change at all: no edit, verify or link */
   /* the state decides which buttons show; the role only greys them (lockIf), so everyone can see what can be done and who does it */
   const pay = canPay(), ver = canVerify(), adm = !!ME.admin;
   if (view === 'autoreview' && p.auto_verified && !p.auto_review_at) b.push('<button class="nx-btn sm primary' + lockCls(ver) + '" data-ack="' + p.id + '"' + lockIf(ver, LOCK.verify) + '>' + lockIco(ver) + 'Acknowledge</button><button class="nx-btn sm' + lockCls(ver) + '" data-nf="' + p.id + '"' + lockIf(ver, LOCK.verify) + '>' + lockIco(ver) + 'Not found</button>');
   if (!p.student_id) b.push('<button class="nx-btn sm' + lockCls(pay) + '" data-link="' + p.id + '"' + lockIf(pay, LOCK.pay) + '>' + lockIco(pay) + 'Link to student</button>');
   if (p.verify_status === 'pending_verification') b.push('<button class="nx-btn sm primary' + lockCls(ver) + '" data-vok="' + p.id + '"' + lockIf(ver, LOCK.verify) + '>' + lockIco(ver) + 'Verify</button><button class="nx-btn sm' + lockCls(ver) + '" data-vno="' + p.id + '"' + lockIf(ver, LOCK.verify) + '>' + lockIco(ver) + 'Not found</button>');
-  b.push('<button class="nx-btn sm' + lockCls(canEditPay()) + '" data-editpay="' + p.id + '"' + lockIf(canEditPay(), payLockWhy(LOCK.pay)) + '>' + lockIco(canEditPay(), 'edit') + 'Edit</button>');
   if (p.handover_status === 'awaiting' && p.student_id) b.push('<button class="nx-btn sm primary' + lockCls(adm) + '" data-hand="' + p.id + '"' + lockIf(adm, LOCK.admin) + '>' + lockIco(adm) + 'Handover checked</button>');
-  b.push(pmButtons(p, ev));   /* Move, Move back, Void and Delete: only once the database has them (payMovesReady) */
-  return b.length ? '<div class="nx-btnrow' + (b.join('').indexOf('data-pm=') >= 0 ? ' nx-pmacts' : '') + '">' + b.join('') + '</div>' : '';
+  m.push('<button class="nx-btn sm' + lockCls(canEditPay()) + '" data-editpay="' + p.id + '"' + lockIf(canEditPay(), payLockWhy(LOCK.pay)) + '>' + lockIco(canEditPay()) + 'Edit</button>');   /* no pencil icon: the menu is a plain list, and Move has none either */
+  m.push(pmButtons(p, ev));   /* Move and Move back: only once the database has them (payMovesReady). Void and Delete are inside the Edit dialog. */
+  return '<div class="nx-btnrow">' + b.join('') + pyMenu(p, m.join('')) + '</div>';
+}
+/* ---------- the Payments list: one status, a clean name and note, and a ⋯ menu ---------- */
+/* a name typed in capitals (the bank import) is shown in normal case; the original is in the hover text */
+function pyName(s) {
+  const t = String(s == null ? '' : s).trim();
+  if (!t || t !== t.toUpperCase() || t === t.toLowerCase()) return t;
+  return t.toLowerCase().replace(/(^|[\s\-'’.])([a-z])/g, (x, a, c) => a + c.toUpperCase());
+}
+function pyWho(p) {
+  const raw = String(p.payer_name || '').trim(), nm = pyName(raw), tip = raw && nm !== raw ? ' · Bank name: ' + raw : '';
+  if (p.student_id) return '<a class="nx-paywho" href="#/students/' + esc(p.student_id) + '" title="' + esc('Open the student record' + tip) + '">' + esc(nm || 'Open student') + '</a>';
+  return '<span class="nx-paywho"' + (tip ? ' title="' + esc(tip.slice(3)) + '"' : '') + '>' + esc(nm || '–') + '</span> <span class="nx-pill warn">Unmatched</span>';
+}
+/* "Imported from the bank payment sheet (row 123) | payer email x | Not found: y": the import part becomes a quiet "Sheet row 123" chip, and the rest of the note stays */
+function pyNoteParts(note) {
+  let row = null;
+  const rest = String(note || '').split(' | ').map(x => x.trim()).filter(Boolean).filter(x => { const m = /^Imported from (.+?) \(row (\d+)\)\.?$/i.exec(x); if (m && !row) { row = { n: m[2], src: x }; return false; } return true; });
+  return { row, text: rest.join(' · ') };
+}
+function pyRefNote(p) {
+  const n = pyNoteParts(p.note), out = [];
+  if (p.reference) out.push('<span class="nx-ref">' + esc(p.reference) + '</span>');
+  if (n.text) out.push('<span class="nx-paynote" title="' + esc(p.note) + '">' + esc(n.text) + '</span>');
+  if (n.row) out.push('<span class="nx-impchip" title="' + esc(n.row.src) + '">Sheet row ' + esc(n.row.n) + '</span>');
+  return out.length ? '<div class="nx-refnote">' + out.join('') + '</div>' : '<span class="nx-muted">–</span>';
+}
+/* one main status, then the small print under it. Nothing the old row said is dropped: the extra pills are now words under the main one. */
+function pyStatusCell(p) {
+  if (!p) return '';
+  if (p.voided_at) return payStatusHtml(p) + payVoidNote(p);
+  const pend = p.verify_status === 'pending_verification', rej = p.verify_status === 'rejected', wait = p.handover_status === 'awaiting', sub = [];
+  let main;
+  if (rej) main = '<span class="nx-pill bad" title="' + esc(p.verify_note || '') + '">Not received</span>';
+  else if (pend) main = '<span class="nx-pill warn">Pending verification</span>';
+  else if (wait) { main = '<span class="nx-pill warn" title="An admin checks the cash handover">Cash: admin to check</span>'; sub.push('<span>Confirmed</span>'); }
+  else main = '<span class="nx-pill ok">Confirmed</span>';
+  if (wait && (rej || pend)) sub.push('<span class="w" title="An admin checks the cash handover">Cash: admin to check</span>');
+  if (p.auto_verified) sub.push('<span title="' + esc(p.auto_review_at ? 'Added by ' + (p.auto_verified_by || 'a hub admin') + ' and checked by ' + (p.auto_review_by || 'Accounts') : 'Added by ' + (p.auto_verified_by || 'a hub admin') + '. Accounts check it later.') + '">Auto-verified</span>');
+  if (p.auto_verified && p.handover_status === 'verified') sub.push('<span class="w" title="' + esc(p.handover_note || 'Added by a hub admin, so no second person checked the handover') + '">Cash handover not checked</span>');   /* a hub admin's cash skips the second-person check: never show it as checked */
+  else if (p.handover_status === 'verified') sub.push('<span title="' + esc('Checked by ' + (p.handover_by || 'an admin')) + '">Cash handover checked</span>');
+  return '<div class="nx-statcell">' + main + (sub.length ? '<div class="nx-substat">' + sub.join(' · ') + '</div>' : '') + '</div>';
+}
+const pyRowCls = p => { const c = p.voided_at ? 'nx-voided' : (p.verify_status === 'pending_verification' || p.handover_status === 'awaiting') ? 'nx-needs' : ''; return c ? ' class="' + c + '"' : ''; };
+/* the ⋯ button and its list. The buttons inside keep their data-* attributes, so the page wires them like any other button. */
+function pyMenu(p, inner) {
+  if (!String(inner).trim()) return '';
+  const lbl = 'More actions for the payment of ' + money(p.amount) + ' on ' + fmtDate(p.paid_on);
+  return '<details class="nx-rowmenu"><summary class="nx-btn sm nx-rowmenu-s" aria-label="' + esc(lbl) + '" title="More actions">' + ico('dots') + '</summary><div class="nx-rowmenu-l" role="group" aria-label="' + esc(lbl) + '">' + inner + '</div></details>';
+}
+/* one set of page-wide listeners, set up once: open one menu at a time, place it, close it on a click elsewhere, Escape, scroll or when focus leaves */
+let PY_MENU_ON = false;
+function pyMenuInit() {
+  if (PY_MENU_ON) return; PY_MENU_ON = true;
+  let at = 0;   /* when a menu last opened: the browser may scroll the ⋯ button into view as it opens, and that scroll must not close it */
+  const open = () => $$('.nx-rowmenu[open]');
+  const shut = (except, focus) => open().forEach(d => { if (d === except) return; d.removeAttribute('open'); const l = d.querySelector('.nx-rowmenu-l'); if (l) l.classList.remove('is-on'); if (focus) { const s = d.querySelector('summary'); if (s) s.focus(); } });
+  document.addEventListener('toggle', e => {   /* toggle does not bubble, so it is heard on the way down */
+    const d = e.target; if (!d || !d.classList || !d.classList.contains('nx-rowmenu')) return;
+    const l = d.querySelector('.nx-rowmenu-l'), sm = d.querySelector('summary'); if (!l || !sm) return;
+    if (!d.open) { l.classList.remove('is-on'); return; }
+    shut(d); at = Date.now();
+    const r = sm.getBoundingClientRect(), w = l.offsetWidth, h = l.offsetHeight;
+    let top = r.bottom + 4; if (top + h > innerHeight - 8) top = Math.max(8, r.top - h - 4);
+    l.style.left = Math.min(Math.max(8, r.right - w), Math.max(8, innerWidth - w - 8)) + 'px'; l.style.top = top + 'px'; l.classList.add('is-on');
+  }, true);
+  /* a button inside the list: focus goes back to the ⋯ button first, so the dialog it opens hands focus back there; then the list closes */
+  document.addEventListener('click', e => {
+    const inList = e.target.closest && e.target.closest('.nx-rowmenu-l'), d = e.target.closest && e.target.closest('.nx-rowmenu');
+    if (d && e.target.closest('summary')) at = Date.now();   /* stamped on the press itself: the scroll can arrive before the toggle does */
+    if (inList && e.target.closest('button')) { const sm = d.querySelector('summary'); if (sm) sm.focus({ preventScroll: true }); shut(null); return; }
+    shut(d);
+  }, true);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && open().length) shut(null, true); });
+  document.addEventListener('focusin', e => { const d = e.target.closest && e.target.closest('.nx-rowmenu'); shut(d || null); });
+  window.addEventListener('resize', () => shut(null));
+  document.addEventListener('scroll', e => { if (open().length && Date.now() - at > 400 && !(e.target.closest && e.target.closest('.nx-rowmenu-l'))) shut(null); }, true);
 }
 /* Accounts check a bank payment against the bank statement: confirm it, or say the money was not found (a reason is needed). A confirmed payment counts as received. */
 function verifyPayment(p, result, after) {
