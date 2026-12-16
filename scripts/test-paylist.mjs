@@ -122,7 +122,7 @@ t('the page: new header, the Open column is gone, and the styles are there', () 
   assert.ok(!/<a href="#\/students\/' \+ p\.student_id \+ '">Open<\/a>/.test(js));
   ['.nx-rowmenu-l{', '.nx-rowmenu-l.is-on{visibility:visible}', 'th.nx-r', '.nx-impchip{', '.nx-substat', 'tr.nx-needs'].forEach(k => assert.ok(css.includes(k), k));
   assert.match(css, /visibility:hidden[^}]*\}/); assert.match(css, /@media \(max-width:760px\),\(pointer:coarse\)\{\.nx-rowmenu>summary\.nx-btn\.sm\{[^}]*44px/);
-  assert.ok(css.includes('.nx-table .nx-rowmenu-l .nx-btn.sm:not(.primary):not(.quiet){width:100%'), 'list items beat the table button rule'); assert.ok(css.includes('.nx-acts .nx-btnrow,.nx-acts .nx-btnrow.nx-pmacts{display:flex;flex-wrap:nowrap'), 'the buttons on a payment row are always one line, even where a phone rule makes a grid'); assert.ok(js.includes('<td class="nx-acts">') && js.includes('<td class="nx-nw">'));
+  assert.ok(css.includes('.nx-rowmenu-l .nx-btn.sm:not(.primary):not(.quiet){width:100%'), 'list items beat the theme and table button rules'); assert.ok(css.includes('.nx-acts .nx-btnrow,.nx-acts .nx-btnrow.nx-pmacts{display:flex;flex-wrap:nowrap'), 'the buttons on a payment row are always one line, even where a phone rule makes a grid'); assert.ok(js.includes('<td class="nx-acts">') && js.includes('<td class="nx-nw">'));
   assert.match(css, /@media \(prefers-reduced-motion:no-preference\)\{\.nx-rowmenu-l\.is-on\{animation/);
 });
 console.log('\n' + n + ' tests passed');
