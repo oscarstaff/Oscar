@@ -83,9 +83,25 @@ function setNav(h) {
   if (h[0] === '!') cur = h.slice(1);
   else if (isRecord(h)) { const on = $('a[aria-current="page"]', nav); cur = on && (on.dataset.k === '/leads' || on.dataset.k === '/students') ? on.dataset.k : ''; }
   else cur = baseOf(h);
+  navTransferDot();
   $$('a', nav).forEach(a => { if (a.dataset.k === cur) { if (a.getAttribute('aria-current') !== 'page') a.setAttribute('aria-current', 'page'); } else a.removeAttribute('aria-current'); });
   const mb = $('#navMisc'); if (mb) { const on = MISC.some(x => x[0] === '#' + cur); if (on) { if (!mb.classList.contains('on')) mb.classList.add('on'); } else mb.classList.remove('on'); }
   miscClose();
+}
+/* Hub admins: a small dot on the Payments tab while a request to move a payment to another student waits for them (the number is on Payments > To check, and on the Overview).
+   Asked at most once a minute, and only once payment-transfer-*.sql is in, so before that nothing changes and nothing is asked. A failed ask changes nothing on screen. */
+const NAVT = { at: 0 };
+async function navTransferDot() {
+  if (!canDecideTransfer() || Date.now() - NAVT.at < 60000) return;
+  NAVT.at = Date.now();
+  try {
+    if (!(await payTransferReady())) return;
+    const n = await payTransferCount(), a = $('#nav a[data-k="/payments"]'); if (!a) return;
+    let d = $('.nx-navdot', a);
+    if (!n) { if (d) d.remove(); return; }
+    if (!d) { d = document.createElement('span'); d.className = 'nx-navdot'; a.appendChild(d); }
+    d.innerHTML = '<span class="nx-sr">' + n + (n === 1 ? ' payment transfer waits' : ' payment transfers wait') + ' for you</span>';
+  } catch (e) { NAVT.at = 0; }
 }
 /* More menu (was Misc). It is fixed to the page (not inside the scrolling tab bar, which would clip it) and opens from the button it belongs to. */
 function miscClose(refocus) {

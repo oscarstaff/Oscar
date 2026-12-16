@@ -71,7 +71,7 @@ const payQueueCount = sub => count('nex_payment_queue', payQueueFilter(sub), 'id
    Same pattern as payReady(): a "not there" answer (404 or 400) is asked again after 5 minutes. */
 const PAYM = { col: false, cp: null, cat: 0, ok: false, p: null, at: 0 };
 /* forget a "yes": a query was refused because voided_at is not there (the SQL was rolled back), so the lists stop asking for it on the next draw */
-function payVoidReset() { PAYM.col = false; PAYM.cp = null; PAYM.cat = 0; PAYM.ok = false; PAYM.p = null; PAYM.at = 0; }
+function payVoidReset() { PAYM.col = false; PAYM.cp = null; PAYM.cat = 0; PAYM.ok = false; PAYM.p = null; PAYM.at = 0; if (typeof PAYT !== 'undefined') { PAYT.ok = false; PAYT.p = null; PAYT.at = 0; } }
 /* the voided_at column is there (step 1): the Payments lists may filter on it. A plain read, so a view-only sign-in can ask too. */
 function payVoidReady() {
   if (PAYM.col) return Promise.resolve(true);
@@ -92,6 +92,21 @@ function payMovesReady() {
     return ask.then(r => r.json()).then(v => { PAYM.ok = v === true; return PAYM.ok; }, e => { if (!e || (e.status !== 404 && e.status !== 400)) { PAYM.p = null; throw e; } return false; });
   }));
 }
+/* Moving a payment to ANOTHER student is a request that a different hub admin approves (scripts/sql/payment-transfer-1-schema.sql and -2-logic.sql). Until both are in
+   nothing new shows and nothing asks for the new table. Same pattern as payMovesReady(): a "not there" answer (404 or 400) is asked again after 5 minutes. */
+const PAYT = { ok: false, p: null, at: 0 };
+function payTransferReady() {
+  if (PAYT.ok) return Promise.resolve(true);
+  if (PAYT.p && Date.now() - PAYT.at < 5 * 60000) return PAYT.p;
+  PAYT.at = Date.now();
+  return (PAYT.p = payMovesReady().then(ok => {
+    if (!ok) return false;
+    UNDO.mute++;   /* a check, not an action: it must not stop an Undo that is on screen */
+    const ask = api('rpc/nex_payment_transfers_ready');   /* a plain read (the function is stable), so it never counts as a save */
+    UNDO.mute--;
+    return ask.then(r => r.json()).then(v => { PAYT.ok = v === true; return PAYT.ok; }, e => { if (!e || (e.status !== 404 && e.status !== 400)) { PAYT.p = null; throw e; } return false; });
+  }));
+}
 /* the Payments queries add this once the columns exist (payMovesReady): a voided payment never shows in To verify, Unmatched, Cash receipts, Auto-review, Drafts or Processed */
 const PAY_NOT_VOID = 'voided_at=is.null';
 const payVoidQ = on => on ? '&' + PAY_NOT_VOID : '';
@@ -99,6 +114,18 @@ const payVoidQ = on => on ? '&' + PAY_NOT_VOID : '';
 const canVoidPay = () => !!ME.hub && !ME.viewOnly;   /* Void, Restore and Delete: hub admins only, and never a view-only account */
 const canMovePay = () => canPay() && !ME.viewOnly;   /* Move and Move back */
 const canEditPay = () => canPay() && !ME.viewOnly;   /* Edit payment */
+/* a transfer to another student: anyone who may move a payment can ask; only a hub admin can approve or decline (and never their own request: the database compares user ids) */
+const canRequestTransfer = () => canMovePay();
+const canDecideTransfer = () => !!ME.hub && !ME.viewOnly;
+/* the signed-in user's id, from the sign-in token. Only used to decide which buttons to show: the database checks the same thing for real. */
+function payMyUid() { try { const c = tokenPayload(ss.get('nex_sb_at')); return c && c.sub ? String(c.sub) : ''; } catch (e) { return ''; } }
+const payTransferMine = req => !!(req && req.requested_uid && req.requested_uid === payMyUid());
+/* requests waiting for a hub admin other than me (the number on the Payments tab, the Overview row and the nav dot). 0 for everyone else and until the SQL is run. */
+async function payTransferCount() {
+  if (!PAYT.ok || !canDecideTransfer()) return 0;
+  const me = payMyUid();
+  return count('nex_payment_transfer_requests', 'status=eq.pending' + (me ? '&requested_uid=neq.' + encodeURIComponent(me) : ''));
+}
 const payLockWhy = role => ME.viewOnly ? LOCK.vo : role;   /* the lock message: a view-only account hears that first, whatever its team */
 /* reasons: 5 to 500 characters once trimmed */
 const PAY_REASON = { min: 5, max: 500 };
@@ -125,6 +152,16 @@ function payMoveWhy(p, e) {
   if (!e || e.deleted_at) return 'That enrolment is no longer there.';
   if (e.student_id !== p.student_id) return 'A payment can only be moved to another enrolment of the same student.';
   if (e.id === p.enrolment_id) return 'The payment is already on that enrolment.';
+  return '';
+}
+/* can this payment be asked about for this enrolment of ANOTHER student? '' = yes, otherwise the words to show. Same rules as nex_request_payment_transfer. A closed target is allowed (a warning and a tick). */
+function payTransferWhy(p, e) {
+  if (!p) return 'That payment is no longer there.';
+  if (p.voided_at) return 'This payment is voided. Restore it first.';
+  if (p.verify_status === 'rejected') return 'This payment is marked Not received, so it does not count. It cannot be moved.';
+  if (!p.student_id) return 'This payment is not linked to a student yet. Use Link to student.';
+  if (!e || e.deleted_at) return 'That enrolment is no longer there.';
+  if (e.student_id === p.student_id) return 'That is the same student. Use Move payment to move it to another enrolment of this student.';
   return '';
 }
 function payReady() {

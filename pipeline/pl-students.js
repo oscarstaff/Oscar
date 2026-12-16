@@ -10,7 +10,8 @@ const PATH = ['checklist_sent', 'docs_completed', 'processed', 'placement', 'cer
 route(/^\/$/, async () => {
   const today = sydToday();
   const vq = payVoidQ(await payVoidReady().catch(() => false));   /* voided payments never count in the lists below once the column exists */
-  const [nStu, nLead, nOpenEnr, nQueue, nUnm, nDue, sessions, pmRows, psRows, nVer, nCash, nFu, nReady, nAuto] = await Promise.all([
+  const tOn = !!(canDecideTransfer() && await payTransferReady().catch(() => false));   /* hub admins see the transfers waiting for a check, once payment-transfer-*.sql is in */
+  const [nStu, nLead, nOpenEnr, nQueue, nUnm, nDue, sessions, pmRows, psRows, nVer, nCash, nFu, nReady, nAuto, nTr] = await Promise.all([
     countKind('student'),
     countKind('lead'),
     count('nex_enrolments', 'deleted_at=is.null&stage=not.in.(certificate_issued,not_interested)'),
@@ -24,7 +25,8 @@ route(/^\/$/, async () => {
     ME.admin ? count('nex_payments', 'handover_status=eq.awaiting' + vq) : 0,
     leadFuCount('due').catch(() => 0),
     count('nex_placement_queue', 'has_placement=eq.false&hold=eq.false&placement_docs_missing=eq.0&stage=not.in.(' + PP_ENDED + ')', 'enrolment_id').catch(() => 0),
-    canVerify() ? payReady().then(ok => ok ? count('nex_payments', PAY_AUTO_Q + vq) : 0).catch(() => 0) : 0   /* payments a hub admin added, waiting for Accounts (0 until payments-routing-1-schema.sql has been run) */
+    canVerify() ? payReady().then(ok => ok ? count('nex_payments', PAY_AUTO_Q + vq) : 0).catch(() => 0) : 0,   /* payments a hub admin added, waiting for Accounts (0 until payments-routing-1-schema.sql has been run) */
+    tOn ? payTransferCount().catch(() => 0) : 0   /* moves of a payment to another student that wait for me, a hub admin (not my own requests) */
   ]);
   let counts = {};
   if (sessions.length) {
@@ -50,6 +52,7 @@ route(/^\/$/, async () => {
     (canVerify() ? att('#/payments?view=verify', nVer, 'Bank payments to verify', 'waiting for Accounts', 'warn') : '') +
     (canVerify() && PAYX.auto ? att('#/payments?view=autoreview', nAuto, 'Payments added by non-Accounts to review', 'verified for a hub admin, waiting for you', 'warn') : '') +
     (ME.admin ? att('#/payments?view=cash', nCash, 'Cash receipts to check', 'handover waiting for an admin', 'warn') : '') +
+    (tOn ? att('#/payments?view=transfers', nTr, 'Payment transfers to check', 'moving a payment to another student, waiting for you', 'warn') : '') +
     (forTeams('Placement') ? att('#/placement', nReady, 'Ready to place', 'placement documents all received', 'accent').replace('<a class="nx-att', '<a id="attReady" class="nx-att') : '') +
     (forTeams('Enrolment', 'Processing', 'Accounts') ? att('#/students', nOpenEnr, 'Open enrolments', 'not yet issued or closed', 'accent') : '') + '</div></div></div>' +
     '<div class="nx-stack"><div class="nx-card"><div class="nx-card-h"><h3>Upcoming classes</h3><a href="#/firstaid">All classes</a></div>' +
@@ -602,7 +605,7 @@ function newStudentForm() {
 const SR = { tab: 'details' };
 route(/^\/students\/([0-9a-f-]{36})$/, async m => {
   const id = m[1];
-  const [two] = await Promise.all([ctReady(), psReady(), payMovesReady().catch(() => false)]);   /* psReady: the Placement status item on the enrolment card shows for everyone, not only the Placement team */
+  const [two] = await Promise.all([ctReady(), psReady(), payMovesReady().then(ok => ok ? payTransferReady() : false).catch(() => false)]);   /* psReady: the Placement status item on the enrolment card shows for everyone, not only the Placement team */
   const [stu, det, enr, pays, books, followups, tasks, calls, logs, ppRows, facs, hands] = await Promise.all([
     sel('nex_students', 'select=*&id=eq.' + id), api('rpc/nex_get_details', { method: 'POST', body: { p_student: id } }).then(r => r.json()),
     sel('nex_enrolments', 'select=*&student_id=eq.' + id + '&deleted_at=is.null&order=enrolled_on.desc.nullslast,created_at.desc'),
@@ -621,7 +624,7 @@ route(/^\/students\/([0-9a-f-]{36})$/, async m => {
   /* the sensitive details come through a function that logs who looked (admins see this) and stops bulk opening */
   const limited = !!(det && det.limited), d = (det && det.details) || {};
   const eids = enr.map(e => e.id);
-  const [queue, refunds, reqs, plcs, hist, aud0, docs, delB, welcome, notes, twins, plcMail, plcLog, confMail, formLog, pevents, pnewest, psInfo, formRows] = await Promise.all([
+  const [queue, refunds, reqs, plcs, hist, aud0, docs, delB, welcome, notes, twins, plcMail, plcLog, confMail, formLog, pevents, pnewest, ppending, psInfo, formRows] = await Promise.all([
     eids.length ? sel('nex_payment_queue', 'select=*&enrolment_id=in.' + inList(eids)) : [],
     eids.length ? sel('nex_refunds', 'select=*&enrolment_id=in.' + inList(eids) + '&order=refunded_on.desc') : [],
     eids.length ? sel('nex_placement_requests', 'select=*,nex_facilities(name)&enrolment_id=in.' + inList(eids) + '&order=created_at.desc') : [],
@@ -639,6 +642,7 @@ route(/^\/students\/([0-9a-f-]{36})$/, async m => {
     sel('nex_enrolment_form_log', 'select=qualification,created_at&student_id=eq.' + id + '&order=created_at.desc&limit=5').catch(() => []),
     PAYM.ok ? sel('nex_payment_events', 'select=*&or=(from_student_id.eq.' + id + ',to_student_id.eq.' + id + ')&order=created_at.desc,id.desc&limit=100').catch(() => []) : [],   /* moves, voids, restores and deletes of this student's payments (table is made by scripts/sql/payment-moves-1-schema.sql) */
     PAYM.ok && pays.length ? pmNewest(pays.map(x => x.id)).catch(() => ({})) : {},   /* the newest entry of each payment shown (Restore and Move back), however long the Activity list is */
+    PAYT.ok && pays.length ? pmPendingOf(pays.map(x => x.id)).catch(() => ({})) : {},   /* payments waiting for a transfer check: they show that instead of their buttons (pmButtons reads PMT.byPay) */
     psRecordLoad(id).catch(() => null),   /* paid and minimum, for the placement email hint (Placement team and admins only; null until the SQL has been run) */
     sel('nex_enrolment_form_rows', 'select=log_id&student_id=eq.' + id + '&limit=1').catch(() => [])   /* has the enrolment form been recorded? Only people with FormCraft access can see this, and they are the only ones shown the button */   /* the course the student picked on the Google enrolment form (the column is made by scripts/sql/forms-slip-in-yatra.sql) */
   ]);
@@ -972,11 +976,11 @@ function tabMoney(c) {
       (PS.ready && e.has_first_aid ? '<div style="padding:0 16px 8px"><span class="nx-pill">Already has First Aid and CPR</span></div>' : '') +
       (e.notes || e.follow_up_note ? '<div style="padding:0 16px 12px" class="nx-muted">' + esc(e.notes || '') + '</div>' : '') +
       (ps.length || rf.length ? '<div class="nx-tablewrap"><table class="nx-table auto tight nx-paytbl"><thead><tr><th>Date</th><th>Amount</th><th>Instalment</th><th>Method</th><th>Reference</th><th>Status</th><th>Processing</th><th></th></tr></thead><tbody>' +
-        ps.map(p => { const q = c.queue.find(x => x.payment_id === p.id); return '<tr' + (p.voided_at ? ' class="nx-voided"' : '') + '><td>' + esc(fmtDate(p.paid_on)) + '</td><td class="nx-money">' + money(p.amount) + '</td><td>' + (x => x ? esc(x.label) : '–')(instalmentOf(e.fee, ps, p.id)) + '</td><td>' + esc(p.method || '–') + '</td><td>' + esc(p.reference || p.payer_name || '–') + '</td><td>' + payStatusHtml(p) + payVoidNote(p) + '</td><td>' + (p.voided_at ? '<span class="nx-muted">Voided</span>' : q ? ([q.queue_status && pill('payment_queue', q.queue_status), q.processing_step && pill('processing', q.processing_step)].filter(Boolean).join(' ') || '<span class="nx-muted">–</span>') : '<span class="nx-muted">–</span>') + '</td><td><div class="nx-btnrow nx-pmacts">' + (p.voided_at ? '' : '<button class="nx-btn sm' + lockCls(canEditPay()) + '" data-a="editPay" data-id="' + p.id + '"' + lockIf(canEditPay(), payLockWhy(LOCK.pay)) + '>' + lockIco(canEditPay(), 'edit') + 'Edit</button>') + pmButtons(p, pev[p.id]) + '</div></td></tr>'; }).join('') +
+        ps.map(p => { const q = c.queue.find(x => x.payment_id === p.id); return '<tr' + (p.voided_at ? ' class="nx-voided"' : '') + '><td>' + esc(fmtDate(p.paid_on)) + '</td><td class="nx-money">' + money(p.amount) + '</td><td>' + (x => x ? esc(x.label) : '–')(instalmentOf(e.fee, ps, p.id)) + '</td><td>' + esc(p.method || '–') + '</td><td>' + esc(p.reference || p.payer_name || '–') + '</td><td>' + payStatusHtml(p) + payVoidNote(p) + '</td><td>' + (p.voided_at ? '<span class="nx-muted">Voided</span>' : q ? ([q.queue_status && pill('payment_queue', q.queue_status), q.processing_step && pill('processing', q.processing_step)].filter(Boolean).join(' ') || '<span class="nx-muted">–</span>') : '<span class="nx-muted">–</span>') + '</td><td><div class="nx-btnrow nx-pmacts">' + (p.voided_at || pmPendingFor(p.id) ? '' : '<button class="nx-btn sm' + lockCls(canEditPay()) + '" data-a="editPay" data-id="' + p.id + '"' + lockIf(canEditPay(), payLockWhy(LOCK.pay)) + '>' + lockIco(canEditPay(), 'edit') + 'Edit</button>') + pmButtons(p, pev[p.id]) + '</div></td></tr>'; }).join('') +
         rf.map(r => '<tr><td>' + esc(fmtDate(r.refunded_on)) + '</td><td class="nx-money nx-neg">-' + money(r.amount).replace('-', '') + '</td><td></td><td>Refund</td><td>' + esc(r.reason || '–') + '</td><td></td><td>Approved by ' + esc(r.approved_by || '–') + '</td><td></td></tr>').join('') + '</tbody></table></div>' : '<div style="padding:0 16px 16px" class="nx-muted">No payments recorded.</div>')) + courseDocsSection(c, e);
   }).join('');
   const orphan = c.pays.filter(p => !linked.has(p.id));
-  return addBar + cards + (orphan.length ? section('Payments not linked to an enrolment', '<div class="nx-tablewrap"><table class="nx-table auto tight"><tbody>' + orphan.map(p => '<tr' + (p.voided_at ? ' class="nx-voided"' : '') + '><td>' + esc(fmtDate(p.paid_on)) + '</td><td class="nx-money">' + money(p.amount) + '</td><td>' + esc(p.reference || p.payer_name || '–') + '</td><td>' + payStatusHtml(p) + payVoidNote(p) + '</td><td><div class="nx-btnrow nx-pmacts">' + (p.voided_at ? '' : '<button class="nx-btn sm' + lockCls(canEditPay()) + '" data-a="editPay" data-id="' + p.id + '"' + lockIf(canEditPay(), payLockWhy(LOCK.pay)) + '>' + lockIco(canEditPay(), 'edit') + 'Edit</button>') + pmButtons(p, pev[p.id]) + '</div></td></tr>').join('') + '</tbody></table></div>') : '');
+  return addBar + cards + (orphan.length ? section('Payments not linked to an enrolment', '<div class="nx-tablewrap"><table class="nx-table auto tight"><tbody>' + orphan.map(p => '<tr' + (p.voided_at ? ' class="nx-voided"' : '') + '><td>' + esc(fmtDate(p.paid_on)) + '</td><td class="nx-money">' + money(p.amount) + '</td><td>' + esc(p.reference || p.payer_name || '–') + '</td><td>' + payStatusHtml(p) + payVoidNote(p) + '</td><td><div class="nx-btnrow nx-pmacts">' + (p.voided_at || pmPendingFor(p.id) ? '' : '<button class="nx-btn sm' + lockCls(canEditPay()) + '" data-a="editPay" data-id="' + p.id + '"' + lockIf(canEditPay(), payLockWhy(LOCK.pay)) + '>' + lockIco(canEditPay(), 'edit') + 'Edit</button>') + pmButtons(p, pev[p.id]) + '</div></td></tr>').join('') + '</tbody></table></div>') : '');
 }
 function noteItem(n) {
   const mine = ME.admin || n.created_by === ME.name;
