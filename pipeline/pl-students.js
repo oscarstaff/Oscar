@@ -543,10 +543,12 @@ function qualPrompt(s) {
   standardFee(m, 'f_qualification_id', 'f_fee');
   return m;
 }
+/* the qualification a new lead gets when staff leave it empty: the AIN course */
+function defaultQual() { return (REF.quals || []).find(q => q.active && q.code === 'AIN-PLACEHOLDER') || (REF.quals || []).find(q => q.active && /^AIN course/i.test(q.name || '')) || null; }
 function newStudentForm() {
   const base = studentFields(), by = k => base.find(x => x.k === k);
   const f = [by('first_name'), by('last_name'), by('phone'), by('email'), by('email2'), by('phone2'), by('agent_id'), by('referred_by')].filter(Boolean).concat([
-    { k: 'qualification_id', label: 'Qualification', type: 'select', options: REF.quals.filter(q => q.active), blank: 'Add later' },
+    { k: 'qualification_id', label: 'Qualification', type: 'select', options: REF.quals.filter(q => q.active), blank: defaultQual() ? defaultQual().name + ' (if left empty)' : 'Add later' },
     { k: 'fee', label: 'Agreed fee ($)', type: 'number' },
     { k: 'class_needed', label: 'Class needed', type: 'select', options: CLASS_NEED, value: 'full', blank: 'Choose', required: true, help: 'Any class booking they already have stays as it is.' },
     { k: 'enrolled_on', label: 'Enrolled on', type: 'date', value: sydToday() },
@@ -601,15 +603,17 @@ function newStudentForm() {
     /* the first contact date is the day the lead is added, and the follow-up cycle (1st, 2nd, 3rd follow-up, 2, 4 and 6 days later) starts at once, assigned to whoever added them */
     const s = await ins('nex_students', Object.assign(stu, { created_by: ME.name, first_contact_on: sydToday() }));
     try { await api('rpc/nex_start_lead_cycle', { method: 'POST', body: { p_student: s.id, p_first: sydToday(), p_assignee: ME.name } }); } catch (e) { toast('Lead added. Yatra could not start the follow-ups: ' + e.message, true); }
-    if (qualification_id || fee != null || stage || psAny) await ins('nex_enrolments', Object.assign({ student_id: s.id, qualification_id, fee, stage, enrolled_on, year: new Date().getFullYear(), created_by: ME.name }, psx), true);
+    /* a brand-new lead with no qualification chosen gets the AIN course (and its standard fee), so the enrolment is never empty. Someone already in Yatra is not given one: that branch is above. */
+    const dq = !qualification_id ? defaultQual() : null, qid = qualification_id || (dq && dq.id) || null, efee = (fee == null && dq && dq.default_fee != null) ? Number(dq.default_fee) : fee;
+    if (qid || efee != null || stage || psAny) await ins('nex_enrolments', Object.assign({ student_id: s.id, qualification_id: qid, fee: efee, stage, enrolled_on, year: new Date().getFullYear(), created_by: ME.name }, psx), true);
     let mailNote = '';
     if (send_welcome) {
       if (!stu.email) mailNote = ' No email address, so the enrolment email was not sent.';
       else { try { await api('rpc/nex_queue_welcome', { method: 'POST', body: { p_student: s.id } }); mailNote = ' Enrolment email is on its way.'; } catch (e) { mailNote = ' The enrolment email could not be sent: ' + e.message; } }
     }
-    toast('Lead added.' + mailNote);
+    toast('Lead added' + (dq ? ' with the ' + dq.name + '. Change it on the enrolment if it is a different course.' : '.') + mailNote);
     go('#/students/' + s.id);
-    if (!qualification_id) setTimeout(() => qualPrompt(s), 350);   /* staff kept forgetting the qualification, so ask for it straight away */
+    if (!qid) setTimeout(() => qualPrompt(s), 350);   /* no qualification at all (the AIN course is missing from the list): ask for it straight away */
   };
   /* first name is checked in save() so that picking an existing person does not need it */
   f.find(x => x.k === 'first_name').required = false; f.find(x => x.k === 'first_name').label = 'First name *';
