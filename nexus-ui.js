@@ -164,7 +164,7 @@ function _mfaAal(){ try{ const t=window._sbAuthToken||''; return JSON.parse(atob
 /* A code stays good for MFA_RECHECK_MS. After that, opening Nex asks for a fresh code (like a uni login timing out).
    When the last code was entered comes from the session token itself (its amr list stamps every sign-in method),
    and from this page's own clock right after a code is accepted, so a token without a stamp can never cause a loop. */
-const MFA_RECHECK_MS=4*60*60*1000;   /* 4 hours: how often a code is asked for again when opening Yatra. The inactivity sign-out (idleguard.js) is 12 hours; this check is separate and stays shorter. */
+const MFA_RECHECK_MS=4*60*60*1000;   /* 4 hours: how often a code is asked for again when opening Yatra. The inactivity sign-out (idleguard.js) is 72 hours; this check is separate and stays shorter. */
 /* Kill switch for the code at sign-in (see nexSignInGate). false = Nexus sign-in is name and password only; Yatra asks for the code on its own sign-in page.
    Change it and bump nexus-ui.js ?v= in index.html. */
 const NEX_SIGNIN_CODE=false;
@@ -196,7 +196,7 @@ function _mfaCodeAt(){
   return at;
 }
 function _mfaCodeFresh(){ const at=_mfaCodeAt(); return at>0 && Date.now()-at<MFA_RECHECK_MS; }
-/* A passkey sign-in counts as the second step for the whole session (up to 16 hours, the longest a Nexus session lasts) at sign-in and on a reload (PK_FRESH_S, same as the database, nex_second_step_ok).
+/* A passkey sign-in counts as the second step for the whole session (up to 16 hours) at sign-in and on a reload (PK_FRESH_S, same as the database, nex_second_step_ok).
    Opening Yatra asks sooner: PK_OPEN_FRESH_S is the same 4 hours as a code. The page asks sooner than the database, which is the safe direction; the database stays at 16 hours so Yatra reads never fail mid-session.
    Like the code, it is read from the session token's own amr list, so it cannot be claimed from the page. */
 const PK_FRESH_S=16*60*60;
@@ -813,7 +813,7 @@ function showAuth(s){
         n.id='nxEndedNote'; n.setAttribute('role','alert');
         n.style.cssText='margin:0 0 14px;padding:11px 14px;border-radius:10px;font-size:13px;line-height:1.45;font-weight:600;background:#fff7ed;color:#9a3412;border:1px solid #fdba74;';
         /* idleguard.js signs people out for inactivity and says why; any other value is a session that ended on its own */
-        n.textContent=endedWhy==='idle'?'You were signed out after 12 hours with no activity. Sign in again to carry on.'
+        n.textContent=endedWhy==='idle'?'You were signed out after 72 hours with no activity. Sign in again to carry on.'
           :endedWhy==='confirm'?'You were signed out because the check was not finished. Sign in again to carry on.'
           :endedWhy==='other'?'You were signed out because that passkey belongs to a different person. Sign in again to carry on.'
           :'Your Nexus session ended, so you were signed out. Sign in again to carry on. Any app tabs you had open need to be opened again from here.';

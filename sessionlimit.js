@@ -1,5 +1,5 @@
 /* ═══════════════════════════════════════════════════════════════════════
-   sessionlimit.js — sessions expire after 16 hours
+   sessionlimit.js — sessions expire after 16 hours (SWITCHED OFF 17 Dec 2026, see LIMIT_ON below)
    Loaded by index.html:  <script src="sessionlimit.js?v=3"></script>
 
    Separate module by convention — see ARCHITECTURE.md.
@@ -37,6 +37,9 @@
 (function(){
   'use strict';
 
+  /* LIMIT_ON=false (17 Dec 2026, Sanny's decision): the 16-hour cap since sign-in no longer signs anyone out. Inactivity is the only Nexus limit now: 72 hours, idleguard.js.
+     Set it back to true and bump sessionlimit.js ?v= in index.html to bring the cap back. */
+  var LIMIT_ON = false;
   var MAX_HOURS = 16;
   var KEY = 'oscars_session_start';
   var CHECK_MS = 5 * 60 * 1000;
@@ -78,6 +81,7 @@
    * flash the message at a person who has done nothing.
    */
   function check(){
+    if(!LIMIT_ON) return;
     var signedIn = false;
     try{ signedIn = !!(typeof me !== 'undefined' && me); }catch(e){}
     if(!signedIn) return;

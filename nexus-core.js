@@ -561,7 +561,7 @@ function nxEndSplash(){
   sp.classList.add('nx-done'); setTimeout(function(){ if(sp.parentNode) sp.parentNode.removeChild(sp); }, 520);
 }
 async function restoreAuthSession(){
-  /* Overnight: a saved session whose shared activity stamp (idleguard.js) is more than 12 hours old is signed out on the server, not restored. Only when a saved session exists, so a stale stamp cannot cause a reload loop. */
+  /* Overnight: a saved session whose shared activity stamp (idleguard.js) is more than 72 hours old is signed out on the server, not restored. Only when a saved session exists, so a stale stamp cannot cause a reload loop. */
   try{
     if(window.OscarIdle && OscarIdle.staleOnLoad() && localStorage.getItem('oscars_auth')){
       await doLogout({ scope:'local', why:'idle' });
@@ -1145,7 +1145,7 @@ async function enterHub(){
     }
   }catch(e){}
   try{ window.me = me; }catch(e){}
-  try{ if(window.OscarIdle) OscarIdle.start({ keep:_restored }); }catch(e){}   /* 12 hours with no activity signs out (idleguard.js); a fresh sign-in restarts the clock, a restored session keeps it */
+  try{ if(window.OscarIdle) OscarIdle.start({ keep:_restored }); }catch(e){}   /* 72 hours with no activity signs out (idleguard.js); a fresh sign-in restarts the clock, a restored session keeps it */
 
   if(typeof startNotifSyncWhenReady === 'function') setTimeout(startNotifSyncWhenReady, 1000);
   if(typeof captureMyPushEndpoint === 'function') setTimeout(captureMyPushEndpoint, 1500);

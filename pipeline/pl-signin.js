@@ -102,7 +102,7 @@ function siKeep(s, info, t0) {
 /* open Yatra. After a lock (the page was already running) the page starts over, so nothing from the last visit is left in memory. */
 function siDone(fresh) {
   ytLs.del('nx_yt_hint');
-  try { if (window.OscarIdle && typeof OscarIdle.start === 'function') OscarIdle.start(fresh ? undefined : { keep: true }); } catch (e) {}   /* a new sign-in starts the 12 hour idle clock; the idle guard would not notice a sign-in after a long wait on this card */
+  try { if (window.OscarIdle && typeof OscarIdle.start === 'function') OscarIdle.start(fresh ? undefined : { keep: true }); } catch (e) {}   /* a new sign-in starts the idle clock (72 hours; the 12 hour cap above still ends a Yatra session first); the idle guard would not notice a sign-in after a long wait on this card */
   const g = document.getElementById('__gate'), card = g && g.querySelector('.gate-card');
   const watch = typeof MutationObserver !== 'undefined';
   if (card && (watch || siReload)) siPaint(card, '<div class="gate-t">Yatra</div><div class="gate-m" role="status">Opening Yatra…</div>');   /* the page behind is still being drawn: no blank screen in between */
