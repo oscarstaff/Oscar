@@ -1208,14 +1208,13 @@ function filterWhosWorking(){
 }
 
 
-
-/* ── My Hours: "This week as rostered" ───────────────────────────────────────
-   One card above the date range: what the week (Monday to Sunday, Sydney) adds up to if the person
-   clocks out on time for every rostered shift. Read only: it adds nothing to the database.
-   Past days count what was really punched. Today counts the punches, and, if still clocked in, the time up to the
-   rostered finish. Days after today count the rostered hours. A rostered shift that was missed counts nothing.
-   Breaks are taken off by calcDayExtras, the same as the Total row of the table below.
-   Uses published rosters only (like the Shifts page), `assigned` shifts only, and skips approved leave.
+/* ── My Hours: "If you clock out as per your roster" ─────────────────────────
+   A second copy of the My Hours table (same columns, same look, same Total row) for the current week (Monday to Sunday, Sydney),
+   filled in as if the person clocks out on time for every rostered shift. Read only: it adds nothing to the database.
+   Days already worked show the real punches. Today shows the real clock-in and, if still clocked in, the rostered finish as the Out.
+   Days after today show the rostered start and finish. A missed shift and a day of approved leave get no row.
+   Break and Coffee come from calcDayExtras, exactly like the table in nexus-team.js renderHoursTable.
+   Rostered times (not punched yet) are drawn grey italic. Published rosters and `assigned` shifts only, like the Shifts page.
    weekRosterProjection is pure (no network) so scripts/test-weekroster.mjs can run it. */
 function _wrMin(t){ var p=String(t||'').split(':'); return (+p[0]||0)*60+(+p[1]||0); }
 function _wrAddDays(ymd, n){
@@ -1229,7 +1228,12 @@ function _wrWeek(ymd){
   for(var i=0;i<7;i++) out.push(_wrAddDays(mon,i));
   return out;
 }
-/* o: { todayYmd, nowMin (minutes since Sydney midnight), logs (clock_log rows), overrides ({date: {break_hrs, coffee}}), shifts (assigned roster rows), leave (approved leave rows) } */
+function _wrHM(min){ min=((min%1440)+1440)%1440; return String(Math.floor(min/60)).padStart(2,'0')+':'+String(min%60).padStart(2,'0'); }
+function _wrDMY(ymd){ var q=String(ymd).split('-'); return q[2]+'/'+q[1]+'/'+q[0]; }
+function _wrDow(ymd){ var q=String(ymd).split('-'); return ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][new Date(Date.UTC(+q[0],+q[1]-1,+q[2])).getUTCDay()]; }
+function _wrLabel(ymd){ var q=String(ymd).split('-'); return _wrDow(ymd)+' '+(+q[2])+' '+['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][+q[1]-1]; }
+/* o: { todayYmd, nowMin (minutes since Sydney midnight), logs (clock_log rows), overrides ({date: {break_hrs, coffee}}), shifts (assigned roster rows), leave (approved leave rows) }
+   returns { rows:[{ymd, inMin, outMin, raw, breakHrs, net, coffee, projIn, projOut}], total (net hours), coffee, anyShift } */
 function weekRosterProjection(o){
   var days=_wrWeek(o.todayYmd), today=o.todayYmd, nowMin=o.nowMin||0, ovs=o.overrides||{};
   /* punches: the same rules as the table (nexus-team.js renderHoursTable): same-minute repeats dropped, an In pairs with the next Out, spans of 24h or more ignored */
@@ -1239,19 +1243,25 @@ function weekRosterProjection(o){
     var t=_tzWall(r.ts), k=r.action+'|'+t.getFullYear()+'-'+(t.getMonth()+1)+'-'+t.getDate()+'|'+t.getHours()+':'+t.getMinutes();
     if(seen[k]) return false; seen[k]=1; return true;
   });
-  var by={}; days.forEach(function(d){ by[d]={hours:0, punched:false}; });
+  var by={}; days.forEach(function(d){ by[d]={ inMin:null, outMin:null, hours:0, punched:false }; });
   var openIn=null, openDay=null;
+  function mins(d){ return d.getHours()*60+d.getMinutes(); }
   logs.forEach(function(r){
-    var ft=flexClockTime(_tzWall(r.ts)), k=_tzKey(r.ts);
-    by[k].punched=true;
-    if(r.action==='in'){ if(!openIn){ openIn=ft; openDay=k; } }
-    else if(r.action==='out' && openIn){
-      var span=ft-openIn;
-      if(span>0 && span<86400000) by[k].hours+=span/3600000;
-      openIn=null;
+    var ft=flexClockTime(_tzWall(r.ts)), k=_tzKey(r.ts), b=by[k];
+    b.punched=true;
+    if(r.action==='in'){
+      if(b.inMin===null || mins(ft)<b.inMin) b.inMin=mins(ft);
+      if(!openIn){ openIn=ft; openDay=k; }
+    }else if(r.action==='out'){
+      if(b.outMin===null || mins(ft)>b.outMin) b.outMin=mins(ft);
+      if(openIn){
+        var span=ft-openIn;
+        if(span>0 && span<86400000) b.hours+=span/3600000;
+        openIn=null;
+      }
     }
   });
-  var openInMin=openIn ? openIn.getHours()*60+openIn.getMinutes() : 0;
+  var openInMin=openIn ? mins(openIn) : 0;
   var sh={}, anyShift=false;
   (o.shifts||[]).forEach(function(r){
     if(!r.shift_date || !r.start_time || !r.end_time) return;
@@ -1259,32 +1269,33 @@ function weekRosterProjection(o){
     (sh[r.shift_date]=sh[r.shift_date]||[]).push({s:s, e:e}); anyShift=true;
   });
   function onLeave(ymd){ return (o.leave||[]).some(function(l){ return l.from_date && l.to_date && ymd>=l.from_date && ymd<=l.to_date; }); }
-  var worked=0, total=0, rows=[];
+  function dur(list){ var t=0; list.forEach(function(s){ t+=(s.e-s.s)/60; }); return t; }
+  function lo(list){ return Math.min.apply(null, list.map(function(s){ return s.s; })); }
+  function hi(list){ return Math.max.apply(null, list.map(function(s){ return s.e; })); }
+  var rows=[], total=0, coffee=0;
   days.forEach(function(ymd){
-    var ov=ovs[ymd]||{}, list=sh[ymd]||[], closed=by[ymd].hours, raw=closed, kind='worked';
+    var b=by[ymd], list=sh[ymd]||[], ov=ovs[ymd]||{}, raw=b.hours, inMin=b.inMin, outMin=b.outMin, projIn=false, projOut=false;
+    if(onLeave(ymd) && !b.punched) return;
     if(ymd>today){
-      raw=0;
-      if(onLeave(ymd)){ kind='leave'; }
-      else { list.forEach(function(s){ raw+=(s.e-s.s)/60; }); kind=raw>0 ? 'rostered' : 'none'; }
-      ov={};
-    }else if(ymd===today && !onLeave(ymd)){
+      if(!list.length) return;
+      inMin=lo(list); outMin=hi(list); raw=dur(list); projIn=true; projOut=true; ov={};
+    }else if(ymd===today){
       if(openIn && openDay===ymd){
-        if(list.length){ var latest=Math.max.apply(null, list.map(function(s){ return s.e; })); raw=closed+Math.max(0, latest-openInMin)/60; kind='today'; }
-      }else if(!by[ymd].punched){
-        list.forEach(function(s){ if(s.e>nowMin) raw+=(s.e-s.s)/60; });
-        if(raw>0) kind='today';
+        if(list.length){ var latest=hi(list); raw=b.hours+Math.max(0, latest-openInMin)/60; outMin=latest; projOut=true; }
+      }else if(!b.punched){
+        var left=list.filter(function(s){ return s.e>nowMin; });
+        if(!left.length) return;
+        inMin=lo(left); outMin=hi(left); raw=dur(left); projIn=true; projOut=true;
       }else{
-        list.forEach(function(s){ if(s.s>=nowMin) raw+=(s.e-s.s)/60; });
-        if(raw>closed) kind='today';
+        var later=list.filter(function(s){ return s.s>=nowMin; });
+        if(later.length){ raw+=dur(later); outMin=hi(later); projOut=true; }
       }
-    }
-    var actual = ymd<=today ? calcDayExtras(closed, ov.break_hrs, ov.coffee, ymd).netHours : 0;
-    var net = (ymd>today || raw!==closed) ? calcDayExtras(raw, ov.break_hrs, ov.coffee, ymd).netHours : actual;
-    if(kind==='worked' && !by[ymd].punched) kind='none';
-    worked+=actual; total+=net;
-    rows.push({ ymd:ymd, kind:kind, net:net });
+    }else if(!b.punched){ return; }
+    var ex=calcDayExtras(raw, ov.break_hrs, ov.coffee, ymd);
+    total+=ex.netHours; coffee+=ex.coffee;
+    rows.push({ ymd:ymd, inMin:inMin, outMin:outMin, raw:raw, breakHrs:ex.breakHrs, net:ex.netHours, coffee:ex.coffee, projIn:projIn, projOut:projOut });
   });
-  return { days:rows, worked:worked, total:total, toCome:Math.max(0, total-worked), anyShift:anyShift };
+  return { rows:rows, total:total, coffee:coffee, anyShift:anyShift };
 }
 
 var _wrSeq=0;
@@ -1295,7 +1306,7 @@ async function renderWeekRosterTotal(){
   if(!who) return;
   var seq=++_wrSeq;
   /* keep what is already there while it refreshes (no flash back to a skeleton) */
-  if(!host.innerHTML.trim() && typeof nxSkel==='function') host.innerHTML='<div class="card" style="padding:16px;margin-bottom:14px;">'+nxSkel('list',2)+'</div>';
+  if(!host.innerHTML.trim() && typeof nxSkel==='function') host.innerHTML='<div class="card" style="padding:16px;margin-top:14px;">'+nxSkel('table',3)+'</div>';
   var sp=_sydParts(Date.now()), days=_wrWeek(sp.ymd), q=encodeURIComponent(who);
   try{
     var res=await Promise.all([
@@ -1313,28 +1324,38 @@ async function renderWeekRosterTotal(){
   }catch(e){
     if(seq!==_wrSeq) return;
     console.warn('renderWeekRosterTotal', e);
-    if(!host.querySelector('[data-wr]')) host.innerHTML='<div class="card" style="padding:16px;margin-bottom:14px;font-size:13px;color:var(--ui-ink-4,#94a3b8);">Couldn\'t load your week as rostered. Open this page again to retry.</div>';
+    if(!host.querySelector('table')) host.innerHTML='<div class="card" style="padding:16px;margin-top:14px;font-size:13px;color:var(--ui-ink-4,#94a3b8);">Couldn\'t load your week as rostered. Open this page again to retry.</div>';
   }
 }
-function _wrLabel(ymd){ var q=String(ymd).split('-'), dow=new Date(Date.UTC(+q[0],+q[1]-1,+q[2])).getUTCDay(); return ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][dow]+' '+(+q[2])+' '+['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][+q[1]-1]; }
+/* the table: the same markup and styles as renderHoursTable in nexus-team.js (no edit column) */
 function _wrHtml(p, days, unpublished){
-  var ink3='var(--ui-ink-3,#64748b)', ink4='var(--ui-ink-4,#94a3b8)';
-  var range=_wrLabel(days[0])+' to '+_wrLabel(days[6]);
-  var head='<div style="display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap;"><div class="card-title" id="wrTitle" style="margin:0;">This week as rostered</div><div style="font-size:12px;color:'+ink4+';">'+range+'</div></div>';
-  var body;
-  if(unpublished){
-    body='<div style="font-size:13px;color:'+ink3+';margin-top:8px;line-height:1.5;">Your roster for this week is not published yet. So far this week you have worked <b>'+p.worked.toFixed(2)+'h</b>.</div>';
-  }else if(!p.anyShift && p.worked<=0){
-    body='<div style="font-size:13px;color:'+ink3+';margin-top:8px;">No shifts rostered for you this week.</div>';
-  }else{
-    var rows=p.days.map(function(d){
-      var txt = d.kind==='leave' ? 'On leave' : d.kind==='none' ? '' : d.kind==='rostered' ? 'rostered' : d.kind==='today' ? 'worked and rostered' : 'worked';
-      return '<div style="display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px solid var(--ui-line-soft,#f1f5f9);font-size:13px;"><span>'+_wrLabel(d.ymd)+'</span><span style="color:'+ink3+';font-variant-numeric:tabular-nums;">'+(d.kind==='leave' ? 'On leave' : (d.net>0 ? d.net.toFixed(2)+'h '+txt : '—'))+'</span></div>';
-    }).join('');
-    body='<div data-wr="1" style="font-size:30px;line-height:1.1;font-weight:800;color:var(--accent);font-variant-numeric:tabular-nums;margin:8px 0 2px;">'+p.total.toFixed(2)+'h</div>'+
-      '<div style="font-size:13px;color:'+ink3+';">if you clock out on time for every rostered shift this week</div>'+
-      '<div style="display:flex;gap:6px 22px;flex-wrap:wrap;margin-top:10px;font-size:13px;"><span>Worked so far <b style="font-variant-numeric:tabular-nums;">'+p.worked.toFixed(2)+'h</b></span><span>Still to come as rostered <b style="font-variant-numeric:tabular-nums;">'+p.toCome.toFixed(2)+'h</b></span></div>'+
-      '<details style="margin-top:10px;"><summary style="cursor:pointer;font-size:12.5px;font-weight:600;color:'+ink3+';min-height:32px;display:flex;align-items:center;">Day by day</summary>'+rows+'</details>';
-  }
-  return '<div class="card" role="group" aria-labelledby="wrTitle" style="padding:16px;margin-bottom:14px;">'+head+body+'</div>';
+  var head='<div style="display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:6px;"><div class="card-title" id="wrTitle" style="margin:0;">If you clock out as per your roster</div><div style="font-size:12px;color:var(--ui-ink-4,#94a3b8);">'+_wrLabel(days[0])+' to '+_wrLabel(days[6])+'</div></div>';
+  var note;
+  if(unpublished) note='Your roster for this week is not published yet, so there is nothing to add.';
+  else if(!p.rows.length) note=p.anyShift ? 'Nothing to show yet this week.' : 'No shifts rostered for you this week.';
+  if(note) return '<div class="card" role="group" aria-labelledby="wrTitle" style="padding:16px;margin-top:14px;">'+head+'<div style="font-size:13px;color:var(--ui-ink-3,#64748b);">'+note+'</div></div>';
+  var TH='padding:8px 6px;border-bottom:1px solid var(--ui-line,#e2e8f0);', TD='padding:7px 6px;border-bottom:1px solid var(--ui-line-soft,#f1f5f9);';
+  var grey='color:var(--ui-ink-4,#94a3b8);font-style:italic;';
+  var html='<div style="font-size:12px;color:var(--ui-ink-4,#94a3b8);margin-bottom:6px;">Grey italic times are your rostered times, used where you have not clocked yet. Everything else is what you really clocked.</div>'+
+    '<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:13px;">'+
+    '<thead><tr style="text-align:left;color:var(--ui-ink-4,#94a3b8);font-size:11px;text-transform:uppercase;letter-spacing:.05em;">'+
+      '<th style="'+TH+'">Date</th><th style="'+TH+'">Day</th><th style="'+TH+'">In</th><th style="'+TH+'">Out</th>'+
+      '<th style="'+TH+'text-align:right;">Break</th><th style="'+TH+'text-align:right;">Hours</th><th style="'+TH+'text-align:right;">Coffee</th>'+
+    '</tr></thead><tbody>';
+  p.rows.forEach(function(r){
+    var inS=r.inMin===null ? '—' : _wrHM(r.inMin), outS=r.outMin===null ? '—' : _wrHM(r.outMin);
+    if(r.projIn) inS='<span style="'+grey+'">'+inS+'</span>';
+    if(r.projOut) outS='<span style="'+grey+'">'+outS+'</span>';
+    html+='<tr><td style="'+TD+'">'+_wrDMY(r.ymd)+'</td>'+
+      '<td style="'+TD+'color:var(--ui-ink-3,#64748b);">'+_wrDow(r.ymd)+'</td>'+
+      '<td style="'+TD+'">'+inS+'</td>'+
+      '<td style="'+TD+'">'+outS+'</td>'+
+      '<td style="'+TD+'text-align:right;font-variant-numeric:tabular-nums;color:var(--ui-ink-3,#64748b);">'+(r.breakHrs?r.breakHrs.toFixed(2)+'h':'—')+'</td>'+
+      '<td style="'+TD+'text-align:right;font-weight:600;font-variant-numeric:tabular-nums;">'+r.net.toFixed(2)+'h</td>'+
+      '<td style="'+TD+'text-align:right;color:'+(r.coffee?'#10b981':'#cbd5e1')+';font-weight:600;font-variant-numeric:tabular-nums;">'+(r.coffee?'$'+r.coffee:'—')+'</td></tr>';
+  });
+  html+='<tr><td colspan="5" style="padding:10px 6px;font-weight:700;color:var(--ui-ink,#0f172a);">Total</td>'+
+    '<td style="padding:10px 6px;text-align:right;font-weight:800;color:var(--accent);font-size:15px;">'+p.total.toFixed(2)+'h</td>'+
+    '<td style="padding:10px 6px;text-align:right;font-weight:700;color:#10b981;">$'+p.coffee.toFixed(2)+'</td></tr></tbody></table></div>';
+  return '<div class="card" role="group" aria-labelledby="wrTitle" style="padding:16px;margin-top:14px;">'+head+html+'</div>';
 }
