@@ -484,6 +484,22 @@ async function findDupes(v, exceptId) {
   const rows = await sel('nex_students', 'select=id,first_name,last_name,email,phone' + (two ? ',email2' : '') + '&deleted_at=is.null&or=(' + parts.join(',') + ')&limit=6');
   return exceptId ? rows.filter(r => r.id !== exceptId) : rows;
 }
+/* Someone already in Yatra with the same email AND the same phone as a new lead (either of the two emails, either of the two phones). Add lead refuses these:
+   a second record for the same person splits their payments and follow-ups. A looser match (only the phone, only the email, only the name) still just warns. */
+async function findSameContact(v) {
+  const two = await ctReady();
+  const em = Array.from(new Set([v.email, v.email2].filter(Boolean))), ph = Array.from(new Set([v.phone, v.phone2].filter(x => x && x.length >= 8)));
+  if (!em.length || !ph.length) return [];
+  const eo = em.map(e => 'email.eq.' + encodeURIComponent(e)).concat(two ? em.map(e => 'email2.eq.' + encodeURIComponent(e)) : []).join(','), po = ph.map(p => 'phone.eq.' + p + ',phone2.eq.' + p).join(',');
+  return sel('nex_students', 'select=id,first_name,last_name,email,phone&deleted_at=is.null&and=(or(' + eo + '),or(' + po + '))&limit=3');
+}
+/* the red "not added" box (the modal's own .nx-err look): no button overrides it, the person is opened instead */
+function sameContactBox(m, d) {
+  const y = $('.nx-warnbox', m.el); if (y) y.remove();   /* the softer yellow warning is replaced */
+  let b = $('.nx-samebox', m.el); if (!b) { b = document.createElement('div'); b.className = 'nx-err nx-samebox'; b.style.marginBottom = '12px'; $('.modal-b', m.el).prepend(b); }
+  b.setAttribute('role', 'alert');
+  b.innerHTML = '<b>Not added.</b> ' + d.map(x => '<a href="#/students/' + x.id + '">' + esc(fullName(x)) + '</a>').join(', ') + (d.length > 1 ? ' are' : ' is') + ' already in Yatra with this same email and phone. Pick them in the box at the top, or open them, and add the new course there.';
+}
 /* the yellow "this looks like someone already in Yatra" box inside a form; the person presses Save again if it really is someone new */
 function dupeBox(m, d, again) {
   let b = $('.nx-warnbox', m.el); if (!b) { b = document.createElement('div'); b.className = 'nx-warnbox'; b.style.marginBottom = '12px'; $('.modal-b', m.el).prepend(b); }
@@ -576,6 +592,8 @@ function newStudentForm() {
     }
     if (!stu.first_name) { const e = $('#f_first_name', m.el); if (e) { e.setAttribute('aria-invalid', 'true'); try { e.focus(); } catch (x) {} } throw new Error('First name is required.'); }
     tidyStudent(stu); checkEmail2(stu, m);
+    const same = await findSameContact(stu);
+    if (same.length) { sameContactBox(m, same); return false; }   /* same email and phone: no second lead, and pressing the button again does not get past it */
     if (!warned) {
       const d = await findDupes(stu);
       if (d.length) { warned = true; dupeBox(m, d, 'Press Add lead again'); return false; }

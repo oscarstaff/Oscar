@@ -19,3 +19,4 @@ jobs:
       - run: node scripts/test-paytransfer.mjs
       - run: node scripts/test-paylist.mjs
       - run: node scripts/test-weekroster.mjs
+      - run: node scripts/test-leaddup.mjs
