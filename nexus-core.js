@@ -511,6 +511,7 @@ function showHoursTab(tab){
   if(tab==='hours'){
     if(typeof runHoursReport === 'function') setTimeout(runHoursReport, 60);
     if(typeof loadFortLeaderboard === 'function') loadFortLeaderboard();
+    if(typeof renderWeekRosterTotal === 'function') renderWeekRosterTotal();   /* 'This week as rostered' card (nexus-hours.js) */
   }
   if(tab==='availability'){
     if(typeof refreshAvailUnlock === 'function') refreshAvailUnlock();
