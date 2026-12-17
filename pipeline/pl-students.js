@@ -484,6 +484,22 @@ async function findDupes(v, exceptId) {
   const rows = await sel('nex_students', 'select=id,first_name,last_name,email,phone' + (two ? ',email2' : '') + '&deleted_at=is.null&or=(' + parts.join(',') + ')&limit=6');
   return exceptId ? rows.filter(r => r.id !== exceptId) : rows;
 }
+/* Someone already in Yatra with the same email AND the same phone as a new lead (either of the two emails, either of the two phones). Add lead refuses these:
+   a second record for the same person splits their payments and follow-ups. A looser match (only the phone, only the email, only the name) still just warns. */
+async function findSameContact(v) {
+  const two = await ctReady();
+  const em = Array.from(new Set([v.email, v.email2].filter(Boolean))), ph = Array.from(new Set([v.phone, v.phone2].filter(x => x && x.length >= 8)));
+  if (!em.length || !ph.length) return [];
+  const eo = em.map(e => 'email.eq.' + encodeURIComponent(e)).concat(two ? em.map(e => 'email2.eq.' + encodeURIComponent(e)) : []).join(','), po = ph.map(p => 'phone.eq.' + p + ',phone2.eq.' + p).join(',');
+  return sel('nex_students', 'select=id,first_name,last_name,email,phone&deleted_at=is.null&and=(or(' + eo + '),or(' + po + '))&limit=3');
+}
+/* the red "not added" box (the modal's own .nx-err look): no button overrides it, the person is opened instead */
+function sameContactBox(m, d) {
+  const y = $('.nx-warnbox', m.el); if (y) y.remove();   /* the softer yellow warning is replaced */
+  let b = $('.nx-samebox', m.el); if (!b) { b = document.createElement('div'); b.className = 'nx-err nx-samebox'; b.style.marginBottom = '12px'; $('.modal-b', m.el).prepend(b); }
+  b.setAttribute('role', 'alert');
+  b.innerHTML = '<b>Not added.</b> ' + d.map(x => '<a href="#/students/' + x.id + '">' + esc(fullName(x)) + '</a>').join(', ') + (d.length > 1 ? ' are' : ' is') + ' already in Yatra with this same email and phone. Pick them in the box at the top, or open them, and add the new course there.';
+}
 /* the yellow "this looks like someone already in Yatra" box inside a form; the person presses Save again if it really is someone new */
 function dupeBox(m, d, again) {
   let b = $('.nx-warnbox', m.el); if (!b) { b = document.createElement('div'); b.className = 'nx-warnbox'; b.style.marginBottom = '12px'; $('.modal-b', m.el).prepend(b); }
@@ -527,10 +543,12 @@ function qualPrompt(s) {
   standardFee(m, 'f_qualification_id', 'f_fee');
   return m;
 }
+/* the qualification a new lead gets when staff leave it empty: the AIN course */
+function defaultQual() { return (REF.quals || []).find(q => q.active && q.code === 'AIN-PLACEHOLDER') || (REF.quals || []).find(q => q.active && /^AIN course/i.test(q.name || '')) || null; }
 function newStudentForm() {
   const base = studentFields(), by = k => base.find(x => x.k === k);
   const f = [by('first_name'), by('last_name'), by('phone'), by('email'), by('email2'), by('phone2'), by('agent_id'), by('referred_by')].filter(Boolean).concat([
-    { k: 'qualification_id', label: 'Qualification', type: 'select', options: REF.quals.filter(q => q.active), blank: 'Add later' },
+    { k: 'qualification_id', label: 'Qualification', type: 'select', options: REF.quals.filter(q => q.active), blank: defaultQual() ? defaultQual().name + ' (if left empty)' : 'Add later' },
     { k: 'fee', label: 'Agreed fee ($)', type: 'number' },
     { k: 'class_needed', label: 'Class needed', type: 'select', options: CLASS_NEED, value: 'full', blank: 'Choose', required: true, help: 'Any class booking they already have stays as it is.' },
     { k: 'enrolled_on', label: 'Enrolled on', type: 'date', value: sydToday() },
@@ -576,6 +594,8 @@ function newStudentForm() {
     }
     if (!stu.first_name) { const e = $('#f_first_name', m.el); if (e) { e.setAttribute('aria-invalid', 'true'); try { e.focus(); } catch (x) {} } throw new Error('First name is required.'); }
     tidyStudent(stu); checkEmail2(stu, m);
+    const same = await findSameContact(stu);
+    if (same.length) { sameContactBox(m, same); return false; }   /* same email and phone: no second lead, and pressing the button again does not get past it */
     if (!warned) {
       const d = await findDupes(stu);
       if (d.length) { warned = true; dupeBox(m, d, 'Press Add lead again'); return false; }
@@ -583,15 +603,17 @@ function newStudentForm() {
     /* the first contact date is the day the lead is added, and the follow-up cycle (1st, 2nd, 3rd follow-up, 2, 4 and 6 days later) starts at once, assigned to whoever added them */
     const s = await ins('nex_students', Object.assign(stu, { created_by: ME.name, first_contact_on: sydToday() }));
     try { await api('rpc/nex_start_lead_cycle', { method: 'POST', body: { p_student: s.id, p_first: sydToday(), p_assignee: ME.name } }); } catch (e) { toast('Lead added. Yatra could not start the follow-ups: ' + e.message, true); }
-    if (qualification_id || fee != null || stage || psAny) await ins('nex_enrolments', Object.assign({ student_id: s.id, qualification_id, fee, stage, enrolled_on, year: new Date().getFullYear(), created_by: ME.name }, psx), true);
+    /* a brand-new lead with no qualification chosen gets the AIN course (and its standard fee), so the enrolment is never empty. Someone already in Yatra is not given one: that branch is above. */
+    const dq = !qualification_id ? defaultQual() : null, qid = qualification_id || (dq && dq.id) || null, efee = (fee == null && dq && dq.default_fee != null) ? Number(dq.default_fee) : fee;
+    if (qid || efee != null || stage || psAny) await ins('nex_enrolments', Object.assign({ student_id: s.id, qualification_id: qid, fee: efee, stage, enrolled_on, year: new Date().getFullYear(), created_by: ME.name }, psx), true);
     let mailNote = '';
     if (send_welcome) {
       if (!stu.email) mailNote = ' No email address, so the enrolment email was not sent.';
       else { try { await api('rpc/nex_queue_welcome', { method: 'POST', body: { p_student: s.id } }); mailNote = ' Enrolment email is on its way.'; } catch (e) { mailNote = ' The enrolment email could not be sent: ' + e.message; } }
     }
-    toast('Lead added.' + mailNote);
+    toast('Lead added' + (dq ? ' with the ' + dq.name + '. Change it on the enrolment if it is a different course.' : '.') + mailNote);
     go('#/students/' + s.id);
-    if (!qualification_id) setTimeout(() => qualPrompt(s), 350);   /* staff kept forgetting the qualification, so ask for it straight away */
+    if (!qid) setTimeout(() => qualPrompt(s), 350);   /* no qualification at all (the AIN course is missing from the list): ask for it straight away */
   };
   /* first name is checked in save() so that picking an existing person does not need it */
   f.find(x => x.k === 'first_name').required = false; f.find(x => x.k === 'first_name').label = 'First name *';
