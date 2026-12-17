@@ -1,11 +1,11 @@
 /* ═══════════════════════════════════════════════════════════════════════
-   idleguard.js - sign out after 12 hours with no activity, with a 30-second red warning first
+   idleguard.js - sign out after 72 hours with no activity, with a 30-second red warning first
    Loaded by index.html, nex.html, shiftops.html, formcraft.html and slip.html:  <script src="idleguard.js?v=3"></script>
    Every page must carry the SAME ?v= (scripts/check.mjs checks it).
 
    WHAT IT DOES
    The clock is shared by every tab and app (localStorage 'oscars_idle_last' = when anyone last did something). It does not start at
-   sign-in. Thirty seconds before 12 hours with no activity, every open tab shows a red panel. "Stay signed in" asks for the same check the
+   sign-in. Thirty seconds before 72 hours with no activity, every open tab shows a red panel. "Stay signed in" asks for the same check the
    person's sign-in uses (passkey, authenticator code, or password) in the NEXUS tab, because only the Nexus tab holds the refresh token.
    Exception: a Yatra tab signed in on Yatra's own page (nex_mode 'own') has a session of its own. It asks for the authenticator code itself,
    and it ignores Nexus's idle sign-out and sign-out messages (and Nexus never hears about Yatra's); the shared activity clock is still the same.
@@ -18,12 +18,12 @@
 
    HONEST LIMITS
    A page timer is a policy control. It stops a walk-up on an idle unlocked computer. It cannot stop devtools, and an access token that was
-   already copied stays valid until it expires (about an hour). The 16-hour limits (sessionlimit.js, Yatra MAX_SESSION_MS) stay as backstops.
+   already copied stays valid until it expires (about an hour). The 16-hour Nexus cap (sessionlimit.js) is switched off from 17 Dec 2026, so a person who keeps working stays signed in; only 72 hours with no activity ends the session. Yatra keeps its own 12-hour cap (MAX_SESSION_MS), which still ends a Yatra session first.
    ═══════════════════════════════════════════════════════════════════════ */
 (function(){
   'use strict';
   var IDLE_ON = true;
-  var IDLE_MS = 12 * 3600 * 1000;      /* no activity for this long ends the session */
+  var IDLE_MS = 72 * 3600 * 1000;      /* no activity for this long ends the session (was 12 hours until 17 Dec 2026) */
   var WARN_MS = 30000;                /* the red panel is up this long before that */
   var CONFIRM_MS = 120000;            /* "Stay signed in" check: the count is paused for at most this long */
   var ACTIVITY_WRITE_MS = 5000;       /* activity is written to the shared stamp at most this often */
@@ -259,7 +259,7 @@
     if(ad.signedIn()){ if(!lsGet(K_LAST)) writeLast(now()); run(); return; }
     if(!probeTimer && probes < 200){ probes++; probeTimer = setTimeout(function(){ probeTimer = null; maybeAttach(); }, 3000); }
   }
-  /* The overnight case: a saved Nexus session whose shared stamp is more than 12 hours old is not restored. A missing stamp is not stale. */
+  /* The overnight case: a saved Nexus session whose shared stamp is more than 72 hours old is not restored. A missing stamp is not stale. */
   function staleOnLoad(){
     if(!IDLE_ON) return false;
     var v = parseInt(lsGet(K_LAST), 10);
@@ -467,7 +467,7 @@
       left.hidden = true; stayB.disabled = true; outB.disabled = true;
     }else{
       t.textContent = 'Session ends in ' + Math.max(1, secs) + (Math.max(1, secs) === 1 ? ' second' : ' seconds');
-      body.textContent = 'You have been inactive for almost 12 hours. Unsaved work will be lost.';
+      body.textContent = 'You have been inactive for almost ' + Math.round(IDLE_MS / 3600000) + ' hours. Unsaved work will be lost.';
       left.hidden = true; stayB.disabled = false; outB.disabled = false;
     }
     num.textContent = String(secs);
@@ -487,7 +487,7 @@
     if(!st){ st = document.createElement('style'); st.id = 'ogStyle'; st.textContent = CSS; (document.head || document.documentElement).appendChild(st); }
     c = document.createElement('div'); c.id = 'ogCover'; c.setAttribute('role', 'alertdialog'); c.setAttribute('aria-modal', 'true'); c.setAttribute('aria-labelledby', 'ogCT'); c.setAttribute('aria-describedby', 'ogCP');
     c.innerHTML = '<div class="og-card"><h2 id="ogCT">You were signed out</h2><p id="ogCP"></p><a href="./">Go to Nexus</a></div>';
-    c.querySelector('p').textContent = why === 'manual' ? 'You chose to sign out. Open Nexus and sign in again, then open this app from there.' : 'There was no activity for 12 hours. Open Nexus, sign in again, then open this app from there.';
+    c.querySelector('p').textContent = why === 'manual' ? 'You chose to sign out. Open Nexus and sign in again, then open this app from there.' : 'There was no activity for ' + Math.round(IDLE_MS / 3600000) + ' hours. Open Nexus, sign in again, then open this app from there.';
     Array.prototype.forEach.call(document.body.children, function(n){ if(n.tagName !== 'SCRIPT' && n.tagName !== 'STYLE') try{ n.setAttribute('inert', ''); }catch(e){} });
     document.body.appendChild(c);
     try{ c.querySelector('a').focus(); }catch(e){}

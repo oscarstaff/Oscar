@@ -577,7 +577,7 @@ T('idleguard: a Nexus sign-out stamp (oscars_idle_out) ends a Nexus-launched tab
   assert.equal(own.guard.phase(), 'ok'); assert.equal(hub.guard.phase(), 'expired');
 });
 T('idleguard: "Stay signed in" in an own session asks for the authenticator code; in a Nexus launch it does not', async () => {
-  const nearEnd = { oscars_idle_last: String(Date.now() - (12 * 3600 * 1000 - 20000)) };   // 20 seconds before the 12 hour idle limit: the warning panel is up
+  const nearEnd = { oscars_idle_last: String(Date.now() - (72 * 3600 * 1000 - 20000)) };   // 20 seconds before the 72 hour idle limit: the warning panel is up
   const mk = mode => { const t = idleTab({ nex_mode: mode, nex_sb_at: 'a.b.c' }, nearEnd); t.asked = null; t.sandbox.stepUpCode = async o => { t.asked = o; return true; }; return t; };
   const own = mk('own'), hub = mk('hub'); await sleep(60);
   assert.equal(own.guard.phase(), 'warn'); assert.equal(hub.guard.phase(), 'warn');
@@ -589,9 +589,24 @@ T('idleguard: "Stay signed in" in an own session asks for the authenticator code
   assert.equal(hub.asked, null, 'a Nexus launch leaves the check to the Nexus tab');
   assert.match(panelOf(own).attrs['aria-labelledby'] || 'x', /ogT/);
 });
+T('idleguard: 13 hours with no activity no longer ends a session (the limit is 72 hours); the warning comes 30 seconds before 72', async () => {
+  const mk = ageMs => idleTab({ nex_mode: 'hub', nex_sb_at: 'a.b.c' }, { oscars_idle_last: String(Date.now() - ageMs) });
+  const a = mk(13 * 3600 * 1000), b = mk(71 * 3600 * 1000), c = mk(73 * 3600 * 1000); await sleep(80);
+  assert.equal(a.guard.phase(), 'ok', '13 hours idle is fine now');
+  assert.equal(b.guard.phase(), 'ok', '71 hours idle is fine');
+  assert.equal(c.guard.phase(), 'expired', 'past 72 hours the tab signs out at once');
+});
+T('sessionlimit: the 16-hour since-sign-in cap is off, so a session that is 20 hours old and still in use stays signed in', async () => {
+  let out = 0; const ls = makeStore({ oscars_session_start: String(Date.now() - 20 * 3600 * 1000) });
+  const sb = { localStorage: ls, me: { id: 'x' }, doLogout: () => { out++; }, showToast: () => {}, setTimeout, setInterval, clearInterval, Date, Math, parseInt, String, location: { reload() {} },
+    document: { readyState: 'complete', hidden: false, addEventListener() {} } };
+  sb.window = sb; vm.createContext(sb); vm.runInContext(read('sessionlimit.js'), sb, { filename: 'sessionlimit.js' });
+  sb.sessionLimitCheck(); await sleep(1100);
+  assert.equal(out, 0, 'no sign-out from the old cap'); assert.ok(sb.sessionLimitAge() > 19, 'the marker is still the real sign-in time');
+});
 T('every page loads the same idleguard.js version, and nex.html is bumped past the last release', async () => {
-  const vs = ['index.html', 'nex.html', 'shiftops.html', 'formcraft.html', 'slip.html'].map(f => /idleguard\.js\?v=(\d+)/.exec(read(f))[1]); assert.equal(new Set(vs).size, 1); assert.ok(Number(vs[0]) >= 3);
-  assert.ok(Number(/nex\.html\?v=(\d+)/.exec(read('index.html'))[1]) >= 247);
+  const vs = ['index.html', 'nex.html', 'shiftops.html', 'formcraft.html', 'slip.html'].map(f => /idleguard\.js\?v=(\d+)/.exec(read(f))[1]); assert.equal(new Set(vs).size, 1); assert.ok(Number(vs[0]) >= 4);
+  assert.ok(Number(/nex\.html\?v=(\d+)/.exec(read('index.html'))[1]) >= 268);
 });
 
 // ---------- passkey as the second step ----------
