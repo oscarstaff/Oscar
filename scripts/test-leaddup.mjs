@@ -70,4 +70,23 @@ await T('a lead with no qualification gets the AIN course and its standard fee; 
   assert.ok(/qualification_id: qid, fee: efee/.test(mk), 'the enrolment uses the defaulted values');
   assert.ok(/if \(!qid\) setTimeout\(\(\) => qualPrompt/.test(src), 'the which-qualification prompt only when there is still none');
 });
+await T('Edit contact: a new email or phone that matches someone else on both is refused with the red box, before saving', () => {
+  const ed = src.slice(src.indexOf('function editContact(s)'), src.indexOf('async function newStudent()'));
+  const chk = ed.indexOf("['phone', 'phone2', 'email', 'email2'].some(k => (v[k] || '') !== (s[k] || ''))"), save = ed.indexOf("await upd('nex_students'");
+  assert.ok(chk > 0 && chk < save, 'checked only when a contact field changed, and before the save');
+  assert.ok(/const was = new Set\(\(await findSameContact\(s\)\)\.map\(x => x\.id\)\), same = \(await findSameContact\(v\)\)\.filter\(x => x\.id !== s\.id && !was\.has\(x\.id\)\);/.test(ed), 'leaves out this person and anyone they already shared both with');
+  assert.ok(/if \(same\.length\) \{ sameContactBox\(m, same, true\); return false; \}/.test(ed), 'red box, no save, no override');
+  assert.ok(ed.indexOf('sameContactBox') < ed.indexOf('findDupes'), 'before the yellow warning');
+});
+await T('the red box says Not saved on an edit and Not added on a new lead', () => {
+  const made = [], body = { prepend() {} };
+  ctx.document = { createElement: () => { const e = { attrs: {}, style: {}, setAttribute(k, v) { this.attrs[k] = v; } }; made.push(e); return e; } };
+  ctx.$ = sel => sel === '.modal-b' ? body : null;
+  const box = vm.runInContext('sameContactBox', ctx), d = [{ id: 'u2', first_name: 'Test', last_name: 'Two' }];
+  box({ el: {} }, d, true); assert.match(made[0].innerHTML, /^<b>Not saved\.<\/b> <a href="#\/students\/u2">Test Two<\/a> is already in Yatra/); assert.match(made[0].innerHTML, /open them instead/);
+  box({ el: {} }, d); assert.match(made[1].innerHTML, /^<b>Not added\.<\/b>/); assert.match(made[1].innerHTML, /add the new course there/);
+});
+await T('the lookup asks for up to 5, so this person showing up in their own check cannot hide someone else', async () => {
+  await find({ email: 'a@b.com', phone: '0412345678' }); assert.ok(calls[0][1].endsWith('&limit=5'));
+});
 console.log('\ntest-leaddup: all ' + n + ' tests passed');
