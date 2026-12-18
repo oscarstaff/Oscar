@@ -75,5 +75,7 @@ ok('race: the first save goes in', results['a'][0], results['a'])
 ok('race: the second waits for it and is refused', refused(results['b']) and waited > 0.7, (results['b'], waited))
 ok('race: only one record exists', run("select count(*) from nex_students where email='race@x.com' and deleted_at is null")[1] == '1')
 
+r = run("insert into nex_students(first_name, email, phone) select 'Imp' || g, 'imp' || g || '@x.com', '05' || lpad(g::text, 8, '0') from generate_series(1, 15000) g")
+ok('a 15,000-row import in one statement goes through (the locks are capped)', r[0], r[2][:300])
 ok('signed-in users cannot call the function directly', run("select has_function_privilege('authenticated', 'public.nex_block_same_contact()', 'execute')")[1] == 'f')
 print('%d passed' % passed)

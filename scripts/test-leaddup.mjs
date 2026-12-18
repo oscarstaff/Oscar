@@ -72,9 +72,10 @@ await T('a lead with no qualification gets the AIN course and its standard fee; 
 });
 await T('Edit contact: a new email or phone that matches someone else on both is refused with the red box, before saving', () => {
   const ed = src.slice(src.indexOf('function editContact(s)'), src.indexOf('async function newStudent()'));
-  const chk = ed.indexOf("['phone', 'phone2', 'email', 'email2'].some(k => (v[k] || '') !== (s[k] || ''))"), save = ed.indexOf("await upd('nex_students'");
+  assert.ok(/const s0 = tidyStudent\(\{ email: s\.email, email2: s\.email2, phone: s\.phone, phone2: s\.phone2 \}\);/.test(ed), 'the stored values are tidied like the form values');
+  const chk = ed.indexOf("['phone', 'phone2', 'email', 'email2'].some(k => (v[k] || '') !== (s0[k] || ''))"), save = ed.indexOf("await upd('nex_students'");
   assert.ok(chk > 0 && chk < save, 'checked only when a contact field changed, and before the save');
-  assert.ok(/const was = new Set\(\(await findSameContact\(s\)\)\.map\(x => x\.id\)\), same = \(await findSameContact\(v\)\)\.filter\(x => x\.id !== s\.id && !was\.has\(x\.id\)\);/.test(ed), 'leaves out this person and anyone they already shared both with');
+  assert.ok(/const was = new Set\(\(await findSameContact\(s0\)\)\.map\(x => x\.id\)\), same = \(await findSameContact\(v\)\)\.filter\(x => x\.id !== s\.id && !was\.has\(x\.id\)\);/.test(ed), 'leaves out this person and anyone they already shared both with');
   assert.ok(/if \(same\.length\) \{ sameContactBox\(m, same, true\); return false; \}/.test(ed), 'red box, no save, no override');
   assert.ok(ed.indexOf('sameContactBox') < ed.indexOf('findDupes'), 'before the yellow warning');
 });
@@ -88,5 +89,6 @@ await T('the red box says Not saved on an edit and Not added on a new lead', () 
 });
 await T('the lookup asks for up to 5, so this person showing up in their own check cannot hide someone else', async () => {
   await find({ email: 'a@b.com', phone: '0412345678' }); assert.ok(calls[0][1].endsWith('&limit=5'));
+  await find({ email: 'a@b.com', phone: '+61412345678' }); assert.ok(calls[1][1].includes('phone.eq.%2B61412345678'), 'a + in a phone is sent encoded');
 });
 console.log('\ntest-leaddup: all ' + n + ' tests passed');

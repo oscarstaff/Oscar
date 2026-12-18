@@ -490,7 +490,7 @@ async function findSameContact(v) {
   const two = await ctReady();
   const em = Array.from(new Set([v.email, v.email2].filter(Boolean))), ph = Array.from(new Set([v.phone, v.phone2].filter(x => x && x.length >= 8)));
   if (!em.length || !ph.length) return [];
-  const eo = em.map(e => 'email.eq.' + encodeURIComponent(e)).concat(two ? em.map(e => 'email2.eq.' + encodeURIComponent(e)) : []).join(','), po = ph.map(p => 'phone.eq.' + p + ',phone2.eq.' + p).join(',');
+  const eo = em.map(e => 'email.eq.' + encodeURIComponent(e)).concat(two ? em.map(e => 'email2.eq.' + encodeURIComponent(e)) : []).join(','), po = ph.map(p => 'phone.eq.' + encodeURIComponent(p) + ',phone2.eq.' + encodeURIComponent(p)).join(',');
   return sel('nex_students', 'select=id,first_name,last_name,email,phone&deleted_at=is.null&and=(or(' + eo + '),or(' + po + '))&limit=5');
 }
 /* the red "not added" box (the modal's own .nx-err look): no button overrides it, the person is opened instead */
@@ -522,8 +522,9 @@ function editContact(s) {
       tidyStudent(v); checkEmail2(v, m, px);
       if ('course_type' in v && (v.course_type || null) === (s.course_type || null)) delete v.course_type;   /* unchanged: do not send it, so a stale form cannot clear a Course type saved at a class booking meanwhile */
       /* a new email or phone that puts this person on someone else's email AND phone is refused, as Add lead does (the database refuses it too). Someone they already shared both with before this edit is left out. */
-      if (['phone', 'phone2', 'email', 'email2'].some(k => (v[k] || '') !== (s[k] || ''))) {
-        const was = new Set((await findSameContact(s)).map(x => x.id)), same = (await findSameContact(v)).filter(x => x.id !== s.id && !was.has(x.id));
+      const s0 = tidyStudent({ email: s.email, email2: s.email2, phone: s.phone, phone2: s.phone2 });   /* the stored values tidied the same way as the form's, so a name-only edit is not taken for a contact change */
+      if (['phone', 'phone2', 'email', 'email2'].some(k => (v[k] || '') !== (s0[k] || ''))) {
+        const was = new Set((await findSameContact(s0)).map(x => x.id)), same = (await findSameContact(v)).filter(x => x.id !== s.id && !was.has(x.id));
         if (same.length) { sameContactBox(m, same, true); return false; }
       }
       if (!warned && ['first_name', 'last_name', 'phone', 'email', 'email2'].some(k => (v[k] || '') !== (s[k] || ''))) { const d = await findDupes(v, s.id); if (d.length) { warned = true; dupeBox(m, d, 'Press Save again'); return false; } }

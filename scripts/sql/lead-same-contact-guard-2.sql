@@ -13,7 +13,7 @@
 --      so the second one sees the first and is refused. Before, both could get through.
 --   4. The error's detail names the email that clashed, so an import or a SQL editor run shows which row stopped it.
 --      Staff in Yatra still see only the plain message.
---   5. An index on lower(email2), so the check stays quick for imports.
+--   5. An index on lower(email2) (lower(email) already has one), so the check stays quick for imports.
 -- Edits that do not touch email, email2, phone, phone2 or deleted_at do not run it at all.
 --
 -- PREFLIGHT (read only, save the output first):  select pg_get_functiondef('public.nex_block_same_contact()'::regprocedure);
@@ -28,7 +28,7 @@ create index if not exists nex_students_email2_idx on public.nex_students (lower
 create or replace function public.nex_block_same_contact() returns trigger
 language plpgsql security definer set search_path = public, pg_temp as $$
 declare
-  ems text[]; d9s text[]; oems text[] := '{}'; od9s text[] := '{}'; d1 text; d2 text; k text; hit uuid; hit_em text; was_live boolean := false;
+  ems text[]; d9s text[]; oems text[] := '{}'; od9s text[] := '{}'; d1 text; d2 text; k bigint; hit uuid; hit_em text; was_live boolean := false;
 begin
   if new.deleted_at is not null then return new; end if;
   ems := array_remove(array[nullif(lower(btrim(coalesce(new.email, ''))), ''), nullif(lower(btrim(coalesce(new.email2, ''))), '')], null);
@@ -46,9 +46,10 @@ begin
     if ems <@ oems and d9s <@ od9s then return new; end if;   -- no new email or phone: nothing new can clash
   end if;
 
-  -- one save at a time for each email, so two saves at the same moment cannot both pass (held until the save commits)
-  for k in select distinct x from unnest(ems) x order by 1 loop
-    perform pg_advisory_xact_lock(hashtextextended('nex_same_contact:' || k, 0));
+  -- one save at a time for each email, so two saves at the same moment cannot both pass (held until the save commits).
+  -- Emails share 256 slots, so a big import holds at most 256 locks however many rows it has.
+  for k in select distinct abs(hashtext('nex_same_contact:' || x)) % 256 from unnest(ems) x order by 1 loop
+    perform pg_advisory_xact_lock(4711, k::int);
   end loop;
 
   select s.id, coalesce(case when lower(s.email) = any(ems) then lower(s.email) end, lower(s.email2)) into hit, hit_em
