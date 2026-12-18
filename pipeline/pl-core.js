@@ -651,6 +651,32 @@ const plcOff = k => PLC_OFF.includes(k || '');
    decided is never prompted for the email, in Sydney or outside); blank = unknown (''). */
 function psPlcOf(k) { return k === 'plc_interested' ? 'yes' : (k === 'plc_nyc' || k === 'plc_done' || k === 'confirmed_no_plc') ? 'no' : ''; }
 const PS_COURSE = [{ id: 'full', label: 'Full course' }, { id: 'class_only', label: 'Class only' }];
+/* ---------- Care work documents ----------
+   On the aged care list (doc group 'care') the reference letter and payslips are needed only from a student who has worked in aged care or disability care.
+   nex_doc_types.only_if = 'care_work' marks those documents; nex_enrolments.care_work holds the answer: null = not asked yet, true = yes, false = no.
+   Both need scripts/sql/care-work-docs.sql. Until it has been run CW.ready stays false, nothing asks the question and every document counts as before.
+   Same probe pattern as psReady(): a 400 (the column is not there) is asked again after 5 minutes; other failures at once. */
+const CW = { ready: false, p: null, at: 0 };
+function cwReady() {
+  if (CW.ready) return Promise.resolve(true);
+  if (CW.p && Date.now() - CW.at < 5 * 60000) return CW.p;
+  CW.at = Date.now();
+  return (CW.p = Promise.all([sel('nex_enrolments', 'select=care_work&limit=1'), sel('nex_doc_types', 'select=only_if&limit=1')])
+    .then(() => { CW.ready = true; return true; }, e => { if (!e || e.status !== 400) CW.p = null; return false; }));
+}
+/* the three answers, in the order they show. key '' = not asked yet (null in the database) */
+const CARE_WORK = [{ key: '', label: 'Not asked yet' }, { key: 'yes', label: 'Yes' }, { key: 'no', label: 'No' }];
+const cwKey = v => v === true ? 'yes' : v === false ? 'no' : '';
+const cwVal = k => k === 'yes' ? true : k === 'no' ? false : null;
+/* Pure. Is document type t needed on enrolment e? 'need' = needed (counts as missing until ticked); 'maybe' = only if they have worked in care and nobody has asked yet
+   (shown, never counted as missing); 'off' = not needed (they said No: not shown). A type with no only_if is always 'need'. */
+function docNeed(t, e) {
+  if (!t || t.only_if !== 'care_work' || !CW.ready) return 'need';
+  const v = e ? e.care_work : null;
+  return v === true ? 'need' : v === false ? 'off' : 'maybe';
+}
+/* the care work document types of a doc group (empty when the SQL has not been run, or the group has none) */
+const careWorkDocs = group => CW.ready && group ? (REF.docTypes || []).filter(t => t.group_key === group && t.only_if === 'care_work') : [];
 /* the record embed for a query on bookings or receipts (await ctReady() first) */
 const ctCols = () => 'nex_students(id,first_name,last_name,email,phone,phone2,deleted_at' + (CT.ready ? ',email2' : '') + ')';
 const ctTxt = v => String(v == null ? '' : v).trim();
