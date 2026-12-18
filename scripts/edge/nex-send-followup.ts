@@ -6,6 +6,7 @@
 // Sending the 1st or 2nd email ticks that follow-up off. From the 3rd on the app finishes the follow-up itself, because it has to ask for the date of the next one.
 // View-only lock (24 Nov 2026): while nex_config.view_only is on, only admins can send (nex_can_act); previews stay open.
 // 25 Nov 2026: the sign-off is the Student Centre Team signature. The email goes out as plain HTML (orange bold sign-off, bold contact lines, blue links, logo under it) with the plain-text wording alongside.
+// 18 Dec 2026: follow-ups 2 and 3 list a missing enrolment form with the link to the Google Form (FORM_URL). Follow-up 1 and 4 on are unchanged.
 // Deployed as one file: index.ts (= this file).
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 
@@ -85,6 +86,10 @@ type Draft = { subject: string; body: string; missing: { course: string; docs: s
 
 const DEFAULT_DOCS = ["Completed Enrolment Form", "Passport and Current visa", "1–2 forms of Australian ID", "Academic Certificate", "Editable Resume (Word document)", "Unique Student Identifier (USI)"];
 const FALLBACK_COURSE = "Aged Care/Disability Support";
+// The RPL Enrolment Google Form: the same link the welcome email sends (scripts/edge/welcome-email.ts). Submitting it ticks "Enrolment form" by itself.
+const FORM_URL = "https://forms.gle/i5GjLWhp2CzGeCEt8";
+const FORM_LINE = `Enrolment form, please complete it online here: ${FORM_URL}`;
+const isFormDoc = (d: string) => /^(completed )?enrolment form$/i.test(d.trim());
 
 // The Student Centre Team signature. SIGN_TEXT is what staff see and can edit in the preview; SIGN_HTML is the same thing styled for the email.
 const SIGN_TEXT = [
@@ -125,17 +130,26 @@ export function followupHtml(body: string): string {
 
 function numbered(items: string[]) { return items.map((d, i) => `${i + 1}) ${d}`).join("\n\n"); }
 
-function draftEmail(step: number, first: string, groups: Group[]): Draft {
+// formLogged: has this person sent in the enrolment Google Form (a row in nex_enrolment_form_log)? null = could not be read.
+// It is only used when no course document list is known; with a list, the "Enrolment form" item (ticked by the form itself) decides.
+export function draftEmail(step: number, first: string, groups: Group[], formLogged: boolean | null = null): Draft {
   const hi = `Dear ${first || "Student"},`;
   const sign = SIGN_TEXT;
   const listKnown = groups.some((g) => g.hasList);
   const withDocs = groups.filter((g) => g.docs.length);
   const courseText = groups.length ? groups.map((g) => g.course).join(" and ") : FALLBACK_COURSE;
+  // Follow-ups 2 and 3 (18 Dec 2026): an enrolment form that is still missing is listed with the link to the form.
+  const withForm = step === 2 || step === 3;
+  const docLine = (d: string) => (withForm && isFormDoc(d) ? FORM_LINE : d);
+  let fallbackDocs = DEFAULT_DOCS;
+  if (withForm && formLogged === true) fallbackDocs = DEFAULT_DOCS.filter((d) => !isFormDoc(d));
   let list = "";
-  if (!listKnown) list = numbered(DEFAULT_DOCS);
-  else if (withDocs.length === 1) list = numbered(withDocs[0].docs);
-  else if (withDocs.length > 1) list = withDocs.map((g) => `${g.course}\n\n${numbered(g.docs)}`).join("\n\n");
+  if (!listKnown) list = numbered(fallbackDocs.map(docLine));
+  else if (withDocs.length === 1) list = numbered(withDocs[0].docs.map(docLine));
+  else if (withDocs.length > 1) list = withDocs.map((g) => `${g.course}\n\n${numbered(g.docs.map(docLine))}`).join("\n\n");
   const missing = withDocs.map((g) => ({ course: g.course, docs: g.docs }));
+  // with no course list, the 3rd follow-up has no document list; it still asks for the form when we know it hasn't come in
+  const formOnly = step === 3 && !listKnown && formLogged === false ? numbered([FORM_LINE]) : "";
 
   if (step === 1) {
     return {
@@ -163,7 +177,7 @@ function draftEmail(step: number, first: string, groups: Group[]): Draft {
   }
   return {
     subject: "Immediate Action Required to Complete Enrolment",
-    body: `${hi}\n\nI hope you are well.\n\nThis is a follow-up regarding your ${courseText} enrolment. Please send any outstanding documents required to finalise your application.${list && listKnown ? `\n\nStill outstanding:\n\n${list}` : ""}\n\nIf you are unsure about the process, please refer to the details below:\n\nProcess:\n\n* Attend the required First Aid & CPR training. (1-2 Days)\n* Complete and return the required placement documents. (We will send the requirement list)\n* We will then arrange 120 hours of placement based on availability, timing and location, with your approval.\n* If you are currently studying and unable to commence placement, we can arrange placement around your study break, provided all required documents and information are completed and submitted beforehand. Alternative options may also be available.\n* Your Certificate will be issued once the placement logbook is completed and full payment has been made.\n\nPlease contact us if you require any assistance.\n\n${sign}`,
+    body: `${hi}\n\nI hope you are well.\n\nThis is a follow-up regarding your ${courseText} enrolment. Please send any outstanding documents required to finalise your application.${list && listKnown ? `\n\nStill outstanding:\n\n${list}` : formOnly ? `\n\nStill outstanding:\n\n${formOnly}` : ""}\n\nIf you are unsure about the process, please refer to the details below:\n\nProcess:\n\n* Attend the required First Aid & CPR training. (1-2 Days)\n* Complete and return the required placement documents. (We will send the requirement list)\n* We will then arrange 120 hours of placement based on availability, timing and location, with your approval.\n* If you are currently studying and unable to commence placement, we can arrange placement around your study break, provided all required documents and information are completed and submitted beforehand. Alternative options may also be available.\n* Your Certificate will be issued once the placement logbook is completed and full payment has been made.\n\nPlease contact us if you require any assistance.\n\n${sign}`,
     missing,
   };
 }
@@ -193,13 +207,16 @@ serve(async (req) => {
     if (!Number.isInteger(step) || step < 1 || step > 50) return json({ error: "Step must be a follow-up number from 1 up." }, 400);
 
     // everything below is independent, so read it at the same time instead of one after another
-    const [stuRows, staffRaw, enr, quals, types, lastRows] = await Promise.all([
+    const [stuRows, staffRaw, enr, quals, types, lastRows, formRows] = await Promise.all([
       rest(`nex_students?id=eq.${studentId}&deleted_at=is.null&select=id,first_name,last_name,email`, jwt),
       rest("rpc/current_staff_name", jwt, { method: "POST", body: "{}" }).catch(() => ""),
       rest(`nex_enrolments?student_id=eq.${studentId}&deleted_at=is.null&select=id,qualification_id&order=created_at.asc`, jwt),
       rest("nex_qualifications?select=id,name,doc_group", jwt),
       rest("nex_doc_types?active=eq.true&select=id,group_key,name&order=position", jwt),
       rest(`nex_email_log?student_id=eq.${studentId}&kind=eq.lead_followup&step=eq.${step}&order=sent_at.desc&limit=1&select=sent_at,sent_by`, jwt),
+      (step === 2 || step === 3)
+        ? rest(`nex_enrolment_form_log?student_id=eq.${studentId}&limit=1&select=id`, jwt).catch(() => null)   // unreadable = unknown: nothing is dropped or added because of it
+        : Promise.resolve(null),
     ]);
     const stu = stuRows[0];
     if (!stu) return json({ error: "Person not found.", }, 404);
@@ -221,7 +238,8 @@ serve(async (req) => {
       groups.push({ course: q.name, docs: miss, hasList: !!q.doc_group });
     }
 
-    const d = draftEmail(step, String(stu.first_name || "").trim(), groups);
+    const formLogged = Array.isArray(formRows) ? formRows.length > 0 : null;
+    const d = draftEmail(step, String(stu.first_name || "").trim(), groups, formLogged);
     const lastSent = lastRows[0] || null;
 
     if (b.preview) return json({ ok: true, to, subject: d.subject, body: d.body, missing: d.missing, last_sent: lastSent });
