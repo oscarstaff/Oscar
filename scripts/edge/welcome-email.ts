@@ -18,13 +18,13 @@ const NOTES = [
   "Certificate IV in Disability applicants must have completed CHC33021 Certificate III in Individual Support (Ageing & Disability). Please include a copy.",
   "First Aid, CPR and Manual Handling classes are held at Rockdale.",
 ];
-// The Student Centre Team signature (same lines as the support mailbox signature). The plain-text copy and the HTML copy say the same thing.
+// The Student Centre Team signature (same lines as the support mailbox signature; Sanny's wording, 18 Dec 2026). The plain-text copy and the HTML copy say the same thing.
 const SIGN_TAIL = [
   "Student Centre Team",
   "Phone: 0481487715 / 0481487720",
   "Landline: 0295997373",
   "Email: support@studentscenter.com.au",
-  "       studentcentres2020@gmail.com",
+  "Secondary email: studentcentres2020@gmail.com",
   "Address: Suite 5/5 King St, Rockdale, NSW, 2216",
 ];
 // sender = first name of the staff member who added the lead (blank when it was added by an import or the system: then it is just the team)
@@ -86,7 +86,7 @@ ${p(`<b>We can't process your enrolment until we receive the form and all docume
 <p style="margin:0 0 2px">Best Regards,</p>
 ${sender ? `<p style="margin:0 0 2px"><b>${esc(sender)}</b></p>` : ""}
 <p style="margin:0 0 2px"><b>Student Centre Team</b></p>
-<p style="margin:0">Phone: 0481487715 / 0481487720<br>Landline: 0295997373<br>Email: ${a("mailto:support@studentscenter.com.au", "support@studentscenter.com.au")}<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;${a("mailto:studentcentres2020@gmail.com", "studentcentres2020@gmail.com")}<br>Address: ${a(MAPS, ADDRESS)}</p>
+<p style="margin:0">Phone: 0481487715 / 0481487720<br>Landline: 0295997373<br>Email: ${a("mailto:support@studentscenter.com.au", "support@studentscenter.com.au")}<br>Secondary email: ${a("mailto:studentcentres2020@gmail.com", "studentcentres2020@gmail.com")}<br>Address: ${a(MAPS, ADDRESS)}</p>
 <p style="margin:14px 0 0"><img src="${LOGO_URL}" width="190" alt="Students Center, Journey to Excellence" style="display:block;width:190px;max-width:100%;height:auto;border:0"></p>
 </div>`;
 }
