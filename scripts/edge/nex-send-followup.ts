@@ -7,6 +7,7 @@
 // View-only lock (24 Nov 2026): while nex_config.view_only is on, only admins can send (nex_can_act); previews stay open.
 // 25 Nov 2026: the sign-off is the Student Centre Team signature. The email goes out as plain HTML (orange bold sign-off, bold contact lines, blue links, logo under it) with the plain-text wording alongside.
 // 18 Dec 2026: follow-ups 2 and 3 list a missing enrolment form with the link to the Google Form (FORM_URL). Follow-up 1 and 4 on are unchanged.
+// 18 Dec 2026 (3): the HTML is a centred 600px white card; document lists sit in a grey panel with an orange edge instead of the yellow highlight.
 // 18 Dec 2026 (2): from the 4th follow-up on, each student gets their own email built from their record (laterEmail). The sign-off is signed with the
 // sender's first name, has the secondary email line, and the Students Center logo instead of the Oscars Training Centre one.
 // Deployed as one file: index.ts (= this file).
@@ -114,23 +115,48 @@ const signHtml = (sender = "") => `<p style="margin:22px 0 0;color:#d9640a"><b>B
 
 const escH = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const linkify = (s: string) => escH(s).replace(/https?:\/\/[^\s<]+/g, (u) => `<a href="${u}" style="${BLUE}">${u}</a>`);
-const mark = (t: string) => `<b style="background-color:#fff3a3">${t}</b>`;
+// The email frame (18 Dec 2026, Sanny: no yellow highlight, not hugging the left edge): a white card, 600px wide, centred on a
+// light grey page, with room around the text. Tables, because that is what centres reliably in Gmail, Outlook and phone mail apps.
+const frame = (inner: string) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f3f4f6;border-collapse:collapse">
+<tr><td align="center" style="padding:28px 12px">
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:600px;max-width:100%;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;border-collapse:separate">
+<tr><td style="padding:32px 36px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.6;color:#2b2b2b;text-align:left">
+${inner}
+</td></tr></table>
+</td></tr></table>`;
 
-// The (possibly edited) plain text -> plain HTML: blank line = new paragraph, "* " lines = bullets, numbered document lines bold and highlighted.
+// One document line. The enrolment form line shows a short link instead of the long web address.
+const docItem = (l: string) => {
+  const m = l.match(/^(\d+)\) (.*)$/)!;
+  const text = m[2] === FORM_LINE ? `Enrolment form: <a href="${FORM_URL}" style="${BLUE};font-weight:bold">complete it online here</a>` : linkify(m[2]);
+  return `<tr><td valign="top" style="width:26px;padding:5px 0;color:#d9640a;font-weight:bold">${m[1]}.</td><td valign="top" style="padding:5px 0">${text}</td></tr>`;
+};
+// A run of numbered document lines becomes one soft grey panel with an orange edge, in place of the old yellow highlight.
+const docPanel = (lines: string[]) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 18px;background-color:#f7f8fa;border-left:3px solid #d9640a;border-collapse:collapse">
+<tr><td style="padding:10px 18px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse">${lines.map(docItem).join("")}</table></td></tr></table>`;
+
+// The (possibly edited) plain text -> HTML: blank line = new paragraph, "* " lines = bullets, numbered document lines = one document panel.
 // The styled signature and the logo are added only when the text still ends with the standard signature (with the same sender name).
 export function followupHtml(body: string, sender = ""): string {
   const t = body.replace(/\s+$/, "");
   const sig = signText(sender);
   const hasSig = t.endsWith(sig);
   const main = (hasSig ? t.slice(0, t.length - sig.length) : t).trim();
-  const blocks = main.split(/\n{2,}/).map((blk) => {
+  const out: string[] = [];
+  let run: string[] = [];
+  const flush = () => { if (run.length) { out.push(docPanel(run)); run = []; } };
+  for (const blk of main.split(/\n{2,}/)) {
     const ls = blk.split("\n");
+    if (ls.every((l) => /^\d+\) /.test(l))) { run.push(...ls); continue; }
+    flush();
     if (ls.every((l) => /^\* /.test(l))) {
-      return `<ul style="margin:0 0 14px;padding-left:22px">${ls.map((l) => `<li style="margin:0 0 6px">${linkify(l.slice(2))}</li>`).join("")}</ul>`;
+      out.push(`<ul style="margin:0 0 16px;padding-left:22px">${ls.map((l) => `<li style="margin:0 0 6px">${linkify(l.slice(2))}</li>`).join("")}</ul>`);
+    } else {
+      out.push(`<p style="margin:0 0 16px">${ls.map(linkify).join("<br>")}</p>`);
     }
-    return `<p style="margin:0 0 14px">${ls.map((l) => (/^\d+\) /.test(l) ? mark(linkify(l)) : linkify(l))).join("<br>")}</p>`;
-  }).join("\n");
-  return `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:#222222;max-width:640px">\n${blocks}\n${hasSig ? signHtml(sender) + "\n" : ""}</div>`;
+  }
+  flush();
+  return frame(`${out.join("\n")}\n${hasSig ? signHtml(sender) : ""}`);
 }
 
 function numbered(items: string[]) { return items.map((d, i) => `${i + 1}) ${d}`).join("\n\n"); }

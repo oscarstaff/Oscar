@@ -64,7 +64,7 @@ const LOGO_URL = "https://oscarstaff.github.io/Oscar/assets/students-center-emai
 const MAPS = "https://www.google.com/maps/search/5+King+St,+Rockdale,+NSW,+2216";
 
 // A plain email, the way a person would type it in Gmail: normal text, bold step headings, real numbered and bulleted lists
-// (each item on its own line), and the signature as simple lines. The Students Center logo sits under the signature; no boxes, buttons or tables.
+// (each item on its own line), and the signature as simple lines. The Students Center logo sits under the signature; no boxes or buttons; it sits in a centred 600px card.
 export function welcomeHtml(first = "", sender = ""): string {
   const a = (u: string, t: string) => `<a href="${u}">${esc(t)}</a>`;
   const withUsi = (d: string) => esc(d).replace("www.usi.gov.au", a("https://www.usi.gov.au", "www.usi.gov.au"));
@@ -72,7 +72,11 @@ export function welcomeHtml(first = "", sender = ""): string {
   const li = (t: string) => `<li style="margin:0 0 4px">${t}</li>`;
   const list = (tag: "ol" | "ul", items: string[], start = 1) =>
     `<${tag}${tag === "ol" && start !== 1 ? ` start="${start}"` : ""} style="margin:0 0 14px;padding:0 0 0 28px">${items.map(li).join("")}</${tag}>`;
-  return `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#222222">
+  // Centred 600px white card on a light grey page (18 Dec 2026), the same frame as the follow-up emails.
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f3f4f6;border-collapse:collapse">
+<tr><td align="center" style="padding:28px 12px">
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:600px;max-width:100%;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;border-collapse:separate">
+<tr><td style="padding:32px 36px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.6;color:#2b2b2b;text-align:left">
 ${p(esc(hi(first)))}
 ${p("Thanks for your interest in training with us. To start your enrolment:")}
 ${p(`<b>Step 1:</b> Complete the ${a(FORM, "RPL Enrolment Form")}.`)}
@@ -88,5 +92,6 @@ ${sender ? `<p style="margin:0 0 2px"><b>${esc(sender)}</b></p>` : ""}
 <p style="margin:0 0 2px"><b>Student Centre Team</b></p>
 <p style="margin:0">Phone: 0481487715 / 0481487720<br>Landline: 0295997373<br>Email: ${a("mailto:support@studentscenter.com.au", "support@studentscenter.com.au")}<br>Secondary email: ${a("mailto:studentcentres2020@gmail.com", "studentcentres2020@gmail.com")}<br>Address: ${a(MAPS, ADDRESS)}</p>
 <p style="margin:14px 0 0"><img src="${LOGO_URL}" width="190" alt="Students Center, Journey to Excellence" style="display:block;width:190px;max-width:100%;height:auto;border:0"></p>
-</div>`;
+</td></tr></table>
+</td></tr></table>`;
 }
