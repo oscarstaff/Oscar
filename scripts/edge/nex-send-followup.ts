@@ -322,13 +322,15 @@ serve(async (req) => {
     if (!UUID_RE.test(studentId)) return json({ error: "Missing person." }, 400);
     if (!Number.isInteger(step) || step < 1 || step > 50) return json({ error: "Step must be a follow-up number from 1 up." }, 400);
 
-    // everything below is independent, so read it at the same time instead of one after another
+    // everything below is independent, so read it at the same time instead of one after another.
+    // cwOff: the enrolment read without care_work was used, so the care work rule is switched off below and every document counts as before
+    let cwOff = false;
     const [stuRows, staffRaw, enr, quals, types, lastRows, formRows, bookRows] = await Promise.all([
       rest(`nex_students?id=eq.${studentId}&deleted_at=is.null&select=id,first_name,last_name,email,first_contact_on,created_at,outside_sydney`, jwt),
       rest("rpc/current_staff_name", jwt, { method: "POST", body: "{}" }).catch(() => ""),
       // care_work and only_if come from scripts/sql/care-work-docs.sql; until it has run the read without them is used and every document counts as before
       rest(`nex_enrolments?student_id=eq.${studentId}&deleted_at=is.null&select=id,qualification_id,class_needed,enrolled_on,created_at,care_work&order=created_at.asc`, jwt)
-        .catch(() => rest(`nex_enrolments?student_id=eq.${studentId}&deleted_at=is.null&select=id,qualification_id,class_needed,enrolled_on,created_at&order=created_at.asc`, jwt)),
+        .catch(() => { cwOff = true; return rest(`nex_enrolments?student_id=eq.${studentId}&deleted_at=is.null&select=id,qualification_id,class_needed,enrolled_on,created_at&order=created_at.asc`, jwt); }),
       rest("nex_qualifications?select=id,name,doc_group", jwt),
       rest("nex_doc_types?active=eq.true&select=id,group_key,name,only_if&order=position", jwt)
         .catch(() => rest("nex_doc_types?active=eq.true&select=id,group_key,name&order=position", jwt)),
@@ -358,7 +360,7 @@ serve(async (req) => {
       const q = quals.find((x: any) => x.id === e.qualification_id);
       if (!q) continue;
       const have = new Set(got.filter((g: any) => g.enrolment_id === e.id).map((g: any) => g.doc_type_id));
-      const list = q.doc_group ? types.filter((t: any) => t.group_key === q.doc_group) : [];
+      const list = q.doc_group ? types.filter((t: any) => t.group_key === q.doc_group).map((t: any) => (cwOff ? { ...t, only_if: null } : t)) : [];
       const miss = list.filter((t: any) => docNeed(t, e) === "need" && !have.has(t.id)).map((t: any) => t.name);
       const maybe = list.filter((t: any) => docNeed(t, e) === "maybe" && !have.has(t.id)).map((t: any) => t.name);
       groups.push({ course: q.name, docs: miss, hasList: !!q.doc_group, maybe });

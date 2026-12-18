@@ -580,12 +580,17 @@ function newLeadModal(f, save) {
       tick.disabled = !ok; if (!ok) tick.checked = false;
       if (help) help.textContent = ok ? 'Emails the steps and documents list once the lead is added.' : 'Type an email address to send the enrolment email.';
     };
-    if (mail) mail.addEventListener('input', sync);
+    if (mail) { mail.addEventListener('input', sync); mail.addEventListener('change', sync); }   /* the lookup fills the email without an input event, so it calls m.nlSync too */
     m.nlSync = sync; sync();
   }
   /* the second phone and email: hidden behind a link until needed */
   const mb = $('#nlMore', m.el), box = $('#nlMoreBox', m.el);
-  if (mb && box) mb.onclick = () => { const open = box.hidden; box.hidden = !open; mb.setAttribute('aria-expanded', String(open)); $('span', mb).textContent = open ? 'Hide the second contact' : moreWord; mb.classList.toggle('is-open', open); if (open) { const i = $('input', box); if (i) i.focus(); } };
+  /* Remove empties the two fields, so nothing hidden is saved and no error can land on a hidden field */
+  if (mb && box) mb.onclick = () => {
+    const open = box.hidden; box.hidden = !open; mb.setAttribute('aria-expanded', String(open)); $('span', mb).textContent = open ? 'Remove the second contact' : moreWord; mb.classList.toggle('is-open', open);
+    if (open) { const i = $('input', box); if (i) i.focus(); }
+    else { $$('input', box).forEach(i => { i.value = ''; i.removeAttribute('aria-invalid'); }); $$('.nx-ferr', box).forEach(x => x.remove()); }
+  };
   /* the care work question shows for a course whose document list has care work documents (an empty choice means the AIN course) */
   const q = $('#f_qualification_id', m.el), cwBox = $('#nlCw', m.el);
   m.cw = '';
@@ -604,9 +609,11 @@ function newLeadModal(f, save) {
   const close = m.close.bind(m);
   m.close = () => {
     const add = $('.modal-f .nx-btn.primary', m.el);
-    if (m.gone || m.asking || base === null || (add && add.classList.contains('busy')) || snap() === base) return close();
+    if (m.asking) return;   /* the question is already up */
+    if (m.gone || base === null || (add && add.classList.contains('busy')) || snap() === base) return close();
     m.asking = true;
-    confirmBox('Discard this lead?', 'What you typed in New lead is not saved.', 'Discard').then(ok => { m.asking = false; if (ok) close(); });
+    /* close once the question has gone, so focus goes back to the New lead button */
+    confirmBox('Discard this lead?', 'What you typed in New lead is not saved.', 'Discard').then(ok => { m.asking = false; if (ok) setTimeout(close, 180); });
   };
   return m;
 }
@@ -691,7 +698,7 @@ function newStudentForm() {
   f.find(x => x.k === 'first_name').required = false; f.find(x => x.k === 'first_name').label = 'First name *';
   const m = newLeadModal(f, save);
   standardFee(m, 'f_qualification_id', 'f_fee');
-  lk = identityLookup(m, { ids: { phone: 'f_phone', email: 'f_email', first: 'f_first_name', last: 'f_last_name' }, onChange: s => { const b = $('.modal-f .nx-btn.primary', m.el); if (b) b.textContent = s ? 'Add to ' + fullName(s) : 'Add lead'; } });
+  lk = identityLookup(m, { ids: { phone: 'f_phone', email: 'f_email', first: 'f_first_name', last: 'f_last_name' }, onChange: s => { if (m.nlSync) m.nlSync(); const b = $('.modal-f .nx-btn.primary', m.el); if (b) b.textContent = s ? 'Add to ' + fullName(s) : 'Add lead'; } });
   return m;
 }
 
@@ -1133,7 +1140,9 @@ async function studentAction(a, ds, c) {
     if (ME.viewOnly) return toast(VIEW_ONLY_MSG, true);
     const e = c.enr.find(x => x.id === ds.enr); if (!e) return;
     const v = cwVal(ds.v); if (v === (e.care_work == null ? null : e.care_work)) return;
-    await upd('nex_enrolments', 'id=eq.' + e.id, { care_work: v }); e.care_work = v;
+    const btns = $$('[data-a="careWork"][data-enr="' + e.id + '"]'); btns.forEach(x => { x.disabled = true; });   /* one answer at a time */
+    try { await upd('nex_enrolments', 'id=eq.' + e.id, { care_work: v }); } catch (err) { btns.forEach(x => { x.disabled = false; }); throw err; }
+    e.care_work = v;
     toast(v === true ? 'Saved. The care work documents are now needed.' : v === false ? 'Saved. The care work documents are no longer asked for.' : 'Saved as not asked yet.'); return render();
   }
   if (a === 'copyInfo') return copyInfo(c);

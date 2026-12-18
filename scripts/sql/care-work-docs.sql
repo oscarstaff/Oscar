@@ -31,7 +31,9 @@ update public.nex_doc_types
    and only_if is null
    and lower(trim(name)) in ('reference letter', 'payslips');
 
--- Check: expect two rows, both care_work.
+notify pgrst, 'reload schema';
+
+-- Check: expect two rows (Reference letter and Payslips, group care), both care_work. Fewer means a name on the live list is different.
 -- select id, group_key, name, note, only_if from public.nex_doc_types where only_if is not null;
 
 -- To undo:
