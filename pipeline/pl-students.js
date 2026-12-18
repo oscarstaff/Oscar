@@ -490,15 +490,15 @@ async function findSameContact(v) {
   const two = await ctReady();
   const em = Array.from(new Set([v.email, v.email2].filter(Boolean))), ph = Array.from(new Set([v.phone, v.phone2].filter(x => x && x.length >= 8)));
   if (!em.length || !ph.length) return [];
-  const eo = em.map(e => 'email.eq.' + encodeURIComponent(e)).concat(two ? em.map(e => 'email2.eq.' + encodeURIComponent(e)) : []).join(','), po = ph.map(p => 'phone.eq.' + p + ',phone2.eq.' + p).join(',');
-  return sel('nex_students', 'select=id,first_name,last_name,email,phone&deleted_at=is.null&and=(or(' + eo + '),or(' + po + '))&limit=3');
+  const eo = em.map(e => 'email.eq.' + encodeURIComponent(e)).concat(two ? em.map(e => 'email2.eq.' + encodeURIComponent(e)) : []).join(','), po = ph.map(p => 'phone.eq.' + encodeURIComponent(p) + ',phone2.eq.' + encodeURIComponent(p)).join(',');
+  return sel('nex_students', 'select=id,first_name,last_name,email,phone&deleted_at=is.null&and=(or(' + eo + '),or(' + po + '))&limit=5');
 }
 /* the red "not added" box (the modal's own .nx-err look): no button overrides it, the person is opened instead */
-function sameContactBox(m, d) {
+function sameContactBox(m, d, edit) {
   const y = $('.nx-warnbox', m.el); if (y) y.remove();   /* the softer yellow warning is replaced */
   let b = $('.nx-samebox', m.el); if (!b) { b = document.createElement('div'); b.className = 'nx-err nx-samebox'; b.style.marginBottom = '12px'; $('.modal-b', m.el).prepend(b); }
   b.setAttribute('role', 'alert');
-  b.innerHTML = '<b>Not added.</b> ' + d.map(x => '<a href="#/students/' + x.id + '">' + esc(fullName(x)) + '</a>').join(', ') + (d.length > 1 ? ' are' : ' is') + ' already in Yatra with this same email and phone. Pick them in the box at the top, or open them, and add the new course there.';
+  b.innerHTML = '<b>' + (edit ? 'Not saved.' : 'Not added.') + '</b> ' + d.map(x => '<a href="#/students/' + x.id + '">' + esc(fullName(x)) + '</a>').join(', ') + (d.length > 1 ? ' are' : ' is') + ' already in Yatra with this same email and phone. ' + (edit ? 'Two records for one person split their payments and follow-ups, so open them instead, or keep this person\'s own email or phone.' : 'Pick them in the box at the top, or open them, and add the new course there.');
 }
 /* the yellow "this looks like someone already in Yatra" box inside a form; the person presses Save again if it really is someone new */
 function dupeBox(m, d, again) {
@@ -521,6 +521,12 @@ function editContact(s) {
       const v = readFields(fields, m.el, px);
       tidyStudent(v); checkEmail2(v, m, px);
       if ('course_type' in v && (v.course_type || null) === (s.course_type || null)) delete v.course_type;   /* unchanged: do not send it, so a stale form cannot clear a Course type saved at a class booking meanwhile */
+      /* a new email or phone that puts this person on someone else's email AND phone is refused, as Add lead does (the database refuses it too). Someone they already shared both with before this edit is left out. */
+      const s0 = tidyStudent({ email: s.email, email2: s.email2, phone: s.phone, phone2: s.phone2 });   /* the stored values tidied the same way as the form's, so a name-only edit is not taken for a contact change */
+      if (['phone', 'phone2', 'email', 'email2'].some(k => (v[k] || '') !== (s0[k] || ''))) {
+        const was = new Set((await findSameContact(s0)).map(x => x.id)), same = (await findSameContact(v)).filter(x => x.id !== s.id && !was.has(x.id));
+        if (same.length) { sameContactBox(m, same, true); return false; }
+      }
       if (!warned && ['first_name', 'last_name', 'phone', 'email', 'email2'].some(k => (v[k] || '') !== (s[k] || ''))) { const d = await findDupes(v, s.id); if (d.length) { warned = true; dupeBox(m, d, 'Press Save again'); return false; } }
       await upd('nex_students', 'id=eq.' + s.id, v); toast('Saved'); render();
     } }] });
