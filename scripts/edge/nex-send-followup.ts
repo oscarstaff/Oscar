@@ -84,7 +84,9 @@ async function remainingToday(): Promise<number | null> {
   } catch { return null; }
 }
 
-type Group = { course: string; docs: string[]; hasList: boolean };
+// maybe: care work documents (nex_doc_types.only_if = 'care_work', 18 Dec 2026) that nobody has asked about yet (nex_enrolments.care_work is null).
+// They are not counted as missing; the email asks for them only "if you have worked in aged care or disability care". Answered No = left out; Yes = in docs.
+type Group = { course: string; docs: string[]; hasList: boolean; maybe?: string[] };
 type Draft = { subject: string; body: string; missing: { course: string; docs: string[] }[] };
 
 const DEFAULT_DOCS = ["Completed Enrolment Form", "Passport and Current visa", "1–2 forms of Australian ID", "Academic Certificate", "Editable Resume (Word document)", "Unique Student Identifier (USI)"];
@@ -159,6 +161,13 @@ export function followupHtml(body: string, sender = ""): string {
   return frame(`${out.join("\n")}\n${hasSig ? signHtml(sender) : ""}`);
 }
 
+// Is document type t needed on enrolment e? The same rule as docNeed in pipeline/pl-core.js: a care work document is needed when they said Yes,
+// left out when they said No, and only asked for "if you have worked in care" while nobody has asked. Any other document is always needed.
+export function docNeed(t: { only_if?: string | null }, e: { care_work?: boolean | null }): "need" | "maybe" | "off" {
+  if (!t || t.only_if !== "care_work") return "need";
+  return e && e.care_work === true ? "need" : e && e.care_work === false ? "off" : "maybe";
+}
+
 function numbered(items: string[]) { return items.map((d, i) => `${i + 1}) ${d}`).join("\n\n"); }
 
 // What the personal emails (follow-up 4 on) know about the student. Everything is optional: a missing fact just leaves its sentence out.
@@ -184,7 +193,7 @@ const PHONE = "0481487715";
 // Follow-up 4 on (18 Dec 2026): a different email for every student, built from their own record: their course, when they started,
 // which documents we have and which are still missing (with the enrolment form link), their First Aid and CPR class, and whether they are
 // outside Sydney. The opening, subject and closing also change with each follow-up number, so the same student does not get the same email twice.
-function laterEmail(step: number, hi: string, sign: string, groups: Group[], list: string, listKnown: boolean, c: Ctx, missing: Draft["missing"]): Draft {
+function laterEmail(step: number, hi: string, sign: string, groups: Group[], list: string, listKnown: boolean, c: Ctx, missing: Draft["missing"], careExtra = ""): Draft {
   const course = groups.length ? groups.map((g) => g.course).join(" and ") : "";
   const what = course ? `your ${course} enrolment` : "your enrolment";
   const since = ymd(c.since);
@@ -217,6 +226,7 @@ function laterEmail(step: number, hi: string, sign: string, groups: Group[], lis
   } else {
     docs = "Thank you, we have received all the documents we need from you.";
   }
+  if (careExtra) docs += careExtra;
 
   // First Aid and CPR class (aged care and disability courses only)
   let cls = "";
@@ -260,6 +270,8 @@ export function draftEmail(step: number, first: string, groups: Group[], formLog
   const missing = withDocs.map((g) => ({ course: g.course, docs: g.docs }));
   // with no course list, the 3rd follow-up has no document list; it still asks for the form when we know it hasn't come in
   const formOnly = step === 3 && !listKnown && formLogged === false ? numbered([FORM_LINE]) : "";
+  const careDocs = Array.from(new Set(groups.flatMap((g) => g.maybe || [])));
+  const careExtra = careDocs.length ? `\n\nIf you have worked in aged care or disability care, please also send us:\n\n${careDocs.map((d) => `* ${d}`).join("\n")}` : "";
 
   if (step === 1) {
     return {
@@ -274,14 +286,14 @@ export function draftEmail(step: number, first: string, groups: Group[], formLog
       : `Our records show we have received all the documents we need for now. We will be in touch about the next step.`;
     return {
       subject: "Important Reminder: Pending Enrolment Documentation",
-      body: `${hi}\n\nI hope you are well.\n\nWe are following up regarding your enrolment for the ${groups.length ? courseText : FALLBACK_COURSE + " Certification"}. ${ask}${groups.length ? "" : "\n\nAlso, please provide us with the name of the certificate you wish to enrol in."}\n\nIf you have any questions or require assistance, please feel free to contact us.\n\n${sign}`,
+      body: `${hi}\n\nI hope you are well.\n\nWe are following up regarding your enrolment for the ${groups.length ? courseText : FALLBACK_COURSE + " Certification"}. ${ask}${careExtra}${groups.length ? "" : "\n\nAlso, please provide us with the name of the certificate you wish to enrol in."}\n\nIf you have any questions or require assistance, please feel free to contact us.\n\n${sign}`,
       missing,
     };
   }
-  if (step >= 4) return laterEmail(step, hi, sign, groups, list, listKnown, ctx, missing);
+  if (step >= 4) return laterEmail(step, hi, sign, groups, list, listKnown, ctx, missing, careExtra);
   return {
     subject: "Immediate Action Required to Complete Enrolment",
-    body: `${hi}\n\nI hope you are well.\n\nThis is a follow-up regarding your ${courseText} enrolment. Please send any outstanding documents required to finalise your application.${list && listKnown ? `\n\nStill outstanding:\n\n${list}` : formOnly ? `\n\nStill outstanding:\n\n${formOnly}` : ""}\n\nIf you are unsure about the process, please refer to the details below:\n\nProcess:\n\n* Attend the required First Aid & CPR training. (1-2 Days)\n* Complete and return the required placement documents. (We will send the requirement list)\n* We will then arrange 120 hours of placement based on availability, timing and location, with your approval.\n* If you are currently studying and unable to commence placement, we can arrange placement around your study break, provided all required documents and information are completed and submitted beforehand. Alternative options may also be available.\n* Your Certificate will be issued once the placement logbook is completed and full payment has been made.\n\nPlease contact us if you require any assistance.\n\n${sign}`,
+    body: `${hi}\n\nI hope you are well.\n\nThis is a follow-up regarding your ${courseText} enrolment. Please send any outstanding documents required to finalise your application.${list && listKnown ? `\n\nStill outstanding:\n\n${list}` : formOnly ? `\n\nStill outstanding:\n\n${formOnly}` : ""}${careExtra}\n\nIf you are unsure about the process, please refer to the details below:\n\nProcess:\n\n* Attend the required First Aid & CPR training. (1-2 Days)\n* Complete and return the required placement documents. (We will send the requirement list)\n* We will then arrange 120 hours of placement based on availability, timing and location, with your approval.\n* If you are currently studying and unable to commence placement, we can arrange placement around your study break, provided all required documents and information are completed and submitted beforehand. Alternative options may also be available.\n* Your Certificate will be issued once the placement logbook is completed and full payment has been made.\n\nPlease contact us if you require any assistance.\n\n${sign}`,
     missing,
   };
 }
@@ -310,13 +322,18 @@ serve(async (req) => {
     if (!UUID_RE.test(studentId)) return json({ error: "Missing person." }, 400);
     if (!Number.isInteger(step) || step < 1 || step > 50) return json({ error: "Step must be a follow-up number from 1 up." }, 400);
 
-    // everything below is independent, so read it at the same time instead of one after another
+    // everything below is independent, so read it at the same time instead of one after another.
+    // cwOff: the enrolment read without care_work was used, so the care work rule is switched off below and every document counts as before
+    let cwOff = false;
     const [stuRows, staffRaw, enr, quals, types, lastRows, formRows, bookRows] = await Promise.all([
       rest(`nex_students?id=eq.${studentId}&deleted_at=is.null&select=id,first_name,last_name,email,first_contact_on,created_at,outside_sydney`, jwt),
       rest("rpc/current_staff_name", jwt, { method: "POST", body: "{}" }).catch(() => ""),
-      rest(`nex_enrolments?student_id=eq.${studentId}&deleted_at=is.null&select=id,qualification_id,class_needed,enrolled_on,created_at&order=created_at.asc`, jwt),
+      // care_work and only_if come from scripts/sql/care-work-docs.sql; until it has run the read without them is used and every document counts as before
+      rest(`nex_enrolments?student_id=eq.${studentId}&deleted_at=is.null&select=id,qualification_id,class_needed,enrolled_on,created_at,care_work&order=created_at.asc`, jwt)
+        .catch(() => { cwOff = true; return rest(`nex_enrolments?student_id=eq.${studentId}&deleted_at=is.null&select=id,qualification_id,class_needed,enrolled_on,created_at&order=created_at.asc`, jwt); }),
       rest("nex_qualifications?select=id,name,doc_group", jwt),
-      rest("nex_doc_types?active=eq.true&select=id,group_key,name&order=position", jwt),
+      rest("nex_doc_types?active=eq.true&select=id,group_key,name,only_if&order=position", jwt)
+        .catch(() => rest("nex_doc_types?active=eq.true&select=id,group_key,name&order=position", jwt)),
       rest(`nex_email_log?student_id=eq.${studentId}&kind=eq.lead_followup&step=eq.${step}&order=sent_at.desc&limit=1&select=sent_at,sent_by`, jwt),
       (step >= 2)
         ? rest(`nex_enrolment_form_log?student_id=eq.${studentId}&limit=1&select=id`, jwt).catch(() => null)   // unreadable = unknown: nothing is dropped or added because of it
@@ -343,12 +360,13 @@ serve(async (req) => {
       const q = quals.find((x: any) => x.id === e.qualification_id);
       if (!q) continue;
       const have = new Set(got.filter((g: any) => g.enrolment_id === e.id).map((g: any) => g.doc_type_id));
-      const miss = q.doc_group ? types.filter((t: any) => t.group_key === q.doc_group && !have.has(t.id)).map((t: any) => t.name) : [];
-      groups.push({ course: q.name, docs: miss, hasList: !!q.doc_group });
-      if (q.doc_group) {
-        const all = types.filter((t: any) => t.group_key === q.doc_group);
-        total += all.length; received += all.filter((t: any) => have.has(t.id)).length;
-      }
+      const list = q.doc_group ? types.filter((t: any) => t.group_key === q.doc_group).map((t: any) => (cwOff ? { ...t, only_if: null } : t)) : [];
+      const miss = list.filter((t: any) => docNeed(t, e) === "need" && !have.has(t.id)).map((t: any) => t.name);
+      const maybe = list.filter((t: any) => docNeed(t, e) === "maybe" && !have.has(t.id)).map((t: any) => t.name);
+      groups.push({ course: q.name, docs: miss, hasList: !!q.doc_group, maybe });
+      // counted: the documents that are needed, plus any optional one already received (the same count as the Yatra checklist)
+      const counted = list.filter((t: any) => docNeed(t, e) === "need" || have.has(t.id));
+      total += counted.length; received += counted.filter((t: any) => have.has(t.id)).length;
       if (q.doc_group === "care") { classCourse = true; if (e.class_needed) classNeeded = classNeeded === "full" ? "full" : e.class_needed; }
     }
 

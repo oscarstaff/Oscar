@@ -526,7 +526,7 @@ function editContact(s) {
     } }] });
 }
 /* the readiness probe is asked again first, so a one-off failure of the first probe does not hide the Placement status field */
-async function newStudent() { await psReady(); return newStudentForm(); }
+async function newStudent() { await Promise.all([psReady(), cwReady()]); return newStudentForm(); }
 /* Right after a lead is added without a qualification: ask which one. Without it the enrolment is only called "Enrolment" and has no document list.
    Cancel means "choose later". The fee follows the qualification's standard fee unless the enrolment already has one. */
 function qualPrompt(s) {
@@ -545,28 +545,106 @@ function qualPrompt(s) {
 }
 /* the qualification a new lead gets when staff leave it empty: the AIN course */
 function defaultQual() { return (REF.quals || []).find(q => q.active && q.code === 'AIN-PLACEHOLDER') || (REF.quals || []).find(q => q.active && /^AIN course/i.test(q.name || '')) || null; }
+/* ---------- the New lead dialog ----------
+   One wide card, laid out in groups so it fits a laptop screen without scrolling: Contact details on the left, Source and course on the right,
+   then a row for Outside Sydney, Placement status, Course type, First Aid and the care work question, and the enrolment email tick in the footer.
+   The fields are the same objects as before (fieldHtml / readFields, ids f_<key>), so the save, the lookup and the standard fee work as they did.
+   Below 760px wide everything is one column. Closing it (X, Cancel, Escape, a click outside) asks first once anything has been typed. */
+const NL_CONTACT = ['first_name', 'last_name', 'phone', 'email'], NL_MORE = ['email2', 'phone2'], NL_SOURCE = ['agent_id', 'referred_by', 'enrolled_on', 'qualification_id', 'fee', 'class_needed'];
+function newLeadModal(f, save) {
+  const by = k => f.find(x => x && x.k === k), put = ks => ks.map(by).filter(Boolean).map(x => fieldHtml(x)).join('');
+  const used = new Set(NL_CONTACT.concat(NL_MORE, NL_SOURCE, ['send_welcome']));
+  const rest = f.filter(x => x && !used.has(x.k)).map(x => Object.assign({}, x, { full: false }));   /* Outside Sydney, Course type, Placement status, First Aid */
+  const more = NL_MORE.map(by).filter(Boolean), moreWord = more.length > 1 ? 'Add a second phone or email' : 'Add a second phone';
+  const cw = CW.ready ? '<div class="nx-nl-cw" id="nlCw" hidden><span class="nx-lbl" id="nlCwL">Worked in aged care or disability care?</span><div class="nx-seg" role="group" aria-labelledby="nlCwL">' +
+    CARE_WORK.map(o => '<button type="button" data-cw="' + o.key + '" aria-pressed="' + String(o.key === '') + '">' + esc(o.label) + '</button>').join('') + '</div><div class="nx-help" id="nlCwHelp" aria-live="polite"></div></div>' : '';
+  const body = idBoxHtml('Type the name, phone and email. If they are already in Yatra, they show up here and their details fill in.') +
+    '<div class="nx-nl-cols">' +
+      '<section aria-labelledby="nlH1"><h4 class="nx-nl-h" id="nlH1">Contact details</h4><div class="nx-form">' + put(NL_CONTACT) + '</div>' +
+        (more.length ? '<button type="button" class="nx-nl-more" id="nlMore" aria-expanded="false" aria-controls="nlMoreBox">' + ico('plus') + '<span>' + esc(moreWord) + '</span></button>' +
+          '<div class="nx-form nx-nl-morebox" id="nlMoreBox" hidden>' + more.map(x => fieldHtml(x)).join('') + '</div>' : '') + '</section>' +
+      '<section aria-labelledby="nlH2"><h4 class="nx-nl-h" id="nlH2">Source and course</h4><div class="nx-form nx-nl-src">' + put(NL_SOURCE) + '</div></section>' +
+    '</div>' +
+    '<section class="nx-nl-opts" aria-labelledby="nlH3"><h4 class="nx-nl-h" id="nlH3">Placement and documents</h4><div class="nx-form nx-nl-optgrid">' + rest.map(x => fieldHtml(x)).join('') + '</div>' + cw + '</section>';
+  const m = openModal({ title: 'New lead', wide: true, body,
+    buttons: [{ label: 'Cancel', close: true }, { label: 'Add lead', primary: true, run: async m => save(readFields(f, m.el), m) }] });
+  m.el.classList.add('nx-nlm');
+  /* the enrolment email tick sits in the footer, on the left of the buttons; it is off until an email is typed */
+  const wf = by('send_welcome'), foot = $('.modal-f', m.el);
+  if (wf && foot) {
+    foot.insertAdjacentHTML('afterbegin', '<div class="nx-nl-mail">' + fieldHtml(Object.assign({}, wf, { full: false })) + '</div>');
+    const tick = $('#f_send_welcome', m.el), mail = $('#f_email', m.el), help = $('.nx-nl-mail .nx-help:not(.nx-lockhelp)', m.el);
+    const sync = () => {
+      if (wf.locked || !tick || !mail) return;
+      const ok = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail.value.trim());
+      tick.disabled = !ok; if (!ok) tick.checked = false;
+      if (help) help.textContent = ok ? 'Emails the steps and documents list once the lead is added.' : 'Type an email address to send the enrolment email.';
+    };
+    if (mail) { mail.addEventListener('input', sync); mail.addEventListener('change', sync); }   /* the lookup fills the email without an input event, so it calls m.nlSync too */
+    m.nlSync = sync; sync();
+  }
+  /* the second phone and email: hidden behind a link until needed */
+  const mb = $('#nlMore', m.el), box = $('#nlMoreBox', m.el);
+  /* Remove empties the two fields, so nothing hidden is saved and no error can land on a hidden field */
+  if (mb && box) mb.onclick = () => {
+    const open = box.hidden; box.hidden = !open; mb.setAttribute('aria-expanded', String(open)); $('span', mb).textContent = open ? 'Remove the second contact' : moreWord; mb.classList.toggle('is-open', open);
+    if (open) { const i = $('input', box); if (i) i.focus(); }
+    else { $$('input', box).forEach(i => { i.value = ''; i.removeAttribute('aria-invalid'); }); $$('.nx-ferr', box).forEach(x => x.remove()); }
+  };
+  /* the care work question shows for a course whose document list has care work documents (an empty choice means the AIN course) */
+  const q = $('#f_qualification_id', m.el), cwBox = $('#nlCw', m.el);
+  m.cw = '';
+  const cwPaint = () => {
+    if (!cwBox) return;
+    const docs = careWorkDocs(nlGroup(q ? q.value : ''));
+    cwBox.hidden = !docs.length;
+    $$('[data-cw]', cwBox).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.cw === m.cw)));
+    const names = docs.map(t => t.name.trim()).join(' and ');
+    $('#nlCwHelp', cwBox).textContent = !docs.length ? '' : m.cw === 'yes' ? 'Also needed: ' + names + '.' : m.cw === 'no' ? names + ' will not be asked for.' : names + ' stay optional until someone asks.';
+  };
+  if (cwBox) { cwBox.onclick = e => { const b = e.target.closest('[data-cw]'); if (!b) return; m.cw = b.dataset.cw; cwPaint(); }; if (q) q.addEventListener('change', cwPaint); cwPaint(); }
+  /* ask before throwing away what was typed. A close that comes from a save (the Add lead button is busy then) goes straight through. */
+  const snap = () => JSON.stringify($$('input,select,textarea', m.el).map(x => x.type === 'checkbox' ? x.checked : x.value).concat(m.cw));
+  let base = null; setTimeout(() => { base = snap(); }, 0);
+  const close = m.close.bind(m);
+  m.close = () => {
+    const add = $('.modal-f .nx-btn.primary', m.el);
+    if (m.asking) return;   /* the question is already up */
+    if (m.gone || base === null || (add && add.classList.contains('busy')) || snap() === base) return close();
+    m.asking = true;
+    /* close once the question has gone, so focus goes back to the New lead button */
+    confirmBox('Discard this lead?', 'What you typed in New lead is not saved.', 'Discard').then(ok => { m.asking = false; if (ok) setTimeout(close, 180); });
+  };
+  return m;
+}
+/* the doc group of the qualification chosen on New lead; an empty choice is the AIN course the lead is given (defaultQual) */
+function nlGroup(qid) { const q = qid ? (REF.quals || []).find(x => x.id === qid) : defaultQual(); return q ? q.doc_group || '' : ''; }
+/* the care work answer on New lead: true / false, or null for Not asked yet, for a form without the question, or for a course with no care work documents */
+function nlCareWork(m, qid) { return m && m.cw && careWorkDocs(nlGroup(qid)).length ? cwVal(m.cw) : null; }
 function newStudentForm() {
   const base = studentFields(), by = k => base.find(x => x.k === k);
   const f = [by('first_name'), by('last_name'), by('phone'), by('email'), by('email2'), by('phone2'), by('agent_id'), by('referred_by')].filter(Boolean).concat([
     { k: 'qualification_id', label: 'Qualification', type: 'select', options: REF.quals.filter(q => q.active), blank: defaultQual() ? defaultQual().name + ' (if left empty)' : 'Add later' },
     { k: 'fee', label: 'Agreed fee ($)', type: 'number' },
     { k: 'class_needed', label: 'Class needed', type: 'select', options: CLASS_NEED, value: 'full', blank: 'Choose', required: true, help: 'Any class booking they already have stays as it is.' },
-    { k: 'enrolled_on', label: 'Enrolled on', type: 'date', value: sydToday() },
+    { k: 'enrolled_on', label: 'Enquiry date', type: 'date', value: sydToday(), help: 'Saved as the enrolment date.' },
     by('outside_sydney'),
     ...[by('course_type')].filter(Boolean),
     ...psFields(),
-    { k: 'send_welcome', label: 'Send the enrolment email now', type: 'check', value: false, full: true, help: 'Not sent by itself. Tick it to email the steps and documents list to this lead (needs an email address).', locked: canWelcomeMail() ? '' : LOCK.welcome }
+    { k: 'send_welcome', label: 'Send the enrolment email', type: 'check', value: false, full: true, help: 'Emails the steps and documents list once the lead is added. Needs an email address.', locked: canWelcomeMail() ? '' : LOCK.welcome }
   ]);
   let warned = false, existing = null, lk = null;
   const save = async (v, m) => {
     existing = lk ? lk.get() : null;
     const { qualification_id, fee, enrolled_on, send_welcome, placement_status, has_first_aid, class_needed, ...stu } = v;
+    const cwAns = nlCareWork(m, qualification_id);   /* the care work answer (true / false), or null when it was not asked or the course has no care work documents */
     const stage = 'checklist_sent';   /* every new lead starts here (the form used to ask; Class needed took that place) */
     /* Placement status and First Aid held belong to the enrolment. Outside Sydney and Course type (Full course / Class only) stay on the person, so they are in stu.
        Saving any of them sends and queues no email: the placement email is only ever offered later, once the student has paid (see psPlacementState in pl-placement.js). */
     const psx = {}; if (placement_status !== undefined) psx.placement_status = placement_status || 'plc_interested';   /* nothing chosen = Yes */ if (has_first_aid !== undefined) psx.has_first_aid = !!has_first_aid;
     if (class_needed && class_needed !== 'full') psx.class_needed = class_needed;   /* 'full' is the database default */
-    const psAny = !!((psx.placement_status && psx.placement_status !== 'plc_interested') || psx.has_first_aid || psx.class_needed);   /* for a person already in Yatra, the preselected Yes is "not filled in" */
+    if (cwAns != null) psx.care_work = cwAns;   /* only Yes or No is sent: Not asked yet is the database default (null) */
+    const psAny = !!((psx.placement_status && psx.placement_status !== 'plc_interested') || psx.has_first_aid || psx.class_needed || psx.care_work != null);   /* for a person already in Yatra, the preselected Yes is "not filled in" */
     if (stu.course_type == null) delete stu.course_type;
     if (existing) {
       /* they are already in Yatra. A qualification or fee makes a new enrolment. Without one, what was filled in goes on the person and on their newest live enrolment (a new one only if they have none). */
@@ -575,13 +653,14 @@ function newStudentForm() {
         await ins('nex_enrolments', Object.assign({ student_id: existing.id, qualification_id, fee, stage, enrolled_on, year: yr, created_by: ME.name }, psx), true);
         saved.push('a new enrolment');
       } else if (psAny) {
-        const cur = (await sel('nex_enrolments', 'select=id,placement_status&student_id=eq.' + existing.id + '&deleted_at=is.null&or=(stage.is.null,stage.not.in.(' + PP_ENDED + '))&order=enrolled_on.desc.nullslast,created_at.desc&limit=1'))[0], patch = {};   /* an ended enrolment (certificate issued, not interested...) is never prompted, so the answer goes on a live one, or on a new one */
+        const cur = (await sel('nex_enrolments', 'select=id,placement_status' + (CW.ready ? ',care_work' : '') + '&student_id=eq.' + existing.id + '&deleted_at=is.null&or=(stage.is.null,stage.not.in.(' + PP_ENDED + '))&order=enrolled_on.desc.nullslast,created_at.desc&limit=1'))[0], patch = {};   /* an ended enrolment (certificate issued, not interested...) is never prompted, so the answer goes on a live one, or on a new one */
         if (psx.placement_status && psx.placement_status !== 'plc_interested' && !(cur && cur.placement_status)) patch.placement_status = psx.placement_status;   /* a Placement status staff already set is kept */
         if (psx.class_needed) patch.class_needed = psx.class_needed;
         if (psx.has_first_aid) patch.has_first_aid = true;   /* an untick is "not filled in", so it never clears what is there */
+        if (psx.care_work != null && !(cur && cur.care_work != null)) patch.care_work = psx.care_work;   /* a care work answer already on the enrolment is kept */
         if (cur) { if (Object.keys(patch).length) await upd('nex_enrolments', 'id=eq.' + cur.id, patch); }
         else await ins('nex_enrolments', Object.assign({ student_id: existing.id, stage, enrolled_on, year: yr, created_by: ME.name }, patch), true);
-        if (patch.placement_status) saved.push('Placement status'); if (patch.has_first_aid) saved.push('First Aid and CPR'); if (patch.class_needed) saved.push('Class needed');
+        if (patch.placement_status) saved.push('Placement status'); if (patch.has_first_aid) saved.push('First Aid and CPR'); if (patch.class_needed) saved.push('Class needed'); if (patch.care_work != null) saved.push('Care work');
       }
       const pf = []; if (stu.outside_sydney) pf.push('outside_sydney'); if (stu.course_type) pf.push('course_type');
       if (pf.length) {
@@ -609,7 +688,7 @@ function newStudentForm() {
     let mailNote = '';
     if (send_welcome) {
       if (!stu.email) mailNote = ' No email address, so the enrolment email was not sent.';
-      else { try { await api('rpc/nex_queue_welcome', { method: 'POST', body: { p_student: s.id } }); mailNote = ' Enrolment email is on its way.'; } catch (e) { mailNote = ' The enrolment email could not be sent: ' + e.message; } }
+      else { try { await api('rpc/nex_queue_welcome', { method: 'POST', body: { p_student: s.id } }); mailNote = ' The enrolment email is queued to send.'; } catch (e) { mailNote = ' The enrolment email could not be queued: ' + e.message; } }
     }
     toast('Lead added' + (dq ? ' with the ' + dq.name + '. Change it on the enrolment if it is a different course.' : '.') + mailNote);
     go('#/students/' + s.id);
@@ -617,9 +696,9 @@ function newStudentForm() {
   };
   /* first name is checked in save() so that picking an existing person does not need it */
   f.find(x => x.k === 'first_name').required = false; f.find(x => x.k === 'first_name').label = 'First name *';
-  const m = formModal('New lead', f, save, 'Add lead', idBoxHtml('Type the name, phone and email. If they are already in Yatra, they show up here and their details fill in.'));
+  const m = newLeadModal(f, save);
   standardFee(m, 'f_qualification_id', 'f_fee');
-  lk = identityLookup(m, { ids: { phone: 'f_phone', email: 'f_email', first: 'f_first_name', last: 'f_last_name' }, onChange: s => { const b = $('.modal-f .nx-btn.primary', m.el); if (b) b.textContent = s ? 'Add to ' + fullName(s) : 'Add lead'; } });
+  lk = identityLookup(m, { ids: { phone: 'f_phone', email: 'f_email', first: 'f_first_name', last: 'f_last_name' }, onChange: s => { if (m.nlSync) m.nlSync(); const b = $('.modal-f .nx-btn.primary', m.el); if (b) b.textContent = s ? 'Add to ' + fullName(s) : 'Add lead'; } });
   return m;
 }
 
@@ -627,7 +706,7 @@ function newStudentForm() {
 const SR = { tab: 'details' };
 route(/^\/students\/([0-9a-f-]{36})$/, async m => {
   const id = m[1];
-  const [two] = await Promise.all([ctReady(), psReady(), payMovesReady().then(ok => ok ? payTransferReady() : false).catch(() => false)]);   /* psReady: the Placement status item on the enrolment card shows for everyone, not only the Placement team */
+  const [two] = await Promise.all([ctReady(), psReady(), cwReady(), payMovesReady().then(ok => ok ? payTransferReady() : false).catch(() => false)]);   /* psReady: the Placement status item on the enrolment card shows for everyone, not only the Placement team */
   const [stu, det, enr, pays, books, followups, tasks, calls, logs, ppRows, facs, hands] = await Promise.all([
     sel('nex_students', 'select=*&id=eq.' + id), api('rpc/nex_get_details', { method: 'POST', body: { p_student: id } }).then(r => r.json()).catch(e => ({ failed: e })),   /* a student that is gone makes this fail first: say "not found" below, not "could not load" */
     sel('nex_enrolments', 'select=*&student_id=eq.' + id + '&deleted_at=is.null&order=enrolled_on.desc.nullslast,created_at.desc'),
@@ -916,7 +995,7 @@ function docTypesFor(e) {
 }
 function docsBadge(c) {
   let miss = 0, any = false;
-  c.enr.forEach(e => { const ts = docTypesFor(e); if (!ts.length) return; any = true; const got = new Set(c.docs.filter(d => d.enrolment_id === e.id).map(d => d.doc_type_id)); miss += ts.filter(t => !got.has(t.id)).length; });
+  c.enr.forEach(e => { const ts = docTypesFor(e); if (!ts.length) return; any = true; const got = new Set(c.docs.filter(d => d.enrolment_id === e.id).map(d => d.doc_type_id)); miss += ts.filter(t => docNeed(t, e) === 'need' && !got.has(t.id)).length; });   /* a care work document only counts once they have said Yes (docNeed in pl-core.js) */
   return any ? (miss ? ' · ' + miss + ' missing' : ' · complete') : '';
 }
 /* the course's document tick list, shown right under its enrolment on the Enrolments and payments tab */
@@ -924,11 +1003,25 @@ function courseDocsSection(c, e) {
   const types = docTypesFor(e), who = c.enr.length > 1 ? ' (' + (qualName(e.qualification_id) || 'Enrolment') + (e.year ? ' · ' + e.year : '') + ')' : '';
   if (!types.length) return section('Documents' + who, '<div style="padding:16px" class="nx-muted">' + (e.qualification_id ? 'There is no document list for this course yet.' : 'Choose a qualification on this enrolment to see its document list.') + '</div>');
   const got = {}; c.docs.filter(d => d.enrolment_id === e.id).forEach(d => { got[d.doc_type_id] = d; });
-  const n = types.filter(t => got[t.id]).length;
-  return section('Documents' + who + ' · ' + n + ' of ' + types.length + ' received',
-    '<ul class="nx-list nx-doclist">' + types.map(t => { const g = got[t.id];
+  /* a care work document they said No to is not shown, unless it was ticked anyway. The count is out of the documents that are needed, plus any optional one already received. */
+  const shown = types.filter(t => docNeed(t, e) !== 'off' || got[t.id]), counted = shown.filter(t => docNeed(t, e) === 'need' || got[t.id]);
+  const n = counted.filter(t => got[t.id]).length;
+  return section('Documents' + who + ' · ' + n + ' of ' + counted.length + ' received',
+    careWorkQuestion(e, types) +
+    '<ul class="nx-list nx-doclist">' + shown.map(t => { const g = got[t.id], maybe = docNeed(t, e) === 'maybe';
       return '<li><label class="nx-check"><input type="checkbox" data-doc="' + t.id + '" data-enr="' + e.id + '"' + (g ? ' checked' + lockIf(ME.admin, 'Admins only. Ask an admin to untick it.') : '') + '> <span><b>' + esc(t.name) + '</b>' + (t.note ? '<small>' + esc(t.note) + '</small>' : '') + '</span></label>' +
-        (g ? '<span class="nx-muted">' + esc(fmtDate(g.received_on)) + (g.created_by ? ' · ' + esc(g.created_by) : '') + '</span>' : '<span class="nx-pill warn">Missing</span>') + '</li>'; }).join('') + '</ul>');
+        (g ? '<span class="nx-muted">' + esc(fmtDate(g.received_on)) + (g.created_by ? ' · ' + esc(g.created_by) : '') + '</span>' : maybe ? '<span class="nx-pill">Only if worked in care</span>' : '<span class="nx-pill warn">Missing</span>') + '</li>'; }).join('') + '</ul>');
+}
+/* The question above an aged care document list: has this student worked in aged care or disability care? Three buttons (Not asked yet, Yes, No), saved on the enrolment
+   (nex_enrolments.care_work) as soon as one is pressed. Shown only when the list has care work documents (and so only after scripts/sql/care-work-docs.sql). */
+function careWorkQuestion(e, types) {
+  const cw = types.filter(t => t.only_if === 'care_work' && CW.ready);
+  if (!cw.length) return '';
+  const cur = cwKey(e.care_work), id = 'cwq_' + e.id, names = cw.map(t => t.name.trim().toLowerCase()).join(' and ');
+  const help = cur === 'yes' ? 'The ' + names + ' are needed.' : cur === 'no' ? 'The ' + names + ' are not asked for.' : 'Until someone asks, the ' + names + ' are optional and do not count as missing.';
+  return '<div class="nx-cwq"><span class="nx-lbl" id="' + id + '">Has worked in aged care or disability care?</span>' +
+    '<div class="nx-seg" role="group" aria-labelledby="' + id + '">' + CARE_WORK.map(o => '<button type="button" data-a="careWork" data-enr="' + e.id + '" data-v="' + o.key + '" aria-pressed="' + String(o.key === cur) + '"' + lockIf(!ME.viewOnly, LOCK.vo) + '>' + esc(o.label) + '</button>').join('') + '</div>' +
+    '<div class="nx-help">' + esc(help) + '</div></div>';
 }
 /* placement documents are not needed while the enrolment's Placement status is Not decided or No
    (the same rule as the database function nex_plc_off; PLC_OFF and plcOff are in pl-core.js). Yes or Done brings them back. A blank status does not switch them off. */
@@ -1042,6 +1135,15 @@ async function studentAction(a, ds, c) {
   if (a === 'delNote') {
     if (!await confirmBox('Delete this note', 'It disappears for everyone.', 'Delete')) return;
     await del('nex_student_notes', 'id=eq.' + ds.id); c.notes = (c.notes || []).filter(n => n.id !== ds.id); toast('Note deleted'); return showActivity(c);
+  }
+  if (a === 'careWork') {   /* the care work answer on an enrolment's document list (careWorkQuestion) */
+    if (ME.viewOnly) return toast(VIEW_ONLY_MSG, true);
+    const e = c.enr.find(x => x.id === ds.enr); if (!e) return;
+    const v = cwVal(ds.v); if (v === (e.care_work == null ? null : e.care_work)) return;
+    const btns = $$('[data-a="careWork"][data-enr="' + e.id + '"]'); btns.forEach(x => { x.disabled = true; });   /* one answer at a time */
+    try { await upd('nex_enrolments', 'id=eq.' + e.id, { care_work: v }); } catch (err) { btns.forEach(x => { x.disabled = false; }); throw err; }
+    e.care_work = v;
+    toast(v === true ? 'Saved. The care work documents are now needed.' : v === false ? 'Saved. The care work documents are no longer asked for.' : 'Saved as not asked yet.'); return render();
   }
   if (a === 'copyInfo') return copyInfo(c);
   if (a === 'editStu') return editContact(s);
