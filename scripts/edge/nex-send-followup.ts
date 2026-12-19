@@ -10,6 +10,8 @@
 // 18 Dec 2026 (3): the HTML is a centred 600px white card; document lists sit in a grey panel with an orange edge instead of the yellow highlight.
 // 18 Dec 2026 (2): from the 4th follow-up on, each student gets their own email built from their record (laterEmail). The sign-off is signed with the
 // sender's first name, has the secondary email line, and the Students Center logo instead of the Oscars Training Centre one.
+// 19 Dec 2026: no Reply-To any more. It was the sending staff member's login email, and staff logins end in @oscars.local, which cannot
+// receive mail from the internet, so student replies bounced. With no Reply-To, replies go to the From address (support@studentscenter.com.au).
 // Deployed as one file: index.ts (= this file).
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 
@@ -399,7 +401,7 @@ serve(async (req) => {
     const mr = await fetch(MAIL_URL, {
       method: "POST",
       headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify({ key: MAIL_KEY, to, subject, text: body, html: followupHtml(body, sender), replyTo: EMAIL_RE.test(staffEmail) ? staffEmail : "", fromName: "Oscars Training Centre" }),
+      body: JSON.stringify({ key: MAIL_KEY, to, subject, text: body, html: followupHtml(body, sender), replyTo: "", fromName: "Oscars Training Centre" }),
       redirect: "follow",
     });
     const mt = await mr.text();
