@@ -100,12 +100,12 @@ t('duplicates: reference is compared only when both have one; voided and rejecte
   assert.equal(T.payDupes([me, P({ id: 'p2', verify_status: 'rejected' })], me).length, 0, 'rejected');
   assert.equal(T.payDupes([me, P({ id: 'p2', amount: 101 })], me).length, 0, 'other amount');
 });
-t('a duplicate move: a hub admin may continue (with the tick), anyone else is blocked', () => {
+t('a duplicate move: an admin (Yatra or hub) may continue (with the tick), anyone else is blocked', () => {
   const imp = { pays: [P(), P({ id: 'p2' })], refunds: [], queue: [] };
   asRole({ admin: false, team: 'Processing' }); let w = T.pmWarnings('move', P(), imp, E()).find(x => x.dup);
-  assert.ok(w && w.ack === false && /Only a hub admin/.test(w.text));
+  assert.ok(w && w.ack === false && /Only an admin/.test(w.text));
   asRole({ admin: true, hub: false }); w = T.pmWarnings('move', P(), imp, E()).find(x => x.dup);
-  assert.ok(w && w.ack === false, 'a Yatra-only admin is not a hub admin');
+  assert.ok(w && w.ack === true, 'a Yatra-only admin may continue too (19 Dec 2026)');
   asRole({ admin: true, hub: true }); w = T.pmWarnings('move', P(), imp, E()).find(x => x.dup);
   assert.ok(w && w.ack === true);
 });
@@ -118,8 +118,8 @@ t('reason: 4 is too short, 5 and 500 pass, 501 is too long, spaces do not count'
 });
 
 // ---------- roles ----------
-t('role matrix: void, restore and delete are HUB admins only; move is admin, Processing and Accounts', () => {
-  const rows = [[{ admin: true, hub: true }, true, true], [{ admin: true, hub: false }, false, true], [{ team: 'Processing' }, false, true], [{ team: 'Accounts' }, false, true], [{ team: 'Enrolment' }, false, false], [{ team: 'Placement' }, false, false], [{ team: 'Evershine' }, false, false], [{ team: '' }, false, false]];
+t('role matrix: void, restore and delete are admins (Yatra or hub); move is admin, Processing and Accounts', () => {
+  const rows = [[{ admin: true, hub: true }, true, true], [{ admin: true, hub: false }, true, true], [{ team: 'Processing' }, false, true], [{ team: 'Accounts' }, false, true], [{ team: 'Enrolment' }, false, false], [{ team: 'Placement' }, false, false], [{ team: 'Evershine' }, false, false], [{ team: '' }, false, false]];
   rows.forEach(([r, vd, mv]) => { asRole(r); assert.equal(T.canVoidPay(), vd, JSON.stringify(r) + ' void'); assert.equal(T.canMovePay(), mv, JSON.stringify(r) + ' move'); });
 });
 t('buttons: hidden until the database has the functions, greyed for the wrong role', () => {
@@ -132,8 +132,8 @@ t('buttons: hidden until the database has the functions, greyed for the wrong ro
   asRole({ team: 'Enrolment' }); h = T.pmButtons(P()); assert.match(h, /data-pm="move"[^>]*aria-disabled="true"/);
   asRole({ admin: true, hub: true }); h = T.pmButtons(P()); assert.ok(!/aria-disabled/.test(h));
   h = T.pmButtons(P({ voided_at: 'x' }), { id: 'ev1', kind: 'void', reverses: null });
-  assert.match(h, /data-pm="restore"[^>]*data-ev="ev1"|data-ev="ev1"[^>]*>/); assert.ok(!/data-pm="move"|data-pm="void"|data-pm="del"/.test(h), 'a voided payment: Restore, and More for a hub admin (Delete is behind it)'); assert.match(h, /data-pm="more"/, 'a hub admin gets More');
-  asRole({ admin: true, hub: false }); h = T.pmButtons(P({ voided_at: 'x' }), { id: 'ev1', kind: 'void', reverses: null }); assert.ok(!/data-pm="more"/.test(h), 'a Yatra-only admin gets no More'); asRole({ admin: true, hub: true });
+  assert.match(h, /data-pm="restore"[^>]*data-ev="ev1"|data-ev="ev1"[^>]*>/); assert.ok(!/data-pm="move"|data-pm="void"|data-pm="del"/.test(h), 'a voided payment: Restore, and More for an admin (Delete is behind it)'); assert.match(h, /data-pm="more"/, 'a hub admin gets More');
+  asRole({ admin: true, hub: false }); h = T.pmButtons(P({ voided_at: 'x' }), { id: 'ev1', kind: 'void', reverses: null }); assert.match(h, /data-pm="more"/, 'a Yatra-only admin gets More too'); asRole({ admin: true, hub: true });
   h = T.pmButtons(P({ voided_at: 'x' }), { id: 'ev1', kind: 'void', reverses: 'ev0' }); assert.ok(!/restore/.test(h), 'an undone void has no Restore');
   h = T.pmButtons(P(), { id: 'ev2', kind: 'move', reverses: null }); assert.match(h, /data-pm="back"/);
   h = T.pmButtons(P(), { id: 'ev3', kind: 'move', reverses: 'ev2' }); assert.ok(!/data-pm="back"/.test(h), 'a move back cannot be moved back again');
@@ -241,9 +241,9 @@ await t('a function that is not there (404) says what to do and hides the button
 await t('a button pressed by the wrong role asks nothing and sends nothing', async () => {
   calls.length = 0; let shown = [];
   vm.runInContext('sel = async () => { throw new Error("must not read"); }; api = async () => { throw new Error("must not call"); }; showError = function (e) { this.__e = e && e.message; };', ctx);
-  asRole({ team: 'Processing' }); await T.pmVoid(P()); assert.match(ctx.__e, /Only hub admins can void/);
-  asRole({ admin: true, hub: false }); await T.pmVoid(P()); assert.match(ctx.__e, /Only hub admins can void/);
-  asRole({ team: 'Processing' }); await T.pmDelete(P()); assert.match(ctx.__e, /Only hub admins can delete/);
+  asRole({ team: 'Processing' }); await T.pmVoid(P()); assert.match(ctx.__e, /Only admins can void/);
+  asRole({ team: 'Accounts' }); await T.pmVoid(P()); assert.match(ctx.__e, /Only admins can void/);
+  asRole({ team: 'Processing' }); await T.pmDelete(P()); assert.match(ctx.__e, /Only admins can delete/);
   asRole({ team: 'Enrolment' }); await T.pmMove(P()); assert.match(ctx.__e, /Only the Processing and Accounts teams can move/);
   asRole({ admin: true, hub: true }); await T.pmMove(P({ voided_at: 'x' })); assert.match(ctx.__e, /voided/);
   assert.equal(calls.length, 0);
@@ -255,9 +255,9 @@ t('errors are never shown in a toast: the dialogs use showError, and pl-ui route
   assert.ok(!/toast\([^)]*,\s*true\)/.test(tail), 'the new code never calls toast(..., true)');
   assert.match(src['pl-ui'], /if \(bad\) \{ showError\(msg\); return; \}/);
 });
-t('the help text and the docs say hub admins', () => {
-  const f = read('pipeline/pl-faq.js'); assert.match(f, /Only hub admins can void\./); assert.match(f, /Only hub admins \(open Edit on the payment\), and only when/); assert.match(f, /Only hub admins can void, restore or delete a payment/);
-  assert.match(read('docs/ARCHITECTURE.md'), /HUB ADMINS only: `is_current_user_hub_admin\(\)`/); assert.match(read('docs/ARCHITECTURE.md'), /nex\.pay_verify/);
+t('the help text and the docs say admins (Yatra or hub, 19 Dec 2026)', () => {
+  const f = read('pipeline/pl-faq.js'); assert.match(f, /Only admins can void\./); assert.match(f, /Only admins \(open Edit on the payment\), and only when/); assert.match(f, /Only admins can void, restore or delete a payment/); assert.ok(!/hub admin/i.test(f), 'no hub-only wording left in the help');
+  assert.match(read('docs/ARCHITECTURE.md'), /ADMINS: `is_current_user_yatra_admin\(\)` since 19 Dec 2026/); assert.match(read('docs/ARCHITECTURE.md'), /nex\.pay_verify/);
 });
 t('the help entries are in pl-faq.js', () => {
   const f = read('pipeline/pl-faq.js');

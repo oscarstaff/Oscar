@@ -88,7 +88,7 @@ function setNav(h) {
   const mb = $('#navMisc'); if (mb) { const on = MISC.some(x => x[0] === '#' + cur); if (on) { if (!mb.classList.contains('on')) mb.classList.add('on'); } else mb.classList.remove('on'); }
   miscClose();
 }
-/* Hub admins: a small dot on the Payments tab while a request to move a payment to another student waits for them (the number is on Payments > To check, and on the Overview).
+/* Admins: a small dot on the Payments tab while a request to move a payment to another student waits for them (the number is on Payments > To check, and on the Overview).
    Asked at most once a minute, and only once payment-transfer-*.sql is in, so before that nothing changes and nothing is asked. A failed ask changes nothing on screen. */
 const NAVT = { at: 0 };
 async function navTransferDot() {

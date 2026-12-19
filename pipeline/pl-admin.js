@@ -73,11 +73,13 @@ async function mfShow(kind) {
   } catch (e) { box.innerHTML = empty('Could not load', e.message); }
 }
 /* ---------- Yatra admins (hub admins only) ----------
-   A Yatra admin can delete and archive, change lists and trainers, and is exempt from the team locks and the view-only switch, inside Yatra only.
+   Since 19 Dec 2026 a Yatra admin can do everything a hub admin can inside Yatra (delete and archive, void and restore payments, approve transfers,
+   lists, trainers, the lock), and passes the team rules and the view-only switch. Three differences stay: their own payments are not verified at once,
+   their cash waits for another admin's handover check, and they cannot choose admins. They get nothing extra in Nexus.
    Hub admins are always Yatra admins. Only a hub admin can change who is one (the database enforces this too). */
 function yaCard() {
   if (!ME.hub) return '';
-  return '<div class="nx-card"><div class="nx-card-h"><div><h3>Yatra admins</h3><div class="nx-muted">Tick a person to make them an admin in Yatra only. They do not get any extra access in Nexus. Hub admins are always Yatra admins.</div></div></div><div id="adYa" class="nx-card-b"><div class="nx-skel" style="width:60%"></div></div></div>';
+  return '<div class="nx-card"><div class="nx-card-h"><div><h3>Yatra admins</h3><div class="nx-muted">A Yatra admin can do what a hub admin can in Yatra, except three things: their payments wait for verification, their cash waits for another admin to check the handover, and they cannot choose admins. They get nothing extra in Nexus. Hub admins are always Yatra admins.</div></div></div><div id="adYa" class="nx-card-b"><div class="nx-skel" style="width:60%"></div></div></div>';
 }
 async function bindYa() {
   const box = $('#adYa'); if (!box) return;

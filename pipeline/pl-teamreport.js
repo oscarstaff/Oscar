@@ -26,7 +26,7 @@ route(/^\/teamreport$/, async () => {
   if (!team) return pageHead('chart', 'Team report', 'Team report', '') + '<div class="nx-card">' + empty('You are not in a team yet', 'An admin sets your team in Oprs EMS. Once that is done your daily entries and weekly report appear here.') + '</div>';
   if (TR_NO_REPORT[tKey(team)]) return pageHead('chart', team, 'Team report', '') + '<div class="nx-card">' + empty('The ' + team + ' team does not use the team report', 'There is nothing to fill in here.') + '</div>';
   const canEnter = ME.admin || tKey(me.team) === tKey(team);
-  const isLead = ME.admin || ((me.shiftAdmin || me.shiftops) && tKey(me.team) === tKey(team));
+  const isLead = ME.hub || ((me.shiftAdmin || me.shiftops) && tKey(me.team) === tKey(team));   /* the weekly report: hub admins for any team, otherwise the team's own lead (the database checks the same, team_lead_ok) */
   const today = sydToday();
   if (!TR.date) TR.date = today; if (!TR.week) TR.week = trMonday(today);
   TR.metrics = shape === 'metrics' ? (await sel('processing_metrics', 'select=metric_key,label,sort_order,archived&team=eq.' + encodeURIComponent(team) + '&order=sort_order.asc')).filter(m => !m.archived) : [];

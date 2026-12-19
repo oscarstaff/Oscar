@@ -55,8 +55,8 @@ const mm = () => ({ el: ctx.__fakeEl(), close() { ctx.__closed.push(1); } });   
 const fill = (reason, ack) => { fields = { '#pmReason': field(reason), '#pmAck': ack === undefined ? null : field('', ack), '#pmNote': field(reason) }; };   // the same text goes to the reason box (a request, a decline, a cancel) and to the note box (a review)
 
 // ---------- who may do what ----------
-t('roles: Processing, Accounts and admins can ask; only hub admins can decide; a view-only account does neither', () => {
-  const rows = [[{ admin: true, hub: true }, true, true], [{ admin: true, hub: false }, true, false], [{ team: 'Processing' }, true, false], [{ team: 'Accounts' }, true, false], [{ team: 'Enrolment' }, false, false], [{ team: 'Placement' }, false, false], [{ team: '' }, false, false]];
+t('roles: Processing, Accounts and admins can ask; only admins (Yatra or hub) can decide; a view-only account does neither', () => {
+  const rows = [[{ admin: true, hub: true }, true, true], [{ admin: true, hub: false }, true, true], [{ team: 'Processing' }, true, false], [{ team: 'Accounts' }, true, false], [{ team: 'Enrolment' }, false, false], [{ team: 'Placement' }, false, false], [{ team: '' }, false, false]];
   rows.forEach(([r, ask, decide]) => { asRole(r); assert.equal(T.canRequestTransfer(), ask, JSON.stringify(r) + ' ask'); assert.equal(T.canDecideTransfer(), decide, JSON.stringify(r) + ' decide'); });
   asRole({ admin: true, hub: true, team: 'Accounts', viewOnly: true }); assert.equal(T.canRequestTransfer(), false); assert.equal(T.canDecideTransfer(), false);
 });
@@ -129,7 +129,7 @@ t('a waiting payment shows the pill (who, how long) and hides Move, Move back, V
   const v = T.pmButtons(P({ voided_at: 'x' }), { id: 'ev1', kind: 'void', reverses: null }); assert.ok(!/data-pm="(restore|del)"/.test(v), 'a waiting request wins whatever else is on the payment');
   T.PAYM.ok = false; T.PAYT.ok = false;
 });
-t('the person who asked gets Cancel request; a different hub admin gets Review; anyone else gets the pill only', () => {
+t('the person who asked gets Cancel request; a different admin gets Review; anyone else gets the pill only', () => {
   reset(); T.PAYM.ok = true; T.PAYT.ok = true;
   T.PMT.byPay = { p1: REQ({ requested_uid: ME_UID }) };
   asRole({ team: 'Processing' }); let h = T.pmButtons(P()); assert.match(h, /data-pm="tcancel"[^>]*data-rid="r1"/); assert.ok(!/treview/.test(h));
@@ -138,7 +138,7 @@ t('the person who asked gets Cancel request; a different hub admin gets Review; 
   T.PMT.byPay = { p1: REQ({ requested_uid: OTHER_UID }) };
   h = T.pmButtons(P()); assert.match(h, /data-pm="treview"[^>]*data-rid="r1"/); assert.ok(!/tcancel/.test(h)); assert.ok(!/aria-disabled/.test(h.match(/<button[^>]*treview[^>]*>/)[0]));
   asRole({ team: 'Processing' }); h = T.pmButtons(P()); assert.ok(!/data-pm=/.test(h), 'a Processing user who did not ask: no buttons'); assert.match(strip(h), /Waiting for admin check/);
-  asRole({ admin: true, hub: false }); h = T.pmButtons(P()); assert.ok(!/data-pm=/.test(h), 'a Yatra-only admin cannot decide');
+  asRole({ admin: true, hub: false }); h = T.pmButtons(P()); assert.match(h, /data-pm="treview"/, 'a Yatra-only admin can review too (19 Dec 2026)');
   asRole({ admin: true, hub: true, viewOnly: true }); h = T.pmButtons(P()); assert.match(h.match(/<button[^>]*treview[^>]*>/)[0], /aria-disabled="true"/, 'view-only: Review is locked');
   T.PMT.byPay = { p1: REQ({ requested_uid: ME_UID }) }; asRole({ team: 'Processing', viewOnly: true }); h = T.pmButtons(P()); assert.match(h.match(/<button[^>]*tcancel[^>]*>/)[0], /aria-disabled="true"/, 'view-only: Cancel is locked');
   T.PAYM.ok = false; T.PAYT.ok = false;
@@ -178,9 +178,9 @@ t('warnings (kind transfer): processed, refund, duplicate on the TARGET student,
   let w = T.pmWarnings('transfer', P(), imp({ queue: [{ processing_step: 'processed' }], refunds: [{ id: 'r', amount: 25, payment_id: 'p1' }] }), E());
   assert.ok(w.some(x => /goes back to Drafts.*for the new student/.test(x.text))); assert.ok(w.some(x => /refund of \$25 .* moves with the payment/.test(x.text)));
   w = T.pmWarnings('transfer', P(), imp({ toPays: [P({ id: 'o', student_id: 's2', enrolment_id: 'e9' })] }), E({ student_id: 's2' }));
-  let d = w.find(x => x.dup); assert.ok(d && d.ack === false && /Only a hub admin can ask/.test(d.text), 'a non-hub requester is blocked');
+  let d = w.find(x => x.dup); assert.ok(d && d.ack === false && /Only an admin can ask/.test(d.text), 'a non-admin requester is blocked');
   w = T.pmWarnings('transfer', P(), imp({ toPays: [P({ id: 'o', student_id: 's3' })] }), E({ student_id: 's2' })); assert.ok(!w.some(x => x.dup), 'a look-alike on a THIRD student is not a duplicate: the key is the target student');
-  asRole({ admin: true, hub: true }); w = T.pmWarnings('transfer', P(), imp({ toPays: [P({ id: 'o', student_id: 's2' })] }), E({ student_id: 's2' })); d = w.find(x => x.dup); assert.ok(d && d.ack === true, 'a hub admin may continue with the tick');
+  asRole({ admin: true, hub: true }); w = T.pmWarnings('transfer', P(), imp({ toPays: [P({ id: 'o', student_id: 's2' })] }), E({ student_id: 's2' })); d = w.find(x => x.dup); assert.ok(d && d.ack === true, 'an admin may continue with the tick');
   w = T.pmWarnings('transfer', P(), imp({ toPays: [P({ id: 'o', student_id: 's2', verify_status: 'rejected' }), P({ id: 'o2', student_id: 's2', voided_at: 'x' })] }), E({ student_id: 's2' })); assert.ok(!w.some(x => x.dup), 'voided and rejected look-alikes are ignored');
   w = T.pmWarnings('transfer', P(), imp(), E({ stage: 'certificate_issued' })); assert.ok(w.some(x => x.text === T.ENR_CLOSED_WARN && x.ack === true)); w = T.pmWarnings('transfer', P(), imp(), E({ closed_at: '2026-01-01' })); assert.ok(w.some(x => x.ack));
   w = T.pmWarnings('transfer', P({ amount: 100 }), imp({ pays: [P({ id: 'z', amount: 150 }), P()], toPays: [P({ id: 'y', amount: 150, student_id: 's2' })] }), E());
@@ -201,7 +201,7 @@ await t('request: the body carries the payment, the target ENROLMENT (never a st
   const r = sent.find(x => x.kind === 'rpc'); assert.equal(r.fn, 'nex_request_payment_transfer');
   assert.deepEqual(JSON.parse(JSON.stringify(r.body)), { p_payment: 'p1', p_to_enrolment: 'e9', p_reason: 'Paid into the wrong student file', p_force_duplicate: false, p_ack_closed: false });
   assert.ok(!('p_to_student' in r.body) && !('student_id' in r.body), 'the target student is never sent');
-  assert.deepEqual(ctx.__toasts, ['Sent to the hub admins to check. Nothing has moved yet.']); assert.equal(ctx.__renders.length, 1);
+  assert.deepEqual(ctx.__toasts, ['Sent to the admins to check. Nothing has moved yet.']); assert.equal(ctx.__renders.length, 1);
 });
 await t('request: the reason is checked first (5 to 500), and nothing is sent when it is short', async () => {
   reset(); asRole({ team: 'Processing' }); const s = step2(P(), IMP(), ST, TF(), E());
@@ -213,10 +213,10 @@ await t('request: a closed target needs the tick, and says so to the database', 
   assert.match(s.body, /id="pmAck"/); fill('Wrong student file', false); await assert.rejects(s.buttons[1].run(mm()), /Tick the box/); assert.equal(sent.filter(x => x.kind === 'rpc').length, 0);
   fill('Wrong student file', true); await s.buttons[1].run(mm()); assert.equal(sent.find(x => x.kind === 'rpc').body.p_ack_closed, true);
 });
-await t('request: a duplicate on the target student blocks a non-hub requester, and a hub admin needs the tick', async () => {
+await t('request: a duplicate on the target student blocks a non-admin requester, and an admin needs the tick', async () => {
   reset(); const dupe = P({ id: 'o', student_id: 's2', enrolment_id: 'e9' });
   asRole({ team: 'Processing' }); let s = step2(P(), IMP(), ST, TF({ pays: [dupe] }), E({ student_id: 's2' }));
-  fill('Wrong student file'); await assert.rejects(s.buttons[1].run(mm()), /Only a hub admin can ask to move a possible duplicate/); assert.equal(sent.filter(x => x.kind === 'rpc').length, 0, 'blocked before anything is sent');
+  fill('Wrong student file'); await assert.rejects(s.buttons[1].run(mm()), /Only an admin can ask to move a possible duplicate/); assert.equal(sent.filter(x => x.kind === 'rpc').length, 0, 'blocked before anything is sent');
   asRole({ admin: true, hub: true }); s = step2(P(), IMP(), ST, TF({ pays: [dupe] }), E({ student_id: 's2' }));
   fill('Wrong student file', false); await assert.rejects(s.buttons[1].run(mm()), /Tick the box/);
   fill('Wrong student file', true); await s.buttons[1].run(mm()); assert.equal(sent.find(x => x.kind === 'rpc').body.p_force_duplicate, true);
@@ -224,7 +224,7 @@ await t('request: a duplicate on the target student blocks a non-hub requester, 
 t('request step 2 shows BEFORE and AFTER for both students, the reason box, and says nothing moves yet', () => {
   reset(); asRole({ team: 'Processing' });
   const s = step2(P({ amount: 100 }), IMP({ pays: [P({ id: 'z', amount: 150 }), P()] }), ST, TF({ pays: [P({ id: 'y', amount: 150, student_id: 's2', enrolment_id: 'e9' })] }), E());
-  const text = strip(s.body); assert.match(text, /Nothing moves until a different hub admin approves it/); assert.match(text, /Test Student Beta/);
+  const text = strip(s.body); assert.match(text, /Nothing moves until a different admin approves it/); assert.match(text, /Test Student Beta/);
   assert.match(text, /Total paidfrom \$250 .*\$150Counts asStudent .*Lead/); assert.match(text, /Total paidfrom \$150 .*\$250Counts asLead .*Student/); assert.match(text, /Before .*after the move/);   // before and after, then Lead or Student, for each student
   assert.match(strip(step2(P({ amount: 100 }), IMP({ fromName: 'Test Student Alpha' }), ST, TF({}), E()).body), /FromTest Student Alpha/, 'the student it leaves is named'); assert.match(s.body, /id="pmReason"/); assert.equal(s.buttons[0].label, 'Back');
 });
@@ -264,10 +264,10 @@ await t('cancel: only the person who asked; the body names the request; the reas
   reset(); await T.pmTransferCancel(REQ({ requested_uid: ME_UID })); fill('abc'); await assert.rejects(ctx.__modals[0].buttons[1].run(mm()), /at least 5/);
   reset(); asRole({ team: 'Processing', viewOnly: true }); await T.pmTransferCancel(REQ({ requested_uid: ME_UID })); assert.match(ctx.__errors[0], /view-only/i);
 });
-await t('decline: hub admins only, never your own request, a reason is needed', async () => {
-  reset(); asRole({ team: 'Processing' }); await T.pmTransferDecline(REQ()); assert.match(ctx.__errors[0], /Only hub admins can decline/);
-  asRole({ admin: true, hub: true }); await T.pmTransferDecline(REQ({ requested_uid: ME_UID })); assert.match(ctx.__errors[1], /different hub admin/);
-  asRole({ admin: true, hub: false }); await T.pmTransferDecline(REQ()); assert.match(ctx.__errors[2], /Only hub admins can decline/, 'a Yatra-only admin cannot decline');
+await t('decline: admins only, never your own request, a reason is needed', async () => {
+  reset(); asRole({ team: 'Processing' }); await T.pmTransferDecline(REQ()); assert.match(ctx.__errors[0], /Only admins can decline/);
+  asRole({ admin: true, hub: true }); await T.pmTransferDecline(REQ({ requested_uid: ME_UID })); assert.match(ctx.__errors[1], /different admin/);
+  asRole({ team: 'Accounts' }); await T.pmTransferDecline(REQ()); assert.match(ctx.__errors[2], /Only admins can decline/, 'Accounts cannot decline');
   assert.equal(sent.length, 0);
   asRole({ admin: true, hub: true }); reset(); await T.pmTransferDecline(REQ()); const m = ctx.__modals[0];
   fill(''); await assert.rejects(m.buttons[1].run(mm()), /at least 5/); assert.equal(sent.filter(x => x.kind === 'rpc').length, 0);
@@ -283,8 +283,8 @@ const live = (o) => {   // the rows a review reads
   tables.nex_refunds = o.refunds || []; tables.nex_payment_queue = o.queue || [];
 };
 await t('review: refuses your own request, a non-hub user, a view-only account, a request already decided; reads nothing for the first three', async () => {
-  reset(); asRole({ admin: true, hub: true }); await T.pmTransferReview(REQ({ requested_uid: ME_UID })); assert.match(ctx.__errors[0], /different hub admin/);
-  asRole({ team: 'Processing' }); await T.pmTransferReview(REQ()); assert.match(ctx.__errors[1], /Only hub admins can check/);
+  reset(); asRole({ admin: true, hub: true }); await T.pmTransferReview(REQ({ requested_uid: ME_UID })); assert.match(ctx.__errors[0], /different admin/);
+  asRole({ team: 'Processing' }); await T.pmTransferReview(REQ()); assert.match(ctx.__errors[1], /Only admins can check/);
   asRole({ admin: true, hub: true, viewOnly: true }); await T.pmTransferReview(REQ()); assert.match(ctx.__errors[2], /view-only/i); assert.equal(sent.length, 0);
   asRole({ admin: true, hub: true }); live({ req: { status: 'approved', decided_by: 'Test Approver' } }); await T.pmTransferReview(REQ()); assert.match(ctx.__errors[3], /Already decided by Test Approver\. It was approved/);
 });
@@ -332,7 +332,7 @@ await t('To check: waiting rows oldest first, my own greyed with the words, a st
   const rows = body.innerHTML.split('<tr').slice(2);   // [0] before the table, [1] the header row
   assert.equal(rows.length, 3); assert.ok(!/<img|<b>Test Asker/.test(body.innerHTML)); assert.match(body.innerHTML, /&lt;img/);
   assert.match(rows[0], /data-tr="ra"/); assert.match(rows[0], /data-td="ra"/);
-  assert.match(strip(rows[1]), /A different hub admin must check this/); assert.ok(!/data-tr="rb"|data-td="rb"/.test(rows[1]), 'my own request: no buttons'); assert.match(rows[1], /nx-pmmine/, 'greyed'); assert.ok(!/nx-voided/.test(rows[1]), 'greyed, not struck through like a voided payment'); assert.match(strip(rows[1]), /You, /, 'my own request says You');
+  assert.match(strip(rows[1]), /A different admin must check this/); assert.ok(!/data-tr="rb"|data-td="rb"/.test(rows[1]), 'my own request: no buttons'); assert.match(rows[1], /nx-pmmine/, 'greyed'); assert.ok(!/nx-voided/.test(rows[1]), 'greyed, not struck through like a voided payment'); assert.match(strip(rows[1]), /You, /, 'my own request says You');
   assert.match(strip(rows[2]), /payment or student no longer exists/); assert.match(rows[2], /data-td="rc"/); assert.ok(!/data-tr="rc"/.test(rows[2]), 'only Decline');
   assert.match(body.innerHTML, /aria-pressed="true">Waiting/);
   reset(); T.PY.tsub = 'decided'; tables.nex_payment_transfer_requests = [REQ({ id: 'rd', status: 'declined', decided_by: 'Test Approver', decided_at: '2026-12-02T01:00:00Z', decision_note: 'Not the right student' })]; tables.nex_payments = [P()]; tables.nex_students = []; tables.nex_enrolments = [];
@@ -343,14 +343,14 @@ await t('To check: waiting rows oldest first, my own greyed with the words, a st
 await t('the count for the tab, the Overview row and the nav dot leaves out my own requests, and is 0 for everyone but hub admins', async () => {
   reset(); T.PAYT.ok = true; asRole({ admin: true, hub: true }); assert.equal(await T.payTransferCount(), 4);
   const c = sent.find(x => x.kind === 'count'); assert.equal(c.table, 'nex_payment_transfer_requests'); assert.match(c.q, /status=eq\.pending/); assert.match(c.q, new RegExp('requested_uid=neq\\.' + ME_UID));
-  reset(); asRole({ team: 'Processing' }); assert.equal(await T.payTransferCount(), 0); asRole({ admin: true, hub: false }); assert.equal(await T.payTransferCount(), 0); assert.equal(sent.length, 0); T.PAYT.ok = false;
+  reset(); asRole({ team: 'Processing' }); assert.equal(await T.payTransferCount(), 0); asRole({ team: 'Accounts' }); assert.equal(await T.payTransferCount(), 0); assert.equal(sent.length, 0); T.PAYT.ok = false;
 });
 
 // ---------- the history lines ----------
 t('Activity: the four new kinds read in words, as seen from each student, and are escaped', () => {
   const c = { s: { id: 's1' }, enr: [] }, ev = o => Object.assign({ by_name: '<i>Admin</i>', amount: 100, from_student_id: 's1', to_student_id: 's2', reason: 'Wrong file <script>', created_at: '2026-12-01T01:00:00Z' }, o);
   const h = k => T.pmEventItem(ev({ kind: k }), c);
-  assert.match(strip(h('transfer_request')), /asked to move \$100 to another student \(a hub admin checks it first\)/); assert.match(strip(h('transfer')), /approved moving \$100 to another student/);
+  assert.match(strip(h('transfer_request')), /asked to move \$100 to another student \(an admin checks it first\)/); assert.match(strip(h('transfer')), /approved moving \$100 to another student/);
   assert.match(strip(h('transfer_decline')), /declined moving \$100 to another student/); assert.match(strip(h('transfer_cancel')), /cancelled the request to move \$100 to another student/);
   assert.match(strip(T.pmEventItem(ev({ kind: 'transfer', from_student_id: 's2', to_student_id: 's1' }), c)), /approved moving \$100 to this student/, 'the receiving student reads it the other way');
   assert.ok(!/<i>Admin|<script>/.test(h('transfer')) && /&lt;script&gt;/.test(h('transfer')));
@@ -544,7 +544,7 @@ await t('To check: a request a week old is amber, a request of mine says You, th
   const rows = body.innerHTML.split('<tr data-rq').slice(1); assert.match(rows[0], /nx-pmlate/); assert.ok(!/nx-pmlate/.test(rows[1]), 'a day old is not amber'); assert.match(strip(rows[1]), /You, 1 day ago/);
   assert.match(rows[0], /aria-label="Review the request to move \$100 from Test Alpha to Test Beta"/); assert.match(rows[0], /aria-label="Decline the request to move/); assert.match(rows[1], /data-tc="rb"/, 'my own request can be cancelled from here');
   assert.match(body.innerHTML, /data-l="Reason"/, 'each cell carries its label for the phone cards');
-  reset(); tables.nex_payment_transfer_requests = []; await T.pyTransfers(body, () => true, () => {}); assert.match(strip(body.innerHTML), /Nothing waiting to be checked.*shows here for a hub admin to check/);
+  reset(); tables.nex_payment_transfer_requests = []; await T.pyTransfers(body, () => true, () => {}); assert.match(strip(body.innerHTML), /Nothing waiting to be checked.*shows here for an admin to check/);
   reset(); tables.nex_payment_transfer_requests = () => { throw new Error("Can't reach the server. Check your internet connection and try again."); }; await T.pyTransfers(body, () => true, () => {});
   assert.match(strip(body.innerHTML), /Could not load the transfers.*Can&#39;t reach the server/); assert.match(body.innerHTML, /data-ts="waiting"/, 'the toggle is still there');
   T.PY.tsub = 'decided'; reset(); tables.nex_payment_transfer_requests = [];

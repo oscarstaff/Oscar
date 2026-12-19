@@ -1,0 +1,80 @@
+// Tests for Yatra admins = hub admins inside Yatra (19 Dec 2026): pl-core (canVoidPay, canDecideTransfer, payMine), pl-payments (payActions: never your own
+// payment), pl-teamreport (weekly report lead), pl-admin (wording), and the SQL file scripts/sql/yatra-admin-parity.sql. Network and database are stubbed. Names are made up.
+// The database side is proved on a throwaway Postgres: sh scripts/scratch-pg/run-admin-parity.sh
+import fs from 'node:fs';
+import vm from 'node:vm';
+import assert from 'node:assert/strict';
+
+const read = f => fs.readFileSync(f, 'utf8');
+const stub = () => new Proxy(function () {}, { get: (t, k) => k === Symbol.toPrimitive ? () => '' : stub(), apply: () => stub(), set: () => true });
+const ctx = vm.createContext({
+  console, document: stub(), window: stub(), navigator: {}, sessionStorage: { getItem() { return null; }, setItem() {} }, localStorage: { getItem() { return null; }, setItem() {}, removeItem() {} },
+  setTimeout, clearTimeout, setInterval() {}, route() {}, fetch: async () => { throw new Error('network is stubbed'); }, Element: { prototype: {} }, location: { hash: '' }, history: {},
+  URLSearchParams, HRS: { locked: false }, BroadcastChannel: class { addEventListener() {} postMessage() {} close() {} }
+});
+['pl-core', 'pl-ui', 'pl-payments', 'pl-students'].forEach(f => vm.runInContext(read('pipeline/' + f + '.js'), ctx, { filename: f }));
+vm.runInContext('payMyUid = () => "u-me"; this.T = { ME, payActions, payMine, canVoidPay, canDecideTransfer, canVerify, LOCK }', ctx);
+const T = ctx.T;
+let n = 0; const t = (name, fn) => { fn(); n++; console.log('ok  ' + name); };
+const asRole = o => Object.assign(T.ME, { admin: false, hub: false, team: '', viewOnly: false, name: 'Test Person' }, o);
+const P = o => Object.assign({ id: 'p1', student_id: 's1', enrolment_id: 'e1', amount: 100, paid_on: '2026-12-01', verify_status: 'confirmed', method: 'Cash', payer_name: 'Test Student Alpha' }, o);
+const btn = (h, attr) => (h.match(new RegExp('<button[^>]*' + attr + '[^>]*>')) || [''])[0];
+
+t('a Yatra admin can void, restore, delete and decide transfers; Processing and Accounts cannot; view-only never', () => {
+  asRole({ admin: true, hub: false }); assert.equal(T.canVoidPay(), true); assert.equal(T.canDecideTransfer(), true);
+  asRole({ admin: true, hub: true }); assert.equal(T.canVoidPay(), true); assert.equal(T.canDecideTransfer(), true);
+  asRole({ team: 'Processing' }); assert.equal(T.canVoidPay(), false); assert.equal(T.canDecideTransfer(), false);
+  asRole({ team: 'Accounts' }); assert.equal(T.canVoidPay(), false); assert.equal(T.canDecideTransfer(), false);
+  asRole({ admin: true, viewOnly: true }); assert.equal(T.canVoidPay(), false); assert.equal(T.canDecideTransfer(), false);
+});
+t('payMine: only a payment whose created_uid is mine; an import (no created_uid) is never mine', () => {
+  assert.equal(T.payMine(P({ created_uid: 'u-me' })), true);
+  assert.equal(T.payMine(P({ created_uid: 'u-other' })), false);
+  assert.equal(T.payMine(P({ created_uid: null })), false); assert.equal(T.payMine(null), false);
+});
+t('Verify and Not found are locked on a bank payment I added, with the reason; open on someone else\'s', () => {
+  asRole({ admin: true });
+  let h = T.payActions(P({ method: 'Bank transfer', verify_status: 'pending_verification', created_uid: 'u-me' }), 'verify');
+  assert.match(btn(h, 'data-vok'), /aria-disabled="true"/); assert.match(btn(h, 'data-vok'), /Someone else verifies a payment you added/); assert.match(btn(h, 'data-vno'), /aria-disabled="true"/);
+  h = T.payActions(P({ method: 'Bank transfer', verify_status: 'pending_verification', created_uid: 'u-other' }), 'verify');
+  assert.ok(!/aria-disabled/.test(btn(h, 'data-vok')));
+  asRole({ team: 'Enrolment' }); h = T.payActions(P({ method: 'Bank transfer', verify_status: 'pending_verification', created_uid: 'u-me' }), 'verify');
+  assert.match(btn(h, 'data-vok'), /Accounts team only/, 'a person without the role still sees the role reason');
+});
+t('Handover checked is locked on cash I added, with the reason; open on someone else\'s and on imports', () => {
+  asRole({ admin: true });
+  let h = T.payActions(P({ handover_status: 'awaiting', created_uid: 'u-me' }), 'cash');
+  assert.match(btn(h, 'data-hand'), /aria-disabled="true"/); assert.match(btn(h, 'data-hand'), /A different admin checks cash you added/);
+  h = T.payActions(P({ handover_status: 'awaiting', created_uid: 'u-other' }), 'cash'); assert.ok(!/aria-disabled/.test(btn(h, 'data-hand')));
+  h = T.payActions(P({ handover_status: 'awaiting', created_uid: null }), 'cash'); assert.ok(!/aria-disabled/.test(btn(h, 'data-hand')));
+});
+t('team report: the weekly lead sections are hub admins, or the lead of that team (not every Yatra admin)', () => {
+  const src = read('pipeline/pl-teamreport.js');
+  assert.match(src, /const isLead = ME\.hub \|\| \(\(me\.shiftAdmin \|\| me\.shiftops\) && tKey\(me\.team\) === tKey\(team\)\);/);
+  assert.ok(!/const isLead = ME\.admin/.test(src));
+});
+t('Admin page: choosing admins stays hub-only, and the card says what a Yatra admin can and cannot do', () => {
+  const a = read('pipeline/pl-admin.js');
+  assert.match(a, /function yaCard\(\) \{\n  if \(!ME\.hub\) return '';/);
+  assert.match(a, /their payments wait for verification, their cash waits for another admin to check the handover, and they cannot choose admins/);
+});
+t('no screen still says only hub admins can void, delete, restore or decide a transfer', () => {
+  const s = ['pl-payments', 'pl-core', 'pl-faq'].map(f => read('pipeline/' + f + '.js')).join('\n');
+  assert.ok(!/Only hub admins can (void|delete|restore|decline|check)/.test(s)); assert.ok(!/different hub admin/.test(s)); assert.ok(!/Only a hub admin can/.test(s));
+  assert.ok(!/ME\.hub \? ' You are a hub admin/.test(s));
+});
+t('auto-verify and the hub-only cash wording stay as they were', () => {
+  const s = read('pipeline/pl-core.js'); assert.match(s, /Added by a hub admin, so no second person checked the handover/); assert.match(s, /const payMethodHelp = \(\) => ME\.hub && PAYX\.auto/);
+});
+t('the SQL: every change is checked against the live text, backed up, reversible, and leaves admin choice and auto-verify alone', () => {
+  const q = read('scripts/sql/yatra-admin-parity.sql');
+  assert.match(q, /^-- NOT APPLIED until Sanny says go/); assert.match(q, /\nbegin;\n[\s\S]*\ncommit;\n/);
+  assert.match(q, /if n <> r\.c then raise exception/); assert.match(q, /zz_admin_parity_bak/); assert.match(q, /revoke all on public\.zz_admin_parity_bak from anon, authenticated;/);
+  assert.match(q, /-- ROLLBACK/); assert.ok(!/guard_staff_admin_flags\(|nex_pay_auto_verify\(/.test(q.split('\nbegin;')[1]), 'neither function is touched');
+  ['nex_approve_payment_transfer', 'nex_decline_payment_transfer', 'nex_delete_payment', 'nex_void_payment', 'nex_move_payment', 'nex_request_payment_transfer', 'nex_undo_payment_event', 'nex_verify_payment', 'nex_verify_cash_handover', 'team_lead_ok']
+    .forEach(f => assert.match(q, new RegExp("array\\['public\\." + f + '\\(')));
+});
+t('index.html loads the new Yatra version, and the check workflow runs this file', () => {
+  assert.match(read('index.html'), /nex\.html\?v=278/); assert.match(read('.github/workflows/check.yml'), /test-adminparity\.mjs/);
+});
+console.log('test-adminparity: all ' + n + ' tests passed');

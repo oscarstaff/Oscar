@@ -13,7 +13,7 @@ const ss = {
 };
 const ME = { name: '', admin: false, hub: false, team: '', viewOnly: false };   /* admin = Yatra admin (hub admins count too); hub = Nexus hub admin */
 /* team rules (the database enforces these too; hiding the buttons just saves people an error)
-   delete/archive: hub admins only · class flags on a booking (quiz, paid, plans, signature): Evershine · received payments: Processing and Accounts · Class needed on an enrolment: anyone except view-only accounts · Placement status on an enrolment: anyone with Yatra access (view-only and the opening-hours lock still apply; no team check, no canX()). Hub admins can do all of it.
+   delete/archive: admins (Yatra admins and hub admins) · class flags on a booking (quiz, paid, plans, signature): Evershine · received payments: Processing and Accounts · Class needed on an enrolment: anyone except view-only accounts · Placement status on an enrolment: anyone with Yatra access (view-only and the opening-hours lock still apply; no team check, no canX()). Hub admins can do all of it.
    Class statuses (attended, no show, cancelled, rescheduled) are open to everyone. */
 const teamIs = (...t) => { const mine = String(ME.team || '').trim().toLowerCase(); return t.some(x => x.toLowerCase() === mine); };
 const canFlag = () => !!ME.admin || teamIs('Evershine');
@@ -92,7 +92,7 @@ function payMovesReady() {
     return ask.then(r => r.json()).then(v => { PAYM.ok = v === true; return PAYM.ok; }, e => { if (!e || (e.status !== 404 && e.status !== 400)) { PAYM.p = null; throw e; } return false; });
   }));
 }
-/* Moving a payment to ANOTHER student is a request that a different hub admin approves (scripts/sql/payment-transfer-1-schema.sql and -2-logic.sql). Until both are in
+/* Moving a payment to ANOTHER student is a request that a different admin approves (scripts/sql/payment-transfer-1-schema.sql and -2-logic.sql). Until both are in
    nothing new shows and nothing asks for the new table. Same pattern as payMovesReady(): a "not there" answer (404 or 400) is asked again after 5 minutes. */
 const PAYT = { ok: false, p: null, at: 0 };
 function payTransferReady() {
@@ -110,17 +110,19 @@ function payTransferReady() {
 /* the Payments queries add this once the columns exist (payMovesReady): a voided payment never shows in To verify, Unmatched, Cash receipts, Auto-review, Drafts or Processed */
 const PAY_NOT_VOID = 'voided_at=is.null';
 const payVoidQ = on => on ? '&' + PAY_NOT_VOID : '';
-/* who may do what (the database checks the same): Void, Restore and Delete are for HUB admins (ME.hub, from the sign-in; the database reads staff_settings.is_hub_admin); Move is for Processing, Accounts and admins */
-const canVoidPay = () => !!ME.hub && !ME.viewOnly;   /* Void, Restore and Delete: hub admins only, and never a view-only account */
+/* who may do what (the database checks the same): Void, Restore and Delete are for admins (ME.admin: Yatra admins and hub admins, since 19 Dec 2026); Move is for Processing, Accounts and admins.
+   Nobody verifies a bank payment or checks a cash handover for a payment they added themselves (payMine; the database compares created_uid). */
+const canVoidPay = () => !!ME.admin && !ME.viewOnly;   /* Void, Restore and Delete: admins, and never a view-only account */
 const canMovePay = () => canPay() && !ME.viewOnly;   /* Move and Move back */
 const canEditPay = () => canPay() && !ME.viewOnly;   /* Edit payment */
-/* a transfer to another student: anyone who may move a payment can ask; only a hub admin can approve or decline (and never their own request: the database compares user ids) */
+/* a transfer to another student: anyone who may move a payment can ask; only an admin can approve or decline (and never their own request: the database compares user ids) */
 const canRequestTransfer = () => canMovePay();
-const canDecideTransfer = () => !!ME.hub && !ME.viewOnly;
+const canDecideTransfer = () => !!ME.admin && !ME.viewOnly;
 /* the signed-in user's id, from the sign-in token. Only used to decide which buttons to show: the database checks the same thing for real. */
 function payMyUid() { try { const c = tokenPayload(ss.get('nex_sb_at')); return c && c.sub ? String(c.sub) : ''; } catch (e) { return ''; } }
 const payTransferMine = req => !!(req && req.requested_uid && req.requested_uid === payMyUid());
-/* requests waiting for a hub admin other than me (the number on the Payments tab, the Overview row and the nav dot). 0 for everyone else and until the SQL is run. */
+const payMine = p => !!(p && p.created_uid && p.created_uid === payMyUid());   /* I added this payment (imports have no created_uid, so never mine) */
+/* requests waiting for an admin other than me (the number on the Payments tab, the Overview row and the nav dot). 0 for everyone else and until the SQL is run. */
 async function payTransferCount() {
   if (!PAYT.ok || !canDecideTransfer()) return 0;
   const me = payMyUid();

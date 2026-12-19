@@ -10,7 +10,7 @@ const PATH = ['checklist_sent', 'docs_completed', 'processed', 'placement', 'cer
 route(/^\/$/, async () => {
   const today = sydToday();
   const vq = payVoidQ(await payVoidReady().catch(() => false));   /* voided payments never count in the lists below once the column exists */
-  const tOn = !!(canDecideTransfer() && await payTransferReady().catch(() => false));   /* hub admins see the transfers waiting for a check, once payment-transfer-*.sql is in */
+  const tOn = !!(canDecideTransfer() && await payTransferReady().catch(() => false));   /* admins see the transfers waiting for a check, once payment-transfer-*.sql is in */
   const [nStu, nLead, nOpenEnr, nQueue, nUnm, nDue, sessions, pmRows, psRows, nVer, nCash, nFu, nReady, nAuto, nTr] = await Promise.all([
     countKind('student'),
     countKind('lead'),
@@ -26,7 +26,7 @@ route(/^\/$/, async () => {
     leadFuCount('due').catch(() => 0),
     count('nex_placement_queue', 'has_placement=eq.false&hold=eq.false&placement_docs_missing=eq.0&stage=not.in.(' + PP_ENDED + ')', 'enrolment_id').catch(() => 0),
     canVerify() ? payReady().then(ok => ok ? count('nex_payments', PAY_AUTO_Q + vq) : 0).catch(() => 0) : 0,   /* payments a hub admin added, waiting for Accounts (0 until payments-routing-1-schema.sql has been run) */
-    tOn ? payTransferCount().catch(() => 0) : 0   /* moves of a payment to another student that wait for me, a hub admin (not my own requests) */
+    tOn ? payTransferCount().catch(() => 0) : 0   /* moves of a payment to another student that wait for me, an admin (not my own requests) */
   ]);
   let counts = {};
   if (sessions.length) {
