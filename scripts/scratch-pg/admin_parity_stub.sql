@@ -79,3 +79,33 @@ alter table public.nex_placement_email_log enable row level security;
 create policy nex_placement_email_log_sel on public.nex_placement_email_log for select to authenticated using (true);
 create policy nex_placement_email_log_del on public.nex_placement_email_log for delete using ((select public.nex_open()) and (select public.is_current_user_hub_admin()));
 grant select, delete on public.nex_logbook_handouts, public.nex_placement_email_log to authenticated;
+
+-- the live payment status trigger (19 Dec 2026), so the Cash-change rule is tested on the real text
+CREATE OR REPLACE FUNCTION public.nex_pay_status()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare m text := lower(btrim(coalesce(new.method, ''))); via boolean := coalesce(current_setting('nex.pay_verify', true), '') = 'on';
+begin
+  if coalesce(auth.role(), '') in ('', 'service_role') then return new; end if;   -- imports and the SQL editor are trusted
+  if tg_op = 'INSERT' then
+    new.verify_status := case when m like '%bank%' then 'pending_verification'
+                              when m = 'cash' or public.nex_team_ok(array['Processing','Accounts']) then 'confirmed'
+                              else 'pending_verification' end;
+    new.verified_by := null; new.verified_at := null; new.verify_note := null;
+    new.handover_status := case when m = 'cash' then 'awaiting' else null end;
+    new.handover_by := null; new.handover_at := null; new.handover_note := null;
+    return new;
+  end if;
+  if not via then
+    new.verify_status := old.verify_status; new.verified_by := old.verified_by; new.verified_at := old.verified_at; new.verify_note := old.verify_note;
+    new.handover_status := old.handover_status; new.handover_by := old.handover_by; new.handover_at := old.handover_at; new.handover_note := old.handover_note;
+    if (new.amount is distinct from old.amount or new.method is distinct from old.method) and m like '%bank%' and old.verify_status <> 'pending_verification' then
+      new.verify_status := 'pending_verification'; new.verified_by := null; new.verified_at := null; new.verify_note := null;
+    end if;
+  end if;
+  return new;
+end $function$;
+drop trigger if exists nex_pay_status on public.nex_payments;
+create trigger nex_pay_status before insert or update on public.nex_payments for each row execute function public.nex_pay_status();

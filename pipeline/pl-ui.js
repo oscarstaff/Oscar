@@ -285,7 +285,7 @@ function mailDialog(cfg) {
       const pv = previews[id] || (previews[id] = await fn(cfg.fn, { [cfg.key || 'booking_id']: id, preview: true }));
       const files = pv.attachments || [];
       const head = '<div class="nx-muted nx-md-ph">To ' + esc(pv.to) + ' · ' + esc(pv.subject) + '</div>';
-      const foot2 = '<div class="nx-muted nx-md-pf">' + (files.length ? 'Attached: ' + files.map(x => esc(x.file_name)).join(', ') : '<b>No file is attached.</b> A hub admin can add one in Admin.') + '</div>';
+      const foot2 = '<div class="nx-muted nx-md-pf">' + (files.length ? 'Attached: ' + files.map(x => esc(x.file_name)).join(', ') : '<b>No file is attached.</b> An admin can add one in Admin.') + '</div>';
       if (pv.html) {
         /* the designed email, shown as the student will see it: a sandboxed frame (no scripts, no links followed) */
         box.innerHTML = head + '<iframe class="nx-md-frame" sandbox="" title="Email preview"></iframe>' + foot2;

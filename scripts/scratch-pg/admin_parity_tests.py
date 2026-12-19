@@ -89,6 +89,17 @@ must_ok('Test Hub', "select nex_verify_cash_handover('%s')" % C1, 'another admin
 C2 = pay(41, status='confirmed', handover='awaiting', method='Cash')
 must_ok('Test YA One', "select nex_verify_cash_handover('%s')" % C2, 'an imported cash payment (no creator) can still be checked')
 
+# 3b. a payment changed to Cash after it was added waits for the handover check (it used to keep no handover status)
+AG = str(uuid.uuid4())
+must_ok('Test Proc', "insert into nex_payments (id, student_id, enrolment_id, amount, paid_on, method) values ('%s','%s','%s',50,'2026-12-03','Agent')" % (AG, S1, E1), 'Processing adds an Agent payment')
+ok('an Agent payment has no handover', su("select coalesce(handover_status,'-') from nex_payments where id='%s'" % AG) == '-')
+must_ok('Test Proc', "update nex_payments set method = 'Cash' where id = '%s'" % AG, 'and changes it to Cash')
+ok('it now waits for the handover check', su("select handover_status from nex_payments where id='%s'" % AG) == 'awaiting')
+must_ok('Test Proc', "update nex_payments set handover_status = 'verified', note = 'x' where id = '%s'" % AG, 'a direct update is accepted but')
+ok('cannot mark it checked', su("select handover_status from nex_payments where id='%s'" % AG) == 'awaiting')
+must_ok('Test Proc', "update nex_payments set method = 'Cash', note = 'y' where id = '%s'" % AG, 'saving it again as Cash')
+ok('changes nothing', su("select handover_status from nex_payments where id='%s'" % AG) == 'awaiting')
+
 # 4. weekly reports: hub admins any team, leads their own team only, Yatra admins no longer every team
 must_ok('Test Hub', "insert into placement_weekly values ('Placement','2026-12-14','hub')", 'a hub admin writes any team')
 must_ok('Test Place Lead', "update placement_weekly set notes='lead' where team='Placement'", 'the Placement lead writes their own team')
@@ -106,6 +117,6 @@ call('Test Proc', "delete from nex_placement_email_log"); ok('Processing cannot 
 must_ok('Test YA Two', "delete from nex_placement_email_log", 'a Yatra admin can'); ok('gone too', su("select count(*) from nex_placement_email_log") == '0')
 
 # 6. choosing admins is untouched by this file (guard_staff_admin_flags is not in it)
-ok('backup holds 10 functions', su("select count(*) from zz_admin_parity_bak") == '10')
+ok('backup holds 11 functions', su("select count(*) from zz_admin_parity_bak") == '11')
 ok('authenticated cannot read the backup', not call('Test Hub', 'select count(*) from zz_admin_parity_bak')[0])
 print('scratch checks passed: %d' % passed)

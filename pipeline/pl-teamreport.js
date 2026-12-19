@@ -20,12 +20,12 @@ function trLines(v) { return String(v || '').split(/\r?\n/).map(x => x.trim()).f
 route(/^\/teamreport$/, async () => {
   const me = await loadMe();
   let teams = [];
-  if (ME.admin) { const all = await sel('staff_credentials', 'select=team'); teams = Array.from(new Set((all || []).map(r => r.team).filter(Boolean))).filter(t => !TR_NO_REPORT[tKey(t)]).sort(); }
-  if (!TR.team || (!ME.admin && tKey(TR.team) !== tKey(me.team))) TR.team = (ME.admin && teams.length && (!me.team || TR_NO_REPORT[tKey(me.team)])) ? teams[0] : (me.team || '');
+  if (ME.hub) { const all = await sel('staff_credentials', 'select=team'); teams = Array.from(new Set((all || []).map(r => r.team).filter(Boolean))).filter(t => !TR_NO_REPORT[tKey(t)]).sort(); }
+  if (!TR.team || (!ME.hub && tKey(TR.team) !== tKey(me.team))) TR.team = (ME.hub && teams.length && (!me.team || TR_NO_REPORT[tKey(me.team)])) ? teams[0] : (me.team || '');
   const team = TR.team, shape = TR_SHAPES[tKey(team)] || 'log';
   if (!team) return pageHead('chart', 'Team report', 'Team report', '') + '<div class="nx-card">' + empty('You are not in a team yet', 'An admin sets your team in Oprs EMS. Once that is done your daily entries and weekly report appear here.') + '</div>';
   if (TR_NO_REPORT[tKey(team)]) return pageHead('chart', team, 'Team report', '') + '<div class="nx-card">' + empty('The ' + team + ' team does not use the team report', 'There is nothing to fill in here.') + '</div>';
-  const canEnter = ME.admin || tKey(me.team) === tKey(team);
+  const canEnter = ME.hub || tKey(me.team) === tKey(team);   /* other teams' reports are for hub admins, as in Nexus */
   const isLead = ME.hub || ((me.shiftAdmin || me.shiftops) && tKey(me.team) === tKey(team));   /* the weekly report: hub admins for any team, otherwise the team's own lead (the database checks the same, team_lead_ok) */
   const today = sydToday();
   if (!TR.date) TR.date = today; if (!TR.week) TR.week = trMonday(today);
@@ -129,7 +129,7 @@ route(/^\/teamreport$/, async () => {
     }
   });
 
-  const teamPick = ME.admin && teams.length > 1 ? '<select class="nx-sel sm" id="trTeam" aria-label="Team">' + teams.map(t => '<option' + (t === team ? ' selected' : '') + '>' + esc(t) + '</option>').join('') + '</select>' : '';
+  const teamPick = ME.hub && teams.length > 1 ? '<select class="nx-sel sm" id="trTeam" aria-label="Team">' + teams.map(t => '<option' + (t === team ? ' selected' : '') + '>' + esc(t) + '</option>').join('') + '</select>' : '';
   return pageHead('chart', team + ' team', 'Team report', teamPick) +
     (canEnter ? '<div class="nx-card nx-noprint"><div class="nx-card-h"><h3 id="trEntryH">Entry for ' + esc(trDay(TR.date)) + '</h3><input class="nx-in sm" type="date" id="trDate" aria-label="Day" max="' + today + '" value="' + esc(TR.date) + '"></div><div class="nx-card-b">' +
       (M.length ? '<div class="nx-form three">' + M.map(m => '<div><label class="nx-lbl" for="trM_' + esc(m.metric_key) + '">' + esc(m.label) + '</label><input class="nx-in" type="number" min="0" inputmode="numeric" id="trM_' + esc(m.metric_key) + '"></div>').join('') + '</div>' : '') +

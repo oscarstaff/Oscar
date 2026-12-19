@@ -52,6 +52,7 @@ t('team report: the weekly lead sections are hub admins, or the lead of that tea
   const src = read('pipeline/pl-teamreport.js');
   assert.match(src, /const isLead = ME\.hub \|\| \(\(me\.shiftAdmin \|\| me\.shiftops\) && tKey\(me\.team\) === tKey\(team\)\);/);
   assert.ok(!/const isLead = ME\.admin/.test(src));
+  assert.match(src, /const teamPick = ME\.hub && teams\.length > 1/); assert.match(src, /const canEnter = ME\.hub \|\|/); assert.ok(!/ME\.admin/.test(src), 'no Yatra-admin-wide team access left');
 });
 t('Admin page: choosing admins stays hub-only, and the card says what a Yatra admin can and cannot do', () => {
   const a = read('pipeline/pl-admin.js');
@@ -71,7 +72,7 @@ t('the SQL: every change is checked against the live text, backed up, reversible
   assert.match(q, /^-- NOT APPLIED until Sanny says go/); assert.match(q, /\nbegin;\n[\s\S]*\ncommit;\n/);
   assert.match(q, /if n <> r\.c then raise exception/); assert.match(q, /zz_admin_parity_bak/); assert.match(q, /revoke all on public\.zz_admin_parity_bak from anon, authenticated;/);
   assert.match(q, /-- ROLLBACK/); assert.ok(!/guard_staff_admin_flags\(|nex_pay_auto_verify\(/.test(q.split('\nbegin;')[1]), 'neither function is touched');
-  ['nex_approve_payment_transfer', 'nex_decline_payment_transfer', 'nex_delete_payment', 'nex_void_payment', 'nex_move_payment', 'nex_request_payment_transfer', 'nex_undo_payment_event', 'nex_verify_payment', 'nex_verify_cash_handover', 'team_lead_ok']
+  ['nex_approve_payment_transfer', 'nex_decline_payment_transfer', 'nex_delete_payment', 'nex_void_payment', 'nex_move_payment', 'nex_request_payment_transfer', 'nex_undo_payment_event', 'nex_verify_payment', 'nex_verify_cash_handover', 'team_lead_ok', 'nex_pay_status']
     .forEach(f => assert.match(q, new RegExp("array\\['public\\." + f + '\\(')));
 });
 t('index.html loads the new Yatra version, and the check workflow runs this file', () => {

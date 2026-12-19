@@ -7,9 +7,11 @@
 --      (never their own request), and move a possible duplicate. is_current_user_yatra_admin() is true for hub admins too, so hub admins keep all of it.
 --   2. A transfer can be sent when another admin of either kind exists to check it (it used to need another HUB admin).
 --   3. Nobody verifies a bank payment, or checks a cash handover, for a payment they added themselves (created_uid, stamped by the database).
---      So a Yatra admin's payment waits for someone else, like anyone's. Hub admins' payments are still verified at once (nex_pay_auto_verify, unchanged).
+--      So a Yatra admin's bank payment waits for someone else. Card, Agent and Other payments are confirmed at insert for Processing, Accounts and admins,
+--      as before (nex_pay_status). Hub admins' payments of every kind are still verified at once (nex_pay_auto_verify, unchanged).
 --   4. Weekly team reports (placement_weekly, processing_metrics): team_lead_ok() gave every Yatra admin every team. Now: hub admins, or a lead of that team.
 --   5. Delete on logbook handouts and placement email log rows: hub admins -> Yatra admins (the screen already showed it to Yatra admins).
+--   6. A payment changed to Cash after it was added (for example Agent -> Cash) now waits for the handover check too; before, it kept no handover status.
 --   Not changed: choosing admins stays hub-only (guard_staff_admin_flags, staff_settings policies); auto-verify stays hub-only.
 --
 -- How: each function's live definition is copied to public.zz_admin_parity_bak, then the listed words are replaced and the function is created again.
@@ -57,6 +59,9 @@ declare
     array['public.nex_verify_cash_handover(uuid,text)', 'then raise exception ''This cash payment is not waiting for a handover check''; end if;',
           'then raise exception ''This cash payment is not waiting for a handover check''; end if;' || chr(10) ||
           '  if p.created_uid is not null and p.created_uid = auth.uid() then raise exception ''You added this cash, so a different admin has to check the handover.'' using errcode = ''42501''; end if;', '1'],
+    array['public.nex_pay_status()', 'new.handover_status := old.handover_status; new.handover_by := old.handover_by; new.handover_at := old.handover_at; new.handover_note := old.handover_note;',
+          'new.handover_status := old.handover_status; new.handover_by := old.handover_by; new.handover_at := old.handover_at; new.handover_note := old.handover_note;' || chr(10) ||
+          '    if m = ''cash'' and lower(btrim(coalesce(old.method, ''''))) <> ''cash'' and old.handover_status is distinct from ''awaiting'' then new.handover_status := ''awaiting''; new.handover_by := null; new.handover_at := null; new.handover_note := null; end if;', '1'],
     array['public.team_lead_ok(text)', 'select public.nex_admin_ok()', 'select coalesce(auth.role(), '''') in ('''', ''service_role'') or coalesce(public.is_current_user_hub_admin(), false)', '1']
   ];
 begin
@@ -86,5 +91,5 @@ commit;
 
 -- READ BACK (read only):
 --   select fn, pg_get_functiondef(fn::regprocedure) ilike '%is_current_user_hub_admin%' as still_hub from public.zz_admin_parity_bak order by fn;
---     expected: still_hub false for all except team_lead_ok (true: hub admins keep every team's report).
+--     expected: still_hub false for all except team_lead_ok (true: hub admins keep every team's report) and nex_pay_status (never had it).
 --   select policyname, qual from pg_policies where policyname in ('nex_logbook_handouts_del', 'nex_placement_email_log_del');

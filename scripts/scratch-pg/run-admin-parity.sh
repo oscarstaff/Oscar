@@ -23,5 +23,7 @@ done
 cp "$HERE/admin_parity_stub.sql" "$SQL/yatra-admin-parity.sql" "$PT_DIR/"; chmod 644 "$PT_DIR"/*.sql
 $PSQL -d scratch -f "$PT_DIR/admin_parity_stub.sql" >/dev/null
 $PSQL -d scratch -f "$PT_DIR/yatra-admin-parity.sql"
-$PSQL -d scratch -f "$PT_DIR/yatra-admin-parity.sql" 2>&1 | grep -c "already changed, skipped" | grep -qx 10 && echo "ok  second run changed nothing (10 skipped)"
+SKIPPED=$($PSQL -d scratch -f "$PT_DIR/yatra-admin-parity.sql" 2>&1 | grep -c "already changed, skipped" || true)
+[ "$SKIPPED" = 11 ] || { echo "FAIL second run skipped $SKIPPED of 11"; exit 1; }
+echo "ok  second run changed nothing (11 skipped)"
 python3 -I "$HERE/admin_parity_tests.py"
