@@ -4,9 +4,12 @@
 /* =========================================================
    Yatra core: api, helpers, ui kit, router
    ========================================================= */
-const SB = 'https://jcfgldqrdbfkgbixszds.supabase.co';
-const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpjZmdsZHFyZGJma2diaXhzemRzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ1Nzc3NzEsImV4cCI6MjA5MDE1Mzc3MX0.Wj8cCpnlsoZOPj5sKWeEdfvgjG4Nc-UuTTYgbcrPfeI';
+const SB = 'https://kokvtrlhdbxwtbcppzuo.supabase.co';
+const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imtva3Z0cmxoZGJ4d3RiY3BwenVvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc2NTQxMjQsImV4cCI6MjExMzIzMDEyNH0.zt0BUhXnh6Kv3dXY87dxJp2b-7UDI-65ugXZ39pY2io';
 const TZ = 'Australia/Sydney';
+/* SYDNEY REHEARSAL BRANCH ONLY (claude/sydney-rehearsal): this copy of Yatra talks to the test project in Sydney, never to live Yatra. Never merge. */
+(function () { const b = () => { if (document.getElementById('nxSydTest')) return; const d = document.createElement('div'); d.id = 'nxSydTest'; d.textContent = 'Sydney test copy: not live Yatra'; d.style.cssText = 'position:fixed;left:50%;bottom:8px;transform:translateX(-50%);z-index:2147483647;background:#b91c1c;color:#fff;font:600 12px system-ui,sans-serif;padding:4px 10px;border-radius:999px;pointer-events:none'; document.body.appendChild(d); }; if (document.body) b(); else document.addEventListener('DOMContentLoaded', b); })();
+
 const ss = {
   get(k) { try { return sessionStorage.getItem(k) || ''; } catch (e) { return ''; } },
   set(k, v) { try { sessionStorage.setItem(k, v); } catch (e) {} }
