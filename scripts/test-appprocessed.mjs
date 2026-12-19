@@ -16,8 +16,11 @@ t('rule: trigger on insert or update of processing_step, only when processed; no
   assert.match(rule, /after insert or update of processing_step, enrolment_id on public\.nex_payment_queue/); assert.match(rule, /when \(new\.processing_step = 'processed'\)/);
   assert.match(rule, /revoke all on function public\.nex_queue_app_processed\(\) from public, anon, authenticated/);
 });
+t('rule: an issues row and another student\'s payment never move an application', () => {
+  assert.match(rule, /new\.queue_status is not distinct from 'issues' then return new/); assert.match(rule, /p\.student_id = sid/);
+});
 t('backfill: backup first, same conditions, rollback line', () => {
-  assert.match(fill, /zz_app_processed_bak/); assert.match(fill, /enable row level security/); assert.match(fill, /paid_total, 0\) >= 200/); assert.match(fill, /ROLLBACK/);
+  assert.match(fill, /zz_app_processed_bak/); assert.match(fill, /enable row level security/); assert.match(fill, /paid_total, 0\) >= 200/); assert.match(fill, /ROLLBACK/); assert.match(fill, /revoke all on public\.zz_app_processed_bak from anon, authenticated/); assert.match(fill, /p\.student_id = e\.student_id/);
 });
 t('Payments: Processing step reads Application, and the drawer shows the application stage', () => {
   assert.ok(!/fld\('Processing step'|for="pdSt">Processing step|<th>Processing<\/th>|data-l="Processing"/.test(js));

@@ -58,6 +58,12 @@ do $t$ begin if (select stage from nex_enrolments where id='10000000-0000-0000-0
 update nex_enrolments set stage = 'docs_completed' where id='10000000-0000-0000-0000-000000000001';
 insert into nex_payment_queue (enrolment_id, payment_id, processing_step) values ('10000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000001','processed');
 do $t$ begin if (select stage from nex_enrolments where id='10000000-0000-0000-0000-000000000001') <> 'processed' then raise exception 'insert as processed should move'; end if; raise notice 'ok insert as processed'; end $t$;
+-- an 'issues' row stays at Incomplete docs; someone else's payment cannot move an application
+update nex_enrolments set stage = 'incomplete_docs' where id='10000000-0000-0000-0000-000000000001';
+insert into nex_payment_queue (enrolment_id, payment_id, processing_step, queue_status) values ('10000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000001','processed','issues');
+do $t$ begin if (select stage from nex_enrolments where id='10000000-0000-0000-0000-000000000001') <> 'incomplete_docs' then raise exception 'issues row must not move'; end if; raise notice 'ok issues row keeps Incomplete docs'; end $t$;
+insert into nex_payment_queue (enrolment_id, payment_id, processing_step) values ('10000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000003','processed');
+do $t$ begin if (select stage from nex_enrolments where id='10000000-0000-0000-0000-000000000001') <> 'incomplete_docs' then raise exception 'another student''s payment must not move it'; end if; raise notice 'ok another student''s payment does not move it'; end $t$;
 -- backfill, twice
 \i :fill
 \i :fill
@@ -65,8 +71,8 @@ do $t$ begin
   if (select stage from nex_enrolments where id='10000000-0000-0000-0000-000000000005') <> 'processed' then raise exception 'E should be backfilled'; end if;
   if (select old_stage from zz_app_processed_bak where enrolment_id='10000000-0000-0000-0000-000000000005') <> 'incomplete_docs' then raise exception 'backup missing'; end if;
   if (select stage from nex_enrolments where id='10000000-0000-0000-0000-000000000002') <> 'docs_completed' then raise exception 'B must stay in backfill'; end if;
-  if (select count(*) from zz_app_processed_bak) <> 1 then raise exception 'backfill should touch exactly 1 here, got %', (select count(*) from zz_app_processed_bak); end if;
-  raise notice 'ok backfill: E moved with backup, B left, safe twice';
+  if (select count(*) from zz_app_processed_bak) <> 2 then raise exception 'backfill should touch exactly 1 here, got %', (select count(*) from zz_app_processed_bak); end if;
+  raise notice 'ok backfill: E (and A, processed from its own payment) moved with backup, B left, safe twice';
 end $t$;
 -- rollback line from the file
 update public.nex_enrolments e set stage = b.old_stage from public.zz_app_processed_bak b where e.id = b.enrolment_id and e.stage = 'processed';
