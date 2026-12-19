@@ -91,11 +91,11 @@ await t('the select: an embed is !inner only when a filter needs it', () => {
   assert.equal(T.pyTableSelect('&nex_students.nex_student_paid.paid_total=lt.500'), 'select=*,nex_students!inner(first_name,last_name,email,nex_student_paid!inner(paid_total)),nex_payment_queue(id,queue_status,processing_step,updated_at,updated_by)');
   T.PY.noQ = true; assert.equal(T.pyTableSelect(''), 'select=*,nex_students(first_name,last_name,email)', 'without the queue join the list still loads'); T.PY.noQ = false;
   const base = T.pyQueueSelect('', false, false, '');
-  assert.ok(base.startsWith('select=*,nex_payments(id,amount,') && /nex_enrolments\(id,student_id,qualification_id,fee,nex_students\(id,first_name,last_name,email\)\)$/.test(base), base);
+  assert.ok(base.startsWith('select=*,nex_payments(id,amount,') && /nex_enrolments\(id,student_id,qualification_id,stage,fee,nex_students\(id,first_name,last_name,email\)\)$/.test(base), base);
   assert.ok(!/pays:nex_payments/.test(base), 'the fee figures are no longer read');
   assert.match(T.pyQueueSelect('', true, false, ''), /^select=\*,nex_payments!inner\(/, 'Drafts always need a confirmed payment');
   assert.match(T.pyQueueSelect('&nex_payments.paid_on=gte.2026-12-01', false, false, ''), /nex_payments!inner\(/);
-  assert.match(T.pyQueueSelect('&nex_enrolments.placement_status=eq.plc_done', false, false, ',placement_status'), /nex_enrolments!inner\(id,student_id,qualification_id,fee,placement_status,nex_students\(/);
+  assert.match(T.pyQueueSelect('&nex_enrolments.placement_status=eq.plc_done', false, false, ',placement_status'), /nex_enrolments!inner\(id,student_id,qualification_id,stage,fee,placement_status,nex_students\(/);
   assert.match(T.pyQueueSelect('&nex_enrolments.nex_students.nex_student_paid.paid_total=lt.500', false, false, ''), /nex_enrolments!inner\(.*nex_students!inner\(id,first_name,last_name,email,nex_student_paid!inner\(paid_total\)\)\)$/);
 });
 await t('the address: filters go in and come back out the same', () => {
@@ -392,7 +392,7 @@ await t('the page source: plan rules that live in the route and the bind', () =>
   assert.match(js, /order=nex_payments\(paid_on\)\.desc\.nullslast/, 'Processed: newest paid first'); assert.match(js, /order=nex_payments\(paid_on\)\.asc\.nullslast/, 'Drafts: as before');
   assert.match(js, /e\.target\.closest\('select,input,label,a,button'\)\) return; openQueueDrawer/, 'a list or tick box in a row does not open the drawer');
   assert.ok(!/Agreed fee/.test(js)); assert.match(js, /id="pdNote"/); assert.match(js, /Link to student/);
-  assert.match(html, /nex\.html\?v=276/);
+  assert.match(html, /nex\.html\?v=277/);
   ['.nx-pyfilt{', '.nx-pyfbtn{display:none}', '.nx-pyfbox:not(.is-open) .nx-pyfilt{display:none}', '.nx-pybulk{', '.nx-pymail{', '.nx-pymeth{', '.nx-table.nx-pytable td[data-l]::before'].forEach(k => assert.ok(css.includes(k), k));
   assert.equal(NET.length, 0, 'no network call was made');
 });
