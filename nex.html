@@ -369,19 +369,79 @@
 .nx-ac-sh b{text-align:right;font-weight:600}
 .nx-ac-sh.over b{color:var(--nx-bad)}
 .nx-bchk{display:flex;flex-wrap:wrap;gap:5px}
-/* Placement > Ready: one card per student, built on the aged care card above (pl-readyq.js). Not a button, so the name link and the buttons inside it work. */
-.nx-bcard.nx-rdcard{cursor:default}
-.nx-bcard.nx-rdcard:active{transform:none}
-.nx-rdcard .nx-ac-name a{color:inherit;text-decoration:none}
-.nx-rdcard .nx-ac-name a:hover b,.nx-rdcard .nx-ac-name a:focus-visible b{text-decoration:underline}
-.nx-rdcard .nx-ac-body{flex:1}
-.nx-ac-sh.nx-rd-pay{grid-template-columns:42px 1fr auto}
-.nx-rd-pay b{white-space:nowrap}
-.nx-rd-need{margin:-2px 0 0 50px}
-.nx-rd-note{font-size:12px;color:var(--nx-ink-2);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
-.nx-rd-foot{display:flex;gap:8px;justify-content:flex-end;align-items:center;padding:10px 16px;border-top:1px solid var(--nx-line)}
-.nx-fld[hidden]{display:none}
-@media (max-width:760px),(pointer:coarse){.nx-rd-foot .nx-btn.sm{min-height:40px;padding:0 14px}}
+/* Placement > Ready: a table, one row per student (pl-readyq.js). Cards are for Batches only. Tokens only, so every theme (pro, pro-dark, glass, glass-dark, dark) follows. */
+.rd-q{flex:1 1 220px;min-width:200px;max-width:340px}
+html[data-theme] .nx-toolbar.rd-bar2,.nx-toolbar.rd-bar2{border-top:0;padding-top:0;gap:6px}
+.rd-bar2 .nx-count{margin-left:0}
+.rd-bar2 .nx-chip[aria-pressed="true"] .nx-count{background:var(--nx-surface);color:var(--nx-accent)}
+.rd-legend{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;padding:0 20px 8px;font-size:12px;color:var(--nx-ink-3)}
+.rd-legend>span{display:inline-flex;align-items:center;gap:6px}
+.rd-legend [hidden]{display:none}
+.rd-key::before{content:"";width:3px;height:14px;border-radius:2px;background:var(--nx-ok)}
+.rd-key.rd-k-warn::before{background:var(--nx-warn)}
+.rd-sum{padding:0 20px 10px;font-size:12px;font-variant-numeric:tabular-nums}
+html[data-theme^="pro"] .rd-legend,html[data-theme^="pro"] .rd-sum{padding-left:var(--nx-pad);padding-right:var(--nx-pad)}
+.rd-flag{display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 4px;border-radius:5px;font-size:10px;font-weight:700;line-height:1;letter-spacing:.02em;flex:none;cursor:help}
+.rd-flag.bad{background:var(--nx-bad-weak);color:var(--nx-bad);box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 30%,transparent)}
+.rd-flag.warn{background:var(--nx-warn-weak);color:var(--nx-warn);box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 30%,transparent)}
+.rd-legend .rd-flag{cursor:default}
+.nx-table.rd-table td{padding-top:8px;padding-bottom:8px}
+.rd-table tr.rd-over>td:first-child{box-shadow:inset 3px 0 0 var(--nx-ok)}
+.rd-table tr.rd-under>td:first-child{box-shadow:inset 3px 0 0 var(--nx-warn)}
+.rd-who{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.rd-who a{color:inherit;text-decoration:none}
+.rd-who a:hover b,.rd-who a:focus-visible b{text-decoration:underline;color:var(--nx-accent)}
+.rd-sub{margin-top:2px;font-size:12px;font-weight:400;color:var(--nx-ink-3)}
+.rd-who .rd-sub{margin:0}
+.rd-course{max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rd-clamp{max-width:220px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;white-space:normal;overflow-wrap:anywhere}
+.rd-docs,.rd-shift,.rd-calls,.rd-act{white-space:nowrap}
+.rd-tag{display:inline-flex;align-items:center;height:20px;margin-left:6px;padding:0 6px;border-radius:5px;font-size:11px;font-weight:700;color:var(--nx-ok);box-shadow:inset 0 0 0 1px var(--nx-line-strong);vertical-align:middle;font-variant-numeric:tabular-nums}
+.nx-pill.rd-state::before{display:none}
+.rd-dash,.rd-none{color:var(--nx-ink-3)}
+.rd-none{font-style:italic;font-size:12.5px}
+.rd-pay{min-width:120px;max-width:170px}
+.rd-pay-t{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:12px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.rd-pay-t b{font-weight:600;color:var(--nx-ink)}
+.rd-pay-t span{color:var(--nx-ink-3)}
+.rd-bar{display:block;height:4px;margin-top:5px;border-radius:99px;background:var(--nx-mute-weak);overflow:hidden}
+.rd-bar i{display:block;height:100%;border-radius:inherit;background:var(--nx-accent)}
+.rd-pay.full .rd-bar i{background:var(--nx-ok)}
+.rd-pay.low .rd-bar i{background:var(--nx-bad)}
+.rd-need{margin-top:3px;font-size:11.5px;font-weight:600;color:var(--nx-bad);white-space:nowrap}
+.rd-n{display:inline-block;min-width:16px;margin-right:6px;font-weight:600;text-align:right;vertical-align:middle;font-variant-numeric:tabular-nums}
+.rd-n.zero{font-weight:400;color:var(--nx-ink-3)}
+.nx-btn.rd-plus{vertical-align:middle;justify-content:center}
+.rd-notes{min-width:160px;max-width:260px;white-space:normal}
+.rd-asked{margin-bottom:2px;font-size:11.5px;color:var(--nx-ink-3)}
+.rd-note,.rd-addnote{max-width:100%;margin:-2px -4px;padding:2px 4px;border:0;border-radius:6px;background:none;font:inherit;font-size:12.5px;text-align:left}
+.rd-note{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;overflow-wrap:anywhere;color:var(--nx-ink-2);cursor:text}
+.rd-addnote{color:var(--nx-ink-3);cursor:pointer}
+.rd-note:hover,.rd-addnote:hover{background:var(--nx-mute-weak);color:var(--nx-ink)}
+.rd-note:focus-visible,.rd-addnote:focus-visible{outline:2px solid var(--nx-accent);outline-offset:1px}
+.rd-noteed{display:flex;flex-direction:column;gap:6px;min-width:200px}
+.nx-ta.rd-ta{min-height:56px;font-size:13px}
+.rd-noteb{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.rd-noteb .nx-help{margin:0}
+.rd-act{text-align:right}
+@media (max-width:760px){   /* phone: each row is a small card (.nx-trtable), labels from data-l; the row edge becomes the card's left border */
+  .rd-q{max-width:none;flex-basis:100%}
+  .nx-table.nx-trtable.rd-table tr.rd-over{border-left:3px solid var(--nx-ok)}
+  .nx-table.nx-trtable.rd-table tr.rd-under{border-left:3px solid var(--nx-warn)}
+  .nx-table.nx-trtable.rd-table tr>td:first-child{box-shadow:none}
+  .nx-table.nx-trtable.rd-table .rd-stu,.nx-table.nx-trtable.rd-table .rd-notes,.nx-table.nx-trtable.rd-table .rd-act{grid-column:1/-1}
+  .nx-table.nx-trtable.rd-table .rd-notes,.nx-table.nx-trtable.rd-table .rd-pay,.nx-table.nx-trtable.rd-table .rd-course,.nx-table.nx-trtable.rd-table .rd-clamp{max-width:none}
+  .nx-table.nx-trtable.rd-table .rd-course{white-space:normal}
+  .nx-table.nx-trtable.rd-table .rd-docs,.nx-table.nx-trtable.rd-table .rd-shift{white-space:normal}
+  html[data-theme] .nx-table.nx-trtable.rd-table td.rd-act,.nx-table.nx-trtable.rd-table td.rd-act{padding-top:10px;border-top:1px solid var(--nx-line);text-align:left}
+  .nx-table.nx-trtable.rd-table .rd-act .nx-btn{width:100%;justify-content:center}
+}
+@media (max-width:760px),(pointer:coarse){
+  .rd-table .nx-btn.sm.icon.rd-plus{width:44px;height:44px;min-height:44px}
+  .rd-table .nx-btn.sm[data-hold]{min-height:44px}
+  .rd-note,.rd-addnote{min-height:40px}
+  .rd-noteb .nx-btn.sm{min-height:44px}
+}
 .nx-achead{display:flex;align-items:center;gap:18px;flex-wrap:wrap;padding:18px 20px;background:var(--tone-weak)}
 .nx-achead-t{flex:1;min-width:220px}
 .nx-achead-t .nx-title{margin:2px 0 4px}

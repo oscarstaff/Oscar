@@ -132,45 +132,50 @@ function ppBindTab(c, root, redraw) {
 }
 
 /* ---------- Placement > Ready ----------
-   Two views, one card per student (a student with two open enrolments shows once, on the enrolment furthest along):
-     Ready to place:   every placement document is in. The card's tile counts the days since the last one came in; green once the 3 weeks
-                       (BT_WAIT_DAYS) have passed and they can go into a batch, amber before that, with the day they can.
-     Collecting docs:  Placement status Yes and at least one placement document in, but not all. The tile shows how many are in.
+   A table, one row per student (a student with two open enrolments shows once, on the enrolment furthest along). Cards are only for Batches.
+   Two views:
+     Ready to place:   every placement document is in. Green row edge and "3w+" once the 3 weeks (BT_WAIT_DAYS) since the last one have passed
+                       and they can go into a batch; amber edge and "From <day>" before that.
+     Collecting docs:  Placement status Yes and at least one placement document in, but not all. Shows how many are in and what is still needed.
    Never listed: anyone with a live placement, on placement hold, at an ended enrolment stage or with the enrolment itself on hold (stage hold),
    and anyone whose Placement status is Not decided, No or Done (psPlcOf 'no'). A blank Placement status still shows on Ready to place.
-   The Placement status check needs nex_enrolments.placement_status (PS.plc); until it exists the lists are not filtered by it. */
-const RD = { view: 'ready', q: '', from: '', to: '', st: '', area: '', shift: '', ready: '', wait: '', flag: '', more: false };
+   The Placement status check needs nex_enrolments.placement_status (PS.plc); until it exists the lists are not filtered by it.
+   Calls = calls logged for the Placement team only (nex_placement_queue.calls). "+" logs one more with nex_log_call, the same as the Call Log. */
+const RD = { view: 'ready', q: '', pill: 'all', sets: null };
 const RD_STAGES_OFF = PP_ENDED + ',hold';
+const RD_FRESH = 60000;   /* the lists are kept this long; opening the tab again inside it draws at once */
+const RD_PILLS = [['all', 'All'], ['priority', '3+ weeks'], ['flagged', 'Flagged E/IR'], ['missing', 'Missing info']];
+const RD_READY_TONE = { desperate_ll: 'bad', desperate: 'warn', can_go: 'ok', cant_go: '' };
 function rdWaitOf(r, today) {
   if (r.placement_docs_missing > 0 || !r.docs_complete_on) return { k: 'none', due: null, days: 0 };
   const due = btAddDays(r.docs_complete_on, BT_WAIT_DAYS), days = Math.max(0, Math.round((new Date(today + 'T12:00:00Z') - new Date(r.docs_complete_on + 'T12:00:00Z')) / 864e5));
   return { k: due <= today ? 'over' : 'under', due, days };
 }
 let PL_MIN = 500;
-function rdPaid(r) {   /* the payment line on a card: a bar of paid against the fee, red when below the placement minimum */
-  const paid = Number(r.paid_total || 0), fee = Number(r.fee || 0), pct = fee > 0 ? Math.min(100, Math.round(paid / fee * 100)) : 100;
-  const txt = money(paid) + (fee > 0 ? ' of ' + money(fee) : ' paid');
-  return '<span class="nx-ac-sh nx-rd-pay' + (!r.paid_ok ? ' over' : (fee > 0 && paid >= fee ? ' full' : '')) + '"><span>Paid</span><i><u style="width:' + pct + '%"></u></i><b>' + esc(txt) + '</b></span>' +
-    (!r.paid_ok ? '<span class="nx-help nx-rd-need">Needs ' + esc(money(Math.max(0, (Number(PL_MIN) || 500) - paid))) + ' more before a batch.</span>' : '');
+/* the Payment cell: paid, of the fee, and a thin bar. Green when paid in full, accent part paid, red below the placement minimum (with what is still needed). */
+function rdPaid(r) {
+  const paid = Number(r.paid_total || 0), fee = Number(r.fee || 0), low = !r.paid_ok, full = fee > 0 && paid >= fee;
+  const tone = low ? 'low' : full ? 'full' : 'part', pct = fee > 0 ? Math.min(100, Math.max(0, Math.round(paid / fee * 100))) : 0;
+  const need = low ? '<div class="rd-need">Needs ' + esc(money(Math.max(0, (Number(PL_MIN) || 500) - paid))) + ' more</div>' : '';
+  if (!(fee > 0)) return '<div class="rd-pay ' + tone + '"><div class="rd-pay-t"><b>' + esc(money(paid)) + '</b><span>paid</span></div>' + need + '</div>';
+  return '<div class="rd-pay ' + tone + '"><div class="rd-pay-t"><b>' + esc(money(paid)) + '</b><span>' + (full ? 'paid in full' : 'of ' + esc(money(fee))) + '</span></div>' +
+    '<span class="rd-bar" aria-hidden="true"><i style="width:' + pct + '%"></i></span>' + need + '</div>';
 }
-function rdShift(r) { return (r.pref_shifts || []).map(k => (BT_SHIFTS.find(x => x[0] === k) || [0, k])[1]).join(' + '); }
+/* which filter pills a row belongs to */
+function rdMissing(r) { return !!((!r.state && !r.interest_area) || !r.readiness || (!(r.pref_shifts || []).length && r.availability !== 'irregular')); }
+function rdFlagged(r) { return r.english_check === 'flagged' || r.availability === 'irregular'; }
+function rdPillHas(r, pill, today) {
+  if (pill === 'priority') return RD.view === 'ready' && rdWaitOf(r, today).k === 'over';
+  if (pill === 'flagged') return rdFlagged(r);
+  if (pill === 'missing') return rdMissing(r);
+  return true;
+}
+function rdHay(r) {
+  return [fullName(r), qualName(r.qualification_id), r.state, r.interest_area, r.suburb, r.postcode, ppShiftText(r), ppReadyLabel(r.readiness), r.placement_note].filter(Boolean).join(' ').toLowerCase();
+}
 function rdFilter(rows, today) {
-  const q = RD.q.trim().toLowerCase(), area = RD.area.trim().toLowerCase(), ready = RD.view === 'ready';
-  return rows.filter(r => {
-    if (q && !(fullName(r).toLowerCase().includes(q))) return false;
-    if (ready && RD.from && !(r.docs_complete_on && r.docs_complete_on >= RD.from)) return false;
-    if (ready && RD.to && !(r.docs_complete_on && r.docs_complete_on <= RD.to)) return false;
-    if (RD.st && r.state !== RD.st) return false;
-    if (area && !([r.interest_area, r.suburb, r.postcode].filter(Boolean).join(' ').toLowerCase().includes(area))) return false;
-    if (RD.shift === 'irregular') { if (r.availability !== 'irregular') return false; }
-    else if (RD.shift && (r.pref_shifts || []).length && !r.pref_shifts.includes(RD.shift)) return false;
-    if (RD.ready && r.readiness !== RD.ready) return false;
-    if (ready && RD.wait && rdWaitOf(r, today).k !== RD.wait) return false;
-    if (RD.flag === 'eng' && r.english_check !== 'flagged') return false;
-    if (RD.flag === 'irr' && r.availability !== 'irregular') return false;
-    if (RD.flag === 'want' && !(r.want_start || r.want_facility_id || r.want_facility_text)) return false;
-    return true;
-  });
+  const q = RD.q.trim().toLowerCase();
+  return rows.filter(r => rdPillHas(r, RD.pill, today) && (!q || rdHay(r).includes(q)));
 }
 function rdSort(rows, today) {
   const rank = r => ({ over: 0, under: 1, none: 2 })[rdWaitOf(r, today).k], rr = r => { const i = ['desperate_ll', 'desperate', 'can_go', null, 'cant_go'].indexOf(r.readiness || null); return i < 0 ? 3 : i; };
@@ -193,99 +198,224 @@ async function rdByPlacementStatus(rows, only) {
   const st = new Map(got.map(e => [e.id, psPlcOf(e.placement_status)]));
   return rows.filter(r => only ? st.get(r.enrolment_id) === 'yes' : st.get(r.enrolment_id) !== 'no');
 }
-function rdCard(r, today) {
-  const ready = RD.view === 'ready', w = rdWaitOf(r, today), total = RD_DOCS || 0, inN = Math.max(0, total - (r.placement_docs_missing || 0));
-  const tone = ready ? (w.k === 'over' ? 'now' : 'soon') : 'later';
-  const tile = ready ? '<span class="nx-ac-date"><small>Waited</small><b>' + w.days + '</b><i>' + (w.days === 1 ? 'day' : 'days') + '</i></span>'
-    : '<span class="nx-ac-date"><small>Docs</small><b>' + inN + '</b><i>of ' + total + '</i></span>';
-  const when = ready ? (w.k === 'over' ? 'Can go into a batch now' : 'Can go into a batch from ' + btShort(w.due)) : (r.placement_docs_missing === 1 ? '1 document to go' : r.placement_docs_missing + ' documents to go');
-  const area = [r.interest_area || r.suburb, r.postcode && !r.interest_area ? r.postcode : ''].filter(Boolean).join(' ');
-  const where = [r.state, area].filter(Boolean).join(' · ');
-  const want = [r.want_start ? 'start ' + fmtDate(r.want_start) : '', r.want_facility_text || (r.want_facility_id ? 'a particular aged care' : '')].filter(Boolean).join(', ');
-  const flags = (r.english_check === 'flagged' ? '<span class="nx-pill bad" title="' + esc(r.english_note || '') + '">English to be assessed</span>' : '') +
-    (r.availability === 'irregular' ? '<span class="nx-pill warn" title="' + esc(r.availability_note || '') + '">Irregular availability</span>' : '') +
-    (want ? '<span class="nx-pill info" title="' + esc(r.want_note || '') + '">Asked for ' + esc(want) + '</span>' : '') +
-    (r.calls ? '<span class="nx-pill">' + r.calls + (r.calls === 1 ? ' call' : ' calls') + '</span>' : '') +
-    (r.n_enr > 1 ? '<span class="nx-pill">' + r.n_enr + ' enrolments</span>' : '');
-  return '<div class="nx-bcard nx-rdcard" data-tone="' + tone + '">' +
-    '<span class="nx-ac-top">' + tile + '<span class="nx-ac-name"><a href="#/students/' + r.student_id + '" data-ppgo="1"><b>' + esc(fullName(r)) + '</b></a>' +
-      '<small>' + esc(qualName(r.qualification_id) || 'Course not set') + '</small><em>' + esc(when) + '</em></span></span>' +
-    '<span class="nx-ac-body">' +
-      '<span class="nx-ac-facts">' + acFact('clock', 'Shift', rdShift(r)) + acFact('pin', 'State and area', where) + acFact('star', 'Readiness', ppReadyLabel(r.readiness)) +
-        (ready ? acFact('check', 'Documents in', r.docs_complete_on ? fmtDate(r.docs_complete_on) : '') : acFact('doc', 'Still needed', r.placement_docs_missing_names || '')) + '</span>' +
-      '<span class="nx-ac-shifts">' + rdPaid(r) + '</span>' +
-      (flags ? '<span class="nx-bchk">' + flags + '</span>' : '') +
-      (r.placement_note ? '<span class="nx-rd-note">' + esc(r.placement_note) + '</span>' : '') +
-    '</span>' +
-    '<span class="nx-rd-foot"><a class="nx-btn sm quiet" href="#/students/' + r.student_id + '" data-ppgo="1">Placement profile</a><button type="button" class="nx-btn sm" data-hold="' + r.student_id + '">' + ico('clock') + 'Put on hold</button></span></div>';
-}
-let RD_DOCS = 0;
-async function renderReady(body) {
-  const today = sydToday();
-  let sets = { ready: [], collect: [] }, loaded = false;
-  const opt = (v, cur, l) => '<option value="' + v + '"' + (cur === v ? ' selected' : '') + '>' + esc(l) + '</option>';
-  /* search and the view switch sit on one line; the rest fold away under "More filters" (the button shows how many are on) */
-  const MORE = ['from', 'to', 'st', 'area', 'shift', 'ready', 'flag'];
-  const moreN = () => MORE.filter(k => RD[k]).length;
-  const anyOn = () => !!(moreN() || RD.q || RD.wait);
-  const fld = (label, inner, cls) => '<label class="nx-fld' + (cls ? ' ' + cls : '') + '"><span>' + label + '</span>' + inner + '</label>';
-  const segBtn = (v, l) => '<button type="button" data-rdv="' + v + '" aria-pressed="' + (RD.view === v) + '">' + l + ' <span class="nx-count"><span class="nx-tabn" id="rdN_' + v + '">…</span></span></button>';
-  const bar = '<div class="nx-toolbar" style="border-top:0">' +
-    '<div class="nx-seg" role="group" aria-label="Which students">' + segBtn('ready', 'Ready to place') + segBtn('collect', 'Collecting docs') + '</div>' +
-    '<input class="nx-in sm" id="rdQ" placeholder="Search a name" value="' + esc(RD.q) + '" style="min-width:200px;flex:1 1 200px;max-width:300px">' +
-    '<select class="nx-sel sm" id="rdWait" aria-label="Can go into a batch"' + (RD.view === 'ready' ? '' : ' hidden') + '>' + opt('', RD.wait, 'Anyone') + opt('over', RD.wait, 'Can go into a batch now') + opt('under', RD.wait, 'Still in the 3 weeks') + '</select>' +
-    '<button type="button" class="nx-btn sm" id="rdMore" aria-expanded="' + !!RD.more + '" aria-controls="rdPanel">' + ico('filter') + '<span id="rdMoreL"></span></button>' +
-    '<button type="button" class="nx-btn sm quiet" id="rdClear">Clear</button></div>' +
-    '<div class="nx-filtergrid" id="rdPanel"' + (RD.more ? '' : ' hidden') + '>' +
-      fld('Documents in from', '<input class="nx-in sm" type="date" id="rdFrom" value="' + esc(RD.from) + '">', 'rd-only') +
-      fld('Documents in to', '<input class="nx-in sm" type="date" id="rdTo" value="' + esc(RD.to) + '">', 'rd-only') +
-      fld('State', '<select class="nx-sel sm" id="rdSt">' + opt('', RD.st, 'Any state') + PP_STATES.map(x => opt(x, RD.st, x)).join('') + '</select>') +
-      fld('Area or suburb', '<input class="nx-in sm" id="rdArea" placeholder="Type an area" value="' + esc(RD.area) + '">') +
-      fld('Shift', '<select class="nx-sel sm" id="rdShift">' + opt('', RD.shift, 'Any shift') + BT_SHIFTS.map(([k, l]) => opt(k, RD.shift, l)).join('') + opt('irregular', RD.shift, 'Irregular') + '</select>') +
-      fld('Readiness', '<select class="nx-sel sm" id="rdReady">' + opt('', RD.ready, 'Any readiness') + PP_READY.map(([k, l]) => opt(k, RD.ready, l)).join('') + '</select>') +
-      fld('Flags', '<select class="nx-sel sm" id="rdFlag">' + opt('', RD.flag, 'Any flags') + opt('eng', RD.flag, 'English to be assessed') + opt('irr', RD.flag, 'Irregular availability') + opt('want', RD.flag, 'Asked for a date or aged care') + '</select>') +
-    '</div>';
-  body.innerHTML = bar + '<div id="rdList"><div class="nx-card-b nx-muted" style="padding-top:6px;min-height:22px">Loading…</div></div>';   /* the filters stay put while the list loads, so nothing jumps */
-  const syncView = () => { $$('[data-rdv]', body).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.rdv === RD.view))); $('#rdWait', body).hidden = RD.view !== 'ready'; $$('.rd-only', body).forEach(x => { x.hidden = RD.view !== 'ready'; }); };
-  const draw = () => {
-    if (!loaded) return;
-    const rows = sets[RD.view], list = rdSort(rdFilter(rows, today), today), box = $('#rdList', body), cap = 300, shown = list.slice(0, cap);
-    const ready = RD.view === 'ready', now = ready ? list.filter(r => rdWaitOf(r, today).k === 'over').length : 0;
-    const head = ready
-      ? (list.length + (list.length === 1 ? ' student has' : ' students have') + ' every placement document in' + (list.length ? ' · ' + now + ' can go into a batch now' : '') + (list.length !== rows.length ? ' (filtered from ' + rows.length + ')' : '') + '.')
-      : (list.length + (list.length === 1 ? ' student' : ' students') + ' with Placement status ' + statusLabel('placement_queue', 'plc_interested') + ' and some placement documents in' + (list.length !== rows.length ? ' (filtered from ' + rows.length + ')' : '') + '.');
-    box.innerHTML = '<div class="nx-card-b nx-muted" style="padding-top:6px;padding-bottom:0">' + esc(head) + '</div>' +
-      (shown.length ? '<div class="nx-bgrid">' + shown.map(r => rdCard(r, today)).join('') + '</div>' +
-        (list.length > cap ? '<div class="nx-card-b nx-muted">Showing the first ' + cap + '. Narrow the filters to see the rest.</div>' : '')
-        : empty('Nobody matches', rows.length ? 'Try clearing a filter.' : (ready ? 'Students appear here once all their placement documents are in.' : 'Students appear here once their first placement document is ticked.')));
-    $$('[data-ppgo]', box).forEach(a => a.addEventListener('click', () => { if (typeof SR !== 'undefined') SR.tab = 'placement'; }));
-    $$('[data-hold]', box).forEach(b => b.onclick = () => { const r = rows.find(x => x.student_id === b.dataset.hold); ppHoldForm({ id: r.student_id, first_name: r.first_name, last_name: r.last_name }, null, async () => { await renderReady(body); }); });
-  };
-  const syncBar = () => { const n = moreN(), l = $('#rdMoreL', body), c = $('#rdClear', body); if (l) l.textContent = 'More filters' + (n ? ' (' + n + ')' : ''); if (c) c.hidden = !anyOn(); };
-  const bindIn = (id, k, ev) => { const el = $('#' + id, body); el.addEventListener(ev || 'change', () => { RD[k] = el.value; syncBar(); draw(); }); };
-  $('#rdMore', body).onclick = () => { RD.more = !RD.more; $('#rdPanel', body).hidden = !RD.more; $('#rdMore', body).setAttribute('aria-expanded', String(!!RD.more)); };
-  $$('[data-rdv]', body).forEach(b => b.onclick = () => { if (RD.view === b.dataset.rdv) return; RD.view = b.dataset.rdv; syncView(); draw(); });
-  syncView(); syncBar();
-  bindIn('rdQ', 'q', 'input'); bindIn('rdArea', 'area', 'input'); ['rdFrom:from', 'rdTo:to', 'rdWait:wait', 'rdSt:st', 'rdShift:shift', 'rdReady:ready', 'rdFlag:flag'].forEach(x => { const [i, k] = x.split(':'); bindIn(i, k); });
-  $('#rdClear', body).onclick = () => { Object.assign(RD, { q: '', from: '', to: '', st: '', area: '', shift: '', ready: '', wait: '', flag: '' }); renderReady(body); };
-  const base = 'nex_placement_queue', q0 = 'select=*&has_placement=eq.false&hold=eq.false&stage=not.in.(' + RD_STAGES_OFF + ')';
-  try {
+let RD_DOCS = 0, RD_SEQ = 0, RD_LOADING = null;
+/* Both lists, kept in RD.sets with the time they were read. A fresh copy (under RD_FRESH) is reused; force reads again.
+   Two callers at once share one read (the Placement page fills the Ready count while the tab itself may be loading). */
+async function rdLoad(force) {
+  if (!force && RD.sets && Date.now() - RD.sets.at < RD_FRESH) return RD.sets;
+  if (!force && RD_LOADING) return RD_LOADING;
+  const seq = ++RD_SEQ;
+  const run = (async () => {
+    const base = 'nex_placement_queue', q0 = 'select=*&has_placement=eq.false&hold=eq.false&stage=not.in.(' + RD_STAGES_OFF + ')';
     const types = await sel('nex_doc_types', 'select=id&group_key=eq.placement&active=eq.true');
-    RD_DOCS = types.length;
+    const nDocs = types.length;
     /* "some in" = fewer missing than there are placement documents; a student with none in is missing all of them and is left out by the database */
     const [done, some, min] = await Promise.all([
       selAll(base, q0 + '&placement_docs_missing=eq.0&order=enrolment_id'),
-      RD_DOCS > 1 ? selAll(base, q0 + '&placement_docs_missing=gt.0&placement_docs_missing=lt.' + RD_DOCS + '&order=enrolment_id') : Promise.resolve([]),
+      nDocs > 1 ? selAll(base, q0 + '&placement_docs_missing=gt.0&placement_docs_missing=lt.' + nDocs + '&order=enrolment_id') : Promise.resolve([]),
       btMin().catch(() => 500)
     ]);
-    PL_MIN = min;
     const [a, b] = await Promise.all([rdByPlacementStatus(done, false), rdByPlacementStatus(some, true)]);
-    sets = { ready: rdOnePerStudent(a), collect: rdOnePerStudent(b).filter(r => !a.some(x => x.student_id === r.student_id)) };   /* someone ready on one enrolment is not also listed as collecting */
-  } catch (e) { if (body.isConnected && $('#rdList', body)) $('#rdList', body).innerHTML = '<div class="nx-card-b">' + empty('Could not load', e.message || 'Check your connection and try again.') + '</div>'; return; }
-  if (!body.isConnected || $('#rdList', body) == null) return;
-  ['ready', 'collect'].forEach(k => { const el = $('#rdN_' + k, body); if (el) el.textContent = sets[k].length; });
+    const ready = rdOnePerStudent(a), readyIds = new Set(ready.map(x => x.student_id));
+    const sets = { ready, collect: rdOnePerStudent(b).filter(r => !readyIds.has(r.student_id)), at: Date.now() };   /* someone ready on one enrolment is not also listed as collecting */
+    if (seq === RD_SEQ) { RD_DOCS = nDocs; PL_MIN = min; RD.sets = sets; rdTabCount(); }   /* a newer read wins */
+    return sets;
+  })();
+  RD_LOADING = run;
+  try { return await run; } finally { if (RD_LOADING === run) RD_LOADING = null; }
+}
+/* the number on the Placement page's "Ready" button */
+function rdTabCount() {
+  const el = typeof document !== 'undefined' && document.getElementById('plReadyN'); if (!el || !RD.sets) return;
+  const was = el.textContent, n = String(RD.sets.ready.length);
+  if (was === n) return;
+  el.textContent = n;
+  if (was && typeof countTick === 'function') countTick(el, Number(n) > Number(was) ? 1 : -1);
+}
+function rdAsked(r) {
+  const want = [r.want_start ? fmtDate(r.want_start) : '', r.want_facility_text || (r.want_facility_id ? 'a particular aged care' : '')].filter(Boolean).join(', ');
+  return want ? '<div class="rd-asked" title="' + esc(r.want_note || '') + '">Asked for ' + esc(want) + '</div>' : '';
+}
+function rdNoteCell(r) {
+  const id = esc(r.student_id);
+  return rdAsked(r) + (r.placement_note
+    ? '<button type="button" class="rd-note" data-note="' + id + '" title="Edit the placement note" aria-label="Edit the placement note for ' + esc(fullName(r)) + ': ' + esc(r.placement_note) + '">' + esc(r.placement_note) + '</button>'
+    : '<button type="button" class="rd-addnote" data-note="' + id + '" aria-label="Add a placement note for ' + esc(fullName(r)) + '">+ Note</button>');
+}
+function rdRow(r, today) {
+  const ready = RD.view === 'ready', w = rdWaitOf(r, today), id = esc(r.student_id), name = fullName(r), dash = '<span class="rd-dash" aria-label="Not set">—</span>';
+  const edge = ready ? (w.k === 'over' ? ' rd-over' : ' rd-under') : '';
+  const eB = r.english_check === 'flagged' ? '<span class="rd-flag bad" role="img" title="' + esc('English to be assessed' + (r.english_note ? ': ' + r.english_note : '')) + '" aria-label="' + esc('English to be assessed' + (r.english_note ? ': ' + r.english_note : '')) + '">E</span>' : '';
+  const irB = r.availability === 'irregular' ? '<span class="rd-flag warn" role="img" title="' + esc('Irregular availability' + (r.availability_note ? ': ' + r.availability_note : '')) + '" aria-label="' + esc('Irregular availability' + (r.availability_note ? ': ' + r.availability_note : '')) + '">IR</span>' : '';
+  const stu = '<td data-l="Student" class="rd-stu"><div class="rd-who"><a href="#/students/' + id + '" data-ppgo="1"><b>' + esc(name) + '</b></a>' + eB + irB +
+    (r.n_enr > 1 ? '<span class="rd-sub">' + r.n_enr + ' enrolments</span>' : '') + '</div><div class="rd-sub rd-course">' + esc(qualName(r.qualification_id) || 'Course not set') + '</div></td>';
+  let docs;
+  if (ready) {
+    docs = (w.k === 'over' ? '<span class="nx-pill ok">Complete</span><span class="rd-tag" title="Waited 3 weeks: can go into a batch now">3w+</span>'
+      : '<span class="nx-pill warn" title="' + esc('Every document is in. Can go into a batch from ' + btShort(w.due)) + '">From ' + esc(btShort(w.due)) + '</span>') +
+      (r.docs_complete_on ? '<div class="rd-sub">' + esc(fmtDate(r.docs_complete_on)) + '</div>' : '');
+  } else {
+    const total = RD_DOCS || 0, inN = Math.max(0, total - (r.placement_docs_missing || 0)), miss = r.placement_docs_missing_names || '';
+    docs = '<span class="nx-pill warn">' + inN + ' of ' + total + ' in</span>' + (miss ? '<div class="rd-sub rd-clamp" title="' + esc('Still needed: ' + miss) + '">' + esc(miss) + '</div>' : '');
+  }
+  const where = r.state || r.interest_area ? (r.state ? '<span class="nx-pill rd-state">' + esc(r.state) + '</span>' : '') + (r.interest_area ? '<div class="rd-sub">' + esc(r.interest_area) + '</div>' : '') : dash;
+  const sh = ppShiftText(r), shift = sh === 'Not noted' ? '<span class="rd-none">Not noted</span>' : esc(sh);
+  const rl = ppReadyLabel(r.readiness), rdy = rl ? '<span class="nx-pill' + (RD_READY_TONE[r.readiness] ? ' ' + RD_READY_TONE[r.readiness] : '') + '">' + esc(rl) + '</span>' : dash;
+  const calls = Number(r.calls) || 0;
+  return '<tr class="rd-tr' + edge + '" data-rq="' + id + '">' + stu +
+    '<td data-l="Documents" class="rd-docs">' + docs + '</td>' +
+    '<td data-l="State & area">' + where + '</td>' +
+    '<td data-l="Shift" class="rd-shift">' + shift + '</td>' +
+    '<td data-l="Readiness">' + rdy + '</td>' +
+    '<td data-l="Payment" class="rd-paycell">' + rdPaid(r) + '</td>' +
+    '<td data-l="Calls" class="rd-calls"><span class="rd-n' + (calls ? '' : ' zero') + '">' + calls + '</span><button type="button" class="nx-btn sm icon rd-plus" data-call="' + id + '" title="Log a placement call" aria-label="Log a placement call for ' + esc(name) + '">' + ico('plus') + '</button></td>' +
+    '<td data-l="Notes" class="rd-notes">' + rdNoteCell(r) + '</td>' +
+    '<td class="rd-act"><button type="button" class="nx-btn sm" data-hold="' + id + '">Hold</button></td></tr>';
+}
+/* "+" on a row: a small dialog, then one call for the Placement team on this student, through nex_log_call (the Call Log's own function).
+   No phone on purpose: with one, the database marks every waiting call back from that number as done. No lead is ever made. */
+let RD_CALLING = false;
+function rdCallBody(r, v) {
+  const ws = callWords(v.reason), rest = ws.slice(CL_MAX_WORDS).join(' ');
+  return { p_name: fullName(r), p_phone: null, p_reason: ws.slice(0, CL_MAX_WORDS).join(' '), p_note: [rest, (v.note || '').trim()].filter(Boolean).join(' · ') || null,
+    p_direction: v.direction === 'in' ? 'in' : 'out', p_for_team: 'Placement', p_callback: false, p_plc_offered: false, p_plc_remarks: null,
+    p_student: r.student_id, p_email: null, p_make_lead: false };
+}
+function rdLogCall(r, done) {
+  if (RD_CALLING) return null;   /* a second press while the dialog is open does nothing */
+  RD_CALLING = true;
+  const name = fullName(r);
+  const fields = [
+    { k: 'reason', label: 'Reason', required: true, full: true, placeholder: 'e.g. Asked about batch dates', help: 'Up to ' + CL_MAX_WORDS + ' words. Anything longer goes into the note.' },
+    { k: 'direction', label: 'Direction', type: 'select', noBlank: true, options: [{ id: 'out', label: 'Outgoing (we called them)' }, { id: 'in', label: 'Incoming (they called us)' }], value: 'out' },
+    { k: 'note', label: 'Note (optional)', type: 'textarea', full: true }];
+  let m;
+  try {
+    m = openModal({ title: 'Log a placement call: ' + name, onClose() { RD_CALLING = false; },
+      body: '<div class="nx-warnbox rd-gate" id="rdcGate" role="status" hidden></div><div class="nx-form">' + fields.map(f => fieldHtml(f, 'rdc')).join('') + '</div>',
+      buttons: [{ label: 'Cancel', close: true }, { label: 'Log call', primary: true, run: async () => {
+        const v = readFields(fields, m.el, 'rdc');
+        const g = await callGate();
+        if (!g.ok) { const box = $('#rdcGate', m.el); if (box) { box.textContent = g.why; box.hidden = false; } throw new Error(g.why); }
+        await api('rpc/nex_log_call', { method: 'POST', body: rdCallBody(r, v) });
+        r.calls = (Number(r.calls) || 0) + 1;
+        toast('Placement call logged for ' + name);
+        if (done) done(r);
+      } }] });
+  } catch (e) { RD_CALLING = false; throw e; }
+  /* say straight away when calls cannot be logged now (outside office hours, not clocked in); Log call checks again */
+  callGate().then(g => { const box = !m.gone && $('#rdcGate', m.el); if (box && !g.ok) { box.textContent = g.why; box.hidden = false; } }, () => {});
+  /* Enter in the Reason box logs the call; the button is off while saving, so a fast second Enter does nothing */
+  const rs = $('#rdc_reason', m.el);
+  if (rs) rs.addEventListener('keydown', e => { if (e.key !== 'Enter' || e.isComposing) return; e.preventDefault(); const b = $('.modal-f .nx-btn.primary', m.el); if (b && !b.disabled) b.click(); });
+  return m;
+}
+/* the note in the Notes cell, edited where it is: Enter saves, Shift+Enter starts a new line, Escape or Cancel leaves it as it was.
+   Same field as "Placement note" on the student's Placement tab. Empty saves nothing (null). */
+function rdNoteEdit(r, td) {
+  if (!td || td.querySelector('.rd-noteed')) return null;
+  const name = fullName(r), tid = 'rdNote_' + String(r.student_id).replace(/[^a-z0-9-]/gi, '');
+  td.innerHTML = rdAsked(r) + '<div class="rd-noteed"><label class="nx-sr" for="' + tid + '">Placement note for ' + esc(name) + '</label>' +
+    '<textarea class="nx-ta rd-ta" id="' + tid + '" rows="2" placeholder="Add a placement note">' + esc(r.placement_note || '') + '</textarea>' +
+    '<div class="rd-noteb"><button type="button" class="nx-btn sm primary" data-nsave>Save</button><button type="button" class="nx-btn sm quiet" data-ncancel>Cancel</button><span class="nx-help">Enter saves · Shift+Enter new line</span></div></div>';
+  const ta = $('textarea', td), sv = $('[data-nsave]', td), cn = $('[data-ncancel]', td);
+  let busy = false;
+  const back = () => { td.innerHTML = rdNoteCell(r); const b = $('[data-note]', td); if (b) b.focus({ preventScroll: true }); };
+  const save = async () => {
+    if (busy) return; busy = true; sv.disabled = cn.disabled = true; sv.classList.add('busy');
+    const v = ta.value.trim() || null;
+    try {
+      await ppSave(r.student_id, { placement_note: v });
+      r.placement_note = v; back();
+      toast(v ? 'Note saved for ' + name : 'Note cleared for ' + name);
+      if (typeof swapIn === 'function') swapIn(td, true);
+    } catch (e) { busy = false; sv.disabled = cn.disabled = false; sv.classList.remove('busy'); toast(e.message || 'Could not save the note. Try again.', true); }
+  };
+  ta.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (!busy) back(); return; }
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); save(); }
+  });
+  sv.onclick = save; cn.onclick = () => { if (!busy) back(); };
+  ta.focus(); try { ta.setSelectionRange(ta.value.length, ta.value.length); } catch (e) {}
+  return { save, cancel: back };
+}
+async function renderReady(body) {
+  const today = sydToday();
+  const segBtn = (v, l) => '<button type="button" data-rdv="' + v + '" aria-pressed="' + (RD.view === v) + '">' + l + ' <span class="nx-count"><span class="nx-tabn" id="rdN_' + v + '">…</span></span></button>';
+  const chip = ([k, l]) => '<button type="button" class="nx-chip" data-rdp="' + k + '" aria-pressed="' + (RD.pill === k) + '"' + (k === 'priority' ? ' title="Waited 3 weeks or more since the last document: place first"' : k === 'missing' ? ' title="No state or area, no readiness, or no shift noted"' : '') + '>' + l + ' <span class="nx-count" id="rdP_' + k + '"></span></button>';
+  body.innerHTML = '<div class="nx-toolbar rd-bar1" style="border-top:0">' +
+      '<div class="nx-seg" role="group" aria-label="Which students">' + segBtn('ready', 'Ready to place') + segBtn('collect', 'Collecting docs') + '</div>' +
+      '<input class="nx-in sm rd-q" id="rdQ" type="search" aria-label="Search the list" placeholder="Search name, state, shift or note" value="' + esc(RD.q) + '" autocomplete="off"></div>' +
+    '<div class="nx-toolbar rd-bar2" role="group" aria-label="Show only">' + RD_PILLS.map(chip).join('') + '</div>' +
+    '<div class="rd-legend" id="rdLegend"><span><span class="rd-flag bad" aria-hidden="true">E</span>English to be assessed</span><span><span class="rd-flag warn" aria-hidden="true">IR</span>Irregular availability</span>' +
+      '<span class="rd-key rd-k-ok">Waited 3 weeks, place first</span><span class="rd-key rd-k-warn">Still in the 3 weeks</span></div>' +
+    '<div class="rd-sum nx-muted" id="rdSum" aria-live="polite">Loading…</div>' +
+    '<div id="rdList"></div>';   /* the toolbar stays put while the list loads, so nothing jumps */
+  const list = $('#rdList', body);
+  let loaded = false, sraf = 0;
+  const rowsNow = () => (RD.sets && RD.sets[RD.view]) || [];
+  const syncBar = () => {
+    $$('[data-rdv]', body).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.rdv === RD.view)));
+    $$('[data-rdp]', body).forEach(b => { b.setAttribute('aria-pressed', String(b.dataset.rdp === RD.pill)); if (b.dataset.rdp === 'priority') b.hidden = RD.view !== 'ready'; });
+    $$('.rd-key', body).forEach(x => { x.hidden = RD.view !== 'ready'; });
+  };
+  const draw = anim => {
+    if (!loaded) return;
+    const rows = rowsNow(), ready = RD.view === 'ready';
+    /* pill counts are for the whole view (not the search), so they do not jump while typing */
+    RD_PILLS.forEach(([k]) => { const el = $('#rdP_' + k, body); if (el) el.textContent = rows.filter(r => rdPillHas(r, k, today)).length; });
+    ['ready', 'collect'].forEach(k => { const el = $('#rdN_' + k, body); if (el && RD.sets) el.textContent = RD.sets[k].length; });
+    const shown = rdSort(rdFilter(rows, today), today), cap = 300;
+    $('#rdSum', body).textContent = shown.length + ' of ' + rows.length + (rows.length === 1 ? ' student ' : ' students ') + (ready ? 'ready to place' : 'collecting documents');
+    if (!shown.length) {
+      list.innerHTML = rows.length
+        ? empty('Nobody matches', 'Try another search or show everyone.', '<button type="button" class="nx-btn sm" id="rdReset">Reset filters</button>')
+        : empty(ready ? 'Nobody is ready to place' : 'Nobody is collecting documents', ready ? 'Students appear here once all their placement documents are in.' : 'Students with Placement status ' + statusLabel('placement_queue', 'plc_interested') + ' appear here once their first placement document is ticked.');
+    } else {
+      list.innerHTML = '<div class="nx-tablewrap"><table class="nx-table tight nx-trtable rd-table"><thead><tr><th>Student</th><th>Documents</th><th>State &amp; area</th><th>Shift</th><th>Readiness</th><th>Payment</th>' +
+        '<th title="Calls with the Placement team">Calls</th><th>Notes</th><th><span class="nx-sr">Actions</span></th></tr></thead><tbody>' + shown.slice(0, cap).map(r => rdRow(r, today)).join('') + '</tbody></table></div>' +
+        (shown.length > cap ? '<div class="nx-card-b nx-muted">Showing the first ' + cap + '. Search or pick a filter to see the rest.</div>' : '');
+    }
+    if (anim && typeof swapIn === 'function') swapIn($('tbody', list) || list);
+  };
+  const find = id => rowsNow().find(x => x.student_id === id);
+  /* one listener for every row: name link, "+", note, Hold */
+  list.addEventListener('click', e => {
+    const t = e.target.closest('[data-ppgo],[data-call],[data-note],[data-hold],#rdReset'); if (!t || !list.contains(t)) return;
+    if (t.id === 'rdReset') { RD.q = ''; RD.pill = 'all'; $('#rdQ', body).value = ''; syncBar(); draw(true); $('#rdQ', body).focus(); return; }
+    if (t.dataset.ppgo) { if (typeof SR !== 'undefined') SR.tab = 'placement'; return; }
+    const r = find(t.dataset.call || t.dataset.note || t.dataset.hold); if (!r) return;
+    if (t.dataset.call) {
+      rdLogCall(r, () => {
+        const tr = t.closest('tr'), n = tr && $('.rd-n', tr);
+        if (n && n.isConnected) { n.textContent = r.calls; n.classList.toggle('zero', !r.calls); if (typeof countTick === 'function') countTick(n, 1); }
+      });
+      return;
+    }
+    if (t.dataset.note) { rdNoteEdit(r, t.closest('td')); return; }
+    ppHoldForm({ id: r.student_id, first_name: r.first_name, last_name: r.last_name }, null, async () => {
+      /* the row leaves toward the On hold tab (to the right), the counts follow, then the lists are read again in the background */
+      const tr = t.closest('tr'), lv = tr && typeof rowLeave === 'function' ? rowLeave(tr, 1) : null;
+      if (RD.sets) ['ready', 'collect'].forEach(k => { RD.sets[k] = RD.sets[k].filter(x => x.student_id !== r.student_id); });
+      rdTabCount();
+      if (lv) await lv.done;
+      if (body.isConnected) draw(false);
+      rdLoad(true).then(() => { if (body.isConnected && !$('.rd-noteed', list)) draw(false); }, () => {});
+    });
+  });
+  $$('[data-rdv]', body).forEach(b => b.onclick = () => { if (RD.view === b.dataset.rdv) return; RD.view = b.dataset.rdv; RD.pill = 'all'; syncBar(); draw(true); });
+  $$('[data-rdp]', body).forEach(b => b.onclick = () => { if (RD.pill === b.dataset.rdp) return; RD.pill = b.dataset.rdp; syncBar(); draw(true); });
+  $('#rdQ', body).addEventListener('input', e => { RD.q = e.target.value; if (!sraf) sraf = requestAnimationFrame(() => { sraf = 0; draw(false); }); });   /* once per frame, no animation while typing */
+  syncBar();
+  try { await rdLoad(); }
+  catch (e) {
+    if (body.isConnected && list.isConnected) { $('#rdSum', body).textContent = ''; ['ready', 'collect'].forEach(k => { const el = $('#rdN_' + k, body); if (el) el.textContent = '–'; }); list.innerHTML = '<div class="nx-card-b">' + empty('Could not load the list', (e && e.message) || 'Check your connection and try again.', '<button type="button" class="nx-btn sm" id="rdRetry">Try again</button>') + '</div>'; const b = $('#rdRetry', list); if (b) b.onclick = () => renderReady(body); }
+    return;
+  }
+  if (!body.isConnected || !list.isConnected) return;
+  rdTabCount();
   loaded = true;
-  draw();
+  draw(false);
 }
 
 /* ---------- Placement > On hold ---------- */
