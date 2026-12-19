@@ -1,4 +1,4 @@
--- NOT APPLIED. Do NOT run on the live project (jcfgldqrdbfkgbixszds) until Sanny has said go. Run payments-routing-3-stuck-list-read-only.sql first and read the rows it would change.
+-- NOT APPLIED. Do NOT run on the live project (kokvtrlhdbxwtbcppzuo) until Sanny has said go. Run payments-routing-3-stuck-list-read-only.sql first and read the rows it would change.
 -- Payments routing, CLEANUP: marks old queue rows as processed when the application was processed later. Run between 19:30 and 8:00 Sydney (the file refuses outside it).
 -- Safe to run twice (a second run finds nothing). One transaction. Needs nothing else; it works with or without payments-routing-2-logic.sql.
 --

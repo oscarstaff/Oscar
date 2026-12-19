@@ -410,7 +410,7 @@ async function syncStaffToNexus(){
   }).sort());
   if(sig===_lastSyncSig) return;
   _nexusSyncRunning=true;
-  const NX_SB='https://jcfgldqrdbfkgbixszds.supabase.co';
+  const NX_SB='https://kokvtrlhdbxwtbcppzuo.supabase.co';
   const NX_KEY=(typeof SUPABASE_KEY!=='undefined')?SUPABASE_KEY:'';
   if(!NX_KEY){ _nexusSyncRunning=false; return; }
   const H={apikey:NX_KEY,Authorization:'Bearer '+NX_KEY,'Content-Type':'application/json'};

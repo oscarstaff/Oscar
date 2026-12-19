@@ -1,4 +1,4 @@
--- NOT APPLIED until Sanny says go (live project jcfgldqrdbfkgbixszds). Run AFTER application-processed-1-rule.sql. Safe to run twice. One transaction.
+-- NOT APPLIED until Sanny says go (live project kokvtrlhdbxwtbcppzuo). Run AFTER application-processed-1-rule.sql. Safe to run twice. One transaction.
 -- One-off: applications whose payments were already processed before the rule existed get stage 'processed', with the same conditions as the rule:
 --   enrolment not archived; stage empty, checklist_sent, incomplete_docs or docs_completed; at least one confirmed, not voided payment of it is processed; the student has paid $200.
 -- Read on 19 Dec 2026 with these exact conditions: 148 applications (119 docs_completed, 21 checklist_sent, 8 incomplete_docs).

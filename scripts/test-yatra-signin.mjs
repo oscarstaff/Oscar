@@ -11,7 +11,7 @@ const read = f => fs.readFileSync(f, 'utf8');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const b64u = o => Buffer.from(JSON.stringify(o)).toString('base64url');
 const jwt = (p) => b64u({ alg: 'HS256', typ: 'JWT' }) + '.' + b64u(p) + '.sig';
-const SBURL = 'https://jcfgldqrdbfkgbixszds.supabase.co';
+const SBURL = 'https://kokvtrlhdbxwtbcppzuo.supabase.co';
 const LAUNCH_KEY = 'oscars_nexus_gate_v1_8f3a2c91';   // the old launch-token key: the gate no longer reads or checks it, tokens are only built here to prove they are ignored
 
 // ---------- fake storage, channels, locks ----------

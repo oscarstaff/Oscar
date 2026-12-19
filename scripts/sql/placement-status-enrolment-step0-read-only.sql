@@ -1,5 +1,5 @@
 -- NOT APPLIED. READ ONLY. Nothing in this file changes data, schema, functions or triggers. It is Step 0 of the Placement status move.
--- Run it on the live project (jcfgldqrdbfkgbixszds) in the Supabase SQL editor, between 19:30 and 8:00 Sydney (Sanny's rule), BEFORE any other
+-- Run it on the live project (kokvtrlhdbxwtbcppzuo) in the Supabase SQL editor, between 19:30 and 8:00 Sydney (Sanny's rule), BEFORE any other
 -- placement-status-enrolment-* file, and paste ALL the answers back. Step 4 (repointing the live-only function bodies) and the bypass line of
 -- Step 5 are not written until these answers have been read. See docs/ARCHITECTURE.md section 3 ("Placement status on the enrolment").
 --
