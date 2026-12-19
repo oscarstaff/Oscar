@@ -732,7 +732,7 @@ route(/^\/students\/([0-9a-f-]{36})$/, async m => {
   /* the sensitive details come through a function that logs who looked (admins see this) and stops bulk opening */
   const limited = !!(det && det.limited), d = (det && det.details) || {};
   const eids = enr.map(e => e.id);
-  const [queue, refunds, reqs, plcs, hist, aud0, docs, delB, welcome, notes, twins, plcMail, plcLog, confMail, formLog, pevents, pnewest, ppending, psInfo, formRows] = await Promise.all([
+  const [queue, refunds, reqs, plcs, hist, aud0, docs, delB, welcome, notes, twins, plcMail, plcLog, confMail, formLog, pevents, pnewest, ppending, psInfo, formRows, minPaid] = await Promise.all([
     eids.length ? sel('nex_payment_queue', 'select=*&enrolment_id=in.' + inList(eids)) : [],
     eids.length ? sel('nex_refunds', 'select=*&enrolment_id=in.' + inList(eids) + '&order=refunded_on.desc') : [],
     eids.length ? sel('nex_placement_requests', 'select=*,nex_facilities(name)&enrolment_id=in.' + inList(eids) + '&order=created_at.desc') : [],
@@ -752,7 +752,8 @@ route(/^\/students\/([0-9a-f-]{36})$/, async m => {
     PAYM.ok && pays.length ? pmNewest(pays.map(x => x.id)).catch(() => ({})) : {},   /* the newest entry of each payment shown (Restore and Move back), however long the Activity list is */
     PAYT.ok && pays.length ? pmPendingOf(pays.map(x => x.id)).catch(() => ({})) : {},   /* payments waiting for a transfer check: they show that instead of their buttons (pmButtons reads PMT.byPay) */
     psRecordLoad(id).catch(() => null),   /* paid and minimum, for the placement email hint (Placement team and admins only; null until the SQL has been run) */
-    sel('nex_enrolment_form_rows', 'select=log_id&student_id=eq.' + id + '&limit=1').catch(() => [])   /* has the enrolment form been recorded? Only people with FormCraft access can see this, and they are the only ones shown the button */   /* the course the student picked on the Google enrolment form (the column is made by scripts/sql/forms-slip-in-yatra.sql) */
+    sel('nex_enrolment_form_rows', 'select=log_id&student_id=eq.' + id + '&limit=1').catch(() => []),   /* has the enrolment form been recorded? Only people with FormCraft access can see this, and they are the only ones shown the button */   /* the course the student picked on the Google enrolment form (the column is made by scripts/sql/forms-slip-in-yatra.sql) */
+    (typeof btMin === 'function' ? btMin() : Promise.resolve(500)).catch(() => 500)   /* the placement minimum: a follow-up is about payment only while the student has paid less than this */
   ]);
   const aud = aud0.concat(delB).sort((a, b) => String(b.changed_at).localeCompare(String(a.changed_at)));
   const main = enr[0] || {};
@@ -761,7 +762,7 @@ route(/^\/students\/([0-9a-f-]{36})$/, async m => {
   const grossPaid = sumPaid(pays);
   const isStudent = grossPaid >= STUDENT_MIN;
   const totalPaid = grossPaid - refunds.reduce((t, r) => t + Number(r.amount), 0);
-  const ctx = { pp: ppRows[0] || null, facs, s, d, limited, enr, pays, books, followups: followups.filter(f => f.kind !== 'moved_to_task'), tasks, queue, refunds, reqs, plcs, hist, aud, docs, calls, logs, hands, pevents, pnewest, isStudent, welcome: welcome[0] || null, notes, plcMail, plcLog, confMail, formLog, psInfo, hasForm: !!(formRows && formRows.length) };
+  const ctx = { pp: ppRows[0] || null, facs, s, d, limited, enr, pays, books, followups: followups.filter(f => f.kind !== 'moved_to_task'), tasks, queue, refunds, reqs, plcs, hist, aud, docs, calls, logs, hands, pevents, pnewest, isStudent, welcome: welcome[0] || null, notes, plcMail, plcLog, confMail, formLog, psInfo, hasForm: !!(formRows && formRows.length), paidNet: totalPaid, minPaid };
 
   afterRender(() => { bindStudent(ctx); setNav(isStudent ? '!/students' : '!/leads'); });
   const fact = (k, v) => '<div><dt>' + k + '</dt><dd>' + (v || '<span class="nx-muted">–</span>') + '</dd></div>';
@@ -821,7 +822,7 @@ function sideCards(c) {
     '<div class="nx-card"><div class="nx-card-h"><h3>Placement</h3></div>' +
     (c.plcs.length || c.reqs.length ? '<div class="nx-related">' + c.plcs.slice(0, 3).map(p => '<div><span><b>' + esc((p.nex_facilities || {}).name || p.facility_text || 'Placement') + '</b><small>' + (p.start_date ? 'Starts ' + esc(fmtDate(p.start_date)) : 'No start date') + '</small></span>' + pill('placement_stage', p.status) + '</div>').join('') +
       c.reqs.slice(0, 3).map(r => '<div><span><b>' + esc((r.nex_facilities || {}).name || r.facility_text || 'Request') + '</b><small>' + (r.self_placement ? 'Self placement' : 'Request') + (r.emailed_on ? ' · emailed ' + esc(fmtDate(r.emailed_on)) : '') + '</small></span>' + pill('placement', r.status) + '</div>').join('') + '</div>' : empty('No placement yet')) + '</div>' +
-    '<div class="nx-card"><div class="nx-card-h"><h3>Follow-ups</h3><span class="nx-btnrow">' + (!c.isStudent && !c.followups.some(f => f.kind === 'lead_cycle') ? '<button class="nx-btn sm" data-a="startCycle">Start follow-ups</button>' : '') + (!open.length && (c.isStudent || c.followups.some(f => f.kind === 'lead_cycle')) ? '<button class="nx-btn sm" data-a="addFu">' + ico('plus') + (fuDocsDone(c) ? 'Add payment follow-up' : 'Add follow-up') + '</button>' : '') + '</span></div>' +
+    '<div class="nx-card"><div class="nx-card-h"><h3>Follow-ups</h3><span class="nx-btnrow">' + (!c.isStudent && !c.followups.some(f => f.kind === 'lead_cycle') ? '<button class="nx-btn sm" data-a="startCycle">Start follow-ups</button>' : '') + (!open.length && (c.isStudent || c.followups.some(f => f.kind === 'lead_cycle')) ? '<button class="nx-btn sm" data-a="addFu">' + ico('plus') + (fuPayDue(c) ? 'Add payment follow-up' : 'Add follow-up') + '</button>' : '') + '</span></div>' +
     (open.length ? '<div class="nx-related">' + open.slice().sort((a, b) => String(a.due_at || '9').localeCompare(String(b.due_at || '9'))).map(f => { const late = f.due_at && new Date(f.due_at).toLocaleDateString('en-CA', { timeZone: TZ }) < sydToday(); return '<div><span><b>' + esc(f.note) + '</b><small' + (late ? ' class="nx-neg"' : '') + '>' + (f.due_at ? 'Due ' + esc(fmtDate(f.due_at)) + (late ? ' (overdue)' : '') : 'No date') + '</small></span><span class="nx-btnrow">' + (f.kind === 'lead_cycle' && f.step ? '<button class="nx-btn sm" data-a="emailFu" data-step="' + f.step + '">' + ico('mail') + 'Send email</button>' : '') + '<button class="nx-btn sm" data-a="doneFu" data-id="' + f.id + '">Done</button></span></div>'; }).join('') + '</div>' : (doneFu.length ? '' : empty('Nothing to follow up'))) + fuHistory + '</div>' +
     '<div class="nx-card"><div class="nx-card-h"><h3>Tasks</h3><button class="nx-btn sm" data-a="addTask">Add</button></div>' +
     (c.tasks.length ? '<div class="nx-related">' + c.tasks.map(t => { const late = t.due_on && t.due_on < sydToday(); return '<div><span><b>' + esc(t.title) + '</b><small' + (late ? ' class="nx-neg"' : '') + '>' + (t.due_on ? 'Due ' + esc(fmtDate(t.due_on)) + (late ? ' (overdue)' : '') : 'No date') + ' · ' + esc(tkLabel(TK_PRI, t.priority)) + (t.assigned_to ? ' · ' + esc(t.assigned_to) : '') + '</small></span><button class="nx-btn sm" data-a="doneTask" data-id="' + t.id + '">Done</button></div>'; }).join('') + '</div>' : empty('No open tasks')) + '</div>';
@@ -835,13 +836,17 @@ function sideCards(c) {
    the database asks for the date of the next one (NEXT_DATE_NEEDED) and this box collects it. */
 /* once any enrolment has reached Docs completed the documents are done, so the next follow-up chases the payment, not documents */
 function fuDocsDone(c) { return c.enr.some(e => ['docs_completed', 'processed', 'placement', 'certificate_issued'].includes(e.stage)); }
+/* a payment follow-up only while the documents are done AND the student has paid less than the placement minimum in total (confirmed payments less refunds,
+   the Paid figure on this page). Once they have paid that much a payment follow-up is rare, so it is just a follow-up. The minimum is btMin(), $500 if it cannot be read. */
+const fuMin = c => c && c.minPaid != null && Number(c.minPaid) >= 0 && !isNaN(Number(c.minPaid)) ? Number(c.minPaid) : 500;
+function fuPayDue(c) { return fuDocsDone(c) && Number(c.paidNet || 0) < fuMin(c); }
 function fuDueAt(d) { return d + 'T09:00:00' + crOffset(d); }
 async function addFollowup(c) {
-  const s = c.s, pay = fuDocsDone(c), lc = c.followups.filter(f => f.kind === 'lead_cycle'), cyc = lc.reduce((m, f) => Math.max(m, f.cycle || 1), 1);   /* cycle 1, 2, 3 ...: a new one starts when the enrolment date moves to a later day (followup-cycle-from-enrolment-date.sql); only the newest counts here */
+  const s = c.s, pay = fuPayDue(c), lc = c.followups.filter(f => f.kind === 'lead_cycle'), cyc = lc.reduce((m, f) => Math.max(m, f.cycle || 1), 1);   /* cycle 1, 2, 3 ...: a new one starts when the enrolment date moves to a later day (followup-cycle-from-enrolment-date.sql); only the newest counts here */
   const top = lc.filter(f => (f.cycle || 1) === cyc).reduce((m, f) => Math.max(m, f.step || 0), 0);
   const d2 = new Date(sydToday() + 'T12:00:00Z'); d2.setUTCDate(d2.getUTCDate() + 2);
   return formModal(pay ? 'Add a payment follow-up' : 'Add a follow-up', [
-    { k: 'due', label: pay ? 'Chase the payment on' : 'Follow up on', type: 'date', value: d2.toISOString().slice(0, 10), required: true, full: true, help: pay ? 'Their documents are complete, so this follow-up is about payment, not documents.' : 'It shows on the Leads list when it is due, like the 1st to 3rd follow-ups.' },
+    { k: 'due', label: pay ? 'Chase the payment on' : 'Follow up on', type: 'date', value: d2.toISOString().slice(0, 10), required: true, full: true, help: pay ? 'Their documents are complete and they have paid less than ' + money(fuMin(c)) + ', so this follow-up is about payment.' : 'It shows on the Leads list when it is due, like the 1st to 3rd follow-ups.' },
     { k: 'note', label: 'Note (optional)', type: 'textarea', full: true, placeholder: pay ? 'e.g. balance still owing, promised to pay Friday' : 'e.g. waiting on their passport' }], async v => {
     if (!v.due) throw new Error('Pick a date.');
     if (v.due < sydToday()) throw new Error('Pick a date from today on.');
