@@ -215,7 +215,7 @@ await ok('outside hours or not clocked in: no call, the reason is shown; an RPC 
   const r = row({ calls: 0 });
   let m = R('rdLogCall')(r);
   R('GATE = { ok: false, why: "Clock in on Nexus first, then you can log calls here." }; FORMV = { reason: "x", direction: "out" }');
-  await assert.rejects(m.opt.buttons[1].run(m), /Clock in on Nexus first/);
+  assert.equal(await m.opt.buttons[1].run(m), false);   /* the dialog stays open with the reason in its box (shown once) */
   assert.equal(R('LOG.api').length, 0); assert.equal(r.calls, 0); m.close();
   R('GATE = { ok: true, admin: true }; API_FAIL = "Name is required"');
   m = R('rdLogCall')(r);

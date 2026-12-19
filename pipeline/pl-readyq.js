@@ -154,7 +154,7 @@ function rdWaitOf(r, today) {
 let PL_MIN = 500;
 /* the Payment cell: paid, of the fee, and a thin bar. Green when paid in full, accent part paid, red below the placement minimum (with what is still needed). */
 function rdPaid(r) {
-  const paid = Number(r.paid_total || 0), fee = Number(r.fee || 0), low = !r.paid_ok, full = fee > 0 && paid >= fee;
+  const paid = Number(r.paid_total || 0), fee = Number(r.fee || 0), low = !r.paid_ok, full = !low && fee > 0 && paid >= fee;
   const tone = low ? 'low' : full ? 'full' : 'part', pct = fee > 0 ? Math.min(100, Math.max(0, Math.round(paid / fee * 100))) : 0;
   const need = low ? '<div class="rd-need">Needs ' + esc(money(Math.max(0, (Number(PL_MIN) || 500) - paid))) + ' more</div>' : '';
   if (!(fee > 0)) return '<div class="rd-pay ' + tone + '"><div class="rd-pay-t"><b>' + esc(money(paid)) + '</b><span>paid</span></div>' + need + '</div>';
@@ -296,7 +296,7 @@ function rdLogCall(r, done) {
       buttons: [{ label: 'Cancel', close: true }, { label: 'Log call', primary: true, run: async () => {
         const v = readFields(fields, m.el, 'rdc');
         const g = await callGate();
-        if (!g.ok) { const box = $('#rdcGate', m.el); if (box) { box.textContent = g.why; box.hidden = false; } throw new Error(g.why); }
+        if (!g.ok) { const box = $('#rdcGate', m.el); if (box) { box.textContent = g.why; box.hidden = false; } return false; }
         await api('rpc/nex_log_call', { method: 'POST', body: rdCallBody(r, v) });
         r.calls = (Number(r.calls) || 0) + 1;
         toast('Placement call logged for ' + name);
@@ -399,7 +399,7 @@ async function renderReady(body) {
       if (RD.sets) ['ready', 'collect'].forEach(k => { RD.sets[k] = RD.sets[k].filter(x => x.student_id !== r.student_id); });
       rdTabCount();
       if (lv) await lv.done;
-      if (body.isConnected) draw(false);
+      if (body.isConnected && !$('.rd-noteed', list)) draw(false);   /* an open note editor keeps its text */
       rdLoad(true).then(() => { if (body.isConnected && !$('.rd-noteed', list)) draw(false); }, () => {});
     });
   });
@@ -407,7 +407,7 @@ async function renderReady(body) {
   $$('[data-rdp]', body).forEach(b => b.onclick = () => { if (RD.pill === b.dataset.rdp) return; RD.pill = b.dataset.rdp; syncBar(); draw(true); });
   $('#rdQ', body).addEventListener('input', e => { RD.q = e.target.value; if (!sraf) sraf = requestAnimationFrame(() => { sraf = 0; draw(false); }); });   /* once per frame, no animation while typing */
   syncBar();
-  try { await rdLoad(); }
+  try { const s = await rdLoad(); if (!RD.sets && s) RD.sets = s; }   /* a newer read that lost the race still leaves a list to draw */
   catch (e) {
     if (body.isConnected && list.isConnected) { $('#rdSum', body).textContent = ''; ['ready', 'collect'].forEach(k => { const el = $('#rdN_' + k, body); if (el) el.textContent = '–'; }); list.innerHTML = '<div class="nx-card-b">' + empty('Could not load the list', (e && e.message) || 'Check your connection and try again.', '<button type="button" class="nx-btn sm" id="rdRetry">Try again</button>') + '</div>'; const b = $('#rdRetry', list); if (b) b.onclick = () => renderReady(body); }
     return;

@@ -16,6 +16,7 @@ route(/^\/placement$/, async () => {
 function bindPlacement() {
   const body = $('#plBody');
   let LOADSEQ = 0;   /* a slower earlier load must never paint over the tab that was clicked after it (Ready showed the Batches cards that way) */
+  if (RD.sets) RD.sets.at = 0;   /* every page render (a live refresh, coming back from a student) reads fresh; switching tabs inside the page reuses it */
   rdLoad().then(() => rdTabCount(), () => {});   /* the number on Ready, whichever tab is open (shares the read with the Ready tab; a fresh copy is reused) */
   const labels = { batches: '', requests: 'New self-request', facilities: 'New facility', blacklist: 'Add to blacklist' };
   const load = async () => {
