@@ -1,5 +1,5 @@
 // Tests: Placement > Ready (pipeline/pl-readyq.js). A table, one row per student: who is left out, the row itself, the filter pills,
-// the payment cell, logging a Placement call (nex_log_call, stubbed) and editing the placement note (ppSave, stubbed).
+// the payment cell, the Call Log count and editing the placement note (ppSave, stubbed).
 // Pure functions with stubbed helpers, no network, no browser.
 import fs from 'node:fs';
 import vm from 'node:vm';
@@ -38,10 +38,10 @@ vm.runInContext([
   lift(bt, 'btAddDays'), lift(core, 'psPlcOf'), lift(calls, 'callWords'), line(calls, 'const CL_DAYS'),
   'async function psChunks(ids, fn){ return [].concat(...(await Promise.all([fn(ids)]))); }',
   line(src, 'const PP_STATES'), line(src, 'const PP_READY'), line(src, 'const PP_ENDED'), lift(src, 'ppReadyLabel'), lift(src, 'ppShiftText'),
-  line(src, 'const RD = '), line(src, 'const RD_STAGES_OFF'), line(src, 'const RD_PILLS'), line(src, 'const RD_READY_TONE'), line(src, 'let PL_MIN'), line(src, 'let RD_DOCS'), line(src, 'let RD_CALLING'),
+  line(src, 'const RD = '), line(src, 'const RD_STAGES_OFF'), line(src, 'const RD_PILLS'), line(src, 'const RD_READY_TONE'), line(src, 'let PL_MIN'), line(src, 'let RD_DOCS'),
   lift(src, 'rdWaitOf'), lift(src, 'rdPaid'), lift(src, 'rdMissing'), lift(src, 'rdFlagged'), lift(src, 'rdPillHas'), lift(src, 'rdHay'), lift(src, 'rdFilter'), lift(src, 'rdSort'),
   lift(src, 'rdOnePerStudent'), lift(src, 'rdByPlacementStatus'), lift(src, 'rdAsked'), lift(src, 'rdNoteCell'), lift(src, 'rdRow'),
-  lift(src, 'rdCallBody'), lift(src, 'rdLogCall'), lift(src, 'rdNoteEdit')
+  lift(src, 'rdNoteEdit')
 ].join('\n'), ctx);
 const R = s => vm.runInContext(s, ctx);
 const plain = v => JSON.parse(JSON.stringify(v));   /* objects made inside the sandbox, compared as plain data */
@@ -49,7 +49,7 @@ let n = 0; const ok = async (name, f) => { await f(); n++; console.log('ok  ' + 
 const row = o => Object.assign({ enrolment_id: 'e1', student_id: 's1', first_name: 'Ana', last_name: 'Lee', qualification_id: 'q', placement_docs_missing: 0, docs_complete_on: '2026-11-20', paid_total: 600, fee: 1300, paid_ok: true, calls: 0, pref_shifts: [], availability: 'regular' }, o);
 const T = '2026-12-19';
 const cells = h => (h.match(/<td\b[^>]*>/g) || []);
-const reset = () => R('LOG = { api: [], toast: [], save: [], modal: null, modals: 0 }; GATE = { ok: true }; API_FAIL = null; SAVE_FAIL = null; RD_CALLING = false; RD.view = "ready"; RD.q = ""; RD.pill = "all"; FORMV = {}');
+const reset = () => R('LOG = { api: [], toast: [], save: [], modal: null, modals: 0 }; GATE = { ok: true }; API_FAIL = null; SAVE_FAIL = null; RD.view = "ready"; RD.q = ""; RD.pill = "all"; FORMV = {}');
 
 /* ---------- who is listed (kept from the card version) ---------- */
 await ok('the enrolment stage hold is left out with the ended stages', () => {
@@ -133,11 +133,11 @@ await ok('readiness tones: Desperate - LL bad, Desperate warn, Can go ok, Can\'t
   const t = k => (R('rdRow')(row({ readiness: k }), T).match(/<td data-l="Readiness"><span class="([^"]*)">/) || [])[1];
   assert.equal(t('desperate_ll'), 'nx-pill bad'); assert.equal(t('desperate'), 'nx-pill warn'); assert.equal(t('can_go'), 'nx-pill ok'); assert.equal(t('cant_go'), 'nx-pill');
 });
-await ok('calls: count (muted at 0) and a "+" named for the student', () => {
+await ok('calls: the count from the Call Log (muted at 0), and no way to log a call here', () => {
   reset();
   const z = R('rdRow')(row({}), T), two = R('rdRow')(row({ calls: 2 }), T);
   assert.match(z, /<span class="rd-n zero">0<\/span>/); assert.match(two, /<span class="rd-n">2<\/span>/);
-  assert.match(z, /data-call="s1"[^>]*aria-label="Log a placement call for Ana Lee"/);
+  assert.doesNotMatch(z, /data-call|rd-plus|Log a placement call/);
 });
 await ok('notes: "+ Note" when empty, the note when set, "Asked for" read-only above; Hold button', () => {
   reset();
@@ -186,41 +186,6 @@ await ok('search covers name, course, state, area, suburb, postcode, shift, read
   assert.deepEqual(find('night'), ['a']); assert.deepEqual(find('kogarah'), ['b']); assert.deepEqual(find('2217'), ['b']); assert.deepEqual(find('bo lee'), ['b']); assert.deepEqual(find('q:q'), ['a', 'b']);
   R('RD.pill = "flagged"'); assert.deepEqual(find(''), ['b']); assert.deepEqual(find('qld'), []);
   reset();
-});
-
-/* ---------- "+": log a Placement call ---------- */
-await ok('the call goes to nex_log_call with exactly the agreed arguments (Placement, the student, no phone, no lead)', () => {
-  const b = R('rdCallBody')(row({}), { reason: 'Asked about dates', direction: 'out', note: null });
-  assert.deepEqual(plain(b), { p_name: 'Ana Lee', p_phone: null, p_reason: 'Asked about dates', p_note: null, p_direction: 'out', p_for_team: 'Placement', p_callback: false,
-    p_plc_offered: false, p_plc_remarks: null, p_student: 's1', p_email: null, p_make_lead: false });
-  const long = R('rdCallBody')(row({}), { reason: 'one two three four five six seven eight nine ten', direction: 'in', note: 'left a message' });
-  assert.equal(long.p_reason, 'one two three four five six seven eight'); assert.equal(long.p_note, 'nine ten · left a message'); assert.equal(long.p_direction, 'in');
-  assert.equal(R('rdCallBody')(row({}), { reason: 'x', direction: 'sideways' }).p_direction, 'out');
-});
-await ok('"+" logs one call: one dialog even on a double press, one RPC, the count goes up, a toast names the student', async () => {
-  reset();
-  const r = row({ calls: 1 }); let done = 0;
-  const m = R('rdLogCall')(r, () => done++);
-  assert.ok(m); assert.equal(R('rdLogCall')(r, () => done++), null); assert.equal(R('LOG.modals'), 1);   /* the second press does nothing */
-  assert.match(m.opt.title, /Log a placement call: Ana Lee/);
-  R('FORMV = { reason: "Checked shift", direction: "out", note: null }');
-  await m.opt.buttons[1].run(m);
-  const api = R('LOG.api'); assert.equal(api.length, 1); assert.equal(api[0].path, 'rpc/nex_log_call');
-  assert.equal(api[0].body.p_for_team, 'Placement'); assert.equal(api[0].body.p_student, 's1'); assert.equal(api[0].body.p_phone, null); assert.equal(api[0].body.p_make_lead, false);
-  assert.equal(r.calls, 2); assert.equal(done, 1); assert.deepEqual(plain(R('LOG.toast')[0]), ['Placement call logged for Ana Lee', false]);
-  m.close(); assert.ok(R('rdLogCall')(r, () => {}), 'a new dialog opens once the first has closed');
-});
-await ok('outside hours or not clocked in: no call, the reason is shown; an RPC error changes nothing', async () => {
-  reset();
-  const r = row({ calls: 0 });
-  let m = R('rdLogCall')(r);
-  R('GATE = { ok: false, why: "Clock in on Nexus first, then you can log calls here." }; FORMV = { reason: "x", direction: "out" }');
-  assert.equal(await m.opt.buttons[1].run(m), false);   /* the dialog stays open with the reason in its box (shown once) */
-  assert.equal(R('LOG.api').length, 0); assert.equal(r.calls, 0); m.close();
-  R('GATE = { ok: true, admin: true }; API_FAIL = "Name is required"');
-  m = R('rdLogCall')(r);
-  await assert.rejects(m.opt.buttons[1].run(m), /Name is required/);
-  assert.equal(r.calls, 0); assert.equal(R('LOG.toast').length, 0); m.close();
 });
 
 /* ---------- the note, edited in its cell ---------- */
