@@ -268,47 +268,9 @@ function rdRow(r, today) {
     '<td data-l="Shift" class="rd-shift">' + shift + '</td>' +
     '<td data-l="Readiness">' + rdy + '</td>' +
     '<td data-l="Payment" class="rd-paycell">' + rdPaid(r) + '</td>' +
-    '<td data-l="Calls" class="rd-calls"><span class="rd-n' + (calls ? '' : ' zero') + '">' + calls + '</span><button type="button" class="nx-btn sm icon rd-plus" data-call="' + id + '" title="Log a placement call" aria-label="Log a placement call for ' + esc(name) + '">' + ico('plus') + '</button></td>' +
+    '<td data-l="Calls" class="rd-calls" title="Calls with the Placement team, from the Call Log"><span class="rd-n' + (calls ? '' : ' zero') + '">' + calls + '</span></td>' +
     '<td data-l="Notes" class="rd-notes">' + rdNoteCell(r) + '</td>' +
     '<td class="rd-act"><button type="button" class="nx-btn sm" data-hold="' + id + '">Hold</button></td></tr>';
-}
-/* "+" on a row: a small dialog, then one call for the Placement team on this student, through nex_log_call (the Call Log's own function).
-   No phone on purpose: with one, the database marks every waiting call back from that number as done. No lead is ever made. */
-let RD_CALLING = false;
-function rdCallBody(r, v) {
-  const ws = callWords(v.reason), rest = ws.slice(CL_MAX_WORDS).join(' ');
-  return { p_name: fullName(r), p_phone: null, p_reason: ws.slice(0, CL_MAX_WORDS).join(' '), p_note: [rest, (v.note || '').trim()].filter(Boolean).join(' · ') || null,
-    p_direction: v.direction === 'in' ? 'in' : 'out', p_for_team: 'Placement', p_callback: false, p_plc_offered: false, p_plc_remarks: null,
-    p_student: r.student_id, p_email: null, p_make_lead: false };
-}
-function rdLogCall(r, done) {
-  if (RD_CALLING) return null;   /* a second press while the dialog is open does nothing */
-  RD_CALLING = true;
-  const name = fullName(r);
-  const fields = [
-    { k: 'reason', label: 'Reason', required: true, full: true, placeholder: 'e.g. Asked about batch dates', help: 'Up to ' + CL_MAX_WORDS + ' words. Anything longer goes into the note.' },
-    { k: 'direction', label: 'Direction', type: 'select', noBlank: true, options: [{ id: 'out', label: 'Outgoing (we called them)' }, { id: 'in', label: 'Incoming (they called us)' }], value: 'out' },
-    { k: 'note', label: 'Note (optional)', type: 'textarea', full: true }];
-  let m;
-  try {
-    m = openModal({ title: 'Log a placement call: ' + name, onClose() { RD_CALLING = false; },
-      body: '<div class="nx-warnbox rd-gate" id="rdcGate" role="status" hidden></div><div class="nx-form">' + fields.map(f => fieldHtml(f, 'rdc')).join('') + '</div>',
-      buttons: [{ label: 'Cancel', close: true }, { label: 'Log call', primary: true, run: async () => {
-        const v = readFields(fields, m.el, 'rdc');
-        const g = await callGate();
-        if (!g.ok) { const box = $('#rdcGate', m.el); if (box) { box.textContent = g.why; box.hidden = false; } return false; }
-        await api('rpc/nex_log_call', { method: 'POST', body: rdCallBody(r, v) });
-        r.calls = (Number(r.calls) || 0) + 1;
-        toast('Placement call logged for ' + name);
-        if (done) done(r);
-      } }] });
-  } catch (e) { RD_CALLING = false; throw e; }
-  /* say straight away when calls cannot be logged now (outside office hours, not clocked in); Log call checks again */
-  callGate().then(g => { const box = !m.gone && $('#rdcGate', m.el); if (box && !g.ok) { box.textContent = g.why; box.hidden = false; } }, () => {});
-  /* Enter in the Reason box logs the call; the button is off while saving, so a fast second Enter does nothing */
-  const rs = $('#rdc_reason', m.el);
-  if (rs) rs.addEventListener('keydown', e => { if (e.key !== 'Enter' || e.isComposing) return; e.preventDefault(); const b = $('.modal-f .nx-btn.primary', m.el); if (b && !b.disabled) b.click(); });
-  return m;
 }
 /* the note in the Notes cell, edited where it is: Enter saves, Shift+Enter starts a new line, Escape or Cancel leaves it as it was.
    Same field as "Placement note" on the student's Placement tab. Empty saves nothing (null). */
@@ -381,17 +343,10 @@ async function renderReady(body) {
   const find = id => rowsNow().find(x => x.student_id === id);
   /* one listener for every row: name link, "+", note, Hold */
   list.addEventListener('click', e => {
-    const t = e.target.closest('[data-ppgo],[data-call],[data-note],[data-hold],#rdReset'); if (!t || !list.contains(t)) return;
+    const t = e.target.closest('[data-ppgo],[data-note],[data-hold],#rdReset'); if (!t || !list.contains(t)) return;
     if (t.id === 'rdReset') { RD.q = ''; RD.pill = 'all'; $('#rdQ', body).value = ''; syncBar(); draw(true); $('#rdQ', body).focus(); return; }
     if (t.dataset.ppgo) { if (typeof SR !== 'undefined') SR.tab = 'placement'; return; }
-    const r = find(t.dataset.call || t.dataset.note || t.dataset.hold); if (!r) return;
-    if (t.dataset.call) {
-      rdLogCall(r, () => {
-        const tr = t.closest('tr'), n = tr && $('.rd-n', tr);
-        if (n && n.isConnected) { n.textContent = r.calls; n.classList.toggle('zero', !r.calls); if (typeof countTick === 'function') countTick(n, 1); }
-      });
-      return;
-    }
+    const r = find(t.dataset.note || t.dataset.hold); if (!r) return;
     if (t.dataset.note) { rdNoteEdit(r, t.closest('td')); return; }
     ppHoldForm({ id: r.student_id, first_name: r.first_name, last_name: r.last_name }, null, async () => {
       /* the row leaves toward the On hold tab (to the right), the counts follow, then the lists are read again in the background */

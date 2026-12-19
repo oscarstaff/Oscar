@@ -27,7 +27,7 @@ In load order.
 | `pl-placement` | Placement requests, placements, facilities, blacklist |
 | `pl-map` | Map of aged care facilities |
 | `pl-batches` | Placement batches: a batch is a start date, each aged care is a card with AM / PM / Night quotas, students are placed on a card with a shift. Cards take the operator's `brand_color` |
-| `pl-readyq` | Placement Ready tab (a table, one row per student: Ready to place, Collecting docs; filter pills, log a Placement call, edit the placement note; leaves out Placement status Not decided, No and Done, and enrolments on hold), On hold list, each student's placement profile |
+| `pl-readyq` | Placement Ready tab (a table, one row per student: Ready to place, Collecting docs; filter pills, Placement calls from the Call Log, edit the placement note; leaves out Placement status Not decided, No and Done, and enrolments on hold), On hold list, each student's placement profile |
 | `pl-tasks` | Task Manager |
 | `pl-admin` | Admin tab: status lists, qualifications, agents, audit |
 | `pl-staff` | Who am I as staff (`loadMe`, team) |
