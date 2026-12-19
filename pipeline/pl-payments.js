@@ -107,7 +107,7 @@ function bindPayments() {
         return;
       }
       if (['unmatched', 'all', 'verify', 'cash', 'autoreview'].indexOf(PY.view) >= 0) {
-        let query = 'select=*&order=paid_on.desc.nullslast,created_at.desc';
+        let query = 'select=*,nex_students(first_name,last_name)&order=paid_on.desc.nullslast,created_at.desc';   /* the student's name: a moved payment shows the student it now belongs to */
         const vq = payVoidQ(PAYM.col);   /* All payments shows voided ones (greyed); every other list leaves them out */
         if (PY.view === 'unmatched') query += '&student_id=is.null' + vq;
         if (PY.view === 'verify') query += '&verify_status=eq.pending_verification' + vq;
@@ -120,7 +120,7 @@ function bindPayments() {
         const evs = PAYM.ok && rows.length ? await pmNewest(rows.map(r => r.id)).catch(() => ({})) : {};   /* the newest history entry of each payment: it decides Restore and Move back */
         if (PAYT.ok && rows.length) await pmPendingOf(rows.map(r => r.id)).catch(() => ({}));   /* a payment waiting for a transfer check shows that instead of its buttons */
         if (mine !== seq) return;
-        body.innerHTML = rows.length ? (PY.view === 'autoreview' ? '<div class="nx-autobar"><span>A hub admin added these and they were verified at once. Check each against the bank statement or the cash, then acknowledge it.</span><button class="nx-btn sm primary' + lockCls(canVerify()) + '" id="pyAckAll"' + lockIf(canVerify(), LOCK.verify) + '>' + lockIco(canVerify()) + 'Acknowledge all shown (' + Math.min(rows.length, PY_ACK_MAX) + ')</button></div>' : '') + '<div class="nx-tablewrap"><table class="nx-table tight"><thead><tr><th>Date</th><th>Paid by</th><th class="nx-r">Amount</th><th>Method</th><th>Reference and note</th><th>Status</th><th><span class="nx-sr">Actions</span></th></tr></thead><tbody>' +
+        body.innerHTML = rows.length ? (PY.view === 'autoreview' ? '<div class="nx-autobar"><span>A hub admin added these and they were verified at once. Check each against the bank statement or the cash, then acknowledge it.</span><button class="nx-btn sm primary' + lockCls(canVerify()) + '" id="pyAckAll"' + lockIf(canVerify(), LOCK.verify) + '>' + lockIco(canVerify()) + 'Acknowledge all shown (' + Math.min(rows.length, PY_ACK_MAX) + ')</button></div>' : '') + '<div class="nx-tablewrap"><table class="nx-table tight"><thead><tr><th>Date</th><th>Student</th><th class="nx-r">Amount</th><th>Method</th><th>Reference and note</th><th>Status</th><th><span class="nx-sr">Actions</span></th></tr></thead><tbody>' +
           rows.map(p => '<tr' + pyRowCls(p) + '><td class="nx-nw">' + esc(fmtDate(p.paid_on)) + '</td><td>' + pyWho(p) + '</td><td class="nx-money nx-r">' + money(p.amount) + '</td><td class="nx-nw">' + esc(p.method || '–') + '</td><td>' + pyRefNote(p) + '</td><td>' + pyStatusCell(p) + '</td><td class="nx-acts">' + payActions(p, PY.view, evs[p.id]) + '</td></tr>').join('') + '</tbody></table></div>' : empty(PY.view === 'unmatched' ? 'Every payment is linked to a student' : PY.view === 'verify' ? 'Nothing waiting for verification' : PY.view === 'autoreview' ? 'Nothing to review' : PY.view === 'cash' ? 'No cash receipts waiting for a check' : 'No payments found');
       } else {
         await psReady();   /* its answer is PS.ready (the First Aid columns); Placement status needs only PS.plc, so read that flag */
@@ -328,8 +328,15 @@ function pyName(s) {
   if (!t || t !== t.toUpperCase() || t === t.toLowerCase()) return t;
   return t.toLowerCase().replace(/(^|[\s\-'’.])([a-z])/g, (x, a, c) => a + c.toUpperCase());
 }
+/* The row names the STUDENT the payment belongs to (nex_students embedded by the list query). The bank's payer name stays as it was paid, so after a
+   payment is moved to another student, or when someone else paid, the payer is shown under the name as "Paid by ...". Without the embedded
+   student (an older caller), the payer name is shown as before. */
+const pyKey = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 function pyWho(p) {
   const raw = String(p.payer_name || '').trim(), nm = pyName(raw), tip = raw && nm !== raw ? ' · Bank name: ' + raw : '';
+  const st = p.student_id && p.nex_students ? p.nex_students : null, sn = st && (st.first_name || st.last_name) ? fullName(st).trim() : '';
+  if (sn) return '<a class="nx-paywho" href="#/students/' + esc(p.student_id) + '" title="' + esc('Open the student record' + tip) + '">' + esc(sn) + '</a>' +
+    (nm && pyKey(nm) !== pyKey(sn) ? '<div class="nx-paidby">Paid by ' + esc(nm) + '</div>' : '');
   if (p.student_id) return '<a class="nx-paywho" href="#/students/' + esc(p.student_id) + '" title="' + esc('Open the student record' + tip) + '">' + esc(nm || 'Open student') + '</a>';
   return '<span class="nx-paywho"' + (tip ? ' title="' + esc(tip.slice(3)) + '"' : '') + '>' + esc(nm || '–') + '</span> <span class="nx-pill warn">Unmatched</span>';
 }

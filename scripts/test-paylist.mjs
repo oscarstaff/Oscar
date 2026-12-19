@@ -39,6 +39,25 @@ t('pyWho: an unmatched payment is not a link and says Unmatched', () => {
   assert.ok(!/<a /.test(h)); assert.match(h, /nx-pill warn">Unmatched</); assert.match(h, />Test Student Alpha</);
   assert.match(strip(T.pyWho(P({ student_id: null, payer_name: null }))), /–/);
 });
+t('pyWho: with the student embedded, the row names the student; a different payer shows as "Paid by" under it', () => {
+  const S = (f, l) => ({ first_name: f, last_name: l });
+  // a payment moved from Test Payer Old to Test Student New: the bank name stays, the row names the new student
+  let h = T.pyWho(P({ student_id: 's2', payer_name: 'Test Payer Old', nex_students: S('Test Student', 'New') }));
+  assert.match(h, /href="#\/students\/s2"/); assert.match(h, />Test Student New<\/a>/); assert.match(h, /class="nx-paidby">Paid by Test Payer Old</);
+  // same person: no Paid by line, also when the bank typed it in capitals or with other spacing
+  assert.ok(!/nx-paidby/.test(T.pyWho(P({ payer_name: 'TEST STUDENT  ALPHA', nex_students: S('Test Student', 'Alpha') }))));
+  assert.ok(!/nx-paidby/.test(T.pyWho(P({ payer_name: '', nex_students: S('Test Student', 'Alpha') }))));
+  // a student with no name falls back to the payer name, as before
+  assert.match(T.pyWho(P({ payer_name: 'Test Student Alpha', nex_students: S(null, null) })), />Test Student Alpha<\/a>/);
+  // unmatched: unchanged
+  assert.match(T.pyWho(P({ student_id: null, payer_name: 'Test Payer', nex_students: null })), /Unmatched/);
+  // markup in either name is escaped
+  h = T.pyWho(P({ payer_name: '<b>x</b>', nex_students: S('<img src=x>', 'Y') })); assert.ok(!/<img|<b>/.test(h));
+});
+t('Payments list query embeds the student name', () => {
+  const js = read('pipeline/pl-payments.js');
+  assert.match(js, /select=\*,nex_students\(first_name,last_name\)&order=paid_on\.desc/);
+});
 t('pyWho: a name with markup is escaped', () => {
   const h = T.pyWho(P({ payer_name: '<img src=x onerror=alert(1)>', student_id: 's1' })); assert.ok(!/<img/.test(h)); assert.match(h, /&lt;img/);
   const u = T.pyWho(P({ payer_name: '"><script>x</script>', student_id: null })); assert.ok(!/<script/.test(u));
@@ -118,7 +137,7 @@ t('payActions: a voided payment and one waiting for a transfer check keep their 
 });
 t('the page: new header, the Open column is gone, and the styles are there', () => {
   const js = read('pipeline/pl-payments.js'), css = read('nex.html');
-  assert.match(js, /<th>Date<\/th><th>Paid by<\/th><th class="nx-r">Amount<\/th><th>Method<\/th><th>Reference and note<\/th><th>Status<\/th><th><span class="nx-sr">Actions<\/span><\/th>/);
+  assert.match(js, /<th>Date<\/th><th>Student<\/th><th class="nx-r">Amount<\/th><th>Method<\/th><th>Reference and note<\/th><th>Status<\/th><th><span class="nx-sr">Actions<\/span><\/th>/);
   assert.ok(!/<a href="#\/students\/' \+ p\.student_id \+ '">Open<\/a>/.test(js));
   ['.nx-rowmenu-l{', '.nx-rowmenu-l.is-on{visibility:visible}', 'th.nx-r', '.nx-impchip{', '.nx-substat', 'tr.nx-needs'].forEach(k => assert.ok(css.includes(k), k));
   assert.match(css, /visibility:hidden[^}]*\}/); assert.match(css, /@media \(max-width:760px\),\(pointer:coarse\)\{\.nx-rowmenu>summary\.nx-btn\.sm\{[^}]*44px/);
