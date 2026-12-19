@@ -11,8 +11,8 @@
    Only the student's own name, email and phone are used for matching. If the form has several email/phone/name questions
    (for example the aged care's email), edit the three patterns in MAP below so they point at the student's. */
 
-const SB_URL = 'https://jcfgldqrdbfkgbixszds.supabase.co';
-const SB_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpjZmdsZHFyZGJma2diaXhzemRzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ1Nzc3NzEsImV4cCI6MjA5MDE1Mzc3MX0.Wj8cCpnlsoZOPj5sKWeEdfvgjG4Nc-UuTTYgbcrPfeI';   // public anon key, already in the app
+const SB_URL = 'https://kokvtrlhdbxwtbcppzuo.supabase.co';
+const SB_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imtva3Z0cmxoZGJ4d3RiY3BwenVvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc2NTQxMjQsImV4cCI6MjExMzIzMDEyNH0.zt0BUhXnh6Kv3dXY87dxJp2b-7UDI-65ugXZ39pY2io';   // public anon key, already in the app
 
 /* A question is "the student's" when its heading matches `is` and does not match `not`. The first match wins. */
 const NOT_STUDENT = /facility|aged|care home|organi[sz]ation|supervisor|manager|coordinator|mentor|referee|referral|employer|workplace|director|contact person|rn\b|nurse in charge|approval|emailed/i;

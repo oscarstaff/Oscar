@@ -1,4 +1,4 @@
--- NOT APPLIED until Sanny says go (live project jcfgldqrdbfkgbixszds). Safe to run twice. One transaction.
+-- NOT APPLIED until Sanny says go (live project kokvtrlhdbxwtbcppzuo). Safe to run twice. One transaction.
 -- 19 Dec 2026, Sanny: "let Yatra admins be the same as Hub Admins except their payments are not verified straight away, and their cash does not
 -- skip the handover check. and dont let them choose other admins. they can do the payment verification as well. Fix the report access."
 --

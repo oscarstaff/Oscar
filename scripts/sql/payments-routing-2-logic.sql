@@ -1,4 +1,4 @@
--- NOT APPLIED. Do NOT run on the live project (jcfgldqrdbfkgbixszds) until Sanny has said go. Needs payments-routing-1-schema.sql first (it refuses without it).
+-- NOT APPLIED. Do NOT run on the live project (kokvtrlhdbxwtbcppzuo) until Sanny has said go. Needs payments-routing-1-schema.sql first (it refuses without it).
 -- Payments verification routing, STEP 2 of 2: the rules. Run between 19:30 and 8:00 Sydney (the file refuses outside it). Safe to run twice. One transaction.
 -- Written from the plan and from the nex_pay_guard body read on 13 Dec 2026. The live bodies of nex_pay_status, nex_verify_payment, nex_team_ok were read on 13 Dec 2026 (nex_team_ok is true for every admin, so the 'also on Accounts' test reads staff_credentials.team directly). Earlier note:
 -- read payments-routing-step0-read-only.sql and paste its answers back before this step is approved.

@@ -1,4 +1,4 @@
--- NOT APPLIED. Do NOT run on the live project (jcfgldqrdbfkgbixszds) until Sanny has said go. Needs payment-moves-1-schema.sql first (it refuses without it).
+-- NOT APPLIED. Do NOT run on the live project (kokvtrlhdbxwtbcppzuo) until Sanny has said go. Needs payment-moves-1-schema.sql first (it refuses without it).
 -- Payment moves, voids and deletes, STEP 2 of 2: the rules. Run between 19:30 and 8:00 Sydney (the file refuses outside it). Safe to run twice. One transaction.
 -- Written from the plan and from the live facts read on 16 Dec 2026 (triggers on nex_payments, nex_pay_guard, nex_pay_status, nex_paid_after_payment, the nex_payments_del policy, nex_touch).
 --
