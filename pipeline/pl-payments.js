@@ -188,7 +188,7 @@ function pyTableSelect(fq) {
 /* Drafts and Processed: the queue row, its payment, and the enrolment's student */
 function pyQueueSelect(fq, drafts, noVoid, plcCol) {
   const payIn = drafts || noVoid || pyHas(fq, 'nex_payments.'), enrIn = pyHas(fq, 'nex_enrolments.'), bel = pyHas(fq, 'nex_enrolments.nex_students.nex_student_paid.');
-  return 'select=*,nex_payments' + (payIn ? '!inner' : '') + '(id,amount,paid_on,payer_name,reference,method,student_id,verify_status),nex_enrolments' + (enrIn ? '!inner' : '') + '(id,student_id,qualification_id,fee' + plcCol + ',nex_students' + (bel ? '!inner' : '') + '(id,first_name,last_name,email' + (bel ? ',nex_student_paid!inner(paid_total)' : '') + '))';
+  return 'select=*,nex_payments' + (payIn ? '!inner' : '') + '(id,amount,paid_on,payer_name,reference,method,student_id,verify_status),nex_enrolments' + (enrIn ? '!inner' : '') + '(id,student_id,qualification_id,stage,fee' + plcCol + ',nex_students' + (bel ? '!inner' : '') + '(id,first_name,last_name,email' + (bel ? ',nex_student_paid!inner(paid_total)' : '') + '))';
 }
 /* the filters that are on, as removable chips: [keys it clears, words] */
 function pyChips(view) {
@@ -224,7 +224,7 @@ function pyFilterHtml(view) {
   }
   if (has('method')) out.push(fld('Method', '<select class="nx-sel sm" data-pf="method">' + selectOpts(payMethodOpts(), f.method || '', 'Any method') + '</select>'));
   if (has('qs')) out.push(fld('Queue status', '<select class="nx-sel sm" data-pf="qs">' + opt('', f.qs || '', 'Any status') + opt('__none', f.qs || '', 'Not set') + selectOpts(opts('payment_queue', true), f.qs || '') + '</select>'));
-  if (has('step')) out.push(fld('Processing step', '<select class="nx-sel sm" data-pf="step">' + selectOpts(pyStepOpts(view), f.step || '', 'Any step') + '</select>'));
+  if (has('step')) out.push(fld('Application', '<select class="nx-sel sm" data-pf="step">' + selectOpts(pyStepOpts(view), f.step || '', 'Any step') + '</select>'));
   if (has('plc')) out.push(fld('Placement', '<select class="nx-sel sm" data-pf="plc">' + selectOpts(PY_PLC.map(([id, label]) => ({ id, label })), f.plc || '', 'Any placement') + '</select>'));
   if (has('by')) out.push(fld('Recorded by', '<select class="nx-sel sm" data-pf="by">' + opt('', f.by || '', 'Anyone') + PY_BY.map(([k, l]) => opt(k, f.by || '', l)).join('') + ((REF.staff || []).length ? '<optgroup label="Staff">' + selectOpts(REF.staff, f.by || '') + '</optgroup>' : '') + '</select>'));
   if (has('below')) out.push('<label class="nx-check nx-pyfck"><input type="checkbox" data-pf="below"' + (f.below ? ' checked' : '') + '> <span>Paid below ' + money(pyMinPaid()) + '</span></label>');
@@ -307,7 +307,7 @@ function bindPayments() {
         const evs = PAYM.ok && rows.length ? await pmNewest(rows.map(r => r.id)).catch(() => ({})) : {};   /* the newest history entry of each payment: it decides Restore and Move back */
         if (PAYT.ok && rows.length) await pmPendingOf(rows.map(r => r.id)).catch(() => ({}));   /* a payment waiting for a transfer check shows that instead of its buttons */
         if (mine !== seq) return;
-        body.innerHTML = rows.length ? (PY.view === 'autoreview' ? '<div class="nx-autobar"><span>A hub admin added these and they were verified at once. Check each against the bank statement or the cash, then acknowledge it.</span><button class="nx-btn sm primary' + lockCls(canVerify()) + '" id="pyAckAll"' + lockIf(canVerify(), LOCK.verify) + '>' + lockIco(canVerify()) + 'Acknowledge all shown (' + Math.min(rows.length, PY_ACK_MAX) + ')</button></div>' : '') + '<div class="nx-tablewrap"><table class="nx-table tight nx-pytable"><thead><tr><th>Date</th><th>Student</th><th class="nx-r">Amount</th><th>Queue status</th><th>Processing</th><th>Status</th><th><span class="nx-sr">Actions</span></th></tr></thead><tbody>' +
+        body.innerHTML = rows.length ? (PY.view === 'autoreview' ? '<div class="nx-autobar"><span>A hub admin added these and they were verified at once. Check each against the bank statement or the cash, then acknowledge it.</span><button class="nx-btn sm primary' + lockCls(canVerify()) + '" id="pyAckAll"' + lockIf(canVerify(), LOCK.verify) + '>' + lockIco(canVerify()) + 'Acknowledge all shown (' + Math.min(rows.length, PY_ACK_MAX) + ')</button></div>' : '') + '<div class="nx-tablewrap"><table class="nx-table tight nx-pytable"><thead><tr><th>Date</th><th>Student</th><th class="nx-r">Amount</th><th>Queue status</th><th>Application</th><th>Status</th><th><span class="nx-sr">Actions</span></th></tr></thead><tbody>' +
           rows.map(p => pyTableRow(p, PY.view, evs[p.id])).join('') + '</tbody></table></div>' : empty(filtered ? 'Nothing matches' : PY.view === 'unmatched' ? 'Every payment is linked to a student' : PY.view === 'verify' ? 'Nothing waiting for verification' : PY.view === 'autoreview' ? 'Nothing to review' : PY.view === 'cash' ? 'No cash receipts waiting for a check' : 'No payments found', filtered ? 'No payments match your search or filters.' : '');
       } else {
         await psReady();   /* its answer is PS.ready (the First Aid columns); Placement status needs only PS.plc, so read that flag */
@@ -333,7 +333,7 @@ function bindPayments() {
         /* the tick boxes and the bulk bar, for the people who can change the queue. Someone who cannot sees the boxes greyed, with the reason. */
         const chk = rows.some(r => ['edit', 'locked'].indexOf(pyInlineState(r.nex_payments, [r])) >= 0), bulk = chk && canEditPay();
         pySelPrune(bulk ? rows : []);
-        body.innerHTML = rows.length ? (bulk ? pyBulkHtml() : '') + '<div class="nx-tablewrap"><table class="nx-table tight nx-pytable nx-pyq"><thead><tr>' + (chk ? '<th class="nx-chk">' + pySelAllHtml(bulk) + '</th>' : '') + '<th>Student</th><th>Paid</th><th class="nx-r">Amount</th><th>Queue status</th><th>Processing</th><th>Updated</th></tr></thead><tbody>' +
+        body.innerHTML = rows.length ? (bulk ? pyBulkHtml() : '') + '<div class="nx-tablewrap"><table class="nx-table tight nx-pytable nx-pyq"><thead><tr>' + (chk ? '<th class="nx-chk">' + pySelAllHtml(bulk) + '</th>' : '') + '<th>Student</th><th>Paid</th><th class="nx-r">Amount</th><th>Queue status</th><th>Application</th><th>Updated</th></tr></thead><tbody>' +
           rows.map(r => pyQueueRow(r, rows, gsz, chk)).join('') + '</tbody></table></div>' : empty('Nothing here', filtered ? 'No entries match your search or filters.' : PY.view === 'drafts' && PY.sub === 'ready' ? 'Nothing is ready to process.' : PY.view === 'drafts' ? 'No new drafts.' : 'No entries in this list.');
         /* a click on the row opens the drawer; a click on a list, tick box or link in it does not */
         $$('.nx-tr', body).forEach(tr => tr.onclick = e => { if (e.target.closest && e.target.closest('select,input,label,a,button')) return; openQueueDrawer(rowsCache.find(x => x.id === tr.dataset.id), load); });
@@ -416,7 +416,7 @@ function pyInlineState(p, qr) {
 }
 /* the Queue status or Processing step cell of one queue row: a list to change it, greyed for a role that cannot, or the plain label */
 function pyQSel(q, k, st, who) {
-  const ctx = k === 'queue_status' ? 'payment_queue' : 'processing', cur = q[k] || '', lbl = (k === 'queue_status' ? 'Queue status' : 'Processing step') + (who ? ' for ' + who : '');
+  const ctx = k === 'queue_status' ? 'payment_queue' : 'processing', cur = q[k] || '', lbl = (k === 'queue_status' ? 'Queue status' : 'Application') + (who ? ' for ' + who : '');
   if (st !== 'edit' && st !== 'locked') return cur ? pill(ctx, cur) : '<span class="nx-muted">Not set</span>';
   let list = opts(ctx, true);
   if (cur && !list.some(o => o.key === cur)) list = list.concat(opts(ctx, false).filter(o => o.key === cur).concat(opts(ctx, false).some(o => o.key === cur) ? [] : [{ key: cur, label: statusLabel(ctx, cur) }]));   /* a retired value stays readable */
@@ -426,10 +426,10 @@ function pyQSel(q, k, st, who) {
 /* the two queue cells of a payment row (All payments and the other table lists) */
 function pyQueueCells(p) {
   const qr = p.nex_payment_queue, st = pyInlineState(p, qr), who = pyStuName(p);
-  if (!Array.isArray(qr)) return '<td data-l="Queue status"><span class="nx-muted">–</span></td><td data-l="Processing"><span class="nx-muted">–</span></td>';   /* the queue was not read */
-  if (st === 'none') return '<td data-l="Queue status"><span class="nx-muted">Not in queue</span></td><td data-l="Processing"><span class="nx-muted">–</span></td>';
-  if (st === 'many') { const t = '<span class="nx-muted" title="This payment has ' + qr.length + ' queue rows. Open the student to see them.">' + qr.length + ' rows</span>'; return '<td data-l="Queue status">' + t + '</td><td data-l="Processing">' + t + '</td>'; }
-  return '<td data-l="Queue status">' + pyQSel(qr[0], 'queue_status', st, who) + '</td><td data-l="Processing">' + pyQSel(qr[0], 'processing_step', st, who) + '</td>';
+  if (!Array.isArray(qr)) return '<td data-l="Queue status"><span class="nx-muted">–</span></td><td data-l="Application"><span class="nx-muted">–</span></td>';   /* the queue was not read */
+  if (st === 'none') return '<td data-l="Queue status"><span class="nx-muted">Not in queue</span></td><td data-l="Application"><span class="nx-muted">–</span></td>';
+  if (st === 'many') { const t = '<span class="nx-muted" title="This payment has ' + qr.length + ' queue rows. Open the student to see them.">' + qr.length + ' rows</span>'; return '<td data-l="Queue status">' + t + '</td><td data-l="Application">' + t + '</td>'; }
+  return '<td data-l="Queue status">' + pyQSel(qr[0], 'queue_status', st, who) + '</td><td data-l="Application">' + pyQSel(qr[0], 'processing_step', st, who) + '</td>';
 }
 const pyStuName = p => { const s = p && p.nex_students; return s && (s.first_name || s.last_name) ? fullName(s).trim() : pyName(p && p.payer_name); };
 function pyTableRow(p, view, ev) {
@@ -444,7 +444,7 @@ function pyQueueRow(r, rows, gsz, chk) {
     (chk ? '<td class="nx-chk">' + pySelBox(r, st, 'Select ' + nm + ', ' + money(p.amount) + ' paid ' + fmtDate(p.paid_on)) + '</td>' : '') +
     '<td data-l="Student"><div class="nx-pystu"><b>' + esc(nm) + '</b>' + (s ? (s.email ? '<div class="nx-pymail">' + esc(s.email) + '</div>' : '') : '<div class="nx-pymail">Not matched</div>') + (gn > 1 ? '<span class="nx-grpcue">Same enrolment' + (gfirst ? ' · ' + gn + ' payments, processed together' : '') + '</span>' : '') + '</div></td>' +
     '<td class="nx-nw" data-l="Paid">' + esc(fmtDate(p.paid_on)) + '</td><td class="nx-money nx-r" data-l="Amount">' + money(p.amount) + pyMethodLine(p.method) + '</td>' +
-    '<td data-l="Queue status">' + pyQSel(r, 'queue_status', st, nm) + '</td><td data-l="Processing"><div class="nx-pystep">' + pyQSel(r, 'processing_step', st, nm) + pyInstBadge(r) + '</div></td>' +
+    '<td data-l="Queue status">' + pyQSel(r, 'queue_status', st, nm) + '</td><td data-l="Application"><div class="nx-pystep">' + pyQSel(r, 'processing_step', st, nm) + pyInstBadge(r) + '</div></td>' +
     '<td class="nx-nw" data-l="Updated" title="' + esc(fmtDT(r.updated_at)) + '">' + esc(fmtDate(r.updated_at)) + (r.updated_by ? '<div class="nx-pymail">' + esc(r.updated_by) + '</div>' : '') + '</td></tr>';
 }
 /* a row's tick box: live on a row that can be changed, greyed with the reason for someone whose role cannot (so they see the feature), none on a frozen row */
@@ -476,7 +476,7 @@ async function pyInlineSave(s, reload) {
   try {
     await upd('nex_payment_queue', 'id=eq.' + s.dataset.qe, k === 'queue_status' ? { queue_status: v, updated_by: ME.name } : { processing_step: v, updated_by: ME.name });
     s.dataset.old = v || '';
-    toast((k === 'queue_status' ? 'Queue status' : 'Processing step') + ' saved');
+    toast((k === 'queue_status' ? 'Queue status' : 'Application') + ' saved');
     if (k === 'processing_step') render();   /* the row may move to another list, and the tab counts change */
     else if (pyOn(PY.view).indexOf('qs') >= 0) reload();
   } catch (e) { s.value = old; toast('That did not save, so it is back as it was. ' + (e && e.message ? e.message : 'Try again.'), true); }
@@ -489,7 +489,7 @@ function pyBulkHtml() {
   return '<span class="nx-sr" id="pyBkN" role="status" aria-live="polite">' + pySelText(n) + '</span>' +
     '<div class="nx-pybulk" id="pyBulk" role="group" aria-label="Change the ticked rows"' + (n ? '' : ' hidden') + '><b id="pyBkC" aria-hidden="true">' + pySelText(n) + '</b>' +
     '<label class="nx-pybk"><span>Set queue status</span><select class="nx-sel sm" id="pyBkQs">' + opt('__keep', 'Leave as is') + opt('__none', 'Not set') + selectOpts(opts('payment_queue', true), '') + '</select></label>' +
-    '<label class="nx-pybk"><span>Set processing step</span><select class="nx-sel sm" id="pyBkSt">' + opt('__keep', 'Leave as is') + selectOpts(opts('processing', true), '') + '</select></label>' +
+    '<label class="nx-pybk"><span>Set application</span><select class="nx-sel sm" id="pyBkSt">' + opt('__keep', 'Leave as is') + selectOpts(opts('processing', true), '') + '</select></label>' +
     '<button type="button" class="nx-btn sm primary" id="pyBkGo">Apply</button><button type="button" class="nx-btn sm quiet" id="pyBkClr">Clear</button></div>';
 }
 /* what Apply sends: '__keep' leaves that column alone, '__none' clears the queue status. null when nothing is picked. */
@@ -535,7 +535,7 @@ function pyBulkBind(body, rows) {
   const go = $('#pyBkGo', bar);
   go.onclick = async () => {
     const ids = rows.filter(r => PY_SEL.has(r.id) && pyInlineState(r.nex_payments, [r]) === 'edit').map(r => r.id), patch = pyBulkPatch($('#pyBkQs', bar).value, $('#pyBkSt', bar).value);
-    if (!patch) return toast('Pick a queue status or a processing step first.', true);
+    if (!patch) return toast('Pick a queue status or an application step first.', true);
     go.disabled = true;
     try { if (await pyBulkApply(ids, patch)) { PY_SEL.clear(); render(); } }
     catch (e) { toast('Nothing was changed. ' + (e && e.message ? e.message : 'Try again.'), true); }
@@ -552,8 +552,9 @@ function openQueueDrawer(r, reload) {
   d.innerHTML = '<div class="nx-card"><div class="nx-card-h"><h3>' + esc(s ? fullName(s) : (p.payer_name || 'Payment')) + '</h3><button class="nx-btn quiet icon" id="pdX" aria-label="Close">' + ico('x') + '</button></div><div class="nx-card-b" style="display:flex;flex-direction:column;gap:14px">' +
     '<div><div class="nx-lbl">Payment</div><div class="nx-big">' + money(p.amount) + '</div><div class="nx-muted">' + esc(fmtDate(p.paid_on)) + (p.method ? ' · ' + esc(p.method) : '') + (p.reference ? ' · ' + esc(p.reference) : '') + '</div></div>' +
     (PS.plc ? '<div id="pdStatusRO"><div class="nx-lbl">Placement status</div>' + (e.id ? '<div>' + (e.placement_status ? pill('placement_queue', e.placement_status) : '<span class="nx-muted">Not decided</span>') + '</div><div class="nx-help">Set on the student\u2019s Enrolments and payments tab, not here.</div>' : '<div class="nx-muted">Not linked to an enrolment</div>') + '</div>' : '') +
+    (e.id ? '<div id="pdStage"><div class="nx-lbl">Application stage</div><div>' + (e.stage ? pill('enrolment', e.stage) : '<span class="nx-muted">Not set</span>') + '</div><div class="nx-help">When this payment is Processed, the application moves to Processed too (from Checklist sent, Incomplete docs or Docs completed, once the student has paid $200).</div></div>' : '') +
     '<div><label class="nx-lbl" for="pdQs">Queue status</label><select class="nx-sel" id="pdQs">' + selectOpts(opts('payment_queue', true), r.queue_status, 'Not set') + '</select></div>' +
-    '<div><label class="nx-lbl" for="pdSt">Processing step</label><select class="nx-sel" id="pdSt">' + selectOpts(opts('processing', true), r.processing_step) + '</select></div>' +
+    '<div><label class="nx-lbl" for="pdSt">Application</label><select class="nx-sel" id="pdSt">' + selectOpts(opts('processing', true), r.processing_step) + '</select></div>' +
     '<div><label class="nx-lbl" for="pdNote">Note</label><textarea class="nx-ta" id="pdNote">' + esc(r.note || '') + '</textarea></div>' +
     '<div class="nx-btnrow">' + '<button class="nx-btn primary' + lockCls(canPay()) + '" id="pdSave"' + lockIf(canPay(), LOCK.pay) + '>' + lockIco(canPay()) + 'Save</button>' + (s ? '<a class="nx-btn" href="#/students/' + s.id + '">Open student</a>' : '<button class="nx-btn' + lockCls(canPay()) + '" id="pdLink"' + lockIf(canPay(), LOCK.pay) + '>' + lockIco(canPay()) + 'Link to student</button>') + '</div>' + (canPay() ? '' : '<div class="nx-help nx-lockhelp">' + lockSvg() + 'Only the Processing and Accounts teams can change payments.</div>') + '<div class="nx-err" id="pdErr"></div></div></div>';
   if (!canPay()) $$('#pdQs, #pdSt, #pdAs, #pdNote', d).forEach(x => { x.disabled = true; });

@@ -161,8 +161,8 @@ t('payActions: a voided payment and one waiting for a transfer check keep their 
 });
 t('the page: new header, the Open column is gone, and the styles are there', () => {
   const js = read('pipeline/pl-payments.js'), css = read('nex.html');
-  assert.match(js, /<th>Date<\/th><th>Student<\/th><th class="nx-r">Amount<\/th><th>Queue status<\/th><th>Processing<\/th><th>Status<\/th><th><span class="nx-sr">Actions<\/span><\/th>/);
-  assert.match(js, /<th>Student<\/th><th>Paid<\/th><th class="nx-r">Amount<\/th><th>Queue status<\/th><th>Processing<\/th><th>Updated<\/th>/, 'Drafts and Processed');
+  assert.match(js, /<th>Date<\/th><th>Student<\/th><th class="nx-r">Amount<\/th><th>Queue status<\/th><th>Application<\/th><th>Status<\/th><th><span class="nx-sr">Actions<\/span><\/th>/);
+  assert.match(js, /<th>Student<\/th><th>Paid<\/th><th class="nx-r">Amount<\/th><th>Queue status<\/th><th>Application<\/th><th>Updated<\/th>/, 'Drafts and Processed');
   assert.ok(!/nx-avatar|nx-steps|pyInstLine|Sheet row|Agreed fee/.test(js), 'the avatar, step dots, the fee line and the Sheet row chip are gone');
   assert.ok(!/<a href="#\/students\/' \+ p\.student_id \+ '">Open<\/a>/.test(js));
   ['.nx-rowmenu-l{', '.nx-rowmenu-l.is-on{visibility:visible}', 'th.nx-r', '.nx-impchip{', '.nx-substat', 'tr.nx-needs'].forEach(k => assert.ok(css.includes(k), k));
