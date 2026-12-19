@@ -131,33 +131,41 @@ function ppBindTab(c, root, redraw) {
   };
 }
 
-/* ---------- Placement > Ready ---------- */
-const RD = { q: '', status: 'complete', from: '', to: '', st: '', area: '', shift: '', ready: '', wait: '', flag: '', more: false };
+/* ---------- Placement > Ready ----------
+   Two views, one card per student (a student with two open enrolments shows once, on the enrolment furthest along):
+     Ready to place:   every placement document is in. The card's tile counts the days since the last one came in; green once the 3 weeks
+                       (BT_WAIT_DAYS) have passed and they can go into a batch, amber before that, with the day they can.
+     Collecting docs:  Placement status Yes and at least one placement document in, but not all. The tile shows how many are in.
+   Never listed: anyone with a live placement, on placement hold, at an ended enrolment stage or with the enrolment itself on hold (stage hold),
+   and anyone whose Placement status is Not decided, No or Done (psPlcOf 'no'). A blank Placement status still shows on Ready to place.
+   The Placement status check needs nex_enrolments.placement_status (PS.plc); until it exists the lists are not filtered by it. */
+const RD = { view: 'ready', q: '', from: '', to: '', st: '', area: '', shift: '', ready: '', wait: '', flag: '', more: false };
+const RD_STAGES_OFF = PP_ENDED + ',hold';
 function rdWaitOf(r, today) {
-  if (r.placement_docs_missing > 0 || !r.docs_complete_on) return { k: 'none', due: null };
-  const due = btAddDays(r.docs_complete_on, BT_WAIT_DAYS);
-  return { k: due <= today ? 'over' : 'under', due };
-}
-function rdPay(r) {
-  const paid = Number(r.paid_total || 0), fee = Number(r.fee || 0);
-  if (!r.paid_ok) return '<span class="nx-pill bad">' + esc(money(paid)) + ' · needs ' + esc(money(Math.max(0, (Number(PL_MIN) || 500) - paid))) + ' more</span>';
-  return fee > 0 && paid >= fee ? '<span class="nx-pill ok">Full ' + esc(money(paid)) + '</span>' : '<span class="nx-pill">Partial ' + esc(money(paid)) + (fee > 0 ? ' of ' + esc(money(fee)) : '') + '</span>';
+  if (r.placement_docs_missing > 0 || !r.docs_complete_on) return { k: 'none', due: null, days: 0 };
+  const due = btAddDays(r.docs_complete_on, BT_WAIT_DAYS), days = Math.max(0, Math.round((new Date(today + 'T12:00:00Z') - new Date(r.docs_complete_on + 'T12:00:00Z')) / 864e5));
+  return { k: due <= today ? 'over' : 'under', due, days };
 }
 let PL_MIN = 500;
+function rdPaid(r) {   /* the payment line on a card: a bar of paid against the fee, red when below the placement minimum */
+  const paid = Number(r.paid_total || 0), fee = Number(r.fee || 0), pct = fee > 0 ? Math.min(100, Math.round(paid / fee * 100)) : 100;
+  const txt = money(paid) + (fee > 0 ? ' of ' + money(fee) : ' paid');
+  return '<span class="nx-ac-sh nx-rd-pay' + (!r.paid_ok ? ' over' : (fee > 0 && paid >= fee ? ' full' : '')) + '"><span>Paid</span><i><u style="width:' + pct + '%"></u></i><b>' + esc(txt) + '</b></span>' +
+    (!r.paid_ok ? '<span class="nx-help nx-rd-need">Needs ' + esc(money(Math.max(0, (Number(PL_MIN) || 500) - paid))) + ' more before a batch.</span>' : '');
+}
+function rdShift(r) { return (r.pref_shifts || []).map(k => (BT_SHIFTS.find(x => x[0] === k) || [0, k])[1]).join(' + '); }
 function rdFilter(rows, today) {
-  const q = RD.q.trim().toLowerCase(), area = RD.area.trim().toLowerCase();
+  const q = RD.q.trim().toLowerCase(), area = RD.area.trim().toLowerCase(), ready = RD.view === 'ready';
   return rows.filter(r => {
-    if (RD.status === 'complete' && r.placement_docs_missing !== 0) return false;
-    if (RD.status === 'incomplete' && !(r.placement_docs_missing > 0)) return false;
     if (q && !(fullName(r).toLowerCase().includes(q))) return false;
-    if (RD.from && !(r.docs_complete_on && r.docs_complete_on >= RD.from)) return false;
-    if (RD.to && !(r.docs_complete_on && r.docs_complete_on <= RD.to)) return false;
+    if (ready && RD.from && !(r.docs_complete_on && r.docs_complete_on >= RD.from)) return false;
+    if (ready && RD.to && !(r.docs_complete_on && r.docs_complete_on <= RD.to)) return false;
     if (RD.st && r.state !== RD.st) return false;
     if (area && !([r.interest_area, r.suburb, r.postcode].filter(Boolean).join(' ').toLowerCase().includes(area))) return false;
     if (RD.shift === 'irregular') { if (r.availability !== 'irregular') return false; }
     else if (RD.shift && (r.pref_shifts || []).length && !r.pref_shifts.includes(RD.shift)) return false;
     if (RD.ready && r.readiness !== RD.ready) return false;
-    if (RD.wait && rdWaitOf(r, today).k !== RD.wait) return false;
+    if (ready && RD.wait && rdWaitOf(r, today).k !== RD.wait) return false;
     if (RD.flag === 'eng' && r.english_check !== 'flagged') return false;
     if (RD.flag === 'irr' && r.availability !== 'irregular') return false;
     if (RD.flag === 'want' && !(r.want_start || r.want_facility_id || r.want_facility_text)) return false;
@@ -166,26 +174,71 @@ function rdFilter(rows, today) {
 }
 function rdSort(rows, today) {
   const rank = r => ({ over: 0, under: 1, none: 2 })[rdWaitOf(r, today).k], rr = r => { const i = ['desperate_ll', 'desperate', 'can_go', null, 'cant_go'].indexOf(r.readiness || null); return i < 0 ? 3 : i; };
-  return rows.slice().sort((a, b) => (a.paid_ok && a.placement_docs_missing === 0 ? 0 : 1) - (b.paid_ok && b.placement_docs_missing === 0 ? 0 : 1) || rank(a) - rank(b) || rr(a) - rr(b) || String(a.docs_complete_on || '9').localeCompare(String(b.docs_complete_on || '9')) || b.calls - a.calls || fullName(a).localeCompare(fullName(b)));
+  return rows.slice().sort((a, b) => (a.paid_ok ? 0 : 1) - (b.paid_ok ? 0 : 1) || rank(a) - rank(b) || (a.placement_docs_missing || 0) - (b.placement_docs_missing || 0) || rr(a) - rr(b) ||
+    String(a.docs_complete_on || '9').localeCompare(String(b.docs_complete_on || '9')) || b.calls - a.calls || fullName(a).localeCompare(fullName(b)));
 }
+/* one row per student: the enrolment with the fewest documents missing, then the one complete longest; n = how many open enrolments they have here */
+function rdOnePerStudent(rows) {
+  const by = new Map();
+  rows.forEach(r => { const a = by.get(r.student_id); if (!a) { by.set(r.student_id, Object.assign({ n_enr: 1 }, r)); return; }
+    const better = (r.placement_docs_missing || 0) < (a.placement_docs_missing || 0) || ((r.placement_docs_missing || 0) === (a.placement_docs_missing || 0) && String(r.docs_complete_on || '9') < String(a.docs_complete_on || '9'));
+    by.set(r.student_id, Object.assign({}, better ? r : a, { n_enr: a.n_enr + 1 })); });
+  return [...by.values()];
+}
+/* leave out anyone whose Placement status says they are not going (Not decided, No, Done); `only` = keep just Yes */
+async function rdByPlacementStatus(rows, only) {
+  if (!rows.length || !(await psReady().then(() => PS.plc, () => false))) return rows;
+  const ids = [...new Set(rows.map(r => r.enrolment_id))];
+  const got = await psChunks(ids, c => selAll('nex_enrolments', 'select=id,placement_status&id=in.' + inList(c)));
+  const st = new Map(got.map(e => [e.id, psPlcOf(e.placement_status)]));
+  return rows.filter(r => only ? st.get(r.enrolment_id) === 'yes' : st.get(r.enrolment_id) !== 'no');
+}
+function rdCard(r, today) {
+  const ready = RD.view === 'ready', w = rdWaitOf(r, today), total = RD_DOCS || 0, inN = Math.max(0, total - (r.placement_docs_missing || 0));
+  const tone = ready ? (w.k === 'over' ? 'now' : 'soon') : 'later';
+  const tile = ready ? '<span class="nx-ac-date"><small>Waited</small><b>' + w.days + '</b><i>' + (w.days === 1 ? 'day' : 'days') + '</i></span>'
+    : '<span class="nx-ac-date"><small>Docs</small><b>' + inN + '</b><i>of ' + total + '</i></span>';
+  const when = ready ? (w.k === 'over' ? 'Can go into a batch now' : 'Can go into a batch from ' + btShort(w.due)) : (r.placement_docs_missing === 1 ? '1 document to go' : r.placement_docs_missing + ' documents to go');
+  const area = [r.interest_area || r.suburb, r.postcode && !r.interest_area ? r.postcode : ''].filter(Boolean).join(' ');
+  const where = [r.state, area].filter(Boolean).join(' · ');
+  const want = [r.want_start ? 'start ' + fmtDate(r.want_start) : '', r.want_facility_text || (r.want_facility_id ? 'a particular aged care' : '')].filter(Boolean).join(', ');
+  const flags = (r.english_check === 'flagged' ? '<span class="nx-pill bad" title="' + esc(r.english_note || '') + '">English to be assessed</span>' : '') +
+    (r.availability === 'irregular' ? '<span class="nx-pill warn" title="' + esc(r.availability_note || '') + '">Irregular availability</span>' : '') +
+    (want ? '<span class="nx-pill info" title="' + esc(r.want_note || '') + '">Asked for ' + esc(want) + '</span>' : '') +
+    (r.calls ? '<span class="nx-pill">' + r.calls + (r.calls === 1 ? ' call' : ' calls') + '</span>' : '') +
+    (r.n_enr > 1 ? '<span class="nx-pill">' + r.n_enr + ' enrolments</span>' : '');
+  return '<div class="nx-bcard nx-rdcard" data-tone="' + tone + '">' +
+    '<span class="nx-ac-top">' + tile + '<span class="nx-ac-name"><a href="#/students/' + r.student_id + '" data-ppgo="1"><b>' + esc(fullName(r)) + '</b></a>' +
+      '<small>' + esc(qualName(r.qualification_id) || 'Course not set') + '</small><em>' + esc(when) + '</em></span></span>' +
+    '<span class="nx-ac-body">' +
+      '<span class="nx-ac-facts">' + acFact('clock', 'Shift', rdShift(r)) + acFact('pin', 'State and area', where) + acFact('star', 'Readiness', ppReadyLabel(r.readiness)) +
+        (ready ? acFact('check', 'Documents in', r.docs_complete_on ? fmtDate(r.docs_complete_on) : '') : acFact('doc', 'Still needed', r.placement_docs_missing_names || '')) + '</span>' +
+      '<span class="nx-ac-shifts">' + rdPaid(r) + '</span>' +
+      (flags ? '<span class="nx-bchk">' + flags + '</span>' : '') +
+      (r.placement_note ? '<span class="nx-rd-note">' + esc(r.placement_note) + '</span>' : '') +
+    '</span>' +
+    '<span class="nx-rd-foot"><a class="nx-btn sm quiet" href="#/students/' + r.student_id + '" data-ppgo="1">Placement profile</a><button type="button" class="nx-btn sm" data-hold="' + r.student_id + '">' + ico('clock') + 'Put on hold</button></span></div>';
+}
+let RD_DOCS = 0;
 async function renderReady(body) {
   const today = sydToday();
-  let rows = [], loaded = false;
+  let sets = { ready: [], collect: [] }, loaded = false;
   const opt = (v, cur, l) => '<option value="' + v + '"' + (cur === v ? ' selected' : '') + '>' + esc(l) + '</option>';
-  /* the few filters people use every day sit on one line; the rest fold away under "More filters" (the button shows how many are on) */
+  /* search and the view switch sit on one line; the rest fold away under "More filters" (the button shows how many are on) */
   const MORE = ['from', 'to', 'st', 'area', 'shift', 'ready', 'flag'];
   const moreN = () => MORE.filter(k => RD[k]).length;
-  const anyOn = () => !!(moreN() || RD.q || RD.wait || RD.status !== 'complete');
-  const fld = (label, inner) => '<label class="nx-fld"><span>' + label + '</span>' + inner + '</label>';
+  const anyOn = () => !!(moreN() || RD.q || RD.wait);
+  const fld = (label, inner, cls) => '<label class="nx-fld' + (cls ? ' ' + cls : '') + '"><span>' + label + '</span>' + inner + '</label>';
+  const segBtn = (v, l) => '<button type="button" data-rdv="' + v + '" aria-pressed="' + (RD.view === v) + '">' + l + ' <span class="nx-count"><span class="nx-tabn" id="rdN_' + v + '">…</span></span></button>';
   const bar = '<div class="nx-toolbar" style="border-top:0">' +
-    '<input class="nx-in sm" id="rdQ" placeholder="Search a name" value="' + esc(RD.q) + '" style="min-width:220px;flex:1 1 220px;max-width:320px">' +
-    '<select class="nx-sel sm" id="rdStatus" aria-label="Documents">' + opt('complete', RD.status, 'Docs complete') + opt('incomplete', RD.status, 'Docs incomplete') + opt('', RD.status, 'All students') + '</select>' +
-    '<select class="nx-sel sm" id="rdWait" aria-label="Waiting time">' + opt('', RD.wait, 'Any waiting time') + opt('over', RD.wait, '3 weeks or more (priority)') + opt('under', RD.wait, 'Under 3 weeks') + '</select>' +
-    '<button type="button" class="nx-btn sm" id="rdMore" aria-expanded="' + !!RD.more + '" aria-controls="rdPanel">' + ico('sliders') + '<span id="rdMoreL"></span></button>' +
+    '<div class="nx-seg" role="group" aria-label="Which students">' + segBtn('ready', 'Ready to place') + segBtn('collect', 'Collecting docs') + '</div>' +
+    '<input class="nx-in sm" id="rdQ" placeholder="Search a name" value="' + esc(RD.q) + '" style="min-width:200px;flex:1 1 200px;max-width:300px">' +
+    '<select class="nx-sel sm" id="rdWait" aria-label="Can go into a batch"' + (RD.view === 'ready' ? '' : ' hidden') + '>' + opt('', RD.wait, 'Anyone') + opt('over', RD.wait, 'Can go into a batch now') + opt('under', RD.wait, 'Still in the 3 weeks') + '</select>' +
+    '<button type="button" class="nx-btn sm" id="rdMore" aria-expanded="' + !!RD.more + '" aria-controls="rdPanel">' + ico('filter') + '<span id="rdMoreL"></span></button>' +
     '<button type="button" class="nx-btn sm quiet" id="rdClear">Clear</button></div>' +
     '<div class="nx-filtergrid" id="rdPanel"' + (RD.more ? '' : ' hidden') + '>' +
-      fld('Docs done from', '<input class="nx-in sm" type="date" id="rdFrom" value="' + esc(RD.from) + '">') +
-      fld('Docs done to', '<input class="nx-in sm" type="date" id="rdTo" value="' + esc(RD.to) + '">') +
+      fld('Documents in from', '<input class="nx-in sm" type="date" id="rdFrom" value="' + esc(RD.from) + '">', 'rd-only') +
+      fld('Documents in to', '<input class="nx-in sm" type="date" id="rdTo" value="' + esc(RD.to) + '">', 'rd-only') +
       fld('State', '<select class="nx-sel sm" id="rdSt">' + opt('', RD.st, 'Any state') + PP_STATES.map(x => opt(x, RD.st, x)).join('') + '</select>') +
       fld('Area or suburb', '<input class="nx-in sm" id="rdArea" placeholder="Type an area" value="' + esc(RD.area) + '">') +
       fld('Shift', '<select class="nx-sel sm" id="rdShift">' + opt('', RD.shift, 'Any shift') + BT_SHIFTS.map(([k, l]) => opt(k, RD.shift, l)).join('') + opt('irregular', RD.shift, 'Irregular') + '</select>') +
@@ -193,35 +246,45 @@ async function renderReady(body) {
       fld('Flags', '<select class="nx-sel sm" id="rdFlag">' + opt('', RD.flag, 'Any flags') + opt('eng', RD.flag, 'English to be assessed') + opt('irr', RD.flag, 'Irregular availability') + opt('want', RD.flag, 'Asked for a date or aged care') + '</select>') +
     '</div>';
   body.innerHTML = bar + '<div id="rdList"><div class="nx-card-b nx-muted" style="padding-top:6px;min-height:22px">Loading…</div></div>';   /* the filters stay put while the list loads, so nothing jumps */
+  const syncView = () => { $$('[data-rdv]', body).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.rdv === RD.view))); $('#rdWait', body).hidden = RD.view !== 'ready'; $$('.rd-only', body).forEach(x => { x.hidden = RD.view !== 'ready'; }); };
   const draw = () => {
     if (!loaded) return;
-    const list = rdSort(rdFilter(rows, today), today), box = $('#rdList', body), cap = 300, shown = list.slice(0, cap);
-    box.innerHTML = '<div class="nx-card-b nx-muted" style="padding-top:6px">' + list.length + ' of ' + rows.length + ' students' + (RD.status === 'complete' ? ' with all placement documents received' : '') + '. Students ready to place come first, and those waiting 3 weeks or more are at the top.</div>' +
-      (shown.length ? '<div class="nx-tablewrap"><table class="nx-table tight"><thead><tr><th>Student</th><th>Documents</th><th>State and area</th><th>Shift</th><th>Readiness</th><th>Payment</th><th class="nx-num" title="Calls logged for the Placement team">Placement calls</th><th>Notes</th><th></th></tr></thead><tbody>' + shown.map(r => {
-        const w = rdWaitOf(r, today), area = [r.interest_area || r.suburb, r.postcode && !r.interest_area ? r.postcode : ''].filter(Boolean).join(' ');
-        return '<tr><td><a href="#/students/' + r.student_id + '" data-ppgo="1"><b>' + esc(fullName(r)) + '</b></a><div>' + ppPills(r) + '</div><div class="nx-muted" style="font-size:12px">' + esc(qualName(r.qualification_id) || '') + '</div></td>' +
-          '<td>' + (r.placement_docs_missing > 0 ? '<span class="nx-pill bad" title="' + esc(r.placement_docs_missing_names || '') + '">Missing ' + r.placement_docs_missing + '</span>' : (r.docs_complete_on ? '<span class="nx-pill ok">Complete</span>' : '<span class="nx-muted">None needed</span>')) + (r.docs_complete_on ? '<div class="nx-muted" style="font-size:12px">' + esc(fmtDate(r.docs_complete_on)) + '</div>' : '') +
-          (w.k === 'over' ? '<div><span class="nx-pill ok">3+ weeks · priority</span></div>' : (w.k === 'under' ? '<div><span class="nx-pill warn">From ' + esc(fmtDate(w.due)) + '</span></div>' : '')) + '</td>' +
-          '<td>' + esc(r.state || '') + (area ? '<div class="nx-muted" style="font-size:12px">' + esc(area) + '</div>' : '') + '</td><td>' + esc(ppShiftText(r)) + '</td><td>' + esc(ppReadyLabel(r.readiness) || '') + '</td><td>' + rdPay(r) + '</td><td class="nx-num">' + r.calls + '</td>' +
-          '<td class="nx-muted" style="max-width:240px">' + esc([r.want_start ? 'Wants ' + fmtDate(r.want_start) : '', r.want_facility_text || '', r.placement_note].filter(Boolean).join(' · ').slice(0, 120)) + '</td>' +
-          '<td><button class="nx-btn sm" data-hold="' + r.student_id + '">Hold</button></td></tr>'; }).join('') + '</tbody></table></div>' +
-        (list.length > cap ? '<div class="nx-card-b nx-muted">Showing the first ' + cap + '. Narrow the filters to see the rest.</div>' : '') : empty('Nobody matches', rows.length ? 'Try clearing a filter.' : 'Students appear here once they have paid and all their placement documents are in.'));
+    const rows = sets[RD.view], list = rdSort(rdFilter(rows, today), today), box = $('#rdList', body), cap = 300, shown = list.slice(0, cap);
+    const ready = RD.view === 'ready', now = ready ? list.filter(r => rdWaitOf(r, today).k === 'over').length : 0;
+    const head = ready
+      ? (list.length + (list.length === 1 ? ' student has' : ' students have') + ' every placement document in' + (list.length ? ' · ' + now + ' can go into a batch now' : '') + (list.length !== rows.length ? ' (filtered from ' + rows.length + ')' : '') + '.')
+      : (list.length + (list.length === 1 ? ' student' : ' students') + ' with Placement status ' + statusLabel('placement_queue', 'plc_interested') + ' and some placement documents in' + (list.length !== rows.length ? ' (filtered from ' + rows.length + ')' : '') + '.');
+    box.innerHTML = '<div class="nx-card-b nx-muted" style="padding-top:6px;padding-bottom:0">' + esc(head) + '</div>' +
+      (shown.length ? '<div class="nx-bgrid">' + shown.map(r => rdCard(r, today)).join('') + '</div>' +
+        (list.length > cap ? '<div class="nx-card-b nx-muted">Showing the first ' + cap + '. Narrow the filters to see the rest.</div>' : '')
+        : empty('Nobody matches', rows.length ? 'Try clearing a filter.' : (ready ? 'Students appear here once all their placement documents are in.' : 'Students appear here once their first placement document is ticked.')));
     $$('[data-ppgo]', box).forEach(a => a.addEventListener('click', () => { if (typeof SR !== 'undefined') SR.tab = 'placement'; }));
     $$('[data-hold]', box).forEach(b => b.onclick = () => { const r = rows.find(x => x.student_id === b.dataset.hold); ppHoldForm({ id: r.student_id, first_name: r.first_name, last_name: r.last_name }, null, async () => { await renderReady(body); }); });
   };
   const syncBar = () => { const n = moreN(), l = $('#rdMoreL', body), c = $('#rdClear', body); if (l) l.textContent = 'More filters' + (n ? ' (' + n + ')' : ''); if (c) c.hidden = !anyOn(); };
   const bindIn = (id, k, ev) => { const el = $('#' + id, body); el.addEventListener(ev || 'change', () => { RD[k] = el.value; syncBar(); draw(); }); };
   $('#rdMore', body).onclick = () => { RD.more = !RD.more; $('#rdPanel', body).hidden = !RD.more; $('#rdMore', body).setAttribute('aria-expanded', String(!!RD.more)); };
-  syncBar();
+  $$('[data-rdv]', body).forEach(b => b.onclick = () => { if (RD.view === b.dataset.rdv) return; RD.view = b.dataset.rdv; syncView(); draw(); });
+  syncView(); syncBar();
   bindIn('rdQ', 'q', 'input'); bindIn('rdArea', 'area', 'input'); ['rdFrom:from', 'rdTo:to', 'rdWait:wait', 'rdSt:st', 'rdShift:shift', 'rdReady:ready', 'rdFlag:flag'].forEach(x => { const [i, k] = x.split(':'); bindIn(i, k); });
-  { const el = $('#rdStatus', body); el.addEventListener('change', () => { RD.status = el.value; renderReady(body); }); }   /* the documents filter is applied by the database, so changing it loads that group */
-  $('#rdClear', body).onclick = () => { Object.assign(RD, { q: '', status: 'complete', from: '', to: '', st: '', area: '', shift: '', ready: '', wait: '', flag: '' }); renderReady(body); };
-  const [got, min] = await Promise.all([
-    selAll('nex_placement_queue', 'select=*&has_placement=eq.false&hold=eq.false&stage=not.in.(' + PP_ENDED + ')' + (RD.status === 'complete' ? '&placement_docs_missing=eq.0' : RD.status === 'incomplete' ? '&placement_docs_missing=gt.0' : '') + '&order=enrolment_id'),
-    btMin().catch(() => 500)
-  ]);
+  $('#rdClear', body).onclick = () => { Object.assign(RD, { q: '', from: '', to: '', st: '', area: '', shift: '', ready: '', wait: '', flag: '' }); renderReady(body); };
+  const base = 'nex_placement_queue', q0 = 'select=*&has_placement=eq.false&hold=eq.false&stage=not.in.(' + RD_STAGES_OFF + ')';
+  try {
+    const types = await sel('nex_doc_types', 'select=id&group_key=eq.placement&active=eq.true');
+    RD_DOCS = types.length;
+    /* "some in" = fewer missing than there are placement documents; a student with none in is missing all of them and is left out by the database */
+    const [done, some, min] = await Promise.all([
+      selAll(base, q0 + '&placement_docs_missing=eq.0&order=enrolment_id'),
+      RD_DOCS > 1 ? selAll(base, q0 + '&placement_docs_missing=gt.0&placement_docs_missing=lt.' + RD_DOCS + '&order=enrolment_id') : Promise.resolve([]),
+      btMin().catch(() => 500)
+    ]);
+    PL_MIN = min;
+    const [a, b] = await Promise.all([rdByPlacementStatus(done, false), rdByPlacementStatus(some, true)]);
+    sets = { ready: rdOnePerStudent(a), collect: rdOnePerStudent(b).filter(r => !a.some(x => x.student_id === r.student_id)) };   /* someone ready on one enrolment is not also listed as collecting */
+  } catch (e) { if (body.isConnected && $('#rdList', body)) $('#rdList', body).innerHTML = '<div class="nx-card-b">' + empty('Could not load', e.message || 'Check your connection and try again.') + '</div>'; return; }
   if (!body.isConnected || $('#rdList', body) == null) return;
-  rows = got; PL_MIN = min; loaded = true;
+  ['ready', 'collect'].forEach(k => { const el = $('#rdN_' + k, body); if (el) el.textContent = sets[k].length; });
+  loaded = true;
   draw();
 }
 

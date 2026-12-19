@@ -369,6 +369,19 @@
 .nx-ac-sh b{text-align:right;font-weight:600}
 .nx-ac-sh.over b{color:var(--nx-bad)}
 .nx-bchk{display:flex;flex-wrap:wrap;gap:5px}
+/* Placement > Ready: one card per student, built on the aged care card above (pl-readyq.js). Not a button, so the name link and the buttons inside it work. */
+.nx-bcard.nx-rdcard{cursor:default}
+.nx-bcard.nx-rdcard:active{transform:none}
+.nx-rdcard .nx-ac-name a{color:inherit;text-decoration:none}
+.nx-rdcard .nx-ac-name a:hover b,.nx-rdcard .nx-ac-name a:focus-visible b{text-decoration:underline}
+.nx-rdcard .nx-ac-body{flex:1}
+.nx-ac-sh.nx-rd-pay{grid-template-columns:42px 1fr auto}
+.nx-rd-pay b{white-space:nowrap}
+.nx-rd-need{margin:-2px 0 0 50px}
+.nx-rd-note{font-size:12px;color:var(--nx-ink-2);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+.nx-rd-foot{display:flex;gap:8px;justify-content:flex-end;align-items:center;padding:10px 16px;border-top:1px solid var(--nx-line)}
+.nx-fld[hidden]{display:none}
+@media (max-width:760px),(pointer:coarse){.nx-rd-foot .nx-btn.sm{min-height:40px;padding:0 14px}}
 .nx-achead{display:flex;align-items:center;gap:18px;flex-wrap:wrap;padding:18px 20px;background:var(--tone-weak)}
 .nx-achead-t{flex:1;min-width:220px}
 .nx-achead-t .nx-title{margin:2px 0 4px}
