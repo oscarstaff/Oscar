@@ -562,6 +562,45 @@ html[data-theme^="pro"] .rd-legend,html[data-theme^="pro"] .rd-sum{padding-left:
 /* the Payments list: money on the right, a clean name, one status with small print under it, a quiet chip for the sheet row, and a ⋯ menu for Edit and Move */
 .nx-table th.nx-r,.nx-table td.nx-r{text-align:right}
 .nx-paywho{font-weight:600}
+.nx-paidby{font-size:12px;line-height:1.35;color:var(--nx-ink-3)}
+.nx-pymail{font-size:12px;line-height:1.35;color:var(--nx-ink-3);overflow-wrap:anywhere}
+.nx-pymeth{font-size:12px;font-weight:500;line-height:1.35;color:var(--nx-ink-3)}
+.nx-pytable .nx-refnote{margin-top:3px}
+.nx-pystu{min-width:0}.nx-pystep{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.nx-pyqe{min-width:140px;max-width:210px}
+.nx-pytable .nx-chk{width:34px;text-align:center}
+.nx-pytable .nx-chk input:disabled{cursor:not-allowed}
+/* Payments filters: one wrapping row of labelled lists, the chips of what is on under it, and on a phone the row folds behind the Filters button */
+.nx-pyfilt{border-top:0;padding-top:4px;align-items:flex-end;gap:8px 10px}
+.nx-pyfl{display:flex;flex-direction:column;gap:3px;min-width:0}.nx-pyfl>span,.nx-pybk>span{font-size:12px;font-weight:600;color:var(--nx-ink-2)}
+.nx-pyfl .nx-in.sm{min-width:130px}
+.nx-pyfck{height:auto;min-height:30px}
+.nx-pychips{border-top:0;padding-top:0;gap:6px}.nx-pychips:empty{display:none}
+.nx-pyfbtn{display:none}
+.nx-pybulk{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px 12px;padding:10px 16px;border-bottom:1px solid var(--nx-line);background:var(--nx-accent-weak)}
+.nx-pybulk[hidden]{display:none}
+.nx-pybulk>b{align-self:center;font-size:13px}
+.nx-pybk{display:flex;flex-direction:column;gap:3px}
+@media (max-width:760px){
+  .nx-pyfbtn{display:inline-flex}
+  .nx-pyfbox:not(.is-open) .nx-pyfilt{display:none}
+  .nx-pyfilt .nx-pyfl,.nx-pybk{flex:1 1 140px}
+  .nx-pyfilt .nx-sel,.nx-pyfilt .nx-in,.nx-pybulk .nx-sel,.nx-pybulk .nx-btn,.nx-pychips .nx-chip,.nx-pyqe{width:100%;min-height:44px}
+  .nx-pychips .nx-chip{width:auto}
+  /* the payment lists as cards: each cell says what it is (data-l) */
+  .nx-table.nx-pytable{display:block;min-width:0;width:100%}
+  .nx-table.nx-pytable thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+  .nx-table.nx-pytable tbody{display:flex;flex-direction:column;gap:10px;padding:12px}
+  .nx-table.nx-pytable tr{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px;padding:12px;border:1px solid var(--nx-line);border-radius:var(--nx-r);background:var(--nx-surface)}
+  .nx-table.nx-pytable td{display:block;height:auto;padding:0;border:0;min-width:0;white-space:normal;overflow-wrap:anywhere;text-align:left}
+  html[data-theme] .nx-table.nx-pytable td,html[data-theme] .nx-table.nx-pytable td:first-child,html[data-theme] .nx-table.nx-pytable td:last-child{padding:0}
+  .nx-table.nx-pytable td[data-l]::before{content:attr(data-l);display:block;margin-bottom:2px;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--nx-ink-3)}
+  .nx-table.nx-pytable td[data-l="Student"],.nx-table.nx-pytable td.nx-acts{grid-column:1/-1}
+  .nx-table.nx-pytable td.nx-chk{grid-column:1/-1;width:auto}
+  .nx-table.nx-pytable td.nx-chk input{width:22px;height:22px}
+  .nx-table.nx-pytable td.nx-acts:empty,.nx-table.nx-pytable td.nx-chk:empty{display:none}
+  .nx-table.nx-pytable td[data-l]:empty{display:none}
+}
 .nx-refnote{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:140px}
 .nx-ref{padding:1px 6px;border:1px solid var(--nx-line);border-radius:6px;background:var(--nx-sunken);font:500 12px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--nx-ink-2);overflow-wrap:anywhere;white-space:normal}
 .nx-impchip{display:inline-flex;align-items:center;height:20px;padding:0 7px;border:1px solid var(--nx-line);border-radius:6px;background:var(--nx-sunken);font-size:12px;font-weight:500;color:var(--nx-ink-3);white-space:nowrap}

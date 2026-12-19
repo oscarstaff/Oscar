@@ -4,16 +4,15 @@
 /* =========================================================
    Payments and First Aid
    ========================================================= */
-const PY = { view: 'all', sub: 'new', plc: '', q: '', qs: '', page: 0, size: 50, sel: null, cn: { new: 0, ready: 0 }, tsub: 'waiting' };   /* qs = the Queue status filter ('' = all, '__none' = not set); sub = Drafts > New or Ready to Process */
+const PY = { view: 'all', sub: 'new', q: '', page: 0, size: 50, sel: null, cn: { new: 0, ready: 0 }, tsub: 'waiting', f: {}, hq: null, min: null, open: false, noQ: false };
+/* sub = Drafts > New or Ready to Process. f = the filters of each tab (PY.f.drafts = { d, from, to, method, qs, step, plc, by, below }, see pyFilterQ).
+   d = a quick date pick (today, week, month, old): its days are worked out from Sydney's today each time the list loads, so a saved link stays "Today". from/to = dates chosen.
+   hq = the address query last read or written: a redraw of that same address keeps the page and the open row. min = the placement minimum for "Paid below".
+   open = the Filters panel is open on a phone. noQ = the database could not join the queue to a payment, so the table lists leave the queue columns empty. */
 
 route(/^\/payments(?:\?(.*))?$/, async m => {
-  const qs = new URLSearchParams(m[1] || '');
-  const vw = qs.get('view') || (qs.get('sub') ? 'drafts' : '');
-  if (vw) {
-    PY.view = vw; PY.page = 0; PY.sel = null; history.replaceState(null, '', '#/payments');
-    PY.sub = qs.get('sub') === 'ready' ? 'ready' : 'new';   /* a link to Drafts opens New unless it says sub=ready */
-  }
-  if (PY.view === 'attention' || PY.view === 'toprocess') { PY.view = 'drafts'; PY.sub = 'ready'; }   /* the old Process tab and the old Needs attention link now open Drafts > Ready to Process */
+  const raw = m[1] || '';
+  if (raw !== PY.hq) pyHashRead(raw);   /* an address someone opened, pasted or followed (old links too); our own address is left alone so a redraw keeps the page */
   if (PY.view === 'cash' && !ME.admin) PY.view = 'drafts';   /* the cash receipts go to the admins */
   if (PY.view === 'autoreview' && !canVerify()) PY.view = 'drafts';   /* Accounts and admins review the payments a hub admin added */
   const autoOn = canVerify() ? payReady().catch(() => false) : Promise.resolve(false);
@@ -23,7 +22,10 @@ route(/^\/payments(?:\?(.*))?$/, async m => {
   await payTransferReady().catch(() => false);   /* transfers to another student (payment-transfer-*.sql): nothing new shows until the database has them */
   const tOn = PAYT.ok && canDecideTransfer();
   if (PY.view === 'transfers' && !tOn) PY.view = 'drafts';   /* the transfers list is for hub admins, once the SQL is in */
-  const [cNew, cReady, cDone, cUnm, cVer, cCash, cAuto, cTr] = await Promise.all([
+  /* psReady sets PS.plc (the Placement filter shows once the database has the column); pyMinLoad is the placement minimum for "Paid below". Both run with the counts. */
+  const [, min, cNew, cReady, cDone, cUnm, cVer, cCash, cAuto, cTr] = await Promise.all([
+    psReady().catch(() => false),
+    pyMinLoad(),
     payQueueCount('new'),
     payQueueCount('ready'),
     count('nex_payment_queue', 'processing_step=eq.processed' + (vr ? '&nex_payments.voided_at=is.null' : ''), vr ? 'id,' + PAY_QUEUE_EMBED : undefined),
@@ -33,25 +35,201 @@ route(/^\/payments(?:\?(.*))?$/, async m => {
     autoOn.then(ok => ok ? count('nex_payments', PAY_AUTO_Q + vq) : 0).catch(() => 0),
     tOn ? payTransferCount().catch(() => 0) : 0
   ]);
+  PY.min = min;
   PY.cn = { new: cNew, ready: cReady };
   afterRender(() => bindPayments());
-  const seg = [['all', 'All payments', null], ['drafts', 'Drafts', cNew + cReady], ['processed', 'Processed', cDone], ['verify', 'To verify', cVer]].concat(ME.admin ? [['cash', 'Cash receipts', cCash]] : [], [['unmatched', 'Unmatched', cUnm]], tOn ? [['transfers', 'To check', cTr]] : [], PY.view === 'autoreview' ? [['autoreview', 'Added by non-Accounts', cAuto]] : []);
+  /* the tab counts are for the whole list (never the filters). Cash receipts and To check are left out while they are empty, unless that tab is open. */
+  const seg = [['all', 'All payments', null], ['drafts', 'Drafts', cNew + cReady], ['processed', 'Processed', cDone], ['verify', 'To verify', cVer]].concat(ME.admin && (cCash || PY.view === 'cash') ? [['cash', 'Cash receipts', cCash]] : [], [['unmatched', 'Unmatched', cUnm]], tOn && (cTr || PY.view === 'transfers') ? [['transfers', 'To check', cTr]] : [], PY.view === 'autoreview' ? [['autoreview', 'Added by non-Accounts', cAuto]] : []);
   const banner = canVerify() && cAuto > 0 && PY.view !== 'autoreview' ? '<div class="nx-autobanner" role="status"><span class="t"><b>' + cAuto.toLocaleString('en-AU') + (cAuto === 1 ? ' payment' : ' payments') + ' added by non-Accounts</b><small>Verified for a hub admin. Check each one, then acknowledge it.</small></span><button class="nx-btn sm" id="pyReview">Review</button></div>' : '';
   return pageHead('cash', 'Payments', 'Payment queue', '<button class="nx-btn primary" id="pyAdd" data-w>' + ico('plus') + 'Record payment</button>') + banner +
-    '<div class="nx-split"><div class="nx-card"><div class="nx-toolbar" style="border-top:0"><div class="nx-seg" id="pySeg">' + seg.map(([k, l, n]) => '<button data-v="' + k + '" aria-pressed="' + (PY.view === k) + '">' + l + (n != null ? ' <span class="nx-count">' + n + '</span>' : '') + '</button>').join('') + '</div><input class="nx-in sm" id="pyQ" style="min-width:220px" placeholder="Search name or reference" aria-label="Search name or reference" value="' + esc(PY.q) + '"' + (PY.view === 'transfers' ? ' hidden' : '') + '><select class="nx-sel sm" id="pyQs" aria-label="Queue status"' + (['drafts', 'processed'].indexOf(PY.view) < 0 ? ' hidden' : '') + '><option value="">All queue statuses</option><option value="__none"' + (PY.qs === '__none' ? ' selected' : '') + '>Not set</option>' + selectOpts(opts('payment_queue', true), PY.qs) + '</select></div>' + pySubHtml() +
+    '<div class="nx-split"><div class="nx-card"><div class="nx-toolbar" style="border-top:0"><div class="nx-seg" id="pySeg">' + seg.map(([k, l, n]) => '<button data-v="' + k + '" aria-pressed="' + (PY.view === k) + '">' + l + (n != null ? ' <span class="nx-count">' + n + '</span>' : '') + '</button>').join('') + '</div><input class="nx-in sm" id="pyQ" style="min-width:220px" placeholder="Search name or reference" aria-label="Search name or reference" value="' + esc(PY.q) + '"' + (PY.view === 'transfers' ? ' hidden' : '') + '>' +
+    '<button type="button" class="nx-btn sm nx-pyfbtn" id="pyFiltBtn" aria-expanded="' + PY.open + '" aria-controls="pyFbox"' + (pyKeys(PY.view).length ? '' : ' hidden') + '>' + ico('sliders') + '<span id="pyFiltL">' + pyFiltLabel() + '</span></button></div>' + pySubHtml() +
+    '<div class="nx-pyfbox' + (PY.open ? ' is-open' : '') + '" id="pyFbox">' + pyFilterHtml(PY.view) + '</div>' +
     '<div id="pyBody"></div><div class="nx-foot" id="pyFoot"><span></span></div></div><div class="nx-drawer" id="pyDrawer" hidden></div></div>';
 });
 
 /* Drafts has two lists: New (draft_not_made, draft_made) and Ready to Process. The second row of tabs exists only while Drafts is open. */
 function pySubHtml() {
   if (PY.view !== 'drafts') return '';
-  return '<div class="nx-toolbar nx-pysub" id="pySubRow"><div class="nx-seg" id="pySub" role="group" aria-label="Drafts list">' + [['new', 'New', PY.cn.new], ['ready', 'Ready to Process', PY.cn.ready]].map(([k, l, n]) => '<button data-sub="' + k + '" aria-pressed="' + (PY.sub === k) + '">' + l + ' <span class="nx-count">' + n + '</span></button>').join('') + '</div>' +
-    /* Ready to Process can be split by the enrolment's Placement status; shown once the database has the column (see load) */
-    '<div class="nx-seg" id="pyPlc" role="group" aria-label="Placement status"' + (PY.sub === 'ready' && PS.plc ? '' : ' hidden') + '>' + PY_PLC.map(([k, l]) => '<button data-plc="' + k + '" aria-pressed="' + (PY.plc === k) + '">' + l + ' <span class="nx-count" data-pc="' + k + '"></span></button>').join('') + '</div></div>';
+  return '<div class="nx-toolbar nx-pysub" id="pySubRow"><div class="nx-seg" id="pySub" role="group" aria-label="Drafts list">' + [['new', 'New', PY.cn.new], ['ready', 'Ready to Process', PY.cn.ready]].map(([k, l, n]) => '<button data-sub="' + k + '" aria-pressed="' + (PY.sub === k) + '">' + l + ' <span class="nx-count">' + n + '</span></button>').join('') + '</div></div>';
 }
-const PY_PLC = [['', 'All placements'], ['plc_interested', 'Yes'], ['confirmed_no_plc', 'No'], ['plc_done', 'Done'], ['plc_nyc', 'Not decided']];
+const PY_PLC = [['plc_interested', 'Yes'], ['confirmed_no_plc', 'No'], ['plc_done', 'Done'], ['plc_nyc', 'Not decided']];
 /* the filter on the enrolment's Placement status; "Not decided" also takes enrolments with no status set */
 const pyPlcQ = k => !k ? '' : '&nex_enrolments.' + (k === 'plc_nyc' ? 'or=(placement_status.is.null,placement_status.eq.plc_nyc)' : 'placement_status=eq.' + k);
+
+/* ---------- the filters. Each tab keeps its own (PY.f[view]); they are written into the address (#/payments?view=drafts&from=2026-12-01&qs=...) so a link opens the same list. ---------- */
+const PY_FKEYS = {
+  all: ['d', 'from', 'to', 'method', 'qs', 'step', 'by', 'below'],
+  drafts: ['d', 'from', 'to', 'method', 'qs', 'step', 'plc', 'by', 'below'],
+  processed: ['d', 'from', 'to', 'method', 'qs', 'plc', 'by', 'below'],
+  verify: ['d', 'from', 'to', 'method', 'by'], cash: ['d', 'from', 'to', 'by'], unmatched: ['d', 'from', 'to', 'method', 'by'], autoreview: ['d', 'from', 'to', 'method', 'by'], transfers: []
+};
+const PY_HKEYS = ['d', 'from', 'to', 'method', 'qs', 'step', 'plc', 'by', 'below'];
+const PY_QUICK = [['today', 'Today'], ['week', 'Last 7 days'], ['month', 'This month'], ['old', 'Older than 30 days']];
+const PY_BY = [['import', 'Sheet import'], ['yatra', 'Typed in Yatra']];
+const PY_SEL = new Set();   /* Drafts and Processed rows ticked for the bulk change. Kept through a redraw (a live refresh, a save) and pruned to the rows on the page;
+   cleared by a filter, search, tab or page change and after Apply. While any are ticked a live refresh waits (lvBusy, pl-live.js). */
+const pyQueueView = v => v === 'drafts' || v === 'processed';
+/* the filters this tab shows. Drafts > Ready to Process holds one processing step, so it has no step filter; Placement waits for the column (PS.plc). */
+function pyKeys(view) {
+  return (PY_FKEYS[view] || []).filter(k => !(k === 'step' && view === 'drafts' && PY.sub === 'ready') && !(k === 'plc' && !(typeof PS !== 'undefined' && PS.plc)));
+}
+const pyF = view => PY.f[view] || (PY.f[view] = {});
+const pyOn = view => pyKeys(view).filter(k => (PY.f[view] || {})[k]);
+const pyFiltLabel = () => 'Filters' + (pyOn(PY.view).length ? ' (' + pyOn(PY.view).length + ')' : '');
+const pyMinPaid = () => PY.min != null && PY.min >= 0 ? PY.min : 500;
+const pyMinLoad = () => (typeof btMin === 'function' ? btMin() : Promise.resolve(500)).then(v => v != null && v >= 0 ? v : 500, () => 500);   /* the placement minimum (pl-batches.js), $500 if it cannot be read */
+const pyStepOpts = view => opts('processing', true).filter(o => view !== 'drafts' || o.key === 'draft_not_made' || o.key === 'draft_made');
+/* days are Sydney days (sydToday), as YYYY-MM-DD. paid_on is a date, so "to" (lte) takes the whole of that day. */
+function pyAddDays(d, n) { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); }
+function pyQuick(k, today) {
+  if (k === 'today') return { from: today, to: today };
+  if (k === 'week') return { from: pyAddDays(today, -6), to: today };
+  if (k === 'month') return { from: today.slice(0, 8) + '01', to: today };
+  if (k === 'old') return { from: '', to: pyAddDays(today, -31) };   /* paid 31 or more days ago */
+  return { from: '', to: '' };
+}
+/* the quick pick shown in the Paid list: the pick itself, 'custom' for dates chosen, '' for any date */
+function pyQuickOf(f) {
+  if (f && f.d && PY_QUICK.some(x => x[0] === f.d)) return f.d;
+  return f && (f.from || f.to) ? 'custom' : '';
+}
+/* the days a tab's filter covers: a quick pick from today (Sydney), otherwise the dates chosen */
+function pyRange(f, today) {
+  f = f || {};
+  if (f.d && PY_QUICK.some(x => x[0] === f.d)) return pyQuick(f.d, today || sydToday());
+  return { from: f.from || '', to: f.to || '' };
+}
+/* change the days of one tab's filters f. k = 'd' (a quick pick, '' for any date), 'from' or 'to'. A quick pick clears the dates; a date typed while a
+   quick pick is on keeps the pick's other day, as dates chosen. Returns false when nothing changed. */
+function pyDateSet(f, k, v) {
+  v = pyClean(k, v);
+  if (k === 'd') {
+    if (v ? f.d === v && !f.from && !f.to : !f.d && !f.from && !f.to) return false;
+    delete f.from; delete f.to; if (v) f.d = v; else delete f.d;
+    return true;
+  }
+  const r = pyRange(f);
+  if (v === r[k]) return false;
+  if (f.d) { delete f.d; if (r.from) f.from = r.from; if (r.to) f.to = r.to; }
+  if (v) f[k] = v; else delete f[k];
+  return true;
+}
+/* one value from the address, or '' when it is not one the list offers. view: the tab, so a step is one its Processing step list shows. */
+function pyClean(k, v, view) {
+  v = v == null ? '' : String(v);
+  if (!v) return '';
+  if (k === 'd') return PY_QUICK.some(x => x[0] === v) ? v : '';
+  if (k === 'from' || k === 'to') return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : '';
+  if (k === 'method') return payMethodOpts().indexOf(v) >= 0 ? v : '';
+  if (k === 'qs') return v === '__none' || opts('payment_queue').some(o => o.key === v) ? v : '';
+  if (k === 'step') return pyStepOpts(view || 'all').some(o => o.key === v) ? v : '';
+  if (k === 'plc') return PY_PLC.some(x => x[0] === v) ? v : '';
+  if (k === 'by') return v === 'import' || v === 'yatra' || (REF.staff || []).indexOf(v) >= 0 ? v : '';
+  if (k === 'below') return v === '1' ? '1' : '';
+  return '';
+}
+/* read #/payments?view=...: the tab, the Drafts list and that tab's filters. Old links still work: view=toprocess and view=attention open Drafts > Ready to Process, sub=ready alone opens Drafts. */
+function pyHashRead(raw) {
+  const qs = new URLSearchParams(raw || '');
+  let vw = qs.get('view') || (qs.get('sub') ? 'drafts' : '');
+  if (!vw) return false;   /* a plain #/payments (the tab bar): keep the tab and filters as they were */
+  if (vw === 'attention' || vw === 'toprocess') { vw = 'drafts'; PY.sub = 'ready'; }
+  else PY.sub = qs.get('sub') === 'ready' ? 'ready' : 'new';   /* a link to Drafts opens New unless it says sub=ready */
+  if (!PY_FKEYS[vw]) vw = 'all';
+  PY.view = vw; PY.page = 0; PY.sel = null; PY_SEL.clear();
+  const f = {}; PY_HKEYS.forEach(k => { const v = pyClean(k, qs.get(k), vw); if (v) f[k] = v; });
+  if (f.d) { delete f.from; delete f.to; }   /* a quick pick wins over dates */
+  PY.f[vw] = f;
+  return true;
+}
+function pyHashOf() {
+  const p = new URLSearchParams(); p.set('view', PY.view);
+  if (PY.view === 'drafts' && PY.sub === 'ready') p.set('sub', 'ready');
+  const f = PY.f[PY.view] || {}; pyKeys(PY.view).forEach(k => { if (f[k]) p.set(k, f[k]); });
+  return p.toString();
+}
+/* write the list's address without a new history entry. The router compares the next draw with the address it drew last, so it is told this is the same page and a refresh keeps the scroll place. */
+function pyHashWrite() {
+  const q = pyHashOf(), h = '#/payments?' + q; PY.hq = q;
+  if (location.hash === h) return;
+  try { history.replaceState(history.state, '', h); } catch (e) {}
+  const same = () => { if (location.hash === h && typeof lastRouteH !== 'undefined') lastRouteH = h.slice(1); };
+  same(); if (typeof RENDER_P !== 'undefined' && RENDER_P && RENDER_P.then) RENDER_P.then(same);
+}
+/* The filters as PostgREST text ('' or '&a=b&c=d'). isQueue: the list is nex_payment_queue (Drafts, Processed), so the payment's own columns sit under nex_payments;
+   otherwise the list is nex_payments and the queue sits under nex_payment_queue. Only the filters this tab shows are used. A filter on an embedded table needs that
+   embed to be !inner (pyTableSelect, pyQueueSelect), so the rows it does not match drop out instead of coming back with an empty embed. */
+function pyFilterQ(view, isQueue) {
+  const f = PY.f[view] || {}, enc = encodeURIComponent, pay = isQueue ? 'nex_payments.' : '', que = isQueue ? '' : 'qf.', out = [], ks = pyKeys(view);
+  /* the days: a quick pick is worked out from today (Sydney) now, not when it was picked */
+  if (ks.indexOf('from') >= 0) { const r = pyRange(f); if (r.from) out.push(pay + 'paid_on=gte.' + r.from); if (r.to) out.push(pay + 'paid_on=lte.' + r.to); }
+  ks.forEach(k => {
+    const v = f[k]; if (!v) return;
+    if (k === 'd' || k === 'from' || k === 'to') return;
+    else if (k === 'method') out.push(pay + 'method=ilike.' + enc(v));   /* the sheet imports wrote some methods in other capitals */
+    else if (k === 'qs') out.push(que + 'queue_status=' + (v === '__none' ? 'is.null' : 'eq.' + enc(v)));
+    else if (k === 'step') out.push(que + 'processing_step=eq.' + enc(v));
+    else if (k === 'plc') { if (isQueue) out.push(pyPlcQ(v).slice(1)); }
+    else if (k === 'by') out.push(v === 'import' ? pay + 'created_by=like.Import*' : v === 'yatra' ? (isQueue ? 'nex_payments.or=(created_by.is.null,created_by.not.like.Import*)' : 'and=(or(created_by.is.null,created_by.not.like.Import*))') : pay + 'created_by=eq.' + enc(v));   /* every import sets created_by to "Import ..." (ARCHITECTURE.md, Tagging imports); "and=" keeps clear of the search's own "or=" */
+    else if (k === 'below') out.push((isQueue ? 'nex_enrolments.nex_students.' : 'nex_students.') + 'nex_student_paid.paid_total=lt.' + pyMinPaid());   /* the student's confirmed total (nex_student_paid), the same figure Placement uses */
+  });
+  return out.length ? '&' + out.join('&') : '';
+}
+const pyHas = (fq, path) => fq.indexOf('&' + path) >= 0;
+/* All payments, To verify, Cash receipts, Unmatched and the Accounts review: the payment, its student (name and email) and its queue rows.
+   A Queue status or Processing step filter goes on a second copy of the queue (qf:, !inner, id only), so the shown queue rows stay whole: a payment with two
+   queue rows still shows "2 rows" (not one editable row) when only one of them matches. */
+function pyTableSelect(fq) {
+  const bel = pyHas(fq, 'nex_students.nex_student_paid.'), qf = pyHas(fq, 'qf.');
+  return 'select=*,nex_students' + (bel ? '!inner(first_name,last_name,email,nex_student_paid!inner(paid_total))' : '(first_name,last_name,email)') +
+    (PY.noQ ? '' : ',nex_payment_queue(id,queue_status,processing_step,updated_at,updated_by)') + (qf ? ',qf:nex_payment_queue!inner(id)' : '');
+}
+/* Drafts and Processed: the queue row, its payment, and the enrolment's student */
+function pyQueueSelect(fq, drafts, noVoid, plcCol) {
+  const payIn = drafts || noVoid || pyHas(fq, 'nex_payments.'), enrIn = pyHas(fq, 'nex_enrolments.'), bel = pyHas(fq, 'nex_enrolments.nex_students.nex_student_paid.');
+  return 'select=*,nex_payments' + (payIn ? '!inner' : '') + '(id,amount,paid_on,payer_name,reference,method,student_id,verify_status),nex_enrolments' + (enrIn ? '!inner' : '') + '(id,student_id,qualification_id,fee' + plcCol + ',nex_students' + (bel ? '!inner' : '') + '(id,first_name,last_name,email' + (bel ? ',nex_student_paid!inner(paid_total)' : '') + '))';
+}
+/* the filters that are on, as removable chips: [keys it clears, words] */
+function pyChips(view) {
+  const f = PY.f[view] || {}, on = pyOn(view), out = [], q = on.indexOf('d') >= 0 ? pyQuickOf(f) : '';
+  if (q && q !== 'custom') out.push([['d'], 'Paid: ' + PY_QUICK.find(x => x[0] === q)[1]]);
+  else { if (f.from && on.indexOf('from') >= 0) out.push([['from'], 'Paid from ' + fmtDate(f.from)]); if (f.to && on.indexOf('to') >= 0) out.push([['to'], 'Paid up to ' + fmtDate(f.to)]); }
+  on.forEach(k => {
+    const v = f[k];
+    if (k === 'method') out.push([[k], 'Method: ' + v]);
+    else if (k === 'qs') out.push([[k], 'Queue status: ' + (v === '__none' ? 'Not set' : statusLabel('payment_queue', v))]);
+    else if (k === 'step') out.push([[k], 'Processing: ' + statusLabel('processing', v)]);
+    else if (k === 'plc') out.push([[k], 'Placement: ' + (PY_PLC.find(x => x[0] === v) || [, v])[1]]);
+    else if (k === 'by') out.push([[k], 'Recorded by: ' + ((PY_BY.find(x => x[0] === v) || [, v])[1])]);
+    else if (k === 'below') out.push([[k], 'Paid below ' + money(pyMinPaid())]);
+  });
+  return out;
+}
+function pyChipsHtml(view) {
+  const c = pyChips(view); if (!c.length) return '';
+  return c.map(([ks, t]) => '<button type="button" class="nx-chip" data-clr="' + ks.join(',') + '" aria-label="' + esc('Remove the filter ' + t) + '">' + esc(t) + ' <span aria-hidden="true">×</span></button>').join('') + '<button type="button" class="nx-btn quiet sm" id="pyClr">Clear filters</button>';
+}
+/* the filter bar for one tab. Only the filters that make sense there are shown. On a phone it folds behind the Filters button (the chips stay in view). */
+function pyFilterHtml(view) {
+  const ks = pyKeys(view); if (!ks.length) return '';
+  const f = pyF(view), has = k => ks.indexOf(k) >= 0, out = [];
+  const fld = (l, h) => '<label class="nx-pyfl"><span>' + l + '</span>' + h + '</label>';
+  const opt = (v, cur, l) => '<option value="' + esc(v) + '"' + (cur === v ? ' selected' : '') + '>' + esc(l) + '</option>';
+  if (has('from')) {
+    const qk = pyQuickOf(f), r = pyRange(f);   /* a quick pick shows its days in From and To; changing either turns it into dates chosen */
+    out.push(fld('Paid', '<select class="nx-sel sm" id="pyQuick">' + opt('', qk, 'Any date') + PY_QUICK.map(([k, l]) => opt(k, qk, l)).join('') + (qk === 'custom' ? opt('custom', qk, 'Dates chosen') : '') + '</select>'));
+    out.push(fld('From', '<input class="nx-in sm" type="date" id="pyFrom" value="' + esc(r.from) + '">'));
+    out.push(fld('To', '<input class="nx-in sm" type="date" id="pyTo" value="' + esc(r.to) + '">'));
+  }
+  if (has('method')) out.push(fld('Method', '<select class="nx-sel sm" data-pf="method">' + selectOpts(payMethodOpts(), f.method || '', 'Any method') + '</select>'));
+  if (has('qs')) out.push(fld('Queue status', '<select class="nx-sel sm" data-pf="qs">' + opt('', f.qs || '', 'Any status') + opt('__none', f.qs || '', 'Not set') + selectOpts(opts('payment_queue', true), f.qs || '') + '</select>'));
+  if (has('step')) out.push(fld('Processing step', '<select class="nx-sel sm" data-pf="step">' + selectOpts(pyStepOpts(view), f.step || '', 'Any step') + '</select>'));
+  if (has('plc')) out.push(fld('Placement', '<select class="nx-sel sm" data-pf="plc">' + selectOpts(PY_PLC.map(([id, label]) => ({ id, label })), f.plc || '', 'Any placement') + '</select>'));
+  if (has('by')) out.push(fld('Recorded by', '<select class="nx-sel sm" data-pf="by">' + opt('', f.by || '', 'Anyone') + PY_BY.map(([k, l]) => opt(k, f.by || '', l)).join('') + ((REF.staff || []).length ? '<optgroup label="Staff">' + selectOpts(REF.staff, f.by || '') + '</optgroup>' : '') + '</select>'));
+  if (has('below')) out.push('<label class="nx-check nx-pyfck"><input type="checkbox" data-pf="below"' + (f.below ? ' checked' : '') + '> <span>Paid below ' + money(pyMinPaid()) + '</span></label>');
+  return '<div class="nx-toolbar nx-pyfilt" role="group" aria-label="Filters">' + out.join('') + '</div><div class="nx-toolbar nx-pychips" id="pyChips" role="group" aria-label="Filters on">' + pyChipsHtml(view) + '</div>';
+}
 
 /* A payment on an enrolment that already has earlier payments is an instalment, so it goes to the queue as one rather than as a problem. */
 async function queuePayment(enrolmentId, paymentId) {
@@ -93,68 +271,78 @@ async function pySearchFilter(q, view) {
 
 function bindPayments() {
   pyMenuInit();
+  pyHashWrite();
   const body = $('#pyBody'); let rowsCache = [], seq = 0;
   const load = async () => {
     $$('body > .nx-rowmenu-l').forEach(x => x.remove());   /* a list left open in <body> by a redraw */
     holdBody(body);
+    if (!pyQueueView(PY.view)) PY_SEL.clear();   /* tick boxes are on Drafts and Processed only; there a redraw keeps them (pyBulkBind drops the rows no longer on the page) */
     const mine = ++seq;   /* a slow answer to an older search must not overwrite a newer one */
     try {
       const q = safeQ(PY.q); let rows, total, capNote = false;
-      const from = PY.page * PY.size, to = from + PY.size - 1;
+      const from = PY.page * PY.size, to = from + PY.size - 1, filtered = !!(q || pyOn(PY.view).length);
       if (PY.view === 'transfers') {   /* requests to move a payment to another student: hub admins check them */
         await pyTransfers(body, () => mine === seq, load);
         if (mine === seq) { $('#pyFoot').innerHTML = '<span></span>'; setTimeout(() => pmTransfersSettle(body), 60); }
         return;
       }
       if (['unmatched', 'all', 'verify', 'cash', 'autoreview'].indexOf(PY.view) >= 0) {
-        let query = 'select=*&order=paid_on.desc.nullslast,created_at.desc';
+        const fq = pyFilterQ(PY.view, false);
+        const sel0 = pyTableSelect(fq);
+        let query = sel0 + '&order=paid_on.desc.nullslast,created_at.desc';   /* the student's name: a moved payment shows the student it now belongs to */
         const vq = payVoidQ(PAYM.col);   /* All payments shows voided ones (greyed); every other list leaves them out */
         if (PY.view === 'unmatched') query += '&student_id=is.null' + vq;
         if (PY.view === 'verify') query += '&verify_status=eq.pending_verification' + vq;
         if (PY.view === 'cash') query += '&handover_status=eq.awaiting' + vq;
         if (PY.view === 'autoreview') query += '&' + PAY_AUTO_Q + vq;
+        query += fq;
         if (q) { const s = await pySearchFilter(q, PY.view); capNote = s.capped; query += s.filter; }
-        ({ rows, total } = await selPage('nex_payments', query, from, to));
+        try { ({ rows, total } = await selPage('nex_payments', query, from, to)); }
+        catch (e) {   /* the queue could not be joined to the payment: show the list without the queue columns rather than nothing */
+          if (e && e.status === 400 && !PY.noQ && !pyHas(fq, 'qf.') && /relationship|nex_payment_queue/i.test(e.message || '')) { PY.noQ = true; ({ rows, total } = await selPage('nex_payments', pyTableSelect(fq) + query.slice(sel0.length), from, to)); }
+          else throw e;
+        }
         if (mine !== seq) return;
         rowsCache = rows;
         const evs = PAYM.ok && rows.length ? await pmNewest(rows.map(r => r.id)).catch(() => ({})) : {};   /* the newest history entry of each payment: it decides Restore and Move back */
         if (PAYT.ok && rows.length) await pmPendingOf(rows.map(r => r.id)).catch(() => ({}));   /* a payment waiting for a transfer check shows that instead of its buttons */
         if (mine !== seq) return;
-        body.innerHTML = rows.length ? (PY.view === 'autoreview' ? '<div class="nx-autobar"><span>A hub admin added these and they were verified at once. Check each against the bank statement or the cash, then acknowledge it.</span><button class="nx-btn sm primary' + lockCls(canVerify()) + '" id="pyAckAll"' + lockIf(canVerify(), LOCK.verify) + '>' + lockIco(canVerify()) + 'Acknowledge all shown (' + Math.min(rows.length, PY_ACK_MAX) + ')</button></div>' : '') + '<div class="nx-tablewrap"><table class="nx-table tight"><thead><tr><th>Date</th><th>Paid by</th><th class="nx-r">Amount</th><th>Method</th><th>Reference and note</th><th>Status</th><th><span class="nx-sr">Actions</span></th></tr></thead><tbody>' +
-          rows.map(p => '<tr' + pyRowCls(p) + '><td class="nx-nw">' + esc(fmtDate(p.paid_on)) + '</td><td>' + pyWho(p) + '</td><td class="nx-money nx-r">' + money(p.amount) + '</td><td class="nx-nw">' + esc(p.method || '–') + '</td><td>' + pyRefNote(p) + '</td><td>' + pyStatusCell(p) + '</td><td class="nx-acts">' + payActions(p, PY.view, evs[p.id]) + '</td></tr>').join('') + '</tbody></table></div>' : empty(PY.view === 'unmatched' ? 'Every payment is linked to a student' : PY.view === 'verify' ? 'Nothing waiting for verification' : PY.view === 'autoreview' ? 'Nothing to review' : PY.view === 'cash' ? 'No cash receipts waiting for a check' : 'No payments found');
+        body.innerHTML = rows.length ? (PY.view === 'autoreview' ? '<div class="nx-autobar"><span>A hub admin added these and they were verified at once. Check each against the bank statement or the cash, then acknowledge it.</span><button class="nx-btn sm primary' + lockCls(canVerify()) + '" id="pyAckAll"' + lockIf(canVerify(), LOCK.verify) + '>' + lockIco(canVerify()) + 'Acknowledge all shown (' + Math.min(rows.length, PY_ACK_MAX) + ')</button></div>' : '') + '<div class="nx-tablewrap"><table class="nx-table tight nx-pytable"><thead><tr><th>Date</th><th>Student</th><th class="nx-r">Amount</th><th>Queue status</th><th>Processing</th><th>Status</th><th><span class="nx-sr">Actions</span></th></tr></thead><tbody>' +
+          rows.map(p => pyTableRow(p, PY.view, evs[p.id])).join('') + '</tbody></table></div>' : empty(filtered ? 'Nothing matches' : PY.view === 'unmatched' ? 'Every payment is linked to a student' : PY.view === 'verify' ? 'Nothing waiting for verification' : PY.view === 'autoreview' ? 'Nothing to review' : PY.view === 'cash' ? 'No cash receipts waiting for a check' : 'No payments found', filtered ? 'No payments match your search or filters.' : '');
       } else {
         await psReady();   /* its answer is PS.ready (the First Aid columns); Placement status needs only PS.plc, so read that flag */
         const plcCol = PS.plc ? ',placement_status' : '';   /* the drawer shows the enrolment's Placement status (read only) */
         const drafts = PY.view === 'drafts';   /* Drafts: confirmed payments only, so the payment is embedded as !inner and filtered */
-        const plcOn = drafts && PY.sub === 'ready' && !!plcCol, plcF = plcOn ? PY.plc : '';
-        const pg = $('#pyPlc'); if (pg) pg.hidden = !plcOn;
         const noVoid = PAYM.col && !drafts;   /* Processed leaves out voided payments (the Drafts filter already needs a confirmed payment) */
-        let query = 'select=*,nex_payments' + (drafts || noVoid ? '!inner' : '') + '(id,amount,paid_on,payer_name,reference,method,student_id,verify_status),nex_enrolments' + (plcF ? '!inner' : '') + '(id,student_id,qualification_id,fee' + plcCol + ',nex_students(id,first_name,last_name,email),pays:nex_payments(id,amount,paid_on,created_at,verify_status))&order=nex_payments(paid_on).asc.nullslast,created_at.asc,id.asc';
-        if (drafts) query += '&' + payQueueFilter(PY.sub) + pyPlcQ(plcF);
+        const fq = pyFilterQ(PY.view, true);
+        /* Drafts: oldest paid first, as the sheet was worked. Processed: newest paid first. */
+        let query = pyQueueSelect(fq, drafts, noVoid, plcCol) + (drafts ? '&order=nex_payments(paid_on).asc.nullslast,created_at.asc,id.asc' : '&order=nex_payments(paid_on).desc.nullslast,created_at.desc,id.asc');
+        if (drafts) query += '&' + payQueueFilter(PY.sub);
         else query += '&processing_step=eq.processed' + (noVoid ? '&nex_payments.voided_at=is.null' : '');
-        if (PY.qs === '__none') query += '&queue_status=is.null'; else if (PY.qs) query += '&queue_status=eq.' + encodeURIComponent(PY.qs);
+        query += fq;
         /* the search runs in the database (not on the 50 rows on screen), so the counts and the page buttons stay right */
         let noMatch = false;
         if (q) { const s = await pySearchFilter(q, PY.view); capNote = s.capped; if (s.filter) query += s.filter; else noMatch = true; }
         if (noMatch) { rows = []; total = 0; } else ({ rows, total } = await selPage('nex_payment_queue', query, from, to));
         if (mine !== seq) return;
-        if (plcOn) {   /* the count on each Placement button, for the whole Ready to Process list (not the search) */
-          const base = payQueueFilter('ready');
-          PY_PLC.forEach(([k]) => (k ? count('nex_payment_queue', base + pyPlcQ(k), 'id,' + PAY_QUEUE_EMBED + ',nex_enrolments!inner(id)') : Promise.resolve(PY.cn.ready)).then(n => { const e = $('[data-pc="' + k + '"]'); if (e && mine === seq) e.textContent = n; }).catch(() => {}));
-        }
+        if (PAYT.ok && rows.length) await pmPendingOf(rows.map(r => r.payment_id).filter(Boolean)).catch(() => ({}));   /* a payment waiting for a transfer check cannot be changed: its row has no edit and no tick box */
+        if (mine !== seq) return;
         const gsz = {};
         if (PY.view === 'drafts' && PY.sub === 'new') { rows = pyGroup(rows); rows.forEach(r => { if (r.enrolment_id) gsz[r.enrolment_id] = (gsz[r.enrolment_id] || 0) + 1; }); }   /* payments of one enrolment sit together: they are processed together */
         rowsCache = rows;
-        const stepIdx = k => ['draft_not_made', 'draft_made', 'ready_to_process', 'processed'].indexOf(k);
-        body.innerHTML = rows.length ? '<div class="nx-tablewrap"><table class="nx-table tight"><thead><tr><th>Student</th><th>Paid</th><th>Amount</th><th>Queue status</th>' + (plcOn ? '<th>Placement</th>' : '') + '<th>Processing</th><th>Updated</th></tr></thead><tbody>' +
-          rows.map(r => { const p = r.nex_payments || {}, e = r.nex_enrolments || {}, s = e.nex_students || null; const si = stepIdx(r.processing_step);
-            const gn = r.enrolment_id ? gsz[r.enrolment_id] || 0 : 0, gfirst = gn > 1 && rows.findIndex(x => x.enrolment_id === r.enrolment_id) === rows.indexOf(r);
-            return '<tr class="nx-tr ' + (PY.sel === r.id ? 'sel' : '') + (gn > 1 ? ' nx-grp' : '') + '" data-id="' + r.id + '"><td><div class="nx-who"><span class="nx-avatar">' + esc(initials(s ? fullName(s) : p.payer_name)) + '</span><div><b>' + esc(s ? fullName(s) : (p.payer_name || 'Unknown')) + '</b><span>' + esc(s ? s.email || '' : 'Not matched') + '</span>' + (gn > 1 ? '<span class="nx-grpcue">Same enrolment' + (gfirst ? ' · ' + gn + ' payments, processed together' : '') + '</span>' : '') + '</div></div></td><td>' + esc(fmtDate(p.paid_on)) + '</td><td class="nx-money">' + money(p.amount) + pyInstLine(e, p, r) + '</td><td>' + pill('payment_queue', r.queue_status) + '</td>' + (plcOn ? '<td>' + (e.placement_status ? pill('placement_queue', e.placement_status) : '<span class="nx-muted">Not decided</span>') + '</td>' : '') + '<td>' + '<div class="nx-stagecell"><div>' + pill('processing', r.processing_step) + pyInstBadge(r) + '</div><div class="nx-steps">' + [0, 1, 2, 3].map(i => '<i class="' + (i <= si ? 'on' : '') + '"></i>').join('') + '</div></div></td><td>' + esc(fmtDT(r.updated_at)) + '</td></tr>'; }).join('') + '</tbody></table></div>' : empty('Nothing here', q || PY.qs ? 'No entries match your search or filter.' : PY.view === 'drafts' && PY.sub === 'ready' ? 'Nothing is ready to process.' : PY.view === 'drafts' ? 'No new drafts.' : 'No entries in this list.');
-        $$('.nx-tr', body).forEach(tr => tr.onclick = () => openQueueDrawer(rowsCache.find(x => x.id === tr.dataset.id), load));
+        /* the tick boxes and the bulk bar, for the people who can change the queue. Someone who cannot sees the boxes greyed, with the reason. */
+        const chk = rows.some(r => ['edit', 'locked'].indexOf(pyInlineState(r.nex_payments, [r])) >= 0), bulk = chk && canEditPay();
+        pySelPrune(bulk ? rows : []);
+        body.innerHTML = rows.length ? (bulk ? pyBulkHtml() : '') + '<div class="nx-tablewrap"><table class="nx-table tight nx-pytable nx-pyq"><thead><tr>' + (chk ? '<th class="nx-chk">' + pySelAllHtml(bulk) + '</th>' : '') + '<th>Student</th><th>Paid</th><th class="nx-r">Amount</th><th>Queue status</th><th>Processing</th><th>Updated</th></tr></thead><tbody>' +
+          rows.map(r => pyQueueRow(r, rows, gsz, chk)).join('') + '</tbody></table></div>' : empty('Nothing here', filtered ? 'No entries match your search or filters.' : PY.view === 'drafts' && PY.sub === 'ready' ? 'Nothing is ready to process.' : PY.view === 'drafts' ? 'No new drafts.' : 'No entries in this list.');
+        /* a click on the row opens the drawer; a click on a list, tick box or link in it does not */
+        $$('.nx-tr', body).forEach(tr => tr.onclick = e => { if (e.target.closest && e.target.closest('select,input,label,a,button')) return; openQueueDrawer(rowsCache.find(x => x.id === tr.dataset.id), load); });
+        if (bulk) pyBulkBind(body, rowsCache);
       }
+      $$('select[data-qe]', body).forEach(s => { s.onclick = e => e.stopPropagation(); s.onchange = () => pyInlineSave(s, load); });
       const fromN = total ? from + 1 : 0, toN = from + rows.length;
       $('#pyFoot').innerHTML = '<span>' + (total != null ? (total ? fromN + '–' + toN + ' of ' + total.toLocaleString('en-AU') : '') : rows.length + ' shown') + (capNote ? ' · Many people match. Type more of the name to narrow it down.' : '') + '</span><span class="nx-btnrow"><button class="nx-btn sm" id="pyPrev"' + (PY.page ? '' : ' disabled') + '>Previous</button><button class="nx-btn sm" id="pyNext"' + (total != null && toN >= total ? ' disabled' : '') + '>Next</button></span>';
-      $('#pyPrev').onclick = () => { PY.page--; load(); }; $('#pyNext').onclick = () => { PY.page++; load(); };
+      $('#pyPrev').onclick = () => { PY.page--; PY_SEL.clear(); load(); }; $('#pyNext').onclick = () => { PY.page++; PY_SEL.clear(); load(); };
       $$('[data-link]', body).forEach(b => b.onclick = () => linkPayment(rowsCache.find(x => x.id === b.dataset.link)));
       $$('[data-editpay]', body).forEach(b => b.onclick = () => editPayment(rowsCache.find(x => x.id === b.dataset.editpay), load));
       $$('[data-vok]', body).forEach(b => b.onclick = () => verifyPayment(rowsCache.find(x => x.id === b.dataset.vok), 'confirmed', load));
@@ -166,24 +354,194 @@ function bindPayments() {
       if ($('#pyAckAll')) $('#pyAckAll').onclick = () => autoAckAll(rowsCache.slice(0, PY_ACK_MAX), load);
     } catch (e) { body.innerHTML = empty('Could not load payments', e.message); }
   };
+  /* ----- the filters: a change saves into PY.f[view], writes the address and loads the list again ----- */
+  const fset = (k, v) => { const f = pyF(PY.view); if (v) f[k] = v; else delete f[k]; };
+  const fsync = () => {   /* the chips, the Filters count and the quick dates follow the filters; the controls themselves are not drawn again, so typing a date is not cut short */
+    const c = $('#pyChips'); if (c) { c.innerHTML = pyChipsHtml(PY.view); chipBind(); }
+    const l = $('#pyFiltL'); if (l) l.textContent = pyFiltLabel();
+    const qk = $('#pyQuick'), f = pyF(PY.view), r = pyRange(f);
+    if (qk) { const k = pyQuickOf(f); if (k === 'custom' && !$('option[value="custom"]', qk)) qk.insertAdjacentHTML('beforeend', '<option value="custom">Dates chosen</option>'); qk.value = k; }
+    const fr = $('#pyFrom'), tt = $('#pyTo'); if (fr && fr.value !== r.from) fr.value = r.from; if (tt && tt.value !== r.to) tt.value = r.to;
+  };
+  const fchanged = () => { PY.page = 0; PY.sel = null; PY_SEL.clear(); $('#pyDrawer').hidden = true; fsync(); pyHashWrite(); load(); };
+  const fdraw = focusKey => {   /* the whole bar, for a new tab (each tab has its own filters) or after a chip is removed */
+    const box = $('#pyFbox'); if (!box) return;
+    box.innerHTML = pyFilterHtml(PY.view); fbind();
+    const fb = $('#pyFiltBtn'); if (fb) fb.hidden = !pyKeys(PY.view).length;
+    const l = $('#pyFiltL'); if (l) l.textContent = pyFiltLabel();
+    if (focusKey) { const el = $(focusKey, box) || $('#pyClr', box) || $('select,input', box); if (el) el.focus({ preventScroll: true }); }
+  };
+  const chipBind = () => {
+    $$('#pyChips [data-clr]').forEach((b, i) => b.onclick = () => { b.dataset.clr.split(',').forEach(k => fset(k, '')); PY.page = 0; PY.sel = null; PY_SEL.clear(); $('#pyDrawer').hidden = true; fdraw('#pyChips [data-clr]'); pyHashWrite(); load(); });
+    const c = $('#pyClr'); if (c) c.onclick = () => { PY.f[PY.view] = {}; PY.page = 0; PY.sel = null; PY_SEL.clear(); $('#pyDrawer').hidden = true; fdraw('select'); pyHashWrite(); load(); };
+  };
+  const fbind = () => {
+    const box = $('#pyFbox'); if (!box) return;
+    $$('[data-pf]', box).forEach(el => el.onchange = () => { fset(el.dataset.pf, el.type === 'checkbox' ? (el.checked ? '1' : '') : el.value); fchanged(); });
+    const qk = $('#pyQuick'); if (qk) qk.onchange = () => { if (qk.value === 'custom') return; pyDateSet(pyF(PY.view), 'd', qk.value); fchanged(); };
+    [['from', '#pyFrom'], ['to', '#pyTo']].forEach(([k, id]) => { const el = $(id, box); if (el) el.onchange = () => { const v = /^\d{4}-\d{2}-\d{2}$/.test(el.value) ? el.value : ''; if (!pyDateSet(pyF(PY.view), k, v)) return; fchanged(); }; });
+    chipBind();
+  };
+  const fb = $('#pyFiltBtn'); if (fb) fb.onclick = () => { PY.open = !PY.open; fb.setAttribute('aria-expanded', String(PY.open)); $('#pyFbox').classList.toggle('is-open', PY.open); };
+  fbind();
   const subRow = () => {   /* the second row of tabs exists only while Drafts is open */
     const cur = $('#pySubRow');
     if (PY.view !== 'drafts') { if (cur) cur.remove(); return; }
     if (cur) return;
-    $('#pyQs').closest('.nx-toolbar').insertAdjacentHTML('afterend', pySubHtml());
+    $('#pyQ').closest('.nx-toolbar').insertAdjacentHTML('afterend', pySubHtml());
     bindSub();
   };
   const bindSub = () => {
-    $$('#pyPlc button').forEach(b => b.onclick = () => { PY.plc = b.dataset.plc; PY.page = 0; PY.sel = null; $('#pyDrawer').hidden = true; $$('#pyPlc button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); load(); });
-    $$('#pySub button').forEach(b => b.onclick = () => { PY.sub = b.dataset.sub; PY.plc = ''; $$('#pyPlc button').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.plc === ''))); PY.page = 0; PY.sel = null; $('#pyDrawer').hidden = true; $$('#pySub button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); load(); });
+    $$('#pySub button').forEach(b => b.onclick = () => { PY.sub = b.dataset.sub; PY.page = 0; PY.sel = null; PY_SEL.clear(); $('#pyDrawer').hidden = true; $$('#pySub button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); fdraw(); pyHashWrite(); load(); });   /* Ready to Process has no step filter: the bar is drawn again */
   };
-  $$('#pySeg button').forEach(b => b.onclick = () => { PY.view = b.dataset.v; PY.page = 0; PY.sel = null; $('#pyDrawer').hidden = true; $('#pyQs').hidden = ['drafts', 'processed'].indexOf(PY.view) < 0; $('#pyQ').hidden = PY.view === 'transfers'; $$('#pySeg button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); subRow(); load(); });
+  $$('#pySeg button').forEach(b => b.onclick = () => { PY.view = b.dataset.v; PY.page = 0; PY.sel = null; PY_SEL.clear(); $('#pyDrawer').hidden = true; $('#pyQ').hidden = PY.view === 'transfers'; $$('#pySeg button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); subRow(); fdraw(); pyHashWrite(); load(); });
   bindSub();
-  if ($('#pyReview')) $('#pyReview').onclick = () => { PY.view = 'autoreview'; PY.page = 0; PY.sel = null; render(); };
-  let t = 0; $('#pyQ').addEventListener('input', e => { clearTimeout(t); t = setTimeout(() => { PY.q = e.target.value; PY.page = 0; load(); }, 300); });
-  $('#pyQs').onchange = e => { PY.qs = e.target.value; PY.page = 0; load(); };
+  if ($('#pyReview')) $('#pyReview').onclick = () => { PY.view = 'autoreview'; PY.page = 0; PY.sel = null; pyHashWrite(); render(); };
+  let t = 0; $('#pyQ').addEventListener('input', e => { clearTimeout(t); t = setTimeout(() => { PY.q = e.target.value; PY.page = 0; PY_SEL.clear(); load(); }, 300); });
   if ($('#pyAdd')) $('#pyAdd').onclick = () => globalAddPayment();
   viewWait(load().then(() => { setTimeout(pmTickTransfers, 60); }));
+}
+
+/* ---------- rows ---------- */
+/* the method under the amount, only when it is not the usual bank transfer */
+const pyMethodLine = m => m && !/bank/i.test(m) ? '<div class="nx-pymeth">' + esc(m) + '</div>' : '';
+/* can this row's Queue status and Processing step be changed right here? qr = the payment's queue rows.
+   none: not in the queue. many: more than one row (open the student). ro: voided, or waiting for a transfer check (frozen). locked: the person's role cannot. edit: yes. */
+function pyInlineState(p, qr) {
+  const n = (qr || []).length;
+  if (!n) return 'none';
+  if (n > 1) return 'many';
+  if (!p || p.voided_at || pmPendingFor(p.id)) return 'ro';
+  return canEditPay() ? 'edit' : 'locked';
+}
+/* the Queue status or Processing step cell of one queue row: a list to change it, greyed for a role that cannot, or the plain label */
+function pyQSel(q, k, st, who) {
+  const ctx = k === 'queue_status' ? 'payment_queue' : 'processing', cur = q[k] || '', lbl = (k === 'queue_status' ? 'Queue status' : 'Processing step') + (who ? ' for ' + who : '');
+  if (st !== 'edit' && st !== 'locked') return cur ? pill(ctx, cur) : '<span class="nx-muted">Not set</span>';
+  let list = opts(ctx, true);
+  if (cur && !list.some(o => o.key === cur)) list = list.concat(opts(ctx, false).filter(o => o.key === cur).concat(opts(ctx, false).some(o => o.key === cur) ? [] : [{ key: cur, label: statusLabel(ctx, cur) }]));   /* a retired value stays readable */
+  const ok = st === 'edit', why = payLockWhy(LOCK.pay);   /* a view-only account hears that it is view-only, whatever its team */
+  return '<select class="nx-sel sm nx-pyqe' + lockCls(ok) + '" data-qe="' + esc(q.id) + '" data-qf="' + k + '" data-old="' + esc(cur) + '" aria-label="' + esc(ok ? lbl : lbl + ' (' + why + ')') + '"' + (ok ? '' : ' disabled title="' + esc(why) + '"') + '>' + selectOpts(list, cur, k === 'queue_status' || !cur ? 'Not set' : null) + '</select>';
+}
+/* the two queue cells of a payment row (All payments and the other table lists) */
+function pyQueueCells(p) {
+  const qr = p.nex_payment_queue, st = pyInlineState(p, qr), who = pyStuName(p);
+  if (!Array.isArray(qr)) return '<td data-l="Queue status"><span class="nx-muted">–</span></td><td data-l="Processing"><span class="nx-muted">–</span></td>';   /* the queue was not read */
+  if (st === 'none') return '<td data-l="Queue status"><span class="nx-muted">Not in queue</span></td><td data-l="Processing"><span class="nx-muted">–</span></td>';
+  if (st === 'many') { const t = '<span class="nx-muted" title="This payment has ' + qr.length + ' queue rows. Open the student to see them.">' + qr.length + ' rows</span>'; return '<td data-l="Queue status">' + t + '</td><td data-l="Processing">' + t + '</td>'; }
+  return '<td data-l="Queue status">' + pyQSel(qr[0], 'queue_status', st, who) + '</td><td data-l="Processing">' + pyQSel(qr[0], 'processing_step', st, who) + '</td>';
+}
+const pyStuName = p => { const s = p && p.nex_students; return s && (s.first_name || s.last_name) ? fullName(s).trim() : pyName(p && p.payer_name); };
+function pyTableRow(p, view, ev) {
+  return '<tr' + pyRowCls(p) + '><td class="nx-nw" data-l="Date"' + (p.note ? ' title="' + esc(p.note) + '"' : '') + '>' + esc(fmtDate(p.paid_on)) + '</td><td data-l="Student">' + pyWho(p) + pyRefNote(p) + '</td><td class="nx-money nx-r" data-l="Amount">' + money(p.amount) + pyMethodLine(p.method) + '</td>' +
+    pyQueueCells(p) + '<td data-l="Status">' + pyStatusCell(p) + '</td><td class="nx-acts">' + payActions(p, view, ev) + '</td></tr>';
+}
+/* a Drafts or Processed row: the student (name, email), paid, amount, the queue status and step (changeable here), and who changed it last */
+function pyQueueRow(r, rows, gsz, chk) {
+  const p = r.nex_payments || {}, e = r.nex_enrolments || {}, s = e.nex_students || null, nm = s ? fullName(s) : (p.payer_name || 'Unknown'), st = pyInlineState(p, [r]);
+  const gn = r.enrolment_id ? gsz[r.enrolment_id] || 0 : 0, gfirst = gn > 1 && rows.findIndex(x => x.enrolment_id === r.enrolment_id) === rows.indexOf(r);
+  return '<tr class="nx-tr ' + (PY.sel === r.id ? 'sel' : '') + (gn > 1 ? ' nx-grp' : '') + '" data-id="' + r.id + '">' +
+    (chk ? '<td class="nx-chk">' + pySelBox(r, st, 'Select ' + nm + ', ' + money(p.amount) + ' paid ' + fmtDate(p.paid_on)) + '</td>' : '') +
+    '<td data-l="Student"><div class="nx-pystu"><b>' + esc(nm) + '</b>' + (s ? (s.email ? '<div class="nx-pymail">' + esc(s.email) + '</div>' : '') : '<div class="nx-pymail">Not matched</div>') + (gn > 1 ? '<span class="nx-grpcue">Same enrolment' + (gfirst ? ' · ' + gn + ' payments, processed together' : '') + '</span>' : '') + '</div></td>' +
+    '<td class="nx-nw" data-l="Paid">' + esc(fmtDate(p.paid_on)) + '</td><td class="nx-money nx-r" data-l="Amount">' + money(p.amount) + pyMethodLine(p.method) + '</td>' +
+    '<td data-l="Queue status">' + pyQSel(r, 'queue_status', st, nm) + '</td><td data-l="Processing"><div class="nx-pystep">' + pyQSel(r, 'processing_step', st, nm) + pyInstBadge(r) + '</div></td>' +
+    '<td class="nx-nw" data-l="Updated" title="' + esc(fmtDT(r.updated_at)) + '">' + esc(fmtDate(r.updated_at)) + (r.updated_by ? '<div class="nx-pymail">' + esc(r.updated_by) + '</div>' : '') + '</td></tr>';
+}
+/* a row's tick box: live on a row that can be changed, greyed with the reason for someone whose role cannot (so they see the feature), none on a frozen row */
+function pySelBox(r, st, lbl) {
+  if (st === 'edit') return '<input type="checkbox" data-pysel="' + esc(r.id) + '"' + (PY_SEL.has(r.id) ? ' checked' : '') + ' aria-label="' + esc(lbl) + '">';
+  if (st !== 'locked') return '';
+  const why = payLockWhy(LOCK.pay);
+  return '<input type="checkbox" class="is-locked" disabled title="' + esc(why) + '" aria-label="' + esc(lbl + ' (' + why + ')') + '">';
+}
+/* the tick box in the header: select every row on the page, or greyed with the reason */
+function pySelAllHtml(ok) {
+  if (ok) return '<input type="checkbox" id="pySelAll" aria-label="Select every row on this page">';
+  const why = payLockWhy(LOCK.pay);
+  return '<input type="checkbox" id="pySelAll" class="is-locked" disabled title="' + esc(why) + '" aria-label="' + esc('Select every row on this page (' + why + ')') + '">';
+}
+/* keep only the ticked rows that are on this page and can still be changed */
+function pySelPrune(rows) {
+  const ok = new Set((rows || []).filter(r => pyInlineState(r.nex_payments, [r]) === 'edit').map(r => r.id));
+  Array.from(PY_SEL).forEach(id => { if (!ok.has(id)) PY_SEL.delete(id); });
+}
+const pySelText = n => n ? n + ' selected' : '';
+/* change one row's Queue status or Processing step from its list. The toast offers Undo; a failed save puts the old value back and says why. */
+async function pyInlineSave(s, reload) {
+  const k = s.dataset.qf, old = s.dataset.old || '', v = s.value || null;
+  if (k !== 'queue_status' && k !== 'processing_step') return;
+  if (!canEditPay()) { s.value = old; return toast(ME.viewOnly ? VIEW_ONLY_MSG : 'Only the Processing and Accounts teams can change the payment queue.', true); }
+  if (k === 'processing_step' && !v) { s.value = old; return; }
+  s.disabled = true; s.setAttribute('aria-busy', 'true');
+  try {
+    await upd('nex_payment_queue', 'id=eq.' + s.dataset.qe, k === 'queue_status' ? { queue_status: v, updated_by: ME.name } : { processing_step: v, updated_by: ME.name });
+    s.dataset.old = v || '';
+    toast((k === 'queue_status' ? 'Queue status' : 'Processing step') + ' saved');
+    if (k === 'processing_step') render();   /* the row may move to another list, and the tab counts change */
+    else if (pyOn(PY.view).indexOf('qs') >= 0) reload();
+  } catch (e) { s.value = old; toast('That did not save, so it is back as it was. ' + (e && e.message ? e.message : 'Try again.'), true); }
+  finally { s.disabled = false; s.removeAttribute('aria-busy'); }
+}
+/* ---------- bulk change on Drafts and Processed: tick rows, pick a queue status and/or a processing step, Apply ---------- */
+function pyBulkHtml() {
+  const opt = (v, l) => '<option value="' + esc(v) + '">' + esc(l) + '</option>', n = PY_SEL.size;
+  /* #pyBkN is the spoken count. It sits outside the bar, which is hidden until a row is ticked, so the first "1 selected" is announced too. */
+  return '<span class="nx-sr" id="pyBkN" role="status" aria-live="polite">' + pySelText(n) + '</span>' +
+    '<div class="nx-pybulk" id="pyBulk" role="group" aria-label="Change the ticked rows"' + (n ? '' : ' hidden') + '><b id="pyBkC" aria-hidden="true">' + pySelText(n) + '</b>' +
+    '<label class="nx-pybk"><span>Set queue status</span><select class="nx-sel sm" id="pyBkQs">' + opt('__keep', 'Leave as is') + opt('__none', 'Not set') + selectOpts(opts('payment_queue', true), '') + '</select></label>' +
+    '<label class="nx-pybk"><span>Set processing step</span><select class="nx-sel sm" id="pyBkSt">' + opt('__keep', 'Leave as is') + selectOpts(opts('processing', true), '') + '</select></label>' +
+    '<button type="button" class="nx-btn sm primary" id="pyBkGo">Apply</button><button type="button" class="nx-btn sm quiet" id="pyBkClr">Clear</button></div>';
+}
+/* what Apply sends: '__keep' leaves that column alone, '__none' clears the queue status. null when nothing is picked. */
+function pyBulkPatch(qsV, stV) {
+  const p = {};
+  if (qsV && qsV !== '__keep') p.queue_status = qsV === '__none' ? null : qsV;
+  if (stV && stV !== '__keep') p.processing_step = stV;
+  return Object.keys(p).length ? p : null;
+}
+/* zz_queue_sibling_processed: when a row becomes Processed, the other unfinished rows of the SAME enrolment become Processed too */
+const pyBulkAsk = n => 'This marks ' + n + ' rows as Processed. Any other drafts of the same enrolments become Processed too, because an application is processed as a whole.';
+async function pyBulkApply(ids, patch) {
+  if (!canEditPay()) { toast(ME.viewOnly ? VIEW_ONLY_MSG : 'Only the Processing and Accounts teams can change the payment queue.', true); return false; }
+  if (!ids.length || !patch) return false;
+  if (patch.processing_step === 'processed' && ids.length > 1 && !(await confirmBox('Mark ' + ids.length + ' rows as Processed?', pyBulkAsk(ids.length), 'Mark as Processed'))) return false;
+  const done = await updAll('nex_payment_queue', 'id=in.' + inList(ids), Object.assign({}, patch, { updated_by: ME.name }));
+  const n = Array.isArray(done) ? done.length : 0;   /* the rows the database changed: RLS can let fewer through than were ticked */
+  toast(pyBulkSaid(n, ids.length), n < ids.length);
+  return true;
+}
+function pyBulkSaid(n, asked) {
+  if (n >= asked) return n === 1 ? '1 row changed' : n + ' rows changed';
+  const left = asked - n;
+  return n + ' of ' + asked + ' rows changed. ' + left + (left === 1 ? ' row was' : ' rows were') + ' not changed: you may not have permission, or someone else changed ' + (left === 1 ? 'it' : 'them') + ' first. Check the list.';
+}
+function pyBulkBind(body, rows) {
+  const bar = $('#pyBulk', body), all = $('#pySelAll', body), boxes = $$('[data-pysel]', body);
+  /* a redraw (a live refresh, a save) keeps the ticks: tick the boxes again and drop the ids that are no longer on the page */
+  const here = new Set(boxes.map(c => c.dataset.pysel));
+  Array.from(PY_SEL).forEach(id => { if (!here.has(id)) PY_SEL.delete(id); });
+  boxes.forEach(c => { c.checked = PY_SEL.has(c.dataset.pysel); });
+  let allSt = 'none';   /* none, some or all ticked. Kept here: the browser clears the dash before onchange runs, so it cannot be read there. */
+  const sync = () => {
+    const n = PY_SEL.size, t = pySelText(n), live = $('#pyBkN', body); bar.hidden = !n; $('#pyBkC', bar).textContent = t;
+    if (live && live.textContent !== t) live.textContent = t;
+    const on = boxes.filter(c => PY_SEL.has(c.dataset.pysel)).length;
+    allSt = !on ? 'none' : on === boxes.length ? 'all' : 'some';
+    if (all) { all.checked = allSt === 'all'; all.indeterminate = allSt === 'some'; }
+  };
+  boxes.forEach(c => { c.onclick = e => e.stopPropagation(); c.onchange = () => { if (c.checked) PY_SEL.add(c.dataset.pysel); else PY_SEL.delete(c.dataset.pysel); sync(); }; });
+  if (all) all.onchange = () => { const tick = allSt === 'none'; boxes.forEach(c => { c.checked = tick; if (tick) PY_SEL.add(c.dataset.pysel); else PY_SEL.delete(c.dataset.pysel); }); sync(); };   /* none ticked: tick all; some (a dash) or all: clear them */
+  $('#pyBkClr', bar).onclick = () => { PY_SEL.clear(); boxes.forEach(c => { c.checked = false; }); sync(); };
+  const go = $('#pyBkGo', bar);
+  go.onclick = async () => {
+    const ids = rows.filter(r => PY_SEL.has(r.id) && pyInlineState(r.nex_payments, [r]) === 'edit').map(r => r.id), patch = pyBulkPatch($('#pyBkQs', bar).value, $('#pyBkSt', bar).value);
+    if (!patch) return toast('Pick a queue status or a processing step first.', true);
+    go.disabled = true;
+    try { if (await pyBulkApply(ids, patch)) { PY_SEL.clear(); render(); } }
+    catch (e) { toast('Nothing was changed. ' + (e && e.message ? e.message : 'Try again.'), true); }
+    finally { go.disabled = false; }
+  };
+  sync();
 }
 
 function openQueueDrawer(r, reload) {
@@ -193,7 +551,6 @@ function openQueueDrawer(r, reload) {
   const d = $('#pyDrawer'); d.hidden = false;
   d.innerHTML = '<div class="nx-card"><div class="nx-card-h"><h3>' + esc(s ? fullName(s) : (p.payer_name || 'Payment')) + '</h3><button class="nx-btn quiet icon" id="pdX" aria-label="Close">' + ico('x') + '</button></div><div class="nx-card-b" style="display:flex;flex-direction:column;gap:14px">' +
     '<div><div class="nx-lbl">Payment</div><div class="nx-big">' + money(p.amount) + '</div><div class="nx-muted">' + esc(fmtDate(p.paid_on)) + (p.method ? ' · ' + esc(p.method) : '') + (p.reference ? ' · ' + esc(p.reference) : '') + '</div></div>' +
-    (e.fee ? '<div class="nx-muted">Agreed fee ' + money(e.fee) + (x => x ? ' · ' + esc(x.label) + ' · paid so far ' + money(x.paidTo) : '')(instalmentOf(e.fee, e.pays, p.id)) + '</div>' : '') +
     (PS.plc ? '<div id="pdStatusRO"><div class="nx-lbl">Placement status</div>' + (e.id ? '<div>' + (e.placement_status ? pill('placement_queue', e.placement_status) : '<span class="nx-muted">Not decided</span>') + '</div><div class="nx-help">Set on the student\u2019s Enrolments and payments tab, not here.</div>' : '<div class="nx-muted">Not linked to an enrolment</div>') + '</div>' : '') +
     '<div><label class="nx-lbl" for="pdQs">Queue status</label><select class="nx-sel" id="pdQs">' + selectOpts(opts('payment_queue', true), r.queue_status, 'Not set') + '</select></div>' +
     '<div><label class="nx-lbl" for="pdSt">Processing step</label><select class="nx-sel" id="pdSt">' + selectOpts(opts('processing', true), r.processing_step) + '</select></div>' +
@@ -328,38 +685,46 @@ function pyName(s) {
   if (!t || t !== t.toUpperCase() || t === t.toLowerCase()) return t;
   return t.toLowerCase().replace(/(^|[\s\-'’.])([a-z])/g, (x, a, c) => a + c.toUpperCase());
 }
+/* The row names the STUDENT the payment belongs to (nex_students embedded by the list query), with their email under the name. The bank's payer name stays as it was paid, so after a
+   payment is moved to another student, or when someone else paid, the payer is shown under the name as "Paid by ...". Without the embedded
+   student (an older caller), the payer name is shown as before. */
+const pyKey = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 function pyWho(p) {
   const raw = String(p.payer_name || '').trim(), nm = pyName(raw), tip = raw && nm !== raw ? ' · Bank name: ' + raw : '';
+  const st = p.student_id && p.nex_students ? p.nex_students : null, sn = st && (st.first_name || st.last_name) ? fullName(st).trim() : '';
+  if (sn) return '<a class="nx-paywho" href="#/students/' + esc(p.student_id) + '" title="' + esc('Open the student record' + tip) + '">' + esc(sn) + '</a>' +
+    (st.email ? '<div class="nx-pymail">' + esc(st.email) + '</div>' : '') +
+    (nm && pyKey(nm) !== pyKey(sn) ? '<div class="nx-paidby">Paid by ' + esc(nm) + '</div>' : '');
   if (p.student_id) return '<a class="nx-paywho" href="#/students/' + esc(p.student_id) + '" title="' + esc('Open the student record' + tip) + '">' + esc(nm || 'Open student') + '</a>';
   return '<span class="nx-paywho"' + (tip ? ' title="' + esc(tip.slice(3)) + '"' : '') + '>' + esc(nm || '–') + '</span> <span class="nx-pill warn">Unmatched</span>';
 }
-/* "Imported from the bank payment sheet (row 123) | payer email x | Not found: y": the import part becomes a quiet "Sheet row 123" chip, and the rest of the note stays */
+/* "Imported from the bank payment sheet (row 123) | payer email x | Not found: y": the import part ({ row }) and the rest of the note ({ text }) */
 function pyNoteParts(note) {
   let row = null;
   const rest = String(note || '').split(' | ').map(x => x.trim()).filter(Boolean).filter(x => { const m = /^Imported from (.+?) \(row (\d+)\)\.?$/i.exec(x); if (m && !row) { row = { n: m[2], src: x }; return false; } return true; });
   return { row, text: rest.join(' · ') };
 }
+/* the reference, under the student. The note (the import text too) is only in the hover text: on the reference, or on a quiet "Note" tag when there is no reference but a note
+   of its own. A note that is only the import line shows nothing here; the Date cell carries it in its hover text. */
 function pyRefNote(p) {
-  const n = pyNoteParts(p.note), out = [];
-  if (p.reference) out.push('<span class="nx-ref">' + esc(p.reference) + '</span>');
-  if (n.text) out.push('<span class="nx-paynote" title="' + esc(p.note) + '">' + esc(n.text) + '</span>');
-  if (n.row) out.push('<span class="nx-impchip" title="' + esc(n.row.src) + '">Sheet row ' + esc(n.row.n) + '</span>');
-  return out.length ? '<div class="nx-refnote">' + out.join('') + '</div>' : '<span class="nx-muted">–</span>';
+  const n = pyNoteParts(p.note), tip = String(p.note || '').trim();
+  if (p.reference) return '<div class="nx-refnote"><span class="nx-ref"' + (tip ? ' title="' + esc(tip) + '"' : '') + '>' + esc(p.reference) + '</span></div>';
+  if (n.text) return '<div class="nx-refnote"><span class="nx-impchip" title="' + esc(tip) + '">Note</span></div>';
+  return '';
 }
-/* one main status, then the small print under it. Nothing the old row said is dropped: the extra pills are now words under the main one. */
+/* only what is not plain: Pending verification, Not received, Cash: admin to check, Voided, and the Auto-verified and cash-handover small print. A plain confirmed payment shows nothing. */
 function pyStatusCell(p) {
   if (!p) return '';
   if (p.voided_at) return payStatusHtml(p) + payVoidNote(p);
   const pend = p.verify_status === 'pending_verification', rej = p.verify_status === 'rejected', wait = p.handover_status === 'awaiting', sub = [];
-  let main;
+  let main = '';
   if (rej) main = '<span class="nx-pill bad" title="' + esc(p.verify_note || '') + '">Not received</span>';
   else if (pend) main = '<span class="nx-pill warn">Pending verification</span>';
-  else if (wait) { main = '<span class="nx-pill warn" title="An admin checks the cash handover">Cash: admin to check</span>'; sub.push('<span>Confirmed</span>'); }
-  else main = '<span class="nx-pill ok">Confirmed</span>';
+  else if (wait) main = '<span class="nx-pill warn" title="An admin checks the cash handover">Cash: admin to check</span>';
   if (wait && (rej || pend)) sub.push('<span class="w" title="An admin checks the cash handover">Cash: admin to check</span>');
   if (p.auto_verified) sub.push('<span title="' + esc(p.auto_review_at ? 'Added by ' + (p.auto_verified_by || 'a hub admin') + ' and checked by ' + (p.auto_review_by || 'Accounts') : 'Added by ' + (p.auto_verified_by || 'a hub admin') + '. Accounts check it later.') + '">Auto-verified</span>');
   if (p.auto_verified && p.handover_status === 'verified') sub.push('<span class="w" title="' + esc(p.handover_note || 'Added by a hub admin, so no second person checked the handover') + '">Cash handover not checked</span>');   /* a hub admin's cash skips the second-person check: never show it as checked */
-  else if (p.handover_status === 'verified') sub.push('<span title="' + esc('Checked by ' + (p.handover_by || 'an admin')) + '">Cash handover checked</span>');
+  if (!main && !sub.length) return '';
   return '<div class="nx-statcell">' + main + (sub.length ? '<div class="nx-substat">' + sub.join(' · ') + '</div>' : '') + '</div>';
 }
 const pyRowCls = p => { const c = p.voided_at ? 'nx-voided' : (p.verify_status === 'pending_verification' || p.handover_status === 'awaiting') ? 'nx-needs' : ''; return c ? ' class="' + c + '"' : ''; };
@@ -441,14 +806,6 @@ function handoverCheck(p, after) {
 
 /* ---------- payments a hub admin added: Accounts and admins acknowledge them, or say the money was not found ---------- */
 const PY_ACK_MAX = 200;   /* the database takes up to 200 at a time */
-/* the Amount cell's instalment line. When the queue has its own number (instalment_no, counted from the processed payments) and the payment dates give a different one,
-   only what is still owed is shown here, so a row never says two different things. */
-function pyInstLine(e, p, r) {
-  const x = e.fee && p.id ? instalmentOf(e.fee, e.pays, p.id) : null; if (!x) return '';
-  const q = Number(r.instalment_no || 0);
-  const label = q >= 2 && x.n !== q ? (x.full ? 'Paid in full' : x.balance != null ? money(x.balance) + ' to go' : '') : x.label;
-  return label ? '<div class="nx-muted nx-inst">' + esc(label) + '</div>' : '';
-}
 /* keep the list order, but put the payments of one enrolment next to each other (the group sits where its first payment is) */
 function pyGroup(rows) {
   const seen = {}, out = [];

@@ -1,4 +1,4 @@
-// Tests for the decluttered Payments list (pipeline/pl-payments.js: pyName, pyWho, pyNoteParts, pyRefNote, pyStatusCell, pyRowCls, payActions, pyMenu; and its CSS in nex.html).
+// Tests for the decluttered Payments list (pipeline/pl-payments.js: pyName, pyWho, pyNoteParts, pyRefNote, pyStatusCell, pyRowCls, payActions, pyMenu, pyTableRow; and its CSS in nex.html).
 // The real files are loaded into a node `vm` context with a stub browser. Nothing here touches the network or a database. Names are made up.
 import fs from 'node:fs';
 import vm from 'node:vm';
@@ -12,7 +12,7 @@ const ctx = vm.createContext({
   URLSearchParams, HRS: { locked: false }, BroadcastChannel: class { addEventListener() {} postMessage() {} close() {} }
 });
 ['pl-core', 'pl-ui', 'pl-payments', 'pl-students'].forEach(f => vm.runInContext(read('pipeline/' + f + '.js'), ctx, { filename: f }));
-vm.runInContext('this.T = { ME, PAYM, payStatusHtml, payActions, pmButtons, pyName, pyWho, pyNoteParts, pyRefNote, pyStatusCell, pyRowCls, pyMenu, canEditPay }', ctx);
+vm.runInContext('this.T = { ME, PAYM, PY, payStatusHtml, payActions, pmButtons, pyName, pyWho, pyNoteParts, pyRefNote, pyStatusCell, pyRowCls, pyMenu, canEditPay, pyTableSelect, pyTableRow, pyMethodLine }', ctx);
 const T = ctx.T;
 const strip = h => h.replace(/<[^>]+>/g, '');
 let n = 0; const t = (name, fn) => { fn(); n++; console.log('ok  ' + name); };
@@ -39,6 +39,33 @@ t('pyWho: an unmatched payment is not a link and says Unmatched', () => {
   assert.ok(!/<a /.test(h)); assert.match(h, /nx-pill warn">Unmatched</); assert.match(h, />Test Student Alpha</);
   assert.match(strip(T.pyWho(P({ student_id: null, payer_name: null }))), /–/);
 });
+t('pyWho: with the student embedded, the row names the student; a different payer shows as "Paid by" under it', () => {
+  const S = (f, l) => ({ first_name: f, last_name: l });
+  // a payment moved from Test Payer Old to Test Student New: the bank name stays, the row names the new student
+  let h = T.pyWho(P({ student_id: 's2', payer_name: 'Test Payer Old', nex_students: S('Test Student', 'New') }));
+  assert.match(h, /href="#\/students\/s2"/); assert.match(h, />Test Student New<\/a>/); assert.match(h, /class="nx-paidby">Paid by Test Payer Old</);
+  // same person: no Paid by line, also when the bank typed it in capitals or with other spacing
+  assert.ok(!/nx-paidby/.test(T.pyWho(P({ payer_name: 'TEST STUDENT  ALPHA', nex_students: S('Test Student', 'Alpha') }))));
+  assert.ok(!/nx-paidby/.test(T.pyWho(P({ payer_name: '', nex_students: S('Test Student', 'Alpha') }))));
+  // a student with no name falls back to the payer name, as before
+  assert.match(T.pyWho(P({ payer_name: 'Test Student Alpha', nex_students: S(null, null) })), />Test Student Alpha<\/a>/);
+  // unmatched: unchanged
+  assert.match(T.pyWho(P({ student_id: null, payer_name: 'Test Payer', nex_students: null })), /Unmatched/);
+  // markup in either name is escaped
+  h = T.pyWho(P({ payer_name: '<b>x</b>', nex_students: S('<img src=x>', 'Y') })); assert.ok(!/<img|<b>/.test(h));
+});
+t('pyWho: the student\'s email sits under the name, above the Paid by line', () => {
+  const h = T.pyWho(P({ student_id: 's2', payer_name: 'Test Payer Old', nex_students: { first_name: 'Test', last_name: 'New', email: 'new@example.test' } }));
+  assert.match(h, /<\/a><div class="nx-pymail">new@example.test<\/div><div class="nx-paidby">Paid by Test Payer Old<\/div>$/);
+  assert.ok(!/nx-pymail/.test(T.pyWho(P({ nex_students: { first_name: 'Test', last_name: 'Student Alpha', email: null } }))), 'no email, no empty line');
+  assert.ok(!/<b>/.test(T.pyWho(P({ nex_students: { first_name: 'A', last_name: 'B', email: '<b>x</b>' } }))), 'the email is escaped');
+});
+t('Payments list query embeds the student (name and email) and the queue rows', () => {
+  T.PY.noQ = false;
+  assert.equal(T.pyTableSelect(''), 'select=*,nex_students(first_name,last_name,email),nex_payment_queue(id,queue_status,processing_step,updated_at,updated_by)');
+  const js = read('pipeline/pl-payments.js');
+  assert.match(js, /const sel0 = pyTableSelect\(fq\);\s*let query = sel0 \+ '&order=paid_on\.desc\.nullslast,created_at\.desc'/);
+});
 t('pyWho: a name with markup is escaped', () => {
   const h = T.pyWho(P({ payer_name: '<img src=x onerror=alert(1)>', student_id: 's1' })); assert.ok(!/<img/.test(h)); assert.match(h, /&lt;img/);
   const u = T.pyWho(P({ payer_name: '"><script>x</script>', student_id: null })); assert.ok(!/<script/.test(u));
@@ -52,21 +79,37 @@ t('pyNoteParts: the import part becomes the row number and the rest of the note 
   r = T.pyNoteParts(null); assert.equal(r.row, null); assert.equal(r.text, '');
   r = T.pyNoteParts('Imported from sheet (row 1) | Imported from sheet (row 2)'); assert.equal(r.row.n, '1'); assert.match(r.text, /row 2/, 'a second import line is kept, not dropped');
 });
-t('pyRefNote: reference chip, note, sheet chip; the hover text holds the whole note; nothing to show gives a dash', () => {
+t('pyRefNote: the reference chip with the whole note in its hover text; no Sheet row chip; the note text is only in hover', () => {
   const h = T.pyRefNote(P({ reference: 'TRF-99812', note: 'Imported from the bank payment sheet (row 475) | Not found: x' }));
-  assert.match(h, /class="nx-ref">TRF-99812</); assert.match(h, /class="nx-impchip"[^>]*>Sheet row 475</); assert.match(h, /class="nx-paynote" title="Imported from the bank payment sheet \(row 475\) \| Not found: x">Not found: x</);
-  assert.ok(!/nx-paynote/.test(T.pyRefNote(P({ note: 'Imported from the bank payment sheet (row 475)' }))), 'an import-only note has no empty note text');
-  assert.equal(strip(T.pyRefNote(P())), '–');
+  assert.match(h, /class="nx-ref" title="Imported from the bank payment sheet \(row 475\) \| Not found: x">TRF-99812</);
+  assert.ok(!/Sheet row|nx-paynote/.test(h)); assert.ok(!/Not found: x</.test(h), 'the note text is not on the row');
+  assert.equal(T.pyRefNote(P({ note: 'Imported from the bank payment sheet (row 475)' })), '', 'an import-only note with no reference shows nothing');
+  assert.match(T.pyRefNote(P({ note: 'Parent paid at the desk' })), /class="nx-impchip" title="Parent paid at the desk">Note</);
+  assert.equal(T.pyRefNote(P()), '');
   const x = T.pyRefNote(P({ reference: '<b>x</b>', note: '<i>y</i>' })); assert.ok(!/<b>|<i>/.test(x));
 });
-// every pill the old row showed is still readable in the new status cell, for every combination of the fields that decide them
-t('pyStatusCell: one pill per row, and every word the old row showed is still there', () => {
+t('pyTableRow: the import note is in the Date cell hover text; the method shows under the amount unless it is a bank transfer', () => {
+  asRole({ admin: true }); T.PAYM.ok = false;
+  const h = T.pyTableRow(P({ note: 'Imported from the bank payment sheet (row 9)', method: 'Cash', nex_payment_queue: [] }), 'all', null);
+  assert.match(h, /<td class="nx-nw" data-l="Date" title="Imported from the bank payment sheet \(row 9\)">/);
+  assert.match(h, /\$100<div class="nx-pymeth">Cash<\/div>/);
+  assert.ok(!/nx-pymeth/.test(T.pyTableRow(P({ method: 'Bank transfer', nex_payment_queue: [] }), 'all', null)));
+  assert.ok(!/nx-pymeth/.test(T.pyTableRow(P({ method: 'bank TRANSFER', nex_payment_queue: [] }), 'all', null)));
+  assert.equal(T.pyMethodLine(null), ''); assert.ok(!/<b>/.test(T.pyMethodLine('<b>x</b>')));
+  const cells = (h.match(/<td\b/g) || []).length; assert.equal(cells, 7, 'Date, Student, Amount, Queue status, Processing, Status, actions');
+});
+// the status column shows only what is not plain: a plain confirmed payment shows nothing
+t('pyStatusCell: only the exceptions show; a plain Confirmed shows nothing', () => {
   let cases = 0;
   for (const v of ['confirmed', 'pending_verification', 'rejected']) for (const auto of [false, true]) for (const ho of [null, 'awaiting', 'verified']) {
     const p = P({ verify_status: v, auto_verified: auto, handover_status: ho, auto_verified_by: 'Test Admin', handover_by: 'Test Admin' });
     const cell = T.pyStatusCell(p), text = strip(cell), pills = (cell.match(/class="nx-pill /g) || []).length;
-    assert.equal(pills, 1, 'one pill: ' + JSON.stringify({ v, auto, ho }));
-    (strip(T.payStatusHtml(p)).match(/Confirmed|Pending verification|Not received|Auto-verified|Cash handover not checked|Cash: admin to check|Cash handover checked/g) || []).forEach(w => assert.ok(text.includes(w), w + ' missing for ' + JSON.stringify({ v, auto, ho }) + ' got ' + text));
+    assert.ok(!/Confirmed|Cash handover checked/.test(text), 'never the plain words: ' + text);
+    if (v === 'rejected') assert.ok(text.includes('Not received')); if (v === 'pending_verification') assert.ok(text.includes('Pending verification'));
+    if (ho === 'awaiting') assert.ok(text.includes('Cash: admin to check')); if (auto) assert.ok(text.includes('Auto-verified'));
+    if (auto && ho === 'verified') assert.ok(text.includes('Cash handover not checked'));
+    if (v === 'confirmed' && !auto && ho !== 'awaiting') assert.equal(cell, '', 'nothing for ' + JSON.stringify({ v, auto, ho }));
+    assert.ok(pills <= 1, 'at most one pill');
     cases++;
   }
   assert.equal(cases, 18);
@@ -75,10 +118,10 @@ t('pyStatusCell: the main pill follows what needs doing, and the control gaps st
   assert.match(T.pyStatusCell(P({ verify_status: 'pending_verification' })), /nx-pill warn">Pending verification</);
   assert.match(T.pyStatusCell(P({ handover_status: 'awaiting' })), /nx-pill warn"[^>]*>Cash: admin to check</);
   assert.match(T.pyStatusCell(P({ verify_status: 'rejected', verify_note: 'nope' })), /nx-pill bad" title="nope">Not received</);
-  assert.match(T.pyStatusCell(P()), /nx-pill ok">Confirmed</);
+  assert.equal(T.pyStatusCell(P()), '');
   assert.match(T.pyStatusCell(P({ auto_verified: true, handover_status: 'verified' })), /class="w"[^>]*>Cash handover not checked</, 'a hub admin cash payment is never shown as checked');
   assert.ok(!/Cash handover checked/.test(T.pyStatusCell(P({ auto_verified: true, handover_status: 'verified' }))));
-  assert.match(T.pyStatusCell(P({ handover_status: 'verified', handover_by: 'Test Admin' })), /title="Checked by Test Admin">Cash handover checked</);
+  assert.equal(T.pyStatusCell(P({ handover_status: 'verified', handover_by: 'Test Admin' })), '', 'a checked handover is plain');
 });
 t('pyStatusCell: a voided payment still shows Voided, its note, and nothing that sounds confirmed', () => {
   const c = T.pyStatusCell(P({ voided_at: '2026-12-02T00:00:00Z', voided_by: 'Test Admin', void_reason: 'wrong student', auto_verified: true, handover_status: 'awaiting' }));
@@ -118,11 +161,13 @@ t('payActions: a voided payment and one waiting for a transfer check keep their 
 });
 t('the page: new header, the Open column is gone, and the styles are there', () => {
   const js = read('pipeline/pl-payments.js'), css = read('nex.html');
-  assert.match(js, /<th>Date<\/th><th>Paid by<\/th><th class="nx-r">Amount<\/th><th>Method<\/th><th>Reference and note<\/th><th>Status<\/th><th><span class="nx-sr">Actions<\/span><\/th>/);
+  assert.match(js, /<th>Date<\/th><th>Student<\/th><th class="nx-r">Amount<\/th><th>Queue status<\/th><th>Processing<\/th><th>Status<\/th><th><span class="nx-sr">Actions<\/span><\/th>/);
+  assert.match(js, /<th>Student<\/th><th>Paid<\/th><th class="nx-r">Amount<\/th><th>Queue status<\/th><th>Processing<\/th><th>Updated<\/th>/, 'Drafts and Processed');
+  assert.ok(!/nx-avatar|nx-steps|pyInstLine|Sheet row|Agreed fee/.test(js), 'the avatar, step dots, the fee line and the Sheet row chip are gone');
   assert.ok(!/<a href="#\/students\/' \+ p\.student_id \+ '">Open<\/a>/.test(js));
   ['.nx-rowmenu-l{', '.nx-rowmenu-l.is-on{visibility:visible}', 'th.nx-r', '.nx-impchip{', '.nx-substat', 'tr.nx-needs'].forEach(k => assert.ok(css.includes(k), k));
   assert.match(css, /visibility:hidden[^}]*\}/); assert.match(css, /@media \(max-width:760px\),\(pointer:coarse\)\{\.nx-rowmenu>summary\.nx-btn\.sm\{[^}]*44px/);
-  assert.ok(css.includes('.nx-rowmenu-l .nx-btn.sm:not(.primary):not(.quiet){width:100%'), 'list items beat the theme and table button rules'); assert.ok(css.includes('.nx-acts .nx-btnrow,.nx-acts .nx-btnrow.nx-pmacts{display:flex;flex-wrap:nowrap'), 'the buttons on a payment row are always one line, even where a phone rule makes a grid'); assert.ok(js.includes('<td class="nx-acts">') && js.includes('<td class="nx-nw">'));
+  assert.ok(css.includes('.nx-rowmenu-l .nx-btn.sm:not(.primary):not(.quiet){width:100%'), 'list items beat the theme and table button rules'); assert.ok(css.includes('.nx-acts .nx-btnrow,.nx-acts .nx-btnrow.nx-pmacts{display:flex;flex-wrap:nowrap'), 'the buttons on a payment row are always one line, even where a phone rule makes a grid'); assert.ok(js.includes('<td class="nx-acts">') && js.includes('<td class="nx-nw" data-l="Date"'));
   assert.match(css, /@media \(prefers-reduced-motion:no-preference\)\{\.nx-rowmenu-l\.is-on\{animation/);
 });
 console.log('\n' + n + ' tests passed');
