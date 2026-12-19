@@ -10,12 +10,14 @@ route(/^\/placement$/, async () => {
   afterRender(() => bindPlacement());
   const seg = [['ready', 'Ready'], ['batches', 'Batches'], ['requests', 'Self-Requests'], ['placements', 'Started placement'], ['hold', 'On hold'], ['facilities', 'Facilities'], ['blacklist', 'Blacklist']];
   return pageHead('pin', 'Ready students, batches and placements', 'Placement', '<button class="nx-btn primary" id="plAdd">' + ico('plus') + '<span id="plAddL">New self-request</span></button>') +
-    '<div class="nx-card"><div class="nx-toolbar" style="border-top:0"><div class="nx-seg" id="plSeg">' + seg.map(([k, l]) => '<button data-v="' + k + '" aria-pressed="' + (PL.tab === k) + '">' + l + '</button>').join('') + '</div><select class="nx-sel sm" id="plStatus"></select><input class="nx-in sm" id="plQ" style="min-width:220px" placeholder="Search" value="' + esc(PL.q) + '"></div><div id="plBody"></div><div class="nx-foot" id="plFoot"><span></span></div></div>';
+    '<div class="nx-card"><div class="nx-toolbar" style="border-top:0"><div class="nx-seg" id="plSeg">' + seg.map(([k, l]) => '<button data-v="' + k + '" aria-pressed="' + (PL.tab === k) + '">' + l + (k === 'ready' ? ' <span class="nx-count" id="plReadyN"></span>' : '') + '</button>').join('') + '</div><select class="nx-sel sm" id="plStatus"></select><input class="nx-in sm" id="plQ" style="min-width:220px" placeholder="Search" value="' + esc(PL.q) + '"></div><div id="plBody"></div><div class="nx-foot" id="plFoot"><span></span></div></div>';
 });
 
 function bindPlacement() {
   const body = $('#plBody');
   let LOADSEQ = 0;   /* a slower earlier load must never paint over the tab that was clicked after it (Ready showed the Batches cards that way) */
+  if (RD.sets) RD.sets.at = 0;   /* every page render (a live refresh, coming back from a student) reads fresh; switching tabs inside the page reuses it */
+  rdLoad().then(() => rdTabCount(), () => {});   /* the number on Ready, whichever tab is open (shares the read with the Ready tab; a fresh copy is reused) */
   const labels = { batches: '', requests: 'New self-request', facilities: 'New facility', blacklist: 'Add to blacklist' };
   const load = async () => {
     const seq = ++LOADSEQ, stale = () => seq !== LOADSEQ || !body.isConnected;
@@ -99,7 +101,8 @@ function bindPlacement() {
       if (PL.tab === 'facilities' && PL.fview === 'map') $('#plFoot').hidden = true;
     } catch (e) { body.innerHTML = empty('Could not load', e.message); }
   };
-  $$('#plSeg button').forEach(b => b.onclick = () => { PL.tab = b.dataset.v; PL.page = 0; PL.status = ''; $$('#plSeg button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); load(); });
+  $$('#plSeg button').forEach(b => b.onclick = () => { if ((PL.tab === 'hold' || PL.tab === 'batches') && RD.sets) RD.sets.at = 0;   /* someone may have been placed or taken off hold there: Ready reads again */
+    PL.tab = b.dataset.v; PL.page = 0; PL.status = ''; $$('#plSeg button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); load(); });
   $('#plStatus').onchange = e => { PL.status = e.target.value; PL.page = 0; load(); };
   let t = 0; $('#plQ').addEventListener('input', e => { clearTimeout(t); t = setTimeout(() => { PL.q = e.target.value; PL.page = 0; load(); }, 300); });
   $('#plAdd').onclick = () => {
