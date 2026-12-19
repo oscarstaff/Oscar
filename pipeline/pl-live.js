@@ -44,6 +44,7 @@ function lvBusy() {
   if (document.body.classList.contains('nx-busy')) return true;                              /* a page is already loading */
   const now = Date.now();
   if (now - LV.touched < 1500) return true;                                                  /* just clicked or pressed something */
+  if (typeof PY_SEL !== 'undefined' && PY_SEL.size > 0 && document.querySelector('#pyBody input[data-pysel]:checked')) return true;   /* Payments rows are ticked for a bulk change */
   const a = document.activeElement;
   if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.closest && a.closest('main.nx-main') && now - LV.keyed < 8000) return true;   /* typing in the page */
   return false;

@@ -543,13 +543,15 @@ async function ins(table, row, noReturn) {
   const j = await r.json(); if (Array.isArray(j) && j.length && j.every(x => x && x.id)) j.forEach(x => undoNote({ t: 'ins', table, id: x.id })); else undoBad();
   return Array.isArray(j) ? j[0] : j;
 }
-async function upd(table, match, patch) {
+async function upd(table, match, patch) { return (await updAll(table, match, patch))[0]; }
+/* the same change, answering every row the database changed: RLS can let fewer through than were asked for (a bulk change counts them) */
+async function updAll(table, match, patch) {
   const before = await undoSnap(table, match, patch);   /* the old values, so the change can be put back */
   const r = await api(table + '?' + match, { method: 'PATCH', body: patch, headers: { Prefer: 'return=representation' } });
   const j = await r.json();
   if (!j.length) throw new Error('Yatra did not change anything. You may not have permission.');
   if (before) undoNote({ t: 'upd', table, rows: before.filter(o => j.some(n => n.id === o.id)) }); else undoBad();
-  return j[0];
+  return j;
 }
 async function del(table, match) {
   const r = await api(table + '?' + match, { method: 'DELETE', headers: { Prefer: 'return=representation' } });

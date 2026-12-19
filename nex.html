@@ -569,6 +569,7 @@ html[data-theme^="pro"] .rd-legend,html[data-theme^="pro"] .rd-sum{padding-left:
 .nx-pystu{min-width:0}.nx-pystep{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .nx-pyqe{min-width:140px;max-width:210px}
 .nx-pytable .nx-chk{width:34px;text-align:center}
+.nx-pytable .nx-chk input:disabled{cursor:not-allowed}
 /* Payments filters: one wrapping row of labelled lists, the chips of what is on under it, and on a phone the row folds behind the Filters button */
 .nx-pyfilt{border-top:0;padding-top:4px;align-items:flex-end;gap:8px 10px}
 .nx-pyfl{display:flex;flex-direction:column;gap:3px;min-width:0}.nx-pyfl>span,.nx-pybk>span{font-size:12px;font-weight:600;color:var(--nx-ink-2)}
@@ -598,6 +599,7 @@ html[data-theme^="pro"] .rd-legend,html[data-theme^="pro"] .rd-sum{padding-left:
   .nx-table.nx-pytable td.nx-chk{grid-column:1/-1;width:auto}
   .nx-table.nx-pytable td.nx-chk input{width:22px;height:22px}
   .nx-table.nx-pytable td.nx-acts:empty,.nx-table.nx-pytable td.nx-chk:empty{display:none}
+  .nx-table.nx-pytable td[data-l]:empty{display:none}
 }
 .nx-refnote{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:140px}
 .nx-ref{padding:1px 6px;border:1px solid var(--nx-line);border-radius:6px;background:var(--nx-sunken);font:500 12px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--nx-ink-2);overflow-wrap:anywhere;white-space:normal}
