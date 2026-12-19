@@ -182,7 +182,7 @@ function confirmBox(title, msg, okLabel, danger) {
    A button the person's role does not allow is shown greyed with a small lock, not hidden, so they know it exists and who can use it.
    Role locks use aria-disabled (not disabled): a disabled button gets no tap, so a phone user could never learn why.
    `disabled` stays for state rules (already sent, class passed, and so on). Each handler still checks the role itself. */
-const LOCK = { admin: 'Admins only', hub: 'Hub admins only', pay: 'Processing and Accounts teams only', verify: 'Accounts team only', flag: 'Evershine team only',
+const LOCK = { admin: 'Admins only', hub: 'Hub admins only', ownVerify: 'Someone else verifies a payment you added', ownCash: 'A different admin checks cash you added', pay: 'Processing and Accounts teams only', verify: 'Accounts team only', flag: 'Evershine team only',
   welcome: 'Enrolment and Follow-Up teams only', placement: 'Placement team only', classMail: 'Evershine team only', classNeed: 'View-only accounts cannot change this', lead: 'Team leads only', vo: VIEW_ONLY_MSG };
 /* lockIf(ok, reason): '' when allowed, otherwise the attributes that lock a button. lockCls(ok): the matching class.
    lockIco(ok, name): the button's own icon (name, or none) when allowed, the lock icon when locked, so a lock is never shown by colour alone.
@@ -285,7 +285,7 @@ function mailDialog(cfg) {
       const pv = previews[id] || (previews[id] = await fn(cfg.fn, { [cfg.key || 'booking_id']: id, preview: true }));
       const files = pv.attachments || [];
       const head = '<div class="nx-muted nx-md-ph">To ' + esc(pv.to) + ' · ' + esc(pv.subject) + '</div>';
-      const foot2 = '<div class="nx-muted nx-md-pf">' + (files.length ? 'Attached: ' + files.map(x => esc(x.file_name)).join(', ') : '<b>No file is attached.</b> A hub admin can add one in Admin.') + '</div>';
+      const foot2 = '<div class="nx-muted nx-md-pf">' + (files.length ? 'Attached: ' + files.map(x => esc(x.file_name)).join(', ') : '<b>No file is attached.</b> An admin can add one in Admin.') + '</div>';
       if (pv.html) {
         /* the designed email, shown as the student will see it: a sandboxed frame (no scripts, no links followed) */
         box.innerHTML = head + '<iframe class="nx-md-frame" sandbox="" title="Email preview"></iframe>' + foot2;
