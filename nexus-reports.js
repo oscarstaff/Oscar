@@ -232,21 +232,16 @@ const ONBOARDING_TASKS = [
    · Nothing on the page can be pressed while the tour is open, so it never
      clocks anyone in or out. Tapping the lit area goes to the next step.
    · No Skip: it is short and ends with Finish (Sanny, June 2026).
-   · TOUR_VERSION: bump it when the tour changes and everyone sees it once
-     more on each device. nexus_tour_done in staff_settings still starts it
-     for brand new staff.
+   · staff_settings.nexus_tour_done decides who sees it: false (new staff, or
+     after an admin resets it) plays it once; finishing sets it true. To show a
+     changed tour to everyone, set nexus_tour_done = false for everyone.
    Global names (showTour, maybeShowTour, markTourDone, skipTour, #spotlightTour)
    are kept so the callers in nexus-core/profile/hours keep working. */
-const TOUR_VERSION = 2;
 const TOUR_STEPS = [
   {
     id: 'welcome',
-    title: function(){ return _tourReturning ? 'Nexus has changed' : 'Welcome to Nexus'; },
-    body: function(){
-      return _tourReturning
-        ? 'A lot has moved and been added lately. This short tour shows where everything is now. It takes about a minute.'
-        : 'Your staff portal for clocking in, shifts, hours and leave. This short tour shows where everything is. It takes about a minute.';
-    }
+    title: 'A quick look around Nexus',
+    body: 'Clocking in, shifts, hours, availability and leave all live here. This short tour shows where everything is. It takes about a minute.'
   },
   {
     id: 'clock', page: 'home',
@@ -538,10 +533,9 @@ function skipTour(){
   setTimeout(function(){ if(typeof maybeShowProfilePrompt==='function') maybeShowProfilePrompt(); }, 400);
 }
 
-function _tourSeenVersion(){
-  try{ return parseInt(localStorage.getItem('nexus_tour_v_'+me) || '0', 10) || 0; }catch(e){ return 0; }
-}
-
+/* Whether the tour has been done comes from staff_settings.nexus_tour_done (one answer for
+   every device and browser). The browser note is only a fallback for when the database
+   can't be read, so a slow connection doesn't replay the tour. */
 async function maybeShowTour(){
   if(!me || _tourStarting) return;
   const ov = document.getElementById('spotlightTour');
@@ -551,8 +545,10 @@ async function maybeShowTour(){
     const rows = await sbGet('staff_settings','?name=eq.'+encodeURIComponent(me)+'&select=nexus_tour_done');
     if(rows && rows.length) dbDone = rows[0].nexus_tour_done === true;
   }catch(e){ dbDone = null; }
-  /* Seen this version on this device: nothing to do, unless an admin reset the flag. */
-  if(_tourSeenVersion() >= TOUR_VERSION && dbDone !== false){
+  let localDone = false;
+  try{ localDone = localStorage.getItem('nexus_tour_done_'+me) === '1'; }catch(e){}
+  const done = (dbDone === null) ? localDone : dbDone;
+  if(done){
     if(typeof maybeShowProfilePrompt==='function') maybeShowProfilePrompt();
     return;
   }
@@ -560,9 +556,8 @@ async function maybeShowTour(){
   const lock = document.getElementById('onboardLockOverlay');
   if(lock && lock.style.display !== 'none' && lock.style.display !== ''){ return; }
   _tourStarting = true;
-  const returning = dbDone === true || localStorage.getItem('nexus_tour_done_'+me) === '1';
   if(typeof goTo === 'function'){ try{ goTo('home'); }catch(e){} }
-  setTimeout(function(){ showTour({returning: returning}); }, 900);
+  setTimeout(function(){ showTour({returning: false}); }, 900);
 }
 
 /* Profile: "Take the tour again". */
@@ -574,18 +569,26 @@ function replayTour(){
 
 async function markTourDone(){
   if(!me) return;
-  try{
-    localStorage.setItem('nexus_tour_done_'+me,'1');
-    localStorage.setItem('nexus_tour_v_'+me, String(TOUR_VERSION));
-  }catch(e){}
-  try{
-    const bearer = (typeof _sbBearer === 'function') ? _sbBearer() : KEY;
-    await fetch(SB+'/rest/v1/staff_settings?name=eq.'+encodeURIComponent(me),{
-      method:'PATCH',
-      headers:{'apikey':KEY,'Authorization':'Bearer '+bearer,'Content-Type':'application/json','Prefer':'return=minimal'},
-      body: JSON.stringify({nexus_tour_done: true})
-    });
-  }catch(e){ /* localStorage already written */ }
+  try{ localStorage.setItem('nexus_tour_done_'+me,'1'); }catch(e){}
+  /* Save it with the person's own sign-in (the table refuses the anon key); if no row was
+     updated, retry once so the next sign-in doesn't play the tour again. */
+  for(let tries = 0; tries < 2; tries++){
+    try{
+      if(typeof refreshSbAuthToken === 'function' && (tries > 0 || !window._sbAuthToken)) await refreshSbAuthToken();
+      const bearer = (typeof _sbBearer === 'function') ? _sbBearer() : KEY;
+      const r = await fetch(SB+'/rest/v1/staff_settings?name=eq.'+encodeURIComponent(me),{
+        method:'PATCH',
+        headers:{'apikey':KEY,'Authorization':'Bearer '+bearer,'Content-Type':'application/json','Prefer':'return=representation'},
+        body: JSON.stringify({nexus_tour_done: true})
+      });
+      if(r && r.ok){
+        let rows = null; try{ rows = await r.json(); }catch(e){ rows = null; }
+        if(Array.isArray(rows) && rows.length) return true;
+      }
+    }catch(e){}
+  }
+  console.warn('[tour] could not save nexus_tour_done');
+  return false;
 }
 
 function showProfilePrompt(){

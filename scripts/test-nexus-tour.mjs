@@ -1,6 +1,6 @@
 // Tests for the Nexus tour v2 (nexus-reports.js): every step points at something that is on the
 // page, the tour never asks anyone to press the clock button, finishing saves with the person's own
-// sign-in (the table only lets signed-in staff write), and the version gate shows it once per device.
+// sign-in (the table only lets signed-in staff write), and staff_settings.nexus_tour_done decides who sees it.
 // The tour code is lifted out of the real file and run on a fake page. No network.
 import fs from 'node:fs';
 import vm from 'node:vm';
@@ -11,6 +11,7 @@ const src = fs.readFileSync('nexus-reports.js', 'utf8');
 const a = src.indexOf('/* ── NEXUS TOUR (v2'), b = src.indexOf('function showProfilePrompt(){');
 assert.ok(a >= 0 && b > a, 'tour block not found');
 const tour = src.slice(a, b);
+const calls0 = [];
 let n = 0; const T = async (name, f) => { await f(); n++; console.log('ok  ' + name); };
 
 function boot(over) {
@@ -64,29 +65,46 @@ await T('both layouts have a target for the shared steps', () => {
   }
 });
 
-await T('finishing saves with the signed-in token and marks this version', async () => {
-  const { run, calls, store } = boot();
-  await run('markTourDone()');
-  assert.equal(calls.fetch.length, 1);
-  assert.equal(calls.fetch[0][1].headers.Authorization, 'Bearer USERJWT');
-  assert.equal(calls.fetch[0][1].body, JSON.stringify({ nexus_tour_done: true }));
-  assert.equal(store['nexus_tour_v_Test Person'], String(run('TOUR_VERSION')));
+await T('finishing saves nexus_tour_done with the signed-in token', async () => {
+  const { run, calls, store } = boot({ fetch: async (u, o) => { calls0.push([u, o]); return { ok: true, json: async () => [{ name: 'Test Person' }] }; } });
+  const ok = await run('markTourDone()');
+  assert.equal(ok, true);
+  assert.equal(calls0.length, 1);
+  assert.equal(calls0[0][1].headers.Authorization, 'Bearer USERJWT');
+  assert.equal(calls0[0][1].headers.Prefer, 'return=representation');
+  assert.equal(calls0[0][1].body, JSON.stringify({ nexus_tour_done: true }));
+  assert.equal(store['nexus_tour_done_Test Person'], '1');
 });
 
-await T('staff who did the old tour see the new one once', async () => {
-  const x = boot();
+await T('a save that changes no row is tried once more and reported', async () => {
+  const seen = [];
+  const { run } = boot({ fetch: async (u, o) => { seen.push(o); return { ok: true, json: async () => [] }; } });
+  assert.equal(await run('markTourDone()'), false);
+  assert.equal(seen.length, 2);
+});
+
+await T('the database decides: done there means no tour on any device', async () => {
+  const x = boot({ sbGet: async () => [{ nexus_tour_done: true }] });
+  await x.run('maybeShowTour()');
+  assert.equal(x.calls.shown, 0);
+  const y = boot({ sbGet: async () => [{ nexus_tour_done: false }] });
+  y.store['nexus_tour_done_Test Person'] = '1';      // an old browser note doesn't hide it
+  await y.run('maybeShowTour()');
+  assert.equal(y.calls.shown, 1);
+});
+
+await T('if the database cannot be read, the browser note decides', async () => {
+  const x = boot({ sbGet: async () => [] });
   x.store['nexus_tour_done_Test Person'] = '1';
   await x.run('maybeShowTour()');
-  assert.equal(x.calls.shown, 1);
-  const y = boot();
-  y.store['nexus_tour_v_Test Person'] = String(y.run('TOUR_VERSION'));
+  assert.equal(x.calls.shown, 0);
+  const y = boot({ sbGet: async () => { throw new Error('net'); } });
   await y.run('maybeShowTour()');
-  assert.equal(y.calls.shown, 0);
+  assert.equal(y.calls.shown, 1);
 });
 
-await T('a reset flag in staff_settings shows it again; two calls start it once', async () => {
+await T('two calls start it once', async () => {
   const x = boot({ sbGet: async () => [{ nexus_tour_done: false }] });
-  x.store['nexus_tour_v_Test Person'] = '99';
   await Promise.all([x.run('maybeShowTour()'), x.run('maybeShowTour()')]);
   assert.equal(x.calls.shown, 1);
 });
