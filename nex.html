@@ -2555,6 +2555,14 @@ html[data-look="quiet"][data-theme^="pro"][data-nav="folded"] #nav .nx-navtour{j
    Popups that place themselves already divide by the body zoom (pl-router.js miscInit, pl-ui.js). Phones keep full size. ---------- */
 @media screen and (min-width:761px){html[data-look="quiet"][data-theme^="pro"] body{zoom:.7}}
 
+/* boxes sized to the screen use the screen height in page pixels (--q-vh, pl-router.js), so the 70% zoom does not cut them short */
+@media screen and (min-width:761px){
+  html[data-look="quiet"][data-theme^="pro"] .nx-cl-form{max-height:calc(var(--q-vh,100vh) - 24px)}
+  html[data-look="quiet"][data-theme^="pro"] .modal-b{max-height:min(calc(var(--q-vh,100vh) * .72),calc(var(--q-vh,100vh) - 150px))}
+  html[data-look="quiet"][data-theme^="pro"] .nx-nexi{max-height:min(620px,calc(var(--q-vh,100vh) - 120px))}
+  html[data-look="quiet"][data-theme^="pro"] .nx-idpop{max-height:min(260px,calc(var(--q-vh,100vh) * .45))}
+}
+
 /* ---------- phone: the sidebar is a drawer from the menu button ---------- */
 @media (max-width:760px){
   html[data-look="quiet"][data-theme^="pro"] #app{padding-left:0}
