@@ -2519,6 +2519,10 @@ html[data-look="quiet"][data-theme^="pro"] .modal{border-radius:14px}
   html[data-look="quiet"][data-theme^="pro"] .nx-main.nx-enter .nx-qprops{animation:qrise .34s var(--nx-move) .1s both}
 }
 
+/* ---------- page size: the New look shows the whole app at 70% on laptops and desktops (Sanny, 20 Dec 2026), so more fits on screen.
+   Popups that place themselves already divide by the body zoom (pl-router.js miscInit, pl-ui.js). Phones keep full size. ---------- */
+@media screen and (min-width:761px){html[data-look="quiet"][data-theme^="pro"] body{zoom:.7}}
+
 /* ---------- phone: the sidebar is a drawer from the menu button ---------- */
 @media (max-width:760px){
   html[data-look="quiet"][data-theme^="pro"] #app{padding-left:0}

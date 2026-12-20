@@ -100,7 +100,7 @@ function rowLeave(el, dir, opt) {
   if (el && el.dataset.leaving) return null;
   const fadeOnly = motionFadeOk(el);
   if (!motionOk(el) && !fadeOnly) return null;
-  const cs = getComputedStyle(el), h = el.getBoundingClientRect().height, delay = opt.delay || 0;
+  const cs = getComputedStyle(el), h = el.getBoundingClientRect().height / bodyZoom(), delay = opt.delay || 0;
   el.dataset.leaving = '1'; el.style.overflow = 'hidden'; el.style.pointerEvents = 'none';
   /* dir: -1 / 1 slide toward that tab, 'down' sink toward the list below (withdrawn), 0 just fade */
   const to = fadeOnly ? 'none' : dir === 'down' ? 'translateY(6px)' : 'translateX(' + (Math.sign(dir || 0) * 12) + 'px)';
@@ -162,7 +162,7 @@ function tabFlash(el) {
 function boxToggle(box, on, then) {
   if (!box) return;
   const run = box._nxAnim; box._nxAnim = null;
-  const from = run ? box.getBoundingClientRect().height : null;   /* mid-way: start from where it has got to */
+  const from = run ? box.getBoundingClientRect().height / bodyZoom() : null;   /* mid-way: start from where it has got to */
   if (run) { try { run.cancel(); } catch (e) {} }
   const snap = () => { box.style.display = on ? '' : 'none'; box.style.overflow = ''; box.inert = false; if (on && then) then(); };
   const hidden = getComputedStyle(box).display === 'none';
@@ -172,7 +172,7 @@ function boxToggle(box, on, then) {
     snap(); if (on) { try { box.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, easing: 'linear' }); } catch (e) {} } return;
   }
   box.style.display = ''; box.style.overflow = 'hidden'; box.inert = !on;
-  const full = box.getBoundingClientRect().height, f = from == null ? (on ? 0 : full) : from, k = full ? Math.min(1, f / full) : 0;
+  const full = box.getBoundingClientRect().height / bodyZoom(), f = from == null ? (on ? 0 : full) : from, k = full ? Math.min(1, f / full) : 0;
   const at = x => ({ height: (full * x) + 'px', opacity: x });
   let a;
   const sp = nxSpring(on ? 0.3 : 0.26);
@@ -207,10 +207,10 @@ function modalSwap(bg, change) {
   if (!card || !motionOk(card) && !motionFadeOk(card)) return change();
   const body = card.querySelector('.modal-b');
   if (motionFadeOk(card)) { change(); try { card.animate([{ opacity: 0.45 }, { opacity: 1 }], { duration: 120, easing: 'linear' }); } catch (e) {} return; }
-  let from; try { from = card.getBoundingClientRect().height; (card._nxSwap || { cancel() {} }).cancel(); } catch (e) { return change(); }
+  let from; try { from = card.getBoundingClientRect().height / bodyZoom(); (card._nxSwap || { cancel() {} }).cancel(); } catch (e) { return change(); }
   change();
   try {
-    const to = card.getBoundingClientRect().height;
+    const to = card.getBoundingClientRect().height / bodyZoom();
     if (body) body.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 160, easing: NX_MOVE });
     if (Math.abs(to - from) < 2) return;
     card.style.overflow = 'hidden';
