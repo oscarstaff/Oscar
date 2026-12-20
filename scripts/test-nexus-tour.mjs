@@ -96,4 +96,17 @@ await T('the old tour-done write in dismissOnboardingCard also uses the sign-in 
   assert.ok(src.slice(i, i + 900).includes('_sbBearer'));
 });
 
+await T('Call Log and Team Report are gone from Nexus; old links go home', () => {
+  for (const id of ['page-calllog', 'page-teamreport', 'nav-calllog', 'homeReportsMenu', 'homeMenuTeamReport', 'trWeekPick'])
+    assert.ok(!html.includes('id="' + id + '"'), id + ' still in index.html');
+  assert.ok(!html.includes('dialtrac.js'), 'dialtrac.js still loaded');
+  assert.ok(!fs.existsSync('dialtrac.js'), 'dialtrac.js still in the repo');
+  const core = fs.readFileSync('nexus-core.js', 'utf8');
+  assert.match(core, /if\(p === 'calllog' \|\| p === 'teamreport'\)\{ p = 'home'; \}/);
+  const notices = fs.readFileSync('nexus-notices.js', 'utf8');
+  assert.ok(!notices.includes("channel('calllog-live')"), 'Nexus still listens to call_log');
+  const agent = fs.readFileSync('nexus-agent.js', 'utf8');
+  assert.ok(!agent.includes("id:'teamrep'"), 'helper still offers Generate Team Report');
+});
+
 console.log(n + ' tests passed');

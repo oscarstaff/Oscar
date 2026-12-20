@@ -163,7 +163,7 @@ async function renderNotifsPage(){
 
 function handleNotifClick(id, link){
   if(typeof NotifManager !== 'undefined' && NotifManager.markRead) NotifManager.markRead(id);
-  const validPages = ['home','schedule','leave','availability','shifts','myhours','teamreport','engagement','calendar','myreports','notifs','profile'];
+  const validPages = ['home','schedule','leave','availability','shifts','myhours','engagement','calendar','myreports','notifs','profile'];
   if(link && validPages.indexOf(link) >= 0){
     goTo(link);
   } else if(link){

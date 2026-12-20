@@ -1152,7 +1152,6 @@ async function enterHub(){
   if(typeof captureMyPushEndpoint === 'function') setTimeout(captureMyPushEndpoint, 1500);
   if(typeof registerServiceWorker === 'function') registerServiceWorker();
   await loadStaffList();
-  try{ gateCallLog(); }catch(e){}
   try{ setTimeout(loadHousekeepingDuty, 600); }catch(e){}
   document.getElementById("authLayer").style.display="none";
   document.getElementById("hubLayer").style.display="flex";
@@ -1210,7 +1209,7 @@ async function enterHub(){
   loadBirthdays();
   setTimeout(maybeBirthdayCelebration, 1400);
   const hash=_bootHash;
-  const validPages=['home','schedule','profile','announcements','calendar','myreports','notifs','leave','availability','hub','shifts','myhours','teamreport'];
+  const validPages=['home','schedule','profile','announcements','calendar','myreports','notifs','leave','availability','hub','shifts','myhours'];
   goTo(validPages.includes(hash)?hash:'home');
   showProfileSection("account");
 }
@@ -1373,30 +1372,9 @@ function setActiveNavChild(tab){
   });
 }
 
-/* Call Log and Team Report now live in Yatra. Their Nexus tabs stay for a few days and open this notice instead (the old screens are removed later). */
-function nxOpenYatra(ev){
-  try{
-    var c=document.getElementById('hubcard-nex'), m=c&&String(c.getAttribute('onclick')||'').match(/'(https:[^']*nex\.html[^']*)'/);
-    if(m&&typeof openGatedApp==='function') return openGatedApp(ev||null,'nex',m[1]);
-  }catch(e){ console.warn('nxOpenYatra',e); }
-  if(typeof nxAlert==='function') nxAlert('Open Yatra from the Nodes page.',{title:'Could not open Yatra'}); else if(typeof showToast==='function') showToast('Open Yatra from the Nodes page.','error');
-}
-function nxMovedToYatra(pageId, what, where){
-  var pg=document.getElementById(pageId); if(!pg) return;
-  var box=document.getElementById(pageId+'-moved');
-  if(!box){
-    box=document.createElement('div'); box.id=pageId+'-moved'; box.className='card'; box.setAttribute('role','status');
-    box.style.cssText='max-width:520px;margin:48px auto;padding:28px 24px;text-align:center;';
-    box.innerHTML='<div style="font-size:18px;font-weight:700;margin-bottom:8px;" data-nx-t></div><div style="font-size:14px;line-height:1.5;color:var(--ui-ink-3,#64748b);margin-bottom:18px;" data-nx-d></div><button type="button" class="btn btn-green" data-nx-b>Open Yatra</button>';
-    box.querySelector('[data-nx-b]').onclick=function(e){ nxOpenYatra(e); };
-    pg.insertBefore(box,pg.firstChild);
-  }
-  box.querySelector('[data-nx-t]').textContent=what+' has moved to Yatra';
-  box.querySelector('[data-nx-d]').textContent='Open Yatra and choose '+where+'. Nothing is lost: it works the same there.';
-  Array.prototype.forEach.call(pg.children,function(c){ if(c!==box) c.style.display='none'; });
-}
 function goTo(p){
   if(p === 'diary' || p === 'tasks' || p === 'achievements' || p === 'training' || p === 'learning' || p === 'documents' || p === 'library'){ p = 'home'; }   /* Team achievements, Training and Documents now live in Yatra */
+  if(p === 'calllog' || p === 'teamreport'){ p = 'home'; }   /* Call Log and Team Report live in Yatra (removed from Nexus 20 Dec 2026) */
   /* My Time was split: Leave is its own page; Availability + hours live on My Hours. */
   let _hoursTab = null;
   if(p === 'schedule') p = 'leave';
@@ -1406,7 +1384,6 @@ function goTo(p){
      whose team has one, and admins. Only enforced once the flags have loaded. */
   if(window._nxFlagsLoaded){
     if(p === 'myreports' && !myIsAdmin) p = 'home';
-    if(p === 'teamreport' && typeof nxTeamReportAllowed === 'function' && !nxTeamReportAllowed()) p = 'home';
   }
   if(p === 'announcements' || p === 'engagement' || p === 'discussions'){
     p = (window.innerWidth > 900) ? 'home' : 'notifs';
@@ -1422,21 +1399,13 @@ function goTo(p){
     setTimeout(function(){ if(typeof hubRadialLayout==='function') hubRadialLayout(); }, 60);
   }
   if(p === 'shifts'){ loadShiftsPage(); }
-  if(p === 'calllog'){
-    if(window._canCallLog === false){ p = 'home'; }
-    else { nxMovedToYatra('page-calllog','Call Log','More, then Calls'); }
-  }
-  try{
-    const _m=document.querySelector('.main');
-    if(_m) _m.classList.remove('cl-fixed');   /* the Call Log tab is only a notice now */
-  }catch(e){}
   const myName = window.me || (typeof me !== 'undefined' && me) || null;
   if(myName){
     if(p === 'myreports' || p === 'myhours') localStorage.setItem('nexus_visited_reports_'+myName,'1');
   }
   setActiveNavChild(p);
   if(typeof _setBottomNavActive==='function') _setBottomNavActive(p);
-  const titles={home:'Home',leave:'Leave',shifts:'Shifts',myhours:'My Hours',myreports:'Manager Tools',teamreport:'Team Report',schedule:'Schedule',profile:'Profile','profile-view':'Profile',announcements:'Announcements',engagement:'Engagement',messages:'Messages',achievements:'Team Achievements'};
+  const titles={home:'Home',leave:'Leave',shifts:'Shifts',myhours:'My Hours',myreports:'Manager Tools',schedule:'Schedule',profile:'Profile','profile-view':'Profile',announcements:'Announcements',engagement:'Engagement',messages:'Messages',achievements:'Team Achievements'};
   const appName='Nexus';
   document.title='Nexus · '+(titles[p]||'Nexus');
   if(history.replaceState)history.replaceState(null,'','#'+p);
@@ -1445,7 +1414,6 @@ function goTo(p){
   if(typeof _setBottomNavActive==='function') _setBottomNavActive(p);
   if(p==="leave"){ if(typeof setActiveNavChild==='function') setActiveNavChild('leave'); loadLeaveHistory(); }
   if(p==="myhours"){ if(typeof initReportsPage==='function') initReportsPage(); showHoursTab(_hoursTab||'hours'); }
-  if(p==="teamreport"){ nxMovedToYatra('page-teamreport','Team Report','More, then Team report'); }
   if(p==="profile")loadProfilePage();
   if(p==="home"){if(typeof nxApplyReportMenuCache==='function') nxApplyReportMenuCache();loadHomeData();loadClockState();loadWhatsNew();loadHomeCalendar();loadHomeAttention();renderTodayChip();}
   if(p==="notifs"){renderNotifsPage();}

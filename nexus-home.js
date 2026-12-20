@@ -1407,14 +1407,13 @@ async function loadMySettings(){
         document.querySelectorAll('[data-admin-only]').forEach(function(el){ el.style.display = myIsAdmin ? '' : 'none'; });
       }catch(e){}
       try{
-        var _rpActive=['page-myreports','page-myhours','page-teamreport'].some(function(id){ var p=document.getElementById(id); return p && p.classList.contains('active'); });
+        var _rpActive=['page-myreports','page-myhours'].some(function(id){ var p=document.getElementById(id); return p && p.classList.contains('active'); });
         if(_rpActive && typeof initReportsPage==='function'){ initReportsPage(); }
       }catch(e){}
     }else{
       myIsAdmin=false;
       myCanEditAvail=true;
     }
-    try{ const _trp=document.getElementById('page-teamreport'); if(_trp && _trp.classList.contains('active') && typeof initTeamReport==='function') initTeamReport(); }catch(e){}
   }catch(e){
     myIsAdmin=false;
     myCanEditAvail=true;

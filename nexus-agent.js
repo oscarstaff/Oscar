@@ -65,7 +65,7 @@ var nxAgent = (function(){
     return (c&&c[0]&&c[0].team)||'';
   }
   /* ── team leads and admins ─────────────────────────────────────────────── */
-  function isLead(){ try{ return (typeof trIsLead==='function') ? !!trIsLead() : amAdmin(); }catch(e){ return false; } }
+  function isLead(){ try{ return amAdmin() || (typeof myIsShiftAdmin!=='undefined' && myIsShiftAdmin===true) || (typeof myHasShiftops!=='undefined' && myHasShiftops===true); }catch(e){ return false; } }
   /* who the person can report on: admins = everyone, leads = their own team */
   async function scope(){
     var admin=amAdmin(), team=await myTeamName();
@@ -117,43 +117,6 @@ var nxAgent = (function(){
   }
   var NOT_LEAD={text:'That one is for team leads and admins.'};
 
-  async function teamReport(v){
-    if(!isLead()) return NOT_LEAD;
-    return {text:'Team Report has moved to Yatra. Open Yatra, choose More, then Team report.', go:[{label:'Open Yatra', run:function(){ if(typeof nxOpenYatra==='function') nxOpenYatra(); }}]};
-    if(typeof trGenerateReport!=='function' || !document.getElementById('trWeekPick')) return {text:'Team Report isn’t ready yet. Open the Team Report page once and try again.', go:[{label:'Open Team Report', run:function(){ goTo('teamreport'); }}]};
-    try{
-      var team = (typeof myIsAdmin!=='undefined' && myIsAdmin && v.team) ? v.team : (typeof myTeam!=='undefined' ? myTeam : '');
-      if(!team) return {text:'I couldn’t tell which team to report on.'};
-      if(typeof trTeamHasReport==='function' && !trTeamHasReport(team)) return {text:team+' doesn’t have a Team Report.'};
-      if(typeof myIsAdmin!=='undefined' && myIsAdmin){ _trViewTeam=team; }
-      var base=_trToday(); if(v.week==='last') base=_trAddDays(_trMonday(base),-7);
-      var mon=_trMonday(base), sun=_trAddDays(mon,TR_WEEK_DAYS-1);
-      var inp=document.getElementById('trWeekPick'); inp.value=mon;
-      window._trReportData=null;
-      await trGenerateReport();
-      var D=window._trReportData;
-      if(!D) return {text:'I couldn’t build the '+team+' report. Try again, or open Team Report and press Generate.', go:[{label:'Open Team Report', run:function(){ goTo('teamreport'); }}]};
-      var lines=[], title=team+' Team Report · '+fmtShortDate(mon)+' to '+fmtShortDate(sun);
-      if(D.placement){ lines.push('Placement weekly report is ready.'); }
-      else {
-        var did={}; (D.tasks||[]).forEach(function(t){ if((t.days||[]).some(function(x){ return x && String(x).trim(); })) did[t.name]=1; });
-        (D.metrics||[]).forEach(function(m){ if((m.calls||0)>0 || (D.metricKeys||[]).some(function(k){ return (m[k]||0)>0; })) did[m.name]=1; });
-        var all=(D.metrics||[]).map(function(m){ return m.name; });
-        lines.push(all.length+' staff in the report, '+Object.keys(did).length+' with entries this week.');
-        if(D.shape==='metrics' && D.metricKeys && D.metricKeys.length){
-          var tot={calls:0}; D.metricKeys.forEach(function(k){ tot[k]=0; });
-          (D.metrics||[]).forEach(function(m){ tot.calls+=m.calls||0; D.metricKeys.forEach(function(k){ tot[k]+=m[k]||0; }); });
-          lines.push('Team total: '+tot.calls+' calls'+D.metricKeys.map(function(k,i){ return ', '+tot[k]+' '+String(D.metricLabels[i]||k).toLowerCase(); }).join('')+'.');
-        }
-        var none=all.filter(function(n){ return !did[n]; });
-        if(none.length) lines.push('No entries yet: '+none.slice(0,6).join(', ')+(none.length>6?' and '+(none.length-6)+' more':'')+'.');
-      }
-      return {text:title, lines:lines, go:[
-        {label:'Download PDF', keep:true, done:'Downloaded', run:function(){ trDownloadPdf(); }},
-        {label:'Open Team Report', run:function(){ goTo('teamreport'); }}
-      ]};
-    }catch(e){ return sorry(); }
-  }
   function dIso(iso,n){ var d=dayOf(iso); d.setDate(d.getDate()+n); return isoOf(d); }
   function todayIso(){ return (typeof _tzKey==='function') ? _tzKey(Date.now()) : isoOf(new Date()); }
   function timeRange(r){ return fmtT(r.start_time)+(r.end_time?' – '+fmtT(r.end_time):''); }
@@ -524,18 +487,6 @@ var nxAgent = (function(){
       var lines=[greg]; if(bs) lines.push('Nepali date: '+bs);
       return {text:'It is '+time+' in Kathmandu.', lines:lines};
     }},
-    {id:'teamrep', g:'Leads & admins', lead:true, label:'Generate Team Report',
-      form:{ intro:'Which week? I’ll build the Team Report and you can download the PDF.', submit:'Generate',
-        fields:function(){
-          var f=[{id:'week',label:'Week',options:[{v:'this',t:'This week'},{v:'last',t:'Last week'}],value:'this'}];
-          if(typeof myIsAdmin!=='undefined' && myIsAdmin){
-            var teams=['Processing','Enrolment','Placement','Evershine','Accounts','Education'].filter(function(t){ return typeof trTeamHasReport!=='function' || trTeamHasReport(t); });
-            var cur=(typeof trActiveTeam==='function')?trActiveTeam():teams[0];
-            f.unshift({id:'team',label:'Team',options:teams.map(function(t){ return {v:t,t:t}; }),value:teams.filter(function(t){ return t.toLowerCase()===String(cur).toLowerCase(); })[0]||teams[0]});
-          }
-          return f; },
-        summary:function(v){ return (v.team?v.team+', ':'')+(v.week==='last'?'last week':'this week'); } },
-      run:teamReport},
     {id:'report', g:'Leads & admins', lead:true, label:'Staff hours summary', run:weeklyReport},
     {id:'whoin', g:'Leads & admins', lead:true, label:'Who’s clocked in now?', run:whoIn},
     {id:'leavewait', g:'Leads & admins', lead:true, label:'Leave waiting for a decision', run:leaveWaiting},
