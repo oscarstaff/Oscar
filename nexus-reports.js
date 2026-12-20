@@ -223,83 +223,175 @@ const ONBOARDING_TASKS = [
   }
 ];
 
+/* ── NEXUS TOUR (v2, 20 Dec 2026) ─────────────────────────────────────────
+   A spotlight walk through Nexus as it is now. Works with both layouts:
+   phones (bottom bar, up to 700px wide) and computers (sidebar).
+   · Each step lists targets; the first one that is on screen is lit. A step
+     whose targets are all missing is left out (e.g. Nodes on a phone, Manager
+     Tools for non-admins), so the counter stays honest.
+   · Nothing on the page can be pressed while the tour is open, so it never
+     clocks anyone in or out. Tapping the lit area goes to the next step.
+   · No Skip: it is short and ends with Finish (Sanny, June 2026).
+   · TOUR_VERSION: bump it when the tour changes and everyone sees it once
+     more on each device. nexus_tour_done in staff_settings still starts it
+     for brand new staff.
+   Global names (showTour, maybeShowTour, markTourDone, skipTour, #spotlightTour)
+   are kept so the callers in nexus-core/profile/hours keep working. */
+const TOUR_VERSION = 2;
 const TOUR_STEPS = [
   {
-    target: null,
-    icon: '', title: 'Welcome to Nexus',
-    body: 'This quick walkthrough shows you how to use your staff portal. Follow the highlights — it takes under a minute.',
-    advance: 'next'
+    id: 'welcome',
+    title: function(){ return _tourReturning ? 'Nexus has changed' : 'Welcome to Nexus'; },
+    body: function(){
+      return _tourReturning
+        ? 'A lot has moved and been added lately. This short tour shows where everything is now. It takes about a minute.'
+        : 'Your staff portal for clocking in, shifts, hours and leave. This short tour shows where everything is. It takes about a minute.';
+    }
   },
   {
-    target: '#clockBtn',
-    title: 'Clock in & out',
-    body: 'This is your time clock. Tap it to start your shift, and again to clock out when you leave. Give it a tap now.',
-    advance: 'tap'
+    id: 'clock', page: 'home',
+    targets: ['#clockCard', '#clockBtn'],
+    title: 'Clock in and out',
+    body: 'Clock in when you start work and clock out when you leave. Nexus checks your location, except on a remote shift. Underneath you can see who is on shift now and your hours this fortnight.'
   },
   {
-    target: '#mhUser',
-    title: 'My Profile',
-    body: 'Tap your name up here to open your Profile. Set your date of birth and change your password here. If you forget your password, use Forgot password on the sign-in page.',
-    advance: 'tap'
-  },
-  {
-    target: '#bn-schedule',
+    id: 'mytime',
+    targets: ['#bn-schedule', '#nav-schedule'],
     title: 'My Time',
-    body: 'Tap here to open My Time. Shifts shows your roster and open shifts. My Hours shows your timesheet for any date range, and is where you set your Availability.',
-    advance: 'tap',
-    afterTap: function(){ /* navigation handled by the element's own onclick */ }
+    body: 'Shifts shows your roster and any open shifts you can pick up. My Hours shows your timesheet, including your week as rostered.'
   },
   {
-    target: '#bn-leave',
+    id: 'availability', page: 'availability',
+    targets: ['#htab-availability'],
+    title: 'Your availability',
+    body: 'Keep your availability up to date in My Hours. A change waits until the Monday you pick, and changes saved after Friday 12 pm start a week later. You can also set different hours for one week only. If your availability runs out, Nexus asks you to update it first.'
+  },
+  {
+    id: 'leave', page: 'home',
+    targets: ['#bn-leave', '#nav-leave'],
     title: 'Leave',
-    body: 'Request leave and check its status here. Tap to open Leave.',
-    advance: 'tap'
+    body: 'Ask for leave here and see whether it has been approved.'
   },
   {
-    target: '#bn-notifs',
+    id: 'alerts',
+    targets: ['#bn-notifs', '#sbBellWrap .nx-bell'],
     title: 'Notifications',
-    body: 'Replies, reactions, reminders, and leave decisions show up here. Tap to see your notifications.',
-    advance: 'tap'
+    body: 'Roster changes, leave decisions and notices from your managers show up here. Turn on push notifications in your Profile to get them when Nexus is closed.'
   },
   {
-    target: null,
-    icon: '', title: 'You\'re ready to go',
-    body: 'That\'s it! Explore each tab at your own pace. Welcome to the team.',
-    advance: 'next', last: true
+    id: 'nodes',
+    targets: ['#nav-hub'],
+    title: 'Nodes',
+    body: 'Opens the other apps you have access to, such as Yatra, Oprs EMS, FormCraft and Slip. The Call Log and Team Report now live in Yatra.'
+  },
+  {
+    id: 'manager',
+    targets: ['#nav-myreports'],
+    title: 'Manager Tools',
+    body: 'For admins: breaks, punch edits, staff notices, auto clock-outs and extra break requests.'
+  },
+  {
+    id: 'profile',
+    targets: ['#mhUser', '.sidebar .sb-user'],
+    title: 'Your Profile',
+    body: 'Tap your name for your Profile: photo, birthday, theme, text size and push notifications. Add a passkey there to sign in with your fingerprint, face or phone instead of typing your password.'
+  },
+  {
+    id: 'signout',
+    title: 'Staying signed in',
+    body: 'Nexus keeps you signed in until you have not used it for 72 hours. On a shared computer, use Sign Out at the bottom of your Profile when you finish.'
+  },
+  {
+    id: 'done', last: true,
+    title: 'You\'re all set',
+    body: 'You can take this tour again any time from your Profile.'
   }
 ];
 let _tourStep = 0;
+let _tourSteps = [];
+let _tourReturning = false;
+let _tourStarting = false;
 let _tourCleanup = null;
+let _tourFocus = null;
 
-function _tourEl(sel){
-  if(!sel) return null;
-  const el = document.querySelector(sel);
-  if(!el) return null;
-  const r = el.getBoundingClientRect();
-  if(r.width === 0 || r.height === 0) return null;
-  return el;
+function _tourVal(v){ return (typeof v === 'function') ? v() : v; }
+function _tourPhone(){ return window.matchMedia('(max-width:700px)').matches; }
+
+/* First target that is on screen (not display:none, has a size). */
+function _tourEl(step){
+  if(!step || !step.targets) return null;
+  for(let i=0;i<step.targets.length;i++){
+    let el = null;
+    try{ el = document.querySelector(step.targets[i]); }catch(e){ el = null; }
+    if(!el) continue;
+    const r = el.getBoundingClientRect();
+    if(r.width === 0 || r.height === 0) continue;
+    return el;
+  }
+  return null;
 }
 
-function showTour(){
+/* Steps that make sense on this device for this person. Steps that move to a
+   page (availability) are kept; their target is checked after the move. */
+function _tourBuildSteps(){
+  return TOUR_STEPS.filter(function(s){
+    if(!s.targets) return true;
+    if(s.page) return true;
+    return !!_tourEl(s);
+  });
+}
+
+function _tourGoPage(step){
+  if(!step || !step.page || typeof goTo !== 'function') return;
+  try{
+    const cur = (location.hash || '').replace('#','');
+    if(step.page === 'availability'){
+      if(cur !== 'myhours' || !document.getElementById('htab-availability') || !document.getElementById('htab-availability').classList.contains('active')) goTo('availability');
+    } else if(cur !== step.page){ goTo(step.page); }
+  }catch(e){ console.warn('[tour] page', e); }
+}
+
+function _tourKeys(e){
+  const ov = document.getElementById('spotlightTour');
+  if(!ov || ov.style.display === 'none') return;
+  if(e.key === 'ArrowRight' || e.key === 'Enter'){
+    if(e.target && e.target.id === 'spotBack') return;   /* Enter on Back means Back */
+    if(e.key === 'Enter' && e.target && e.target.id === 'spotNext') return;  /* the button handles its own Enter */
+    e.preventDefault(); nextTourStep();
+  } else if(e.key === 'ArrowLeft'){ e.preventDefault(); prevTourStep(); }
+  else if(e.key === 'Escape'){ e.preventDefault(); }   /* the tour has no skip */
+  else if(e.key === 'Tab'){
+    /* keep focus on the card's buttons */
+    const back = document.getElementById('spotBack'), next = document.getElementById('spotNext');
+    const items = [back, next].filter(function(b){ return b && b.style.visibility !== 'hidden'; });
+    if(!items.length) return;
+    const i = items.indexOf(document.activeElement);
+    e.preventDefault();
+    const n = e.shiftKey ? (i <= 0 ? items.length-1 : i-1) : (i === items.length-1 ? 0 : i+1);
+    items[n].focus();
+  }
+}
+
+function showTour(opts){
+  _tourReturning = !!(opts && opts.returning);
+  _tourSteps = _tourBuildSteps();
   _tourStep = 0;
+  try{ const sh = document.getElementById('subtabChooserSheet'); if(sh) sh.remove(); }catch(e){}
   let ov = document.getElementById('spotlightTour');
   if(!ov){
     ov = document.createElement('div');
     ov.id = 'spotlightTour';
     ov.innerHTML =
       '<div id="spotMask"></div>'+
-      '<div id="spotRing"></div>'+
-      '<div id="spotCard">'+
+      '<div id="spotRing" title="Next"></div>'+
+      '<div id="spotCard" role="dialog" aria-modal="true" aria-labelledby="spotTitle" aria-describedby="spotBody">'+
         '<div id="spotHeader">'+
           '<span id="spotKicker"></span>'+
-          '<div style="display:flex;align-items:center;gap:10px;">'+
-            '<span id="spotNum"></span>'+
-          '</div>'+
+          '<span id="spotNum"></span>'+
         '</div>'+
-        '<div id="spotIcon"></div>'+
-        '<div id="spotTitle"></div>'+
+        '<div id="spotTitle" aria-live="polite"></div>'+
         '<div id="spotBody"></div>'+
-        '<div id="spotDots"></div>'+
+        '<div id="spotDots" aria-hidden="true"></div>'+
         '<div id="spotBtns">'+
           '<button id="spotBack" type="button">Back</button>'+
           '<button id="spotNext" type="button">Next</button>'+
@@ -308,11 +400,15 @@ function showTour(){
     document.body.appendChild(ov);
     document.getElementById('spotBack').onclick = prevTourStep;
     document.getElementById('spotNext').onclick = nextTourStep;
+    document.getElementById('spotRing').onclick = nextTourStep;
     window.addEventListener('resize', _repositionTour);
     window.addEventListener('scroll', _repositionTour, true);
+    document.addEventListener('keydown', _tourKeys, true);
   }
+  _tourFocus = document.activeElement;
   ov.style.display = 'block';
   ov.style.opacity = '1';
+  document.body.classList.add('nx-touring');
   renderTourStep();
 }
 
@@ -322,44 +418,46 @@ function _clearStepHandlers(){
 
 function renderTourStep(){
   _clearStepHandlers();
-  const step = TOUR_STEPS[_tourStep];
+  const step = _tourSteps[_tourStep];
   if(!step){ skipTour(); return; }
-  const total = TOUR_STEPS.length;
-  document.getElementById('spotKicker').textContent = step.last ? 'All done' : (_tourStep === 0 ? 'Welcome' : 'Step '+_tourStep);
-  document.getElementById('spotNum').textContent = (_tourStep+1)+' / '+total;
-  const iconEl = document.getElementById('spotIcon');
-  iconEl.textContent = step.icon || '';
-  iconEl.style.display = step.icon ? 'block' : 'none';
-  document.getElementById('spotTitle').textContent = step.title;
-  document.getElementById('spotBody').textContent = step.body;
-  document.getElementById('spotDots').innerHTML = TOUR_STEPS.map(function(_,i){
+  const total = _tourSteps.length;
+  document.getElementById('spotKicker').textContent = step.last ? 'All done' : (_tourStep === 0 ? 'Tour' : 'Step '+_tourStep+' of '+(total-2));
+  document.getElementById('spotNum').textContent = '';
+  document.getElementById('spotTitle').textContent = _tourVal(step.title);
+  document.getElementById('spotBody').textContent = _tourVal(step.body);
+  document.getElementById('spotDots').innerHTML = _tourSteps.map(function(_,i){
     return '<span class="spot-dot'+(i===_tourStep?' active':'')+'"></span>';
   }).join('');
-  document.getElementById('spotBack').style.visibility = _tourStep === 0 ? 'hidden' : 'visible';
+  const back = document.getElementById('spotBack');
+  back.style.visibility = _tourStep === 0 ? 'hidden' : 'visible';
   const nextBtn = document.getElementById('spotNext');
+  nextBtn.textContent = step.last ? 'Finish' : (_tourStep === 0 ? 'Start the tour' : 'Next');
 
-  const targetEl = _tourEl(step.target);
-  if(step.target && targetEl && step.advance === 'tap'){
-    nextBtn.textContent = 'Skip step';
-    _spotlightOn(targetEl);
-    const handler = function(){
-      const ov = document.getElementById('spotlightTour');
-      if(ov){ ov.style.opacity = '0'; }
-      setTimeout(function(){
-        if(ov) ov.style.display = 'none';
-      }, 350);
-      setTimeout(function(){
-        _tourStep++;
-        if(_tourStep >= TOUR_STEPS.length){ skipTour(); return; }
-        if(ov){ ov.style.display = 'block'; renderTourStep(); requestAnimationFrame(function(){ ov.style.opacity = '1'; }); }
-      }, 1700);
-    };
-    targetEl.addEventListener('click', handler, { once:true });
-    _tourCleanup = function(){ targetEl.removeEventListener('click', handler); };
-  } else {
-    nextBtn.textContent = step.last ? 'Finish' : 'Next';
-    _spotlightOff();
-  }
+  if(!step.targets){ _spotlightOff(); _tourFocusNext(); return; }
+
+  _tourGoPage(step);
+  /* the page may have just changed: give it a moment to lay out, then light the target */
+  const card = document.getElementById('spotCard');
+  card.classList.add('spot-moving');
+  const at = _tourStep;
+  const go = function(tries){
+    if(at !== _tourStep) return;
+    const el = _tourEl(step);
+    if(!el){
+      if(tries < 8){ setTimeout(function(){ go(tries+1); }, 120); return; }
+      /* still not on screen: show the words on their own rather than get stuck */
+      card.classList.remove('spot-moving'); _spotlightOff(); _tourFocusNext(); return;
+    }
+    try{ el.scrollIntoView({block:'nearest', inline:'nearest'}); }catch(e){}
+    _spotlightOn(el);
+    card.classList.remove('spot-moving');
+    _tourFocusNext();
+  };
+  setTimeout(function(){ go(0); }, step.page ? 160 : 0);
+}
+
+function _tourFocusNext(){
+  try{ document.getElementById('spotNext').focus({preventScroll:true}); }catch(e){}
 }
 
 function _spotlightOn(el){
@@ -367,27 +465,41 @@ function _spotlightOn(el){
   const mask = document.getElementById('spotMask');
   const card = document.getElementById('spotCard');
   const r = el.getBoundingClientRect();
-  const pad = 8;
-  const x = r.left - pad, y = r.top - pad, w = r.width + pad*2, h = r.height + pad*2;
+  const vw = window.innerWidth, vh = window.innerHeight;
+  const pad = 6;
+  const x = Math.max(4, r.left - pad), y = Math.max(4, r.top - pad);
+  const w = Math.min(vw - 8, r.right + pad) - x, h = Math.min(vh - 8, r.bottom + pad) - y;
   ring.style.display = 'block';
   ring.style.left = x+'px'; ring.style.top = y+'px';
   ring.style.width = w+'px'; ring.style.height = h+'px';
-  mask.style.display = 'none';
+  /* the mask stays on, see-through, so nothing under the tour can be pressed */
+  mask.style.display = 'block';
+  mask.classList.add('spot-clear');
   card.classList.add('anchored');
-  card.style.left = '50%';
-  const cardH = 220;
-  if(r.top > cardH + 30){
-    card.style.top = (r.top - 16)+'px';
-    card.style.transform = 'translate(-50%,-100%)';
+  const cw = Math.min(340, vw - 24);
+  const ch = card.offsetHeight || 230;
+  const gap = 16;
+  let left, top;
+  if(r.right + gap + cw + 12 <= vw && r.left < vw * 0.35 && !_tourPhone()){
+    /* sidebar item on a computer: card to its right */
+    left = r.right + gap;
+    top = Math.min(Math.max(12, r.top + r.height/2 - ch/2), vh - ch - 12);
   } else {
-    card.style.top = (r.bottom + 16)+'px';
-    card.style.transform = 'translate(-50%,0)';
+    left = Math.min(Math.max(12, r.left + r.width/2 - cw/2), vw - cw - 12);
+    if(r.top - gap - ch >= 12) top = r.top - gap - ch;          /* above */
+    else if(r.bottom + gap + ch <= vh - 12) top = r.bottom + gap; /* below */
+    else top = Math.max(12, vh - ch - 12);                       /* tall target: pin to the bottom */
   }
+  card.style.transform = 'none';
+  card.style.left = left+'px';
+  card.style.top = top+'px';
 }
 
 function _spotlightOff(){
   document.getElementById('spotRing').style.display = 'none';
-  document.getElementById('spotMask').style.display = 'block';
+  const mask = document.getElementById('spotMask');
+  mask.style.display = 'block';
+  mask.classList.remove('spot-clear');
   const card = document.getElementById('spotCard');
   card.classList.remove('anchored');
   card.style.left = '50%'; card.style.top = '50%';
@@ -397,10 +509,10 @@ function _spotlightOff(){
 function _repositionTour(){
   const ov = document.getElementById('spotlightTour');
   if(!ov || ov.style.display === 'none') return;
-  const step = TOUR_STEPS[_tourStep];
-  if(!step) return;
-  const el = _tourEl(step.target);
-  if(step.target && el && step.advance === 'tap'){ _spotlightOn(el); }
+  const step = _tourSteps[_tourStep];
+  if(!step || !step.targets) return;
+  const el = _tourEl(step);
+  if(el) _spotlightOn(el);
 }
 
 function prevTourStep(){
@@ -409,54 +521,71 @@ function prevTourStep(){
 
 function nextTourStep(){
   _tourStep++;
-  if(_tourStep >= TOUR_STEPS.length){ skipTour(); return; }
+  if(_tourStep >= _tourSteps.length){ skipTour(); return; }
   renderTourStep();
 }
 
+/* Ends the tour (Finish). Kept under its old name for the callers. */
 function skipTour(){
   _clearStepHandlers();
   const ov = document.getElementById('spotlightTour');
   if(ov) ov.style.display = 'none';
+  document.body.classList.remove('nx-touring');
+  _tourStarting = false;
+  try{ if(typeof goTo === 'function' && (location.hash||'').replace('#','') !== 'home') goTo('home'); }catch(e){}
+  try{ if(_tourFocus && _tourFocus.focus) _tourFocus.focus({preventScroll:true}); }catch(e){}
   markTourDone();
   setTimeout(function(){ if(typeof maybeShowProfilePrompt==='function') maybeShowProfilePrompt(); }, 400);
 }
 
+function _tourSeenVersion(){
+  try{ return parseInt(localStorage.getItem('nexus_tour_v_'+me) || '0', 10) || 0; }catch(e){ return 0; }
+}
+
 async function maybeShowTour(){
-  if(!me) return;
-  const localDone = localStorage.getItem('nexus_tour_done_'+me) === '1';
+  if(!me || _tourStarting) return;
+  const ov = document.getElementById('spotlightTour');
+  if(ov && ov.style.display === 'block') return;
+  let dbDone = null;
   try{
     const rows = await sbGet('staff_settings','?name=eq.'+encodeURIComponent(me)+'&select=nexus_tour_done');
-    if(rows && rows.length){
-      if(rows[0].nexus_tour_done === true){
-        localStorage.setItem('nexus_tour_done_'+me,'1');
-        if(typeof maybeShowProfilePrompt==='function') maybeShowProfilePrompt();
-        return;
-      }
-      if(rows[0].nexus_tour_done === false){
-        localStorage.removeItem('nexus_tour_done_'+me);
-      }
-    } else {
-      if(localDone){ if(typeof maybeShowProfilePrompt==='function') maybeShowProfilePrompt(); return; }
-    }
-  }catch(e){
-    if(localDone){ if(typeof maybeShowProfilePrompt==='function') maybeShowProfilePrompt(); return; }
+    if(rows && rows.length) dbDone = rows[0].nexus_tour_done === true;
+  }catch(e){ dbDone = null; }
+  /* Seen this version on this device: nothing to do, unless an admin reset the flag. */
+  if(_tourSeenVersion() >= TOUR_VERSION && dbDone !== false){
+    if(typeof maybeShowProfilePrompt==='function') maybeShowProfilePrompt();
+    return;
   }
+  if(_tourStarting) return;
   const lock = document.getElementById('onboardLockOverlay');
   if(lock && lock.style.display !== 'none' && lock.style.display !== ''){ return; }
+  _tourStarting = true;
+  const returning = dbDone === true || localStorage.getItem('nexus_tour_done_'+me) === '1';
   if(typeof goTo === 'function'){ try{ goTo('home'); }catch(e){} }
-  setTimeout(showTour, 900);
+  setTimeout(function(){ showTour({returning: returning}); }, 900);
+}
+
+/* Profile: "Take the tour again". */
+function replayTour(){
+  if(typeof goTo === 'function'){ try{ goTo('home'); }catch(e){} }
+  _tourStarting = true;
+  setTimeout(function(){ showTour({returning: true}); }, 350);
 }
 
 async function markTourDone(){
   if(!me) return;
-  localStorage.setItem('nexus_tour_done_'+me,'1');
   try{
+    localStorage.setItem('nexus_tour_done_'+me,'1');
+    localStorage.setItem('nexus_tour_v_'+me, String(TOUR_VERSION));
+  }catch(e){}
+  try{
+    const bearer = (typeof _sbBearer === 'function') ? _sbBearer() : KEY;
     await fetch(SB+'/rest/v1/staff_settings?name=eq.'+encodeURIComponent(me),{
       method:'PATCH',
-      headers:{'apikey':KEY,'Authorization':'Bearer '+KEY,'Content-Type':'application/json','Prefer':'return=minimal'},
+      headers:{'apikey':KEY,'Authorization':'Bearer '+bearer,'Content-Type':'application/json','Prefer':'return=minimal'},
       body: JSON.stringify({nexus_tour_done: true})
     });
-  }catch(e){ /* localStorage fallback already written */ }
+  }catch(e){ /* localStorage already written */ }
 }
 
 function showProfilePrompt(){
@@ -771,7 +900,7 @@ function dismissOnboardingCard(){
   try{
     fetch(SB+'/rest/v1/staff_settings?name=eq.'+encodeURIComponent(me),{
       method:'PATCH',
-      headers:{'apikey':KEY,'Authorization':'Bearer '+KEY,'Content-Type':'application/json','Prefer':'return=minimal'},
+      headers:{'apikey':KEY,'Authorization':'Bearer '+((typeof _sbBearer==='function')?_sbBearer():KEY),'Content-Type':'application/json','Prefer':'return=minimal'},
       body: JSON.stringify({nexus_tour_done: true})
     }).catch(function(){});
   }catch(e){}
