@@ -251,6 +251,14 @@ function tourEnd() {
   document.removeEventListener('keydown', TR.keys, true); window.removeEventListener('resize', tourPlace); window.removeEventListener('scroll', tourPlace, true);
   el.classList.remove('on'); setTimeout(() => el.remove(), motionReduced() ? 0 : 220);
 }
+/* The screen's height in the page's own pixels (--q-vh). With the New look's 70% zoom, 100vh inside the page shows as 70% of the screen,
+   so boxes that should fill the screen (the New call form, dialogs, Nexi) use this instead. Kept up to date on resize. */
+(function () {
+  const set = () => { try { document.documentElement.style.setProperty('--q-vh', Math.round(innerHeight / bodyZoom()) + 'px'); } catch (e) {} };
+  window.addEventListener('resize', set);
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', set); else set();
+  new MutationObserver(set).observe(document.documentElement, { attributes: true, attributeFilter: ['data-look', 'data-theme'] });
+})();
 /* More menu (was Misc). It is fixed to the page (not inside the scrolling tab bar, which would clip it) and opens from the button it belongs to. */
 function miscClose(refocus) {
   const m = $('#miscMenu'), b = $('#navMisc'); if (!m || m.hidden) return;
