@@ -18,6 +18,7 @@
     for (i = 0; i < bs.length; i++) bs[i].setAttribute('aria-pressed', (bs[i].getAttribute('data-theme-tone') === 'dark') === dark ? 'true' : 'false');
     bs = document.querySelectorAll('[data-theme-glass]');   /* Liquid Glass toggle */
     for (i = 0; i < bs.length; i++) bs[i].setAttribute('aria-pressed', glass ? 'true' : 'false');
+    if (window.ylLook) window.ylLook.apply();
   }
   /* Lite effects (no blur or gradients): the saved choice, otherwise automatic on low-end machines */
   var FXKEY = 'yl_fx';
@@ -27,8 +28,28 @@
     var lite = fxLite(); root.setAttribute('data-fx', lite ? 'lite' : 'full');
     var bs = document.querySelectorAll('[data-fx-toggle]'); for (var i = 0; i < bs.length; i++) bs[i].setAttribute('aria-pressed', lite ? 'true' : 'false');
   }
+  /* New look (Quiet workspace, 20 Dec 2026): an opt-in layer over Pro and Pro dark, set as html[data-look="quiet"].
+     The menu becomes a left sidebar that can fold to icons only (html[data-nav="folded"]). Both choices are kept per browser. */
+  var LOOKKEY = 'yl_look', NAVKEY = 'yl_nav';
+  function lookOn() { try { return localStorage.getItem(LOOKKEY) === 'quiet'; } catch (e) { return false; } }
+  function applyLook() {
+    var on = lookOn(); if (on) root.setAttribute('data-look', 'quiet'); else root.removeAttribute('data-look');
+    var folded = false; try { folded = localStorage.getItem(NAVKEY) === 'folded'; } catch (e) {}
+    if (folded) root.setAttribute('data-nav', 'folded'); else root.removeAttribute('data-nav');
+    var bs = document.querySelectorAll('[data-look-toggle]'); for (var i = 0; i < bs.length; i++) bs[i].setAttribute('aria-pressed', on && !isGlass(root.getAttribute('data-theme') || DEFAULT) ? 'true' : 'false');
+  }
+  window.ylLook = { on: lookOn, apply: applyLook, fold: function (f) { try { localStorage.setItem(NAVKEY, f ? 'folded' : 'open'); } catch (e) {} applyLook(); } };
   applyFx();
   apply(saved());
+  applyLook();
+  document.addEventListener('DOMContentLoaded', applyLook);
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-look-toggle]'); if (!b) return;
+    var cur = root.getAttribute('data-theme') || DEFAULT, turnOn = !lookOn() || isGlass(cur);
+    try { localStorage.setItem(LOOKKEY, turnOn ? 'quiet' : 'pro'); } catch (er) {}
+    if (turnOn && isGlass(cur)) { var m = build(false, isDark(cur)); try { localStorage.setItem(KEY, m); } catch (er) {} apply(m); }   /* the new look is built on Pro, so it leaves Liquid Glass */
+    applyLook();
+  });
   document.addEventListener('DOMContentLoaded', function () { apply(root.getAttribute('data-theme') || DEFAULT); applyFx(); });
   document.addEventListener('click', function (e) {
     var b = e.target.closest && e.target.closest('[data-fx-toggle]'); if (!b) return;
@@ -52,5 +73,5 @@
     root.classList.add('yl-fade'); apply(mode);
     setTimeout(function () { root.classList.remove('yl-fade'); }, 520);
   });
-  window.addEventListener('storage', function (e) { if (e.key === KEY) apply(saved()); if (e.key === FXKEY) applyFx(); }); /* other tab changed it */
+  window.addEventListener('storage', function (e) { if (e.key === KEY) { apply(saved()); applyLook(); } if (e.key === FXKEY) applyFx(); if (e.key === LOOKKEY || e.key === NAVKEY) applyLook(); }); /* other tab changed it */
 })();

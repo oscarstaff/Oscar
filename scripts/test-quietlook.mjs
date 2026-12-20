@@ -1,0 +1,67 @@
+// New look (Quiet workspace, 20 Dec 2026): theme.js turns html[data-look="quiet"] and html[data-nav="folded"] on and off from this browser's
+// saved choices, the New look button leaves Liquid Glass for Pro, and the sidebar parts exist in the router and the stylesheet.
+// Runs pipeline/theme.js in a node vm with a tiny fake document; no network.
+import fs from 'node:fs';
+import vm from 'node:vm';
+import assert from 'node:assert/strict';
+
+const read = f => fs.readFileSync(f, 'utf8');
+function run(store) {
+  const attrs = {}, ls = {}, clicks = [];
+  const root = { setAttribute: (k, v) => { attrs[k] = String(v); }, getAttribute: k => (k in attrs ? attrs[k] : null), removeAttribute: k => { delete attrs[k]; }, classList: { add() {}, remove() {} } };
+  const btn = { attrs: { 'data-look-toggle': '' }, setAttribute(k, v) { this.attrs[k] = v; }, getAttribute(k) { return this.attrs[k]; }, hasAttribute(k) { return k in this.attrs; } };
+  const document = {
+    documentElement: root, querySelector: () => null,
+    querySelectorAll: sel => (sel === '[data-look-toggle]' ? [btn] : []),
+    addEventListener: (t, f) => { if (t === 'click') clicks.push(f); }
+  };
+  const localStorage = { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: k => { delete store[k]; } };
+  const ctx = { document, localStorage, navigator: {}, window: null, matchMedia: () => ({ matches: true }), setTimeout };
+  ctx.window = ctx; ctx.window.addEventListener = () => {};
+  vm.runInNewContext(read('pipeline/theme.js'), ctx);
+  const click = () => clicks.forEach(f => f({ target: { closest: s => (s === '[data-look-toggle]' ? btn : null) } }));
+  return { attrs, store, btn, click, ctx };
+}
+
+// 1. default: Pro, no new look, menu open
+let r = run({});
+assert.equal(r.attrs['data-theme'], 'pro');
+assert.equal(r.attrs['data-look'], undefined);
+assert.equal(r.attrs['data-nav'], undefined);
+assert.equal(r.btn.attrs['aria-pressed'], 'false');
+
+// 2. saved New look and folded menu come back
+r = run({ yl_theme: 'pro-dark', yl_look: 'quiet', yl_nav: 'folded' });
+assert.equal(r.attrs['data-theme'], 'pro-dark');
+assert.equal(r.attrs['data-look'], 'quiet');
+assert.equal(r.attrs['data-nav'], 'folded');
+assert.equal(r.btn.attrs['aria-pressed'], 'true');
+
+// 3. the button turns it on and off and saves it
+r = run({});
+r.click(); assert.equal(r.attrs['data-look'], 'quiet'); assert.equal(r.store.yl_look, 'quiet');
+r.click(); assert.equal(r.attrs['data-look'], undefined); assert.equal(r.store.yl_look, 'pro');
+
+// 4. from Liquid Glass the button moves to Pro (dark stays dark), because the new look is built on Pro
+r = run({ yl_theme: 'glass-dark' });
+r.click(); assert.equal(r.attrs['data-theme'], 'pro-dark'); assert.equal(r.attrs['data-look'], 'quiet'); assert.equal(r.store.yl_theme, 'pro-dark');
+
+// 5. a saved New look under Liquid Glass shows the button off (the CSS only applies over Pro)
+r = run({ yl_theme: 'glass', yl_look: 'quiet' });
+assert.equal(r.btn.attrs['aria-pressed'], 'false');
+
+// 6. fold helper
+r = run({ yl_look: 'quiet' });
+r.ctx.ylLook.fold(true); assert.equal(r.attrs['data-nav'], 'folded'); assert.equal(r.store.yl_nav, 'folded');
+r.ctx.ylLook.fold(false); assert.equal(r.attrs['data-nav'], undefined);
+
+// 7. the parts the CSS and router need are there
+const html = read('nex.html'), router = read('pipeline/pl-router.js');
+assert.match(html, /data-look-toggle/);
+assert.match(html, /id="navOpen"/);
+assert.match(html, /#nav \.nx-navhead,#nav \.nx-navx,#nav \.nx-navgrp,\.nx-navopen,\.nx-qprops,\.nx-tabico\{display:none\}/);   // hidden outside the New look
+assert.match(router, /class="nx-navlbl"/);
+assert.match(router, /id="navFold"/);
+assert.match(router, /function tabIcons\(/);
+assert.ok(!/html\[data-look="quiet"\]\[data-theme\^="pro"\]\[data-theme="pro-dark"\]/.test(html), 'dark tokens selector is well formed');
+console.log('test-quietlook: all passed');

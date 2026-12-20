@@ -766,6 +766,12 @@ route(/^\/students\/([0-9a-f-]{36})$/, async m => {
 
   afterRender(() => { bindStudent(ctx); setNav(isStudent ? '!/students' : '!/leads'); });
   const fact = (k, v) => '<div><dt>' + k + '</dt><dd>' + (v || '<span class="nx-muted">–</span>') + '</dd></div>';
+  /* New look: the same facts again, in a property panel at the top of the side column, with an icon per label. Only the New look shows it
+     (and hides the facts row in the header card), so the Pro and Liquid Glass record pages are unchanged. */
+  const QF_ICO = { 'Email': 'mail', 'Second email': 'mail', 'Phone': 'phone', 'Agent': 'users', 'Referred by': 'link', 'Paid and fee': 'cash', 'Added': 'calendar', 'First contact': 'clock', 'Stage': 'flag' };
+  const qfact = (k, v) => '<div><dt>' + ico(QF_ICO[k] || 'info') + '<span>' + k + '</span></dt><dd>' + (v || '<span class="nx-muted">–</span>') + '</dd></div>';
+  const qprops = '<div class="nx-card nx-qprops"><div class="nx-card-h"><h3>' + (isStudent ? 'Student' : 'Lead') + ' details</h3></div><dl class="nx-qfacts">' +
+    (main.stage ? qfact('Stage', pill('enrolment', main.stage)) : '') + qfact('Email', esc(s.email || '')) + (s.email2 ? qfact('Second email', esc(s.email2)) : '') + qfact('Phone', esc(fmtPhone(s.phone))) + qfact('Agent', esc(agentName(s.agent_id))) + (s.referred_by ? qfact('Referred by', esc(s.referred_by)) : '') + qfact('Paid and fee', totalFee || totalPaid ? money(totalPaid) + ' of ' + money(totalFee) : '') + qfact('Added', esc(fmtDate(s.created_at))) + (!isStudent && s.first_contact_on ? qfact('First contact', esc(fmtDate(s.first_contact_on))) : '') + '</dl></div>';
   return '<div class="nx-crumbs"><button type="button" class="nx-btn quiet sm nx-back" data-fb="' + (isStudent ? '#/students' : '#/leads') + '">' + ico('back') + 'Back</button><a href="' + (isStudent ? '#/students">Students' : '#/leads">Leads') + '</a> / <span>' + esc(fullName(s)) + '</span></div>' +
     (twins.length ? '<div class="nx-card nx-unfbar"><div class="nx-note">' + ico('bell') + '<span><b>Same or similar name in Yatra.</b> ' + twins.map(x => '<a href="#/students/' + x.id + '">' + esc(fullName(x)) + '</a> (' + (kindOf(x.nex_student_paid) === 'student' ? 'Student' : 'Lead') + ' ' + esc(String(x.student_no || '')) + (x.email || x.phone ? ' · ' + esc([x.email, fmtPhone(x.phone)].filter(Boolean).join(' · ')) : '') + ')').join(', ') + '. Same or similar name does not always mean the same person; check the email and phone before merging or paying anyone.</span></div></div>' : '') +
     courseFlag(ctx) +
@@ -776,7 +782,7 @@ route(/^\/students\/([0-9a-f-]{36})$/, async m => {
     (main.id ? '<div style="padding:0 16px 16px"><ol class="nx-path">' + PATH.map((p, i) => '<li class="' + (i < idx ? 'done' : i === idx ? 'now' : '') + '" title="' + esc(statusLabel('enrolment', p)) + '">' + (i < idx ? ico('check') : '') + esc(statusLabel('enrolment', p)) + '</li>').join('') + '</ol>' + (idx < 0 && main.stage ? '<div style="margin-top:8px">Current stage: ' + pill('enrolment', main.stage) + '</div>' : '') + '</div>' : '') + '</div>' +
     '<div class="nx-cols"><div class="nx-colmain"><div class="nx-card"><div class="nx-tabs" role="tablist">' +
     [['details', 'Details'], ['money', 'Enrolments and payments' + docsBadge(ctx)], ['placement', 'Placement' + ppBadge(ctx)], ['activity', 'Activity']].map(([k, l]) => '<button class="nx-tab" role="tab" data-tab="' + k + '" aria-selected="' + (SR.tab === k) + '">' + l + '</button>').join('') + '</div><div id="srTab"></div></div></div>' +
-    '<div class="nx-colside">' + sideCards(ctx) + '</div></div>';
+    '<div class="nx-colside">' + qprops + sideCards(ctx) + '</div></div>';
 });
 
 
@@ -910,6 +916,7 @@ function bindStudent(c) {
   const tabBody = $('#srTab');
   const showTab = () => {
     $$('.nx-tab', view).forEach(t => { t.setAttribute('aria-selected', String(t.dataset.tab === SR.tab)); if (t.dataset.tab === 'money') t.textContent = 'Enrolments and payments' + docsBadge(c); if (t.dataset.tab === 'placement') t.textContent = 'Placement' + ppBadge(c); });
+    tabIcons(view);   /* the badge text above replaced the tab's icon */
     tabBody.innerHTML = SR.tab === 'details' ? tabDetails(c) : SR.tab === 'money' ? tabMoney(c) : SR.tab === 'placement' ? tabPlacement(c) : tabActivity(c);
     if (SR.tab === 'placement') ppBindTab(c, tabBody, showTab);
     if (ME.viewOnly) $$('[data-a="cneed"],[data-a="plcst"]', tabBody).forEach(b => lockEl(b, LOCK.vo));   /* tidyView only locks the first page draw, not a tab drawn later */

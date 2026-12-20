@@ -39,7 +39,7 @@ const HEADS = { '/': ['home', 'Overview'], '/leads': ['user', 'Leads'], '/studen
 function baseOf(h) { return '/' + ((h.split('/')[1] || '').split('?')[0]); }
 function isRecord(h) { return /^\/students\/[0-9a-f-]{36}$/.test(h); }
 /* after a page paints: name it for the browser tab and screen readers, and move keyboard focus to it when the page (not just its data) changed */
-function tidyView(v) { v.querySelectorAll('th:not([scope])').forEach(th => th.setAttribute('scope', 'col')); lockViewOnly(v); backWire(v); }
+function tidyView(v) { v.querySelectorAll('th:not([scope])').forEach(th => th.setAttribute('scope', 'col')); lockViewOnly(v); backWire(v); tabIcons(v); }
 /* A Back button on a record page: it goes back the way the browser's Back does, so your place in the list comes back with it.
    Opened straight from a link, with nothing to go back to inside Yatra, it goes to the page named in data-fb instead. */
 function backBar(fallback, label) {
@@ -75,7 +75,15 @@ function openInTab(a) {
 function setNav(h) {
   const nav = $('#nav'); if (!nav) return;
   if (!nav.dataset.built) {
-    nav.innerHTML = NAV.filter(n => n[2] !== 'admin' || ME.admin).map(([href, label, tag]) => tag === 'menu' ? '<button type="button" class="nx-navbtn" id="navMisc" aria-haspopup="menu" aria-expanded="false" aria-controls="miscMenu">' + ico('grid') + label + ico('chev') + '</button>' : '<a href="' + href + '" data-k="/' + (href.split('/')[1] || '') + '">' + ico(NAV_ICO[href] || 'list') + label + '</a>').join('');
+    /* Labels sit in their own span so the folded sidebar (New look) can hide them and keep the icons. The sidebar's head (Yatra and the fold button)
+       and the More pages listed inline under their group names are built here too; outside the New look CSS hides them and More stays a popup. */
+    const lbl = t => '<span class="nx-navlbl">' + esc(t) + '</span>';
+    let grp = '';
+    nav.innerHTML = '<div class="nx-navhead"><a class="nx-navbrand" href="#/" aria-label="Yatra home"><span class="nx-navmark" aria-hidden="true">Y</span>' + lbl('Yatra') + '</a><button type="button" class="nx-navfold" id="navFold" aria-controls="nav" aria-expanded="true" aria-label="Collapse menu" title="Collapse menu">' + ico('panel') + '</button></div>' +
+      NAV.filter(n => n[2] !== 'admin' || ME.admin).map(([href, label, tag]) => tag === 'menu' ? '<button type="button" class="nx-navbtn" id="navMisc" aria-haspopup="menu" aria-expanded="false" aria-controls="miscMenu">' + ico('grid') + lbl(label) + ico('chev') + '</button>' +
+        MISC.map(x => (x[2] !== grp ? (grp = x[2], '<span class="nx-navgrp" role="presentation">' + esc(x[2]) + '</span>') : '') + '<a class="nx-navx" href="' + x[0] + '" data-k="/' + x[0].split('/')[1] + '" title="' + esc(x[1]) + '">' + ico(MISC_ICO[x[0]] || 'list') + lbl(x[1]) + '</a>').join('')
+        : '<a href="' + href + '" data-k="/' + (href.split('/')[1] || '') + '" title="' + esc(label) + '">' + ico(NAV_ICO[href] || 'list') + lbl(label) + '</a>').join('');
+    navSideInit(nav);
     miscInit();
     nav.dataset.built = '1';
   }
@@ -102,6 +110,48 @@ async function navTransferDot() {
     if (!d) { d = document.createElement('span'); d.className = 'nx-navdot'; a.appendChild(d); }
     d.innerHTML = '<span class="nx-sr">, ' + n + (n === 1 ? ' payment transfer waits' : ' payment transfers wait') + ' for you</span>';   /* the words a screen reader says after "Payments" */
   } catch (e) { NAVT.at = 0; }
+}
+/* ---------- New look sidebar (html[data-look="quiet"], set by theme.js) ----------
+   Fold button: the sidebar folds to icons only and back; the choice is kept in this browser. On a phone the sidebar is a drawer opened from the
+   menu button in the top bar; it closes on a pick, on Escape, on a tap outside it and when the window widens. Nothing here runs a database call. */
+function navDrawer(open, refocus) {
+  const r = document.documentElement, b = $('#navOpen');
+  if (open) r.setAttribute('data-navopen', ''); else r.removeAttribute('data-navopen');
+  if (b) { b.setAttribute('aria-expanded', String(!!open)); b.setAttribute('aria-label', open ? 'Close menu' : 'Open menu'); if (!open && refocus) b.focus(); }
+  if (open) { const f = $('#nav a[aria-current="page"]') || $('#nav a'); if (f) try { f.focus({ preventScroll: true }); } catch (e) {} }
+}
+function navFoldSync() {
+  const f = $('#navFold'), folded = document.documentElement.getAttribute('data-nav') === 'folded'; if (!f) return;
+  f.setAttribute('aria-expanded', String(!folded)); const t = folded ? 'Expand menu' : 'Collapse menu'; f.setAttribute('aria-label', t); f.title = t;
+}
+function navSideInit(nav) {
+  const f = $('#navFold', nav);
+  if (f) f.onclick = () => { const folded = document.documentElement.getAttribute('data-nav') === 'folded'; if (window.ylLook) window.ylLook.fold(!folded); navFoldSync(); };
+  navFoldSync();
+  const b = $('#navOpen');
+  if (b && !b.dataset.bound) {
+    b.dataset.bound = '1';
+    b.addEventListener('click', () => navDrawer(!document.documentElement.hasAttribute('data-navopen')));
+    nav.addEventListener('click', e => { if (e.target.closest('a')) navDrawer(false); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.documentElement.hasAttribute('data-navopen')) { e.preventDefault(); navDrawer(false, true); } });
+    document.addEventListener('pointerdown', e => { if (document.documentElement.hasAttribute('data-navopen') && !nav.contains(e.target) && !b.contains(e.target)) navDrawer(false); });
+    window.addEventListener('resize', () => { if (window.innerWidth > 760 && document.documentElement.hasAttribute('data-navopen')) navDrawer(false); });
+  }
+}
+/* Icons on the page tabs (record tabs and the segmented tab rows on Payments, Placement, the lists and Class). They carry class nx-tabico,
+   which only the New look shows, so the Pro and Liquid Glass looks are unchanged. Runs after every paint; a tab that already has one is left alone. */
+const TAB_ICO = {
+  details: 'lines', money: 'cash', placement: 'pin', activity: 'pulse',
+  all: 'list', drafts: 'edit', processed: 'check', verify: 'shield', cash: 'receipt', unmatched: 'question', transfers: 'refresh', autoreview: 'eye',
+  ready: 'check', batches: 'layers', requests: 'inbox', placements: 'building', hold: 'hold', facilities: 'building', blacklist: 'ban',
+  new: 'plus', waiting: 'hourglass', decided: 'check'
+};
+function tabIcons(v) {
+  (v || document).querySelectorAll('.nx-tab[data-tab], #pySeg button, #pySub button, #pyTsub button, #plSeg button').forEach(b => {
+    if (b.querySelector('.nx-tabico')) return;
+    const k = b.dataset.tab || b.dataset.v || b.dataset.sub || b.dataset.ts, n = TAB_ICO[k]; if (!n) return;
+    b.insertAdjacentHTML('afterbegin', ico(n).replace('class="nx-ico"', 'class="nx-ico nx-tabico"'));
+  });
 }
 /* More menu (was Misc). It is fixed to the page (not inside the scrolling tab bar, which would clip it) and opens from the button it belongs to. */
 function miscClose(refocus) {
