@@ -28,7 +28,10 @@ function inkPlace(box, it, pad) {
 function inkRefresh() {
   INK.forEach(k => document.querySelectorAll(k.box).forEach(box => {
     if (box.closest('[hidden]')) return;
-    inkPlace(box, box.querySelector(k.item), k.pad);
+    /* the first match that is on screen: in the New look sidebar the More button is hidden and the page's own link is listed further down */
+    const it = Array.prototype.find.call(box.querySelectorAll(k.item), e => e.offsetWidth > 0);
+    box.classList.toggle('nx-ink-none', !it);
+    inkPlace(box, it, k.pad);
   }));
 }
 /* a short rise for content that has just changed. Restarting it mid-way is fine.

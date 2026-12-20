@@ -153,6 +153,21 @@ function tabIcons(v) {
     b.insertAdjacentHTML('afterbegin', ico(n).replace('class="nx-ico"', 'class="nx-ico nx-tabico"'));
   });
 }
+/* Coloured initials: each avatar gets one of nine colours from its letters, so the same person always has the same colour.
+   Only the New look uses the colour (--av); other looks ignore it. Also catches tab rows drawn after the first paint. */
+const AV_C = ['indigo', 'blue', 'violet', 'green', 'red', 'amber', 'teal', 'pink', 'slate'];
+function avColour(root) {
+  (root || document).querySelectorAll('.nx-avatar:not([data-av])').forEach(a => {
+    const t = (a.textContent || '').trim(); let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) >>> 0;
+    a.dataset.av = AV_C[h % AV_C.length]; a.style.setProperty('--av', 'var(--q-' + a.dataset.av + ')');
+  });
+}
+(function () {
+  let q = false;
+  const run = () => { q = false; const v = document.getElementById('view'); if (v) { avColour(v); tabIcons(v); } };
+  const start = () => { const v = document.getElementById('view'); if (!v || v.dataset.avw) return; v.dataset.avw = '1'; new MutationObserver(() => { if (!q) { q = true; requestAnimationFrame(run); } }).observe(v, { childList: true, subtree: true }); run(); };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+})();
 /* More menu (was Misc). It is fixed to the page (not inside the scrolling tab bar, which would clip it) and opens from the button it belongs to. */
 function miscClose(refocus) {
   const m = $('#miscMenu'), b = $('#navMisc'); if (!m || m.hidden) return;
