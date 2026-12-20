@@ -237,6 +237,9 @@ function cleanPhone(v) {
   return d;
 }
 function fmtPhone(p) { p = String(p || ''); return /^04\d{8}$/.test(p) ? p.replace(/(\d{4})(\d{3})(\d{3})/, '$1 $2 $3') : p; }
+/* The page zoom set on <body> (the New look shows the app at 70% on laptops). getBoundingClientRect gives sizes on screen; divide by this
+   to get the CSS pixels used inside the page for heights, tops and lefts. 1 when there is no zoom. */
+function bodyZoom() { try { return parseFloat(getComputedStyle(document.body).zoom) || 1; } catch (e) { return 1; } }
 function ico(name) {
   const P = {
     search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
