@@ -237,6 +237,9 @@ function cleanPhone(v) {
   return d;
 }
 function fmtPhone(p) { p = String(p || ''); return /^04\d{8}$/.test(p) ? p.replace(/(\d{4})(\d{3})(\d{3})/, '$1 $2 $3') : p; }
+/* The page zoom set on <body> (the New look shows the app at 70% on laptops). getBoundingClientRect gives sizes on screen; divide by this
+   to get the CSS pixels used inside the page for heights, tops and lefts. 1 when there is no zoom. */
+function bodyZoom() { try { return parseFloat(getComputedStyle(document.body).zoom) || 1; } catch (e) { return 1; } }
 function ico(name) {
   const P = {
     search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
@@ -273,7 +276,11 @@ function ico(name) {
     sliders: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9M4 12h5M13 12h7"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/><circle cx="11" cy="12" r="2"/>',
     notebook: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 3v18M12.5 8.5h3M12.5 12.5h3"/>',
     lock: '<rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 018 0v3"/>', home: '<path d="M4 11l8-7 8 7v9H4z"/>',
-    ban: '<circle cx="12" cy="12" r="9"/><path d="M5.7 5.7l12.6 12.6"/>'
+    ban: '<circle cx="12" cy="12" r="9"/><path d="M5.7 5.7l12.6 12.6"/>',
+    panel: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>', menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+    pulse: '<path d="M3 12h4l3-8 4 16 3-8h4"/>', lines: '<path d="M4 6h16M4 12h16M4 18h10"/>', hold: '<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>',
+    inbox: '<path d="M3 13h5l1.5 3h5L16 13h5"/><path d="M5 5h14l2 8v6H3v-6z"/>', layers: '<path d="M12 3 2 8l10 5 10-5z"/><path d="m2 13 10 5 10-5"/>',
+    question: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.6 2.2c-.7.4-1.1 1-1.1 1.8M12 17h.01"/>'
   };
   return '<svg class="nx-ico" viewBox="0 0 24 24" aria-hidden="true">' + (P[name] || '') + '</svg>';
 }

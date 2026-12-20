@@ -754,9 +754,10 @@ function pyMenuInit() {
     if (!d.open) { home(l); return; }
     shut(d); at = Date.now();
     document.body.appendChild(l);
-    const r = sm.getBoundingClientRect(), w = l.offsetWidth, h = l.offsetHeight;
-    let top = r.bottom + 4; if (top + h > innerHeight - 8) top = Math.max(8, r.top - h - 4);
-    l.style.left = Math.min(Math.max(8, r.right - w), Math.max(8, innerWidth - w - 8)) + 'px'; l.style.top = top + 'px'; l.classList.add('is-on');
+    const z = bodyZoom(), r0 = sm.getBoundingClientRect(), w = l.offsetWidth, h = l.offsetHeight;   /* screen sizes divided by the page zoom (New look 70%) */
+    const r = { top: r0.top / z, bottom: r0.bottom / z, right: r0.right / z }, vw = innerWidth / z, vh = innerHeight / z;
+    let top = r.bottom + 4; if (top + h > vh - 8) top = Math.max(8, r.top - h - 4);
+    l.style.left = Math.min(Math.max(8, r.right - w), Math.max(8, vw - w - 8)) + 'px'; l.style.top = top + 'px'; l.classList.add('is-on');
   }, true);
   /* a button inside the list: focus goes back to the ⋯ button first, so the dialog it opens hands focus back there; then the list closes */
   document.addEventListener('click', e => {

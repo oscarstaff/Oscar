@@ -39,7 +39,7 @@ const HEADS = { '/': ['home', 'Overview'], '/leads': ['user', 'Leads'], '/studen
 function baseOf(h) { return '/' + ((h.split('/')[1] || '').split('?')[0]); }
 function isRecord(h) { return /^\/students\/[0-9a-f-]{36}$/.test(h); }
 /* after a page paints: name it for the browser tab and screen readers, and move keyboard focus to it when the page (not just its data) changed */
-function tidyView(v) { v.querySelectorAll('th:not([scope])').forEach(th => th.setAttribute('scope', 'col')); lockViewOnly(v); backWire(v); }
+function tidyView(v) { v.querySelectorAll('th:not([scope])').forEach(th => th.setAttribute('scope', 'col')); lockViewOnly(v); backWire(v); tabIcons(v); }
 /* A Back button on a record page: it goes back the way the browser's Back does, so your place in the list comes back with it.
    Opened straight from a link, with nothing to go back to inside Yatra, it goes to the page named in data-fb instead. */
 function backBar(fallback, label) {
@@ -75,7 +75,17 @@ function openInTab(a) {
 function setNav(h) {
   const nav = $('#nav'); if (!nav) return;
   if (!nav.dataset.built) {
-    nav.innerHTML = NAV.filter(n => n[2] !== 'admin' || ME.admin).map(([href, label, tag]) => tag === 'menu' ? '<button type="button" class="nx-navbtn" id="navMisc" aria-haspopup="menu" aria-expanded="false" aria-controls="miscMenu">' + ico('grid') + label + ico('chev') + '</button>' : '<a href="' + href + '" data-k="/' + (href.split('/')[1] || '') + '">' + ico(NAV_ICO[href] || 'list') + label + '</a>').join('');
+    /* Labels sit in their own span so the folded sidebar (New look) can hide them and keep the icons. The sidebar's head (Yatra and the fold button)
+       and the More pages listed inline under their group names are built here too; outside the New look CSS hides them and More stays a popup. */
+    const lbl = t => '<span class="nx-navlbl">' + esc(t) + '</span>';
+    let grp = '';
+    nav.innerHTML = '<div class="nx-navhead"><a class="nx-navbrand" href="#/" aria-label="Yatra home"><span class="nx-navmark" aria-hidden="true">Y</span>' + lbl('Yatra') + '</a><button type="button" class="nx-navfold" id="navFold" aria-controls="nav" aria-expanded="true" aria-label="Collapse menu" title="Collapse menu">' + ico('panel') + '</button></div>' +
+      NAV.filter(n => n[2] !== 'admin' || ME.admin).map(([href, label, tag]) => tag === 'menu' ? '<button type="button" class="nx-navbtn" id="navMisc" aria-haspopup="menu" aria-expanded="false" aria-controls="miscMenu">' + ico('grid') + lbl(label) + ico('chev') + '</button>' +
+        MISC.map(x => (x[2] !== grp ? (grp = x[2], '<span class="nx-navgrp" role="presentation">' + esc(x[2]) + '</span>') : '') + '<a class="nx-navx" href="' + x[0] + '" data-k="/' + x[0].split('/')[1] + '" title="' + esc(x[1]) + '">' + ico(MISC_ICO[x[0]] || 'list') + lbl(x[1]) + '</a>').join('')
+        : '<a href="' + href + '" data-k="/' + (href.split('/')[1] || '') + '" title="' + esc(label) + '">' + ico(NAV_ICO[href] || 'list') + lbl(label) + '</a>').join('') +
+      '<button type="button" class="nx-navtour" id="navTour" title="Take the tour">' + ico('help') + lbl('Take the tour') + '</button>';
+    navSideInit(nav);
+    const tb = $('#navTour', nav); if (tb) tb.onclick = () => { navDrawer(false); tourStart(); };
     miscInit();
     nav.dataset.built = '1';
   }
@@ -102,6 +112,144 @@ async function navTransferDot() {
     if (!d) { d = document.createElement('span'); d.className = 'nx-navdot'; a.appendChild(d); }
     d.innerHTML = '<span class="nx-sr">, ' + n + (n === 1 ? ' payment transfer waits' : ' payment transfers wait') + ' for you</span>';   /* the words a screen reader says after "Payments" */
   } catch (e) { NAVT.at = 0; }
+}
+/* ---------- New look sidebar (html[data-look="quiet"], set by theme.js) ----------
+   Fold button: the sidebar folds to icons only and back; the choice is kept in this browser. On a phone the sidebar is a drawer opened from the
+   menu button in the top bar; it closes on a pick, on Escape, on a tap outside it and when the window widens. Nothing here runs a database call. */
+function navDrawer(open, refocus) {
+  const r = document.documentElement, b = $('#navOpen');
+  if (open) r.setAttribute('data-navopen', ''); else r.removeAttribute('data-navopen');
+  if (b) { b.setAttribute('aria-expanded', String(!!open)); b.setAttribute('aria-label', open ? 'Close menu' : 'Open menu'); if (!open && refocus) b.focus(); }
+  if (open) { const f = $('#nav a[aria-current="page"]') || $('#nav a'); if (f) try { f.focus({ preventScroll: true }); } catch (e) {} }
+}
+function navFoldSync() {
+  const f = $('#navFold'), folded = document.documentElement.getAttribute('data-nav') === 'folded'; if (!f) return;
+  f.setAttribute('aria-expanded', String(!folded)); const t = folded ? 'Expand menu' : 'Collapse menu'; f.setAttribute('aria-label', t); f.title = t;
+}
+function navSideInit(nav) {
+  const f = $('#navFold', nav);
+  if (f) f.onclick = () => { const folded = document.documentElement.getAttribute('data-nav') === 'folded'; if (window.ylLook) window.ylLook.fold(!folded); navFoldSync(); };
+  navFoldSync();
+  const b = $('#navOpen');
+  if (b && !b.dataset.bound) {
+    b.dataset.bound = '1';
+    b.addEventListener('click', () => navDrawer(!document.documentElement.hasAttribute('data-navopen')));
+    nav.addEventListener('click', e => { if (e.target.closest('a')) navDrawer(false); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.documentElement.hasAttribute('data-navopen')) { e.preventDefault(); navDrawer(false, true); } });
+    document.addEventListener('pointerdown', e => { if (document.documentElement.hasAttribute('data-navopen') && !nav.contains(e.target) && !b.contains(e.target)) navDrawer(false); });
+    window.addEventListener('resize', () => { if (window.innerWidth > 760 && document.documentElement.hasAttribute('data-navopen')) navDrawer(false); });
+  }
+}
+/* Icons on the page tabs (record tabs and the segmented tab rows on Payments, Placement, the lists and Class). They carry class nx-tabico,
+   which only the New look shows, so the Pro and Liquid Glass looks are unchanged. Runs after every paint; a tab that already has one is left alone. */
+const TAB_ICO = {
+  details: 'lines', money: 'cash', placement: 'pin', activity: 'pulse',
+  all: 'list', drafts: 'edit', processed: 'check', verify: 'shield', cash: 'receipt', unmatched: 'question', transfers: 'refresh', autoreview: 'eye',
+  ready: 'check', batches: 'layers', requests: 'inbox', placements: 'building', hold: 'hold', facilities: 'building', blacklist: 'ban',
+  new: 'plus', waiting: 'hourglass', decided: 'check'
+};
+function tabIcons(v) {
+  (v || document).querySelectorAll('.nx-tab[data-tab], #pySeg button, #pySub button, #pyTsub button, #plSeg button').forEach(b => {
+    if (b.querySelector('.nx-tabico')) return;
+    const k = b.dataset.tab || b.dataset.v || b.dataset.sub || b.dataset.ts, n = TAB_ICO[k]; if (!n) return;
+    b.insertAdjacentHTML('afterbegin', ico(n).replace('class="nx-ico"', 'class="nx-ico nx-tabico"'));
+  });
+}
+/* Coloured initials: each avatar gets one of nine colours from its letters, so the same person always has the same colour.
+   Only the New look uses the colour (--av); other looks ignore it. Also catches tab rows drawn after the first paint. */
+const AV_C = ['indigo', 'blue', 'violet', 'green', 'red', 'amber', 'teal', 'pink', 'slate'];
+function avColour(root) {
+  (root || document).querySelectorAll('.nx-avatar:not([data-av])').forEach(a => {
+    const t = (a.textContent || '').trim(); let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) >>> 0;
+    a.dataset.av = AV_C[h % AV_C.length]; a.style.setProperty('--av', 'var(--q-' + a.dataset.av + ')');
+  });
+}
+(function () {
+  let q = false;
+  const run = () => { q = false; const v = document.getElementById('view'); if (v) { avColour(v); tabIcons(v); } };
+  const start = () => { const v = document.getElementById('view'); if (!v || v.dataset.avw) return; v.dataset.avw = '1'; new MutationObserver(() => { if (!q) { q = true; requestAnimationFrame(run); } }).observe(v, { childList: true, subtree: true }); run(); };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+})();
+/* ---------- New look tour (20 Dec 2026) ----------
+   A short spotlight walk through the New look, like the Nexus tour: the page dims, a ring lights one part, and a card says what it is.
+   Shown once per person in each browser when the New look is on (kept in localStorage, nothing is saved to the database), and again from
+   "Take the tour" at the foot of the side menu. Steps whose part is not on screen (a phone, a hidden button) are skipped. Escape or Skip ends it. */
+const TOUR = [
+  { t: 'Yatra has a new look', b: 'Same Yatra, same data, a calmer screen. Here is a quick look around. It takes under a minute.' },
+  { s: '#nav', t: 'Your menu is on the left', b: 'Every page is here, each with its own colour. The highlight shows where you are.' },
+  { s: '#navOpen', t: 'Your menu', b: 'Tap here to open the menu with every page. Tap a page, or outside the menu, to close it.' },
+  { s: '#navFold', t: 'Make room', b: 'Shrink the menu to icons only, and open it again here. Yatra remembers your choice.' },
+  { s: '#nav a[data-k="/leads"]', t: 'Leads', b: 'Everyone who has paid under $200. Follow-ups due show at the top of the list.' },
+  { s: '#nav a[data-k="/students"]', t: 'Students', b: 'Everyone who has paid $200 or more. Open a name for their record, with details on the right.' },
+  { s: '#nav .nx-navgrp', t: 'No more More button', b: 'Calls, Documents, Logbook receipts, the reports, Quizzes and Achievements are listed here now.' },
+  { s: '#gSearchIn', t: 'Search everyone', b: 'Type a name, email or phone number to find any lead or student.' },
+  { s: '#rfBtn', t: 'Refresh', b: 'Fetches the latest for this page. Yatra also updates by itself when someone else makes a change.' },
+  { s: '.nx-theme', t: 'Appearance', b: 'Switch between light and dark here. The New look button switches back to the old look if you need it.' },
+  { s: '#navTour', t: 'See this again', b: 'Take the tour again from here any time.' },
+  { t: 'You are all set', b: 'Explore at your own pace. If something looks wrong, tell Sanny.', last: true }
+];
+const TR = { i: 0, list: [], el: null, keys: null };
+function tourKey() { return 'yl_tour_done_' + (ME.name || 'me'); }
+function tourVisible(sel) { if (!sel) return true; const e = document.querySelector(sel); if (!e) return false; const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.right > 0 && r.left < innerWidth && r.bottom > 0 && r.top < innerHeight; }
+function tourMaybe() {
+  if (document.documentElement.getAttribute('data-look') !== 'quiet' || !/^pro/.test(document.documentElement.getAttribute('data-theme') || '')) return;
+  try { if (localStorage.getItem(tourKey()) === '1') return; } catch (e) { return; }
+  const blocked = () => (typeof modalStack !== 'undefined' && modalStack.length) || document.querySelector('.lockov:not([hidden]), #hrsLock:not([hidden])') || $('#app').hidden;
+  if (blocked()) { setTimeout(tourMaybe, 4000); return; }
+  tourStart();
+}
+function tourStart() {
+  if (TR.el) return;
+  TR.list = TOUR.filter(x => tourVisible(x.s)); TR.i = 0;
+  if (!TR.list.length) return;
+  const el = TR.el = document.createElement('div');
+  el.className = 'nx-tour'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-labelledby', 'tourT');
+  el.innerHTML = '<div class="nx-tour-dim"></div><div class="nx-tour-ring" aria-hidden="true"></div><div class="nx-tour-card"><div class="nx-tour-top"><span class="nx-tour-k" id="tourK"></span><button type="button" class="nx-tour-x" id="tourSkip">Skip tour</button></div>' +
+    '<h2 class="nx-tour-t" id="tourT" tabindex="-1"></h2><p class="nx-tour-b" id="tourB"></p><div class="nx-tour-foot"><span class="nx-tour-dots" id="tourDots" aria-hidden="true"></span><span class="nx-tour-btns"><button type="button" class="nx-btn sm" id="tourBack">Back</button><button type="button" class="nx-btn sm primary" id="tourNext">Next</button></span></div></div>';
+  document.body.appendChild(el);
+  $('#tourSkip', el).onclick = () => tourEnd();
+  $('#tourBack', el).onclick = () => { if (TR.i > 0) { TR.i--; tourShow(); } };
+  $('#tourNext', el).onclick = () => { if (TR.i < TR.list.length - 1) { TR.i++; tourShow(); } else tourEnd(); };
+  TR.keys = e => { if (e.key === 'Escape') { e.preventDefault(); tourEnd(); } else if (e.key === 'ArrowRight') $('#tourNext', el).click(); else if (e.key === 'ArrowLeft') $('#tourBack', el).click(); };
+  document.addEventListener('keydown', TR.keys, true);
+  window.addEventListener('resize', tourPlace); window.addEventListener('scroll', tourPlace, true);
+  requestAnimationFrame(() => el.classList.add('on'));
+  tourShow();
+}
+function tourShow() {
+  const el = TR.el, st = TR.list[TR.i]; if (!el || !st) return;
+  $('#tourK', el).textContent = TR.i === 0 ? 'Welcome' : st.last ? 'All done' : 'Step ' + TR.i + ' of ' + (TR.list.length - 2);
+  $('#tourT', el).textContent = st.t; $('#tourB', el).textContent = st.b;
+  $('#tourDots', el).innerHTML = TR.list.map((_, i) => '<i class="' + (i === TR.i ? 'on' : '') + '"></i>').join('');
+  $('#tourBack', el).hidden = TR.i === 0;
+  $('#tourNext', el).textContent = st.last ? 'Finish' : TR.i === 0 ? 'Show me' : 'Next';
+  const card = $('.nx-tour-card', el); card.classList.remove('nx-tour-in'); void card.offsetWidth; card.classList.add('nx-tour-in');
+  tourPlace();
+  try { $('#tourNext', el).focus({ preventScroll: true }); } catch (e) {}
+}
+function tourPlace() {
+  const el = TR.el; if (!el) return;
+  const st = TR.list[TR.i], ring = $('.nx-tour-ring', el), card = $('.nx-tour-card', el), z = bodyZoom();
+  const vw = innerWidth / z, vh = innerHeight / z;
+  const t = st && st.s ? document.querySelector(st.s) : null;
+  if (!t) { el.classList.remove('lit'); card.style.left = Math.max(12, (vw - card.offsetWidth) / 2) + 'px'; card.style.top = Math.max(12, (vh - card.offsetHeight) / 2) + 'px'; return; }
+  const r0 = t.getBoundingClientRect(), pad = 6;
+  let x = r0.left / z - pad, y = r0.top / z - pad, w = r0.width / z + pad * 2, h = r0.height / z + pad * 2;
+  if (h > vh - 24) { y = 12; h = vh - 24; }   /* the whole side menu: keep the ring on screen */
+  el.classList.add('lit');
+  ring.style.transform = 'translate(' + x + 'px,' + y + 'px)'; ring.style.width = w + 'px'; ring.style.height = h + 'px';
+  const cw = card.offsetWidth, ch = card.offsetHeight, gap = 14;
+  let cx, cy;
+  if (x + w + gap + cw <= vw - 12) { cx = x + w + gap; cy = Math.min(Math.max(12, y), vh - ch - 12); }   /* beside it on the right (the menu) */
+  else if (y + h + gap + ch <= vh - 12) { cx = Math.min(Math.max(12, x + w / 2 - cw / 2), vw - cw - 12); cy = y + h + gap; }   /* below */
+  else { cx = Math.min(Math.max(12, x + w / 2 - cw / 2), vw - cw - 12); cy = Math.max(12, y - gap - ch); }   /* above */
+  card.style.left = cx + 'px'; card.style.top = cy + 'px';
+}
+function tourEnd() {
+  const el = TR.el; if (!el) return; TR.el = null;
+  try { localStorage.setItem(tourKey(), '1'); } catch (e) {}
+  document.removeEventListener('keydown', TR.keys, true); window.removeEventListener('resize', tourPlace); window.removeEventListener('scroll', tourPlace, true);
+  el.classList.remove('on'); setTimeout(() => el.remove(), motionReduced() ? 0 : 220);
 }
 /* More menu (was Misc). It is fixed to the page (not inside the scrolling tab bar, which would clip it) and opens from the button it belongs to. */
 function miscClose(refocus) {
@@ -333,6 +481,7 @@ async function boot() {
   lockStart();
   staffDir().then(d => { paintGlowWho(d); glowStart(); }).catch(() => {});   /* top-bar name shimmers once Glow is known; not worth holding the page for */
   render();
+  setTimeout(() => tourMaybe(), 1400);   /* the New look's first-time tour, once the first page is up */
   try { liveStart(); } catch (e) { console.warn('[live] not started', e); }
 }
 
