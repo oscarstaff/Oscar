@@ -898,25 +898,11 @@ async function loadHubAccess(){
   if(bk) bk.style.display=(_ac.borekade||[]).includes(me)?'':'none';
   const vg=document.getElementById('hubcard-vgc');
   if(vg) vg.style.display=(_ac.vgc||[]).includes(me)?'':'none';
-  gateCallLog();
   try{ if(typeof hubRadialLayout==='function') hubRadialLayout(); }catch(e){}
   const adminArea=document.getElementById('hubAdminArea');
   if(adminArea) adminArea.style.display=(typeof myIsAdmin!=='undefined'&&myIsAdmin)?'block':'none';
 }
 
-/**
- * Reveal the Call Log tab. Everyone on the Enrolment team gets it
- * automatically; anyone outside Enrolment can be granted it individually
- * through the dialtrac access list. Runs at login, so the tab is there
- * without anyone having to visit Nodes first.
- */
-async function gateCallLog(){
-  try{
-    const clNav=document.getElementById('nav-calllog');
-    if(clNav) clNav.style.display = '';
-    window._canCallLog = true;
-  }catch(e){ console.warn('gateCallLog',e); }
-}
 function loadMe(){const n=sessionStorage.getItem("ou");if(n){me=n;return true;}return false;}
 function saveMe(n){me=n;sessionStorage.setItem("ou",n);}
 
