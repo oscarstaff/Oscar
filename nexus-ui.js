@@ -852,6 +852,9 @@ async function hmacHex(secret,msg){
   const sig=await crypto.subtle.sign('HMAC',key,enc.encode(msg));
   return Array.from(new Uint8Array(sig)).map(x=>x.toString(16).padStart(2,'0')).join('');
 }
+/* Signs the hand-over link that Oprs EMS, FormCraft, Slip and the other hub apps check (they hold the same value).
+   It lived in dialtrac.js until the Call Log was removed on Dec 20, which left every app but Yatra unable to open. */
+const APP_GATE_SECRET='oscars_nexus_gate_v1_8f3a2c91';
 async function makeAppToken(app,name){
   const payload={app:app,name:name||'',is_admin:(typeof myIsAdmin!=='undefined'&&myIsAdmin===true),exp:Date.now()+1000*60*5};
   try{

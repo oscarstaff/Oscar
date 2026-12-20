@@ -1595,3 +1595,131 @@ function _waDayHtml(date){
   }
   return h+'</div>';
 }
+
+
+/* Moved here from dialtrac.js when the Call Log was removed (Dec 20): the Home housekeeping card still needs it. */
+/* ══════════════ HOUSEKEEPING DUTY ══════════════
+   ShiftOps builds the roster; Nexus is where staff actually live, so this
+   surfaces their own duty and lets them tick it off. Read-only apart from
+   the done flag — reassignment stays an admin action in ShiftOps.
+   ────────────────────────────────────────────────────────────────── */
+
+let _hkDuty = null;   // the row for today/next class day, or null
+
+// Mirrors HK_TASKS in ShiftOps. Plain labels only — Nexus displays the job,
+// it never assigns one.
+const HK_TASK_LABEL = {
+  chairs:    'Chairs, boards, papers & pens',
+  equipment: "Bed lifter & trainer's table",
+  waterbin:  'Water & lollies \u2014 and bring the bin back from Evershine',
+  water:     'Water & lollies',
+  speak:     'Speak to the class'
+};
+
+/** Sydney date as yyyy-mm-dd, built from local parts (never toISOString). */
+function _hkToday(){
+  const d=new Date();
+  return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+}
+
+async function loadHousekeepingDuty(){
+  const card=document.getElementById('hkCard');
+  if(!card) return;
+  const who = window.me || me;
+  if(!who){ card.style.display='none'; return; }
+
+  let rows=[];
+  try{
+    // Today and the next few class days. Past duties aren't shown — a card
+    // for something that has already been and gone is just noise.
+    rows = await sbGet('housekeeping_roster',
+      '?select=*&staff_name=eq.'+encodeURIComponent(who)+
+      '&duty_date=gte.'+_hkToday()+'&order=duty_date.asc&limit=3');
+  }catch(e){ console.warn('hk duty', e); card.style.display='none'; return; }
+
+  if(!rows.length){ _hkDuty=null; card.style.display='none'; return; }
+
+  // Only show days the manager has PUBLISHED in ShiftOps. Housekeeping is
+  // auto-generated and then corrected by hand, so an unpublished day is still
+  // being shuffled — showing it means someone is told they're on chairs, then
+  // told they aren't. Fails OPEN: if the publish table can't be read we show
+  // the duty rather than silently hiding a real one.
+  try{
+    const dates = rows.map(r => r.duty_date);
+    const pub = await sbGet('housekeeping_published',
+      '?select=duty_date&duty_date=in.('+dates.join(',')+')');
+    if(pub){
+      const ok = new Set(pub.map(p => p.duty_date));
+      rows = rows.filter(r => ok.has(r.duty_date));
+      if(!rows.length){ _hkDuty=null; card.style.display='none'; return; }
+    }
+  }catch(e){ console.warn('hk publish gate — showing anyway', e); }
+
+  const duty=rows.find(r=>!r.done) || rows[0];
+  _hkDuty=duty;
+
+  const isToday = duty.duty_date === _hkToday();
+  const when = isToday ? 'today'
+             : new Date(duty.duty_date+'T00:00:00')
+                 .toLocaleDateString('en-AU',{weekday:'long', day:'numeric', month:'short'});
+
+  const icon=document.getElementById('hkIcon');
+  const title=document.getElementById('hkTitle');
+  const sub=document.getElementById('hkSub');
+
+  const taskBox=document.getElementById('hkTask');
+  const isHead = duty.team === 'Head';
+
+  if(duty.done){
+    icon.style.background='rgba(16,185,129,.12)';
+    icon.style.color='#047857';
+    title.textContent='Housekeeping done';
+    title.style.color='#047857';
+    sub.textContent='Thanks — your turn is recorded.';
+    if(taskBox) taskBox.style.display='none';   // nothing left to read
+  }else{
+    icon.style.background = isToday ? 'rgba(217,119,6,.13)' : 'var(--accent-dim)';
+    icon.style.color      = isToday ? '#b45309' : 'var(--accent-text)';
+    title.textContent = isToday ? 'Housekeeping — your turn today'
+                                : 'Housekeeping — '+when;
+    title.style.color='';
+    // The head oversees; everyone else gets a specific job below.
+    sub.textContent = isHead
+      ? ('You\u2019re overseeing this session'+(isToday?'.':' — you\u2019ll be reminded on the day.'))
+      : ('Be around for the students during the session, then cleanup at the end. '+
+         (isToday ? 'Your turn is recorded once it\u2019s signed off.'
+                  : 'You\u2019ll be reminded on the day.'));
+
+    // Show the ONE job they've been given, not the whole list. A roster row
+    // created before task assignment existed has no task, so the box stays
+    // hidden rather than rendering an empty panel.
+    if(taskBox){
+      const label = HK_TASK_LABEL[duty.task];
+      if(label && !isHead){
+        taskBox.textContent = 'Your job: ' + label;
+        taskBox.style.background = 'var(--accent-dim)';
+        taskBox.style.color = 'var(--accent-text)';
+        taskBox.style.display = '';
+      }else{
+        taskBox.style.display = 'none';
+      }
+    }
+  }
+  card.style.display='';
+
+  // Notify once per duty, not on every page load.
+  if(!duty.done && isToday && typeof NotifManager !== 'undefined'){
+    const key='hk_notified_'+duty.id;
+    if(!localStorage.getItem(key)){
+      localStorage.setItem(key,'1');
+      NotifManager.push({
+        id:'hk-'+duty.id,
+        type:'housekeeping',
+        title:'Housekeeping duty today',
+        body:'You\u2019re on the class housekeeping roster. Tick it off once done.',
+        ts:Date.now(),
+        link:'home'
+      });
+    }
+  }
+}
