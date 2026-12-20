@@ -188,7 +188,7 @@ const TOUR = [
   { s: '#navTour', t: 'See this again', b: 'Take the tour again from here any time.' },
   { t: 'You are all set', b: 'Explore at your own pace. If something looks wrong, tell Sanny.', last: true }
 ];
-const TR = { i: 0, list: [], el: null, keys: null };
+const TOUR_ST = { i: 0, list: [], el: null, keys: null };
 function tourKey() { return 'yl_tour_done_' + (ME.name || 'me'); }
 function tourVisible(sel) { if (!sel) return true; const e = document.querySelector(sel); if (!e) return false; const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.right > 0 && r.left < innerWidth && r.bottom > 0 && r.top < innerHeight; }
 function tourMaybe() {
@@ -199,37 +199,37 @@ function tourMaybe() {
   tourStart();
 }
 function tourStart() {
-  if (TR.el) return;
-  TR.list = TOUR.filter(x => tourVisible(x.s)); TR.i = 0;
-  if (!TR.list.length) return;
-  const el = TR.el = document.createElement('div');
+  if (TOUR_ST.el) return;
+  TOUR_ST.list = TOUR.filter(x => tourVisible(x.s)); TOUR_ST.i = 0;
+  if (!TOUR_ST.list.length) return;
+  const el = TOUR_ST.el = document.createElement('div');
   el.className = 'nx-tour'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-labelledby', 'tourT');
   el.innerHTML = '<div class="nx-tour-dim"></div><div class="nx-tour-ring" aria-hidden="true"></div><div class="nx-tour-card"><div class="nx-tour-top"><span class="nx-tour-k" id="tourK"></span><button type="button" class="nx-tour-x" id="tourSkip">Skip tour</button></div>' +
     '<h2 class="nx-tour-t" id="tourT" tabindex="-1"></h2><p class="nx-tour-b" id="tourB"></p><div class="nx-tour-foot"><span class="nx-tour-dots" id="tourDots" aria-hidden="true"></span><span class="nx-tour-btns"><button type="button" class="nx-btn sm" id="tourBack">Back</button><button type="button" class="nx-btn sm primary" id="tourNext">Next</button></span></div></div>';
   document.body.appendChild(el);
   $('#tourSkip', el).onclick = () => tourEnd();
-  $('#tourBack', el).onclick = () => { if (TR.i > 0) { TR.i--; tourShow(); } };
-  $('#tourNext', el).onclick = () => { if (TR.i < TR.list.length - 1) { TR.i++; tourShow(); } else tourEnd(); };
-  TR.keys = e => { if (e.key === 'Escape') { e.preventDefault(); tourEnd(); } else if (e.key === 'ArrowRight') $('#tourNext', el).click(); else if (e.key === 'ArrowLeft') $('#tourBack', el).click(); };
-  document.addEventListener('keydown', TR.keys, true);
+  $('#tourBack', el).onclick = () => { if (TOUR_ST.i > 0) { TOUR_ST.i--; tourShow(); } };
+  $('#tourNext', el).onclick = () => { if (TOUR_ST.i < TOUR_ST.list.length - 1) { TOUR_ST.i++; tourShow(); } else tourEnd(); };
+  TOUR_ST.keys = e => { if (e.key === 'Escape') { e.preventDefault(); tourEnd(); } else if (e.key === 'ArrowRight') $('#tourNext', el).click(); else if (e.key === 'ArrowLeft') $('#tourBack', el).click(); };
+  document.addEventListener('keydown', TOUR_ST.keys, true);
   window.addEventListener('resize', tourPlace); window.addEventListener('scroll', tourPlace, true);
   requestAnimationFrame(() => el.classList.add('on'));
   tourShow();
 }
 function tourShow() {
-  const el = TR.el, st = TR.list[TR.i]; if (!el || !st) return;
-  $('#tourK', el).textContent = TR.i === 0 ? 'Welcome' : st.last ? 'All done' : 'Step ' + TR.i + ' of ' + (TR.list.length - 2);
+  const el = TOUR_ST.el, st = TOUR_ST.list[TOUR_ST.i]; if (!el || !st) return;
+  $('#tourK', el).textContent = TOUR_ST.i === 0 ? 'Welcome' : st.last ? 'All done' : 'Step ' + TOUR_ST.i + ' of ' + (TOUR_ST.list.length - 2);
   $('#tourT', el).textContent = st.t; $('#tourB', el).textContent = st.b;
-  $('#tourDots', el).innerHTML = TR.list.map((_, i) => '<i class="' + (i === TR.i ? 'on' : '') + '"></i>').join('');
-  $('#tourBack', el).hidden = TR.i === 0;
-  $('#tourNext', el).textContent = st.last ? 'Finish' : TR.i === 0 ? 'Show me' : 'Next';
+  $('#tourDots', el).innerHTML = TOUR_ST.list.map((_, i) => '<i class="' + (i === TOUR_ST.i ? 'on' : '') + '"></i>').join('');
+  $('#tourBack', el).hidden = TOUR_ST.i === 0;
+  $('#tourNext', el).textContent = st.last ? 'Finish' : TOUR_ST.i === 0 ? 'Show me' : 'Next';
   const card = $('.nx-tour-card', el); card.classList.remove('nx-tour-in'); void card.offsetWidth; card.classList.add('nx-tour-in');
   tourPlace();
   try { $('#tourNext', el).focus({ preventScroll: true }); } catch (e) {}
 }
 function tourPlace() {
-  const el = TR.el; if (!el) return;
-  const st = TR.list[TR.i], ring = $('.nx-tour-ring', el), card = $('.nx-tour-card', el), z = bodyZoom();
+  const el = TOUR_ST.el; if (!el) return;
+  const st = TOUR_ST.list[TOUR_ST.i], ring = $('.nx-tour-ring', el), card = $('.nx-tour-card', el), z = bodyZoom();
   const vw = innerWidth / z, vh = innerHeight / z;
   const t = st && st.s ? document.querySelector(st.s) : null;
   if (!t) { el.classList.remove('lit'); card.style.left = Math.max(12, (vw - card.offsetWidth) / 2) + 'px'; card.style.top = Math.max(12, (vh - card.offsetHeight) / 2) + 'px'; return; }
@@ -246,9 +246,9 @@ function tourPlace() {
   card.style.left = cx + 'px'; card.style.top = cy + 'px';
 }
 function tourEnd() {
-  const el = TR.el; if (!el) return; TR.el = null;
+  const el = TOUR_ST.el; if (!el) return; TOUR_ST.el = null;
   try { localStorage.setItem(tourKey(), '1'); } catch (e) {}
-  document.removeEventListener('keydown', TR.keys, true); window.removeEventListener('resize', tourPlace); window.removeEventListener('scroll', tourPlace, true);
+  document.removeEventListener('keydown', TOUR_ST.keys, true); window.removeEventListener('resize', tourPlace); window.removeEventListener('scroll', tourPlace, true);
   el.classList.remove('on'); setTimeout(() => el.remove(), motionReduced() ? 0 : 220);
 }
 /* The screen's height in the page's own pixels (--q-vh). With the New look's 70% zoom, 100vh inside the page shows as 70% of the screen,
