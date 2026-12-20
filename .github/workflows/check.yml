@@ -21,3 +21,4 @@ jobs:
       - run: node scripts/test-adminparity.mjs
       - run: node scripts/test-weekroster.mjs
       - run: node scripts/test-leaddup.mjs
+      - run: node scripts/test-quietlook.mjs
