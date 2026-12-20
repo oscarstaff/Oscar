@@ -8,7 +8,7 @@
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-kuUDs3udYXfaO4Ajtg+/halg93Gsg4l7XiHVtr5UbXA=' 'sha256-4kelWK0laV9Gvphuq2/lZg6KvrqLCLwBGM3WpNgd3FU='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data: https://jcfgldqrdbfkgbixszds.supabase.co https://oscarstaff.github.io https://tile.openstreetmap.org; frame-src https://oscarstaff.github.io; connect-src https://jcfgldqrdbfkgbixszds.supabase.co wss://jcfgldqrdbfkgbixszds.supabase.co https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>Yatra · Student management</title>
-<script src="pipeline/theme.js?v=6"></script>
+<script src="pipeline/theme.js?v=7"></script>
 <script src="idleguard.js?v=4"></script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%20512%20512%27%3E%3Cdefs%3E%3ClinearGradient%20id%3D%27a%27%20x1%3D%270%27%20y1%3D%270%27%20x2%3D%271%27%20y2%3D%271%27%3E%3Cstop%20offset%3D%270%27%20stop-color%3D%27%232F86FF%27%2F%3E%3Cstop%20offset%3D%271%27%20stop-color%3D%27%230A2A7A%27%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D%27512%27%20height%3D%27512%27%20rx%3D%27116%27%20fill%3D%27url%28%23a%29%27%2F%3E%3Crect%20x%3D%27112%27%20y%3D%27188%27%20width%3D%27288%27%20height%3D%27136%27%20fill%3D%27%23E6F1FF%27%2F%3E%3Crect%20x%3D%2776%27%20y%3D%27156%27%20width%3D%2748%27%20height%3D%27200%27%20rx%3D%2718%27%20fill%3D%27%23fff%27%2F%3E%3Crect%20x%3D%27388%27%20y%3D%27156%27%20width%3D%2748%27%20height%3D%27200%27%20rx%3D%2718%27%20fill%3D%27%23fff%27%2F%3E%3Cpath%20d%3D%27M206%20216l40%2040-40%2040%27%20fill%3D%27none%27%20stroke%3D%27%237CC4FF%27%20stroke-width%3D%2732%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%2F%3E%3Cpath%20d%3D%27M266%20216l40%2040-40%2040%27%20fill%3D%27none%27%20stroke%3D%27%231D6BF0%27%20stroke-width%3D%2732%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%2F%3E%3C%2Fsvg%3E">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -2297,7 +2297,7 @@ html[data-theme^="pro"] .nx-bcard{transition:border-color .12s var(--nx-move),tr
    Sits just before the lock block so the lock rules stay last.
    ===================================================================================================== */
 /* outside the New look: the sidebar-only parts are hidden and More stays a popup */
-#nav .nx-navhead,#nav .nx-navx,#nav .nx-navgrp,.nx-navopen,.nx-qprops,.nx-tabico{display:none}
+#nav .nx-navhead,#nav .nx-navx,#nav .nx-navgrp,#nav .nx-navtour,.nx-navopen,.nx-qprops,.nx-tabico{display:none}
 
 /* ---------- tokens ---------- */
 html[data-look="quiet"][data-theme^="pro"]{
@@ -2311,7 +2311,7 @@ html[data-look="quiet"][data-theme^="pro"]{
   --nx-mute-weak:#f0f0ee;--nx-surface-2:#f0f0ee;
   --nx-shadow:0 1px 2px rgba(31,35,40,.04);--nx-shadow-xs:0 1px 2px rgba(31,35,40,.04);
   --nx-r:7px;--nx-r-lg:10px;
-  --q-side:236px;--q-nav:#f7f7f5;--q-nav-on:#ffffff;--q-nav-on-line:#e4e4e0;--q-mark:#4f46e5;--q-mark-ink:#ffffff;
+  --q-side:260px;--q-nav:#f7f7f5;--q-nav-on:#ffffff;--q-nav-on-line:#e4e4e0;--q-mark:#4f46e5;--q-mark-ink:#ffffff;
   --q-lift:0 4px 14px rgba(31,35,40,.07),0 1px 3px rgba(31,35,40,.05);
   /* section colours (icon tiles, avatars) */
   --q-indigo:#4f46e5;--q-blue:#2563eb;--q-violet:#7c3aed;--q-green:#15803d;--q-red:#dc2626;--q-amber:#c2620a;--q-teal:#0f766e;--q-pink:#db2777;--q-slate:#526070;
@@ -2337,7 +2337,7 @@ html[data-look="quiet"][data-theme^="pro"] .nx,html[data-look="quiet"][data-them
 
 /* ---------- sidebar ---------- */
 html[data-look="quiet"][data-theme^="pro"] #app{padding-left:var(--q-side);transition:padding-left .22s var(--nx-move)}
-html[data-look="quiet"][data-theme^="pro"][data-nav="folded"]{--q-side:68px}
+html[data-look="quiet"][data-theme^="pro"][data-nav="folded"]{--q-side:76px}
 html[data-look="quiet"][data-theme^="pro"] #nav.nx-nav{position:fixed;left:0;top:0;bottom:0;z-index:60;width:var(--q-side);margin:0;padding:14px 12px 18px;display:flex;flex-direction:column;align-items:stretch;gap:2px;
   overflow-x:hidden;overflow-y:auto;background:var(--q-nav);border:0;border-right:1px solid var(--nx-line);border-radius:0;box-shadow:none;transition:width .22s var(--nx-move),transform .24s var(--nx-move)}
 /* the highlight behind the current page is one piece that glides between items (pl-motion.js places it) */
@@ -2346,21 +2346,21 @@ html[data-look="quiet"][data-theme^="pro"] #nav.nx-nav[data-ink]::after{display:
 html[data-look="quiet"][data-theme^="pro"] #nav.nx-nav[data-ink=on]::after{transition:transform .22s var(--nx-move),width .22s var(--nx-move),height .22s var(--nx-move),opacity .15s}
 html[data-look="quiet"][data-theme^="pro"] #nav.nx-nav.nx-ink-none::after{opacity:0}
 html[data-look="quiet"][data-theme^="pro"] #nav .nx-navhead{display:flex;align-items:center;gap:10px;padding:2px 0 16px 4px;position:relative;z-index:1}
-html[data-look="quiet"][data-theme^="pro"] #nav .nx-navbrand{display:flex;align-items:center;gap:10px;height:34px;padding:0;color:var(--nx-ink);font-weight:650;font-size:15px;letter-spacing:-.01em;text-decoration:none;min-width:0;background:none}
-html[data-look="quiet"][data-theme^="pro"] #nav .nx-navmark{flex:none;display:grid;place-items:center;width:28px;height:28px;border-radius:8px;background:linear-gradient(135deg,var(--q-mark),#7c3aed);color:var(--q-mark-ink);font-size:14px;font-weight:700;box-shadow:0 2px 6px rgba(79,70,229,.3)}
+html[data-look="quiet"][data-theme^="pro"] #nav .nx-navbrand{display:flex;align-items:center;gap:11px;height:36px;padding:0;color:var(--nx-ink);font-weight:650;font-size:16.5px;letter-spacing:-.01em;text-decoration:none;min-width:0;background:none}
+html[data-look="quiet"][data-theme^="pro"] #nav .nx-navmark{flex:none;display:grid;place-items:center;width:31px;height:31px;border-radius:9px;background:linear-gradient(135deg,var(--q-mark),#7c3aed);color:var(--q-mark-ink);font-size:14px;font-weight:700;box-shadow:0 2px 6px rgba(79,70,229,.3)}
 html[data-look="quiet"][data-theme^="pro"] #nav .nx-navfold{flex:none;margin-left:auto;display:grid;place-items:center;width:30px;height:30px;padding:0;border:1px solid transparent;border-radius:7px;background:transparent;color:var(--nx-ink-3);cursor:pointer;transition:background-color .14s,color .14s,border-color .14s,transform .22s var(--nx-move)}
 html[data-look="quiet"][data-theme^="pro"] #nav .nx-navfold:hover{color:var(--nx-ink);background:var(--q-nav-on);border-color:var(--q-nav-on-line)}
 html[data-look="quiet"][data-theme^="pro"][data-nav="folded"] #nav .nx-navfold{transform:scaleX(-1)}
 html[data-look="quiet"][data-theme^="pro"] #nav .nx-navfold .nx-ico{width:16px;height:16px}
-html[data-look="quiet"][data-theme^="pro"] #nav a,html[data-look="quiet"][data-theme^="pro"] #nav .nx-navx{position:relative;z-index:1;display:flex;align-items:center;gap:10px;flex:none;height:36px;margin:0;padding:0 8px;border-radius:8px;background:transparent;box-shadow:none;
-  color:var(--nx-ink-2);font-size:13.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-decoration:none;transition:background-color .14s var(--nx-move),color .14s var(--nx-move)}
+html[data-look="quiet"][data-theme^="pro"] #nav a,html[data-look="quiet"][data-theme^="pro"] #nav .nx-navx{position:relative;z-index:1;display:flex;align-items:center;gap:10px;flex:none;height:40px;margin:0;padding:0 9px;border-radius:9px;background:transparent;box-shadow:none;
+  color:var(--nx-ink-2);font-size:14.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-decoration:none;transition:background-color .14s var(--nx-move),color .14s var(--nx-move)}
 html[data-look="quiet"][data-theme^="pro"] #nav a:hover{background:color-mix(in srgb,var(--q-nav-on) 70%,transparent);color:var(--nx-ink)}
 html[data-look="quiet"][data-theme^="pro"] #nav a[aria-current="page"]{color:var(--nx-ink);font-weight:600}
 html[data-look="quiet"][data-theme^="pro"] #nav:not([data-ink]) a[aria-current="page"]{background:var(--q-nav-on)}
 html[data-look="quiet"][data-theme^="pro"] #nav a[aria-current="page"]::after{display:none}
-html[data-look="quiet"][data-theme^="pro"] #nav a.nx-navbrand,html[data-look="quiet"][data-theme^="pro"] #nav a.nx-navbrand:hover{height:34px;padding:0;background:none;font-weight:650;font-size:15px;color:var(--nx-ink)}
+html[data-look="quiet"][data-theme^="pro"] #nav a.nx-navbrand,html[data-look="quiet"][data-theme^="pro"] #nav a.nx-navbrand:hover{height:36px;padding:0;background:none;font-weight:650;font-size:16.5px;color:var(--nx-ink)}
 /* each section has its own colour: a small tinted tile around its icon */
-html[data-look="quiet"][data-theme^="pro"] #nav a .nx-ico{display:block;box-sizing:content-box;width:15px;height:15px;padding:4px;border-radius:7px;color:var(--q-c,var(--q-slate));background:color-mix(in srgb,var(--q-c,var(--q-slate)) var(--q-tint),transparent);transition:transform .18s var(--nx-move),background-color .14s}
+html[data-look="quiet"][data-theme^="pro"] #nav a .nx-ico{display:block;box-sizing:content-box;width:17px;height:17px;padding:4.5px;border-radius:8px;color:var(--q-c,var(--q-slate));background:color-mix(in srgb,var(--q-c,var(--q-slate)) var(--q-tint),transparent);transition:transform .18s var(--nx-move),background-color .14s}
 html[data-look="quiet"][data-theme^="pro"] #nav a:hover .nx-ico{transform:scale(1.06)}
 html[data-look="quiet"][data-theme^="pro"] #nav a[aria-current="page"] .nx-ico{color:#fff;background:var(--q-c,var(--q-slate))}
 html[data-look="quiet"][data-theme="pro-dark"] #nav a[aria-current="page"] .nx-ico{color:#111214}
@@ -2379,7 +2379,7 @@ html[data-look="quiet"][data-theme^="pro"] #nav a[data-k="/achievements"]{--q-c:
 html[data-look="quiet"][data-theme^="pro"] #nav a[data-k="/admin"]{--q-c:var(--q-slate)}
 html[data-look="quiet"][data-theme^="pro"] #nav a:focus-visible,html[data-look="quiet"][data-theme^="pro"] #nav button:focus-visible{outline:2px solid var(--nx-accent);outline-offset:-2px}
 html[data-look="quiet"][data-theme^="pro"] #nav .nx-navbtn{display:none}
-html[data-look="quiet"][data-theme^="pro"] #nav .nx-navgrp{display:block;flex:none;padding:18px 10px 6px;font-size:11.5px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--nx-ink-3);white-space:nowrap;overflow:hidden;position:relative;z-index:1;transition:opacity .15s}
+html[data-look="quiet"][data-theme^="pro"] #nav .nx-navgrp{display:block;flex:none;padding:20px 11px 7px;font-size:12.5px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--nx-ink-3);white-space:nowrap;overflow:hidden;position:relative;z-index:1;transition:opacity .15s}
 html[data-look="quiet"][data-theme^="pro"] #nav .nx-navdot{position:static;margin-left:auto;width:8px;height:8px;flex:none}
 html[data-look="quiet"][data-theme^="pro"] #nav .nx-navlbl{overflow:hidden;text-overflow:ellipsis;transition:opacity .15s}
 /* folded: icons only; the name is the tooltip and the accessible name */
@@ -2518,6 +2518,38 @@ html[data-look="quiet"][data-theme^="pro"] .modal{border-radius:14px}
   html[data-look="quiet"][data-theme^="pro"] .nx-main.nx-enter .nx-meter-bar i{transform-origin:left center;animation:nxgrow .45s var(--nx-move) .15s both}
   html[data-look="quiet"][data-theme^="pro"] .nx-main.nx-enter .nx-qprops{animation:qrise .34s var(--nx-move) .1s both}
 }
+
+/* ---------- "Take the tour" at the foot of the side menu ---------- */
+html[data-look="quiet"][data-theme^="pro"] #nav .nx-navtour{display:flex;align-items:center;gap:10px;flex:none;height:40px;margin-top:auto;padding:0 9px;border:0;border-radius:9px;background:transparent;color:var(--nx-ink-3);font:inherit;font-size:14px;font-weight:500;cursor:pointer;position:relative;z-index:1;transition:background-color .14s,color .14s}
+html[data-look="quiet"][data-theme^="pro"] #nav .nx-navtour:hover{background:color-mix(in srgb,var(--q-nav-on) 70%,transparent);color:var(--nx-ink)}
+html[data-look="quiet"][data-theme^="pro"] #nav .nx-navtour .nx-ico{box-sizing:content-box;width:17px;height:17px;padding:4.5px;border-radius:8px;border:1px dashed var(--nx-line-strong)}
+html[data-look="quiet"][data-theme^="pro"][data-nav="folded"] #nav .nx-navtour{justify-content:center;padding:0}
+
+/* ---------- the tour: the page dims around one lit part, a card explains it ---------- */
+.nx-tour{position:fixed;inset:0;z-index:99990;opacity:0;transition:opacity .2s var(--nx-move,ease-out)}
+.nx-tour.on{opacity:1}
+.nx-tour-dim{position:absolute;inset:0;background:rgba(15,17,22,.55)}
+.nx-tour.lit .nx-tour-dim{background:transparent}
+.nx-tour-ring{position:absolute;left:0;top:0;width:0;height:0;border-radius:12px;opacity:0;pointer-events:none;box-shadow:0 0 0 2px #fff,0 0 0 6px rgba(99,102,241,.55),0 0 0 9999px rgba(15,17,22,.55);
+  transition:transform .32s var(--nx-move,ease-out),width .32s var(--nx-move,ease-out),height .32s var(--nx-move,ease-out),opacity .2s}
+.nx-tour.lit .nx-tour-ring{opacity:1;animation:nxTourPulse 1.8s ease-in-out infinite}
+@keyframes nxTourPulse{0%,100%{box-shadow:0 0 0 2px #fff,0 0 0 6px rgba(99,102,241,.55),0 0 0 9999px rgba(15,17,22,.55)}50%{box-shadow:0 0 0 2px #fff,0 0 0 11px rgba(99,102,241,.25),0 0 0 9999px rgba(15,17,22,.55)}}
+.nx-tour-card{position:absolute;left:0;top:0;width:min(360px,calc(100vw - 24px));padding:18px 20px 16px;border-radius:14px;background:var(--nx-surface,#fff);color:var(--nx-ink,#1f2328);
+  box-shadow:0 18px 48px rgba(15,17,22,.28),0 2px 8px rgba(15,17,22,.12);transition:left .32s var(--nx-move,ease-out),top .32s var(--nx-move,ease-out)}
+.nx-tour-card.nx-tour-in>*{animation:qrise .28s var(--nx-move,ease-out) both}
+.nx-tour-top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px}
+.nx-tour-k{font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--nx-accent,#4338ca)}
+.nx-tour-x{border:0;background:none;padding:4px 2px;font:inherit;font-size:12.5px;color:var(--nx-ink-3,#5f6672);cursor:pointer}
+.nx-tour-x:hover{color:var(--nx-ink,#1f2328);text-decoration:underline}
+.nx-tour-t{margin:0 0 6px;font-size:18px;font-weight:650;letter-spacing:-.01em;outline:0}
+.nx-tour-b{margin:0 0 16px;font-size:14px;line-height:1.5;color:var(--nx-ink-2,#3d434c)}
+.nx-tour-foot{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.nx-tour-dots{display:flex;gap:5px}
+.nx-tour-dots i{width:6px;height:6px;border-radius:99px;background:var(--nx-line-strong,#dadad6);transition:width .2s var(--nx-move,ease-out),background-color .2s}
+.nx-tour-dots i.on{width:18px;background:var(--nx-accent-fill,#4f46e5)}
+.nx-tour-btns{display:flex;gap:8px}
+@media (prefers-reduced-motion:reduce){.nx-tour,.nx-tour-ring,.nx-tour-card,.nx-tour-dots i{transition:none}.nx-tour.lit .nx-tour-ring,.nx-tour-card.nx-tour-in>*{animation:none}}
+@media print{.nx-tour{display:none}}
 
 /* ---------- page size: the New look shows the whole app at 70% on laptops and desktops (Sanny, 20 Dec 2026), so more fits on screen.
    Popups that place themselves already divide by the body zoom (pl-router.js miscInit, pl-ui.js). Phones keep full size. ---------- */

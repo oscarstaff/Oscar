@@ -23,11 +23,15 @@ function run(store) {
   return { attrs, store, btn, click, ctx };
 }
 
-// 1. default: Pro, no new look, menu open
+// 1. default (since 20 Dec 2026): Pro with the New look on, menu open
 let r = run({});
 assert.equal(r.attrs['data-theme'], 'pro');
-assert.equal(r.attrs['data-look'], undefined);
+assert.equal(r.attrs['data-look'], 'quiet');
 assert.equal(r.attrs['data-nav'], undefined);
+assert.equal(r.btn.attrs['aria-pressed'], 'true');
+// 1b. someone who switched back to the old look keeps it
+r = run({ yl_look: 'pro' });
+assert.equal(r.attrs['data-look'], undefined);
 assert.equal(r.btn.attrs['aria-pressed'], 'false');
 
 // 2. saved New look and folded menu come back
@@ -37,10 +41,10 @@ assert.equal(r.attrs['data-look'], 'quiet');
 assert.equal(r.attrs['data-nav'], 'folded');
 assert.equal(r.btn.attrs['aria-pressed'], 'true');
 
-// 3. the button turns it on and off and saves it
+// 3. the button turns it off and on and saves it
 r = run({});
-r.click(); assert.equal(r.attrs['data-look'], 'quiet'); assert.equal(r.store.yl_look, 'quiet');
 r.click(); assert.equal(r.attrs['data-look'], undefined); assert.equal(r.store.yl_look, 'pro');
+r.click(); assert.equal(r.attrs['data-look'], 'quiet'); assert.equal(r.store.yl_look, 'quiet');
 
 // 4. from Liquid Glass the button moves to Pro (dark stays dark), because the new look is built on Pro
 r = run({ yl_theme: 'glass-dark' });
@@ -59,9 +63,10 @@ r.ctx.ylLook.fold(false); assert.equal(r.attrs['data-nav'], undefined);
 const html = read('nex.html'), router = read('pipeline/pl-router.js');
 assert.match(html, /data-look-toggle/);
 assert.match(html, /id="navOpen"/);
-assert.match(html, /#nav \.nx-navhead,#nav \.nx-navx,#nav \.nx-navgrp,\.nx-navopen,\.nx-qprops,\.nx-tabico\{display:none\}/);   // hidden outside the New look
+assert.match(html, /#nav \.nx-navhead,#nav \.nx-navx,#nav \.nx-navgrp,#nav \.nx-navtour,\.nx-navopen,\.nx-qprops,\.nx-tabico\{display:none\}/);   // hidden outside the New look
 assert.match(router, /class="nx-navlbl"/);
 assert.match(router, /id="navFold"/);
 assert.match(router, /function tabIcons\(/);
+assert.match(router, /function tourStart\(/); assert.match(router, /yl_tour_done_/); assert.match(router, /id="navTour"/);
 assert.ok(!/html\[data-look="quiet"\]\[data-theme\^="pro"\]\[data-theme="pro-dark"\]/.test(html), 'dark tokens selector is well formed');
 console.log('test-quietlook: all passed');

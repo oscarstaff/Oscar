@@ -28,10 +28,10 @@
     var lite = fxLite(); root.setAttribute('data-fx', lite ? 'lite' : 'full');
     var bs = document.querySelectorAll('[data-fx-toggle]'); for (var i = 0; i < bs.length; i++) bs[i].setAttribute('aria-pressed', lite ? 'true' : 'false');
   }
-  /* New look (Quiet workspace, 20 Dec 2026): an opt-in layer over Pro and Pro dark, set as html[data-look="quiet"].
+  /* New look (Quiet workspace, 20 Dec 2026): the default since 20 Dec, a layer over Pro and Pro dark, set as html[data-look="quiet"].
      The menu becomes a left sidebar that can fold to icons only (html[data-nav="folded"]). Both choices are kept per browser. */
   var LOOKKEY = 'yl_look', NAVKEY = 'yl_nav';
-  function lookOn() { try { return localStorage.getItem(LOOKKEY) === 'quiet'; } catch (e) { return false; } }
+  function lookOn() { try { return localStorage.getItem(LOOKKEY) !== 'pro'; } catch (e) { return true; } }   /* on for everyone (20 Dec 2026) unless they switched back to the old look */
   function applyLook() {
     var on = lookOn(); if (on) root.setAttribute('data-look', 'quiet'); else root.removeAttribute('data-look');
     var folded = false; try { folded = localStorage.getItem(NAVKEY) === 'folded'; } catch (e) {}
