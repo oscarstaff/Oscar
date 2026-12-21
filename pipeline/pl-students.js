@@ -199,10 +199,11 @@ function courseFlag(c) {
 }
 
 /* ---------- Leads, Students and Search (one list, three pages) ----------
-   Leads: paid under $200 in total. Students: paid $200 or more. Search: everyone, labelled. */
+   Leads: paid under $200 in total, or back for another course with a follow-up still open (Returning, see feReady in pl-core.js). Students: paid $200 or more. Search: everyone, labelled. */
 /* The lead follow-up cycle is for chasing documents, so it closes when the enrolment reaches Docs completed. Payment chasing after that is done by filtering the Leads list by stage.
-   The lead follow-up cycle: a 1st, 2nd and 3rd follow-up, 2, 4 and 6 days after first contact (nex_start_lead_cycle).
-   nex_lead_followup holds one row per lead: the step that is open now, when it is due, and how many steps are still open.
+   The lead follow-up cycle: a 1st, 2nd and 3rd follow-up, 2, 4 and 6 days after the enrolment date. Each cycle belongs to ONE ENROLMENT (nex_followups.enrolment_id); the database starts it when an
+   enrolment dated in the last 7 days is added (nex_enrolment_new_cycle), and staff can start one by hand (nex_start_lead_cycle).
+   nex_lead_followup holds one row per lead: the open step that is due first, when it is due, and how many steps of that cycle are still open.
    It is kept up to date by a trigger on nex_followups, so the Leads list can filter and sort on it. */
 const FU_NTH = n => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10 > 3 ? 0 : n % 10]);   /* 1st, 2nd, 3rd, 4th ... after the 3rd the staff pick each next date */
 const FU_EMBED = 'nex_lead_followup(step,due_at,due_day,assigned_to,open_count,total_count)';
@@ -211,10 +212,13 @@ const FU_SORT = {
      (a back-filled spreadsheet, say) belongs where they came in, not at the top above today's real leads. First contact decides;
      the date the row was made only breaks a tie. A lead with no first contact date keeps its old place at the bottom. */
   newest: 'first_contact_on.desc.nullslast,created_at.desc',
+  /* the same once lead_on exists: lead_on is first contact, or the day they came back with a new enrolment if that is later, and someone who came back today is above today's other leads */
+  back: 'lead_on.desc.nullslast,relead_at.desc.nullslast,created_at.desc',
   due: 'nex_lead_followup(due_day).asc.nullslast,created_at.desc',
   step: 'nex_lead_followup(step).desc.nullslast,nex_lead_followup(due_day).asc.nullslast,created_at.desc',
   name: 'first_name.asc,last_name.asc'
 };
+const fuOrder = sort => sort === 'newest' || !FU_SORT[sort] ? (FE.ready ? FU_SORT.back : FU_SORT.newest) : FU_SORT[sort];
 /* the status tag for one lead: { key, label, tone, sub } */
 function fuInfo(raw, today) {
   const fu = Array.isArray(raw) ? raw[0] : raw;
@@ -239,9 +243,10 @@ function fuFilter(which, today) {
   if (which === 'complete') return E + 'open_count=eq.0';
   return '';
 }
-/* how many leads (under $200, not archived) are in one follow-up state: 'due', '1', '2', '3' */
+/* how many leads (on the Leads list, not archived) are in one follow-up state: 'due', '1', '2', '3' */
 async function leadFuCount(which) {
-  const r = await api('nex_students?select=id,nex_student_paid!inner(paid_total),nex_lead_followup!inner(step)&deleted_at=is.null&nex_student_paid.paid_total=lt.' + STUDENT_MIN + fuFilter(which, sydToday()), { method: 'HEAD', headers: { Prefer: 'count=exact', Range: '0-0', 'Range-Unit': 'items' } });
+  await feReady();
+  const r = await api('nex_students?select=id,nex_student_paid!inner(paid_total),nex_lead_followup!inner(step)&deleted_at=is.null' + kindQ('lead') + fuFilter(which, sydToday()), { method: 'HEAD', headers: { Prefer: 'count=exact', Range: '0-0', 'Range-Unit': 'items' } });
   const n = parseInt((r.headers.get('Content-Range') || '').split('/')[1], 10);
   return isNaN(n) ? 0 : n;
 }
@@ -271,6 +276,8 @@ function slFilterBar(kind) {
     '<div class="nx-filtergrid" id="slPanel"' + (SL.more ? '' : ' hidden') + '>' + fld('Stage', stage) + fld('Qualification', qual) + fld('Year', yr) + fld('Unfinished leads', unf) + fld('Follow-up status', f.fu) + fld('First contact on, from', '<input class="nx-in sm" type="date" id="slFrom" value="' + esc(SL.from) + '">') + fld('First contact on, to', '<input class="nx-in sm" type="date" id="slTo" value="' + esc(SL.to) + '">') + '</div>' +
     '<div class="nx-toolbar" id="slChips" role="group" aria-label="Follow-ups due" style="padding-top:0;border-top:0"></div>';
 }
+/* on the Leads list although they have paid $200 or more: they came back for another course */
+const returnPill = () => ' <span class="nx-pill accent" title="Paid $200 or more before, and back for another course. They are on Students too.">Returning</span>';
 const SL = { q: '', stage: '', qual: '', year: '', unf: '', fu: '', from: '', to: '', sort: 'newest', kind: 'student', view: 'all', page: 0, size: 50, more: false };
 route(/^\/(students|leads|search)(?:\?(.*))?$/, async m => {
   const mode = m[1], qs = new URLSearchParams(m[2] || '');
@@ -313,11 +320,11 @@ route(/^\/(students|leads|search)(?:\?(.*))?$/, async m => {
       try {
         if (kind === 'lead' && SL.view === 'follow') { syncView(); await leadsFollowupLoad(body, $('#slFoot'), () => { load(); }); refreshN(); return; }
         if (kind === 'lead') { syncView(); syncMore(); }
-        if (SL.q) await ctReady();
+        await Promise.all([SL.q ? ctReady() : 0, kind === 'lead' ? feReady() : 0]);
         const q = safeQ(SL.q); const digits = cleanPhone(q); const today = sydToday();
         const fuInner = kind === 'lead' && ['due', '1', '2', '3', 'upcoming', 'complete'].includes(SL.fu);
-        let query = 'select=id,student_no,first_name,last_name,email,phone,agent_id,referred_by,created_at,needs_details,flagged_to,nex_student_paid!inner(paid_total),nex_enrolments' + (SL.stage || SL.qual || SL.year ? '!inner' : '') + '(id,stage,qualification_id,fee,year,enrolled_on)' + (kind === 'lead' ? ',' + (fuInner ? FU_EMBED.replace('nex_lead_followup(', 'nex_lead_followup!inner(') : FU_EMBED) : '') + '&deleted_at=is.null&order=' + (kind === 'lead' ? (FU_SORT[SL.sort] || FU_SORT.newest) : 'created_at.desc');
-        if (kind !== 'all') query += '&nex_student_paid.paid_total=' + (kind === 'lead' ? 'lt.' : 'gte.') + STUDENT_MIN;
+        let query = 'select=id,student_no,first_name,last_name,email,phone,agent_id,referred_by,created_at,needs_details,flagged_to,nex_student_paid!inner(paid_total),nex_enrolments' + (SL.stage || SL.qual || SL.year ? '!inner' : '') + '(id,stage,qualification_id,fee,year,enrolled_on)' + (kind === 'lead' ? ',' + (fuInner ? FU_EMBED.replace('nex_lead_followup(', 'nex_lead_followup!inner(') : FU_EMBED) : '') + '&deleted_at=is.null&order=' + (kind === 'lead' ? fuOrder(SL.sort) : 'created_at.desc');
+        if (kind !== 'all') query += kindQ(kind);
         if (kind === 'lead' && SL.unf) query += '&needs_details=eq.true' + (SL.unf === 'mine' ? '&flagged_to=eq.' + encodeURIComponent(ME.name) : '');
         if (kind === 'lead') {
           query += fuFilter(SL.fu, today);
@@ -350,7 +357,7 @@ route(/^\/(students|leads|search)(?:\?(.*))?$/, async m => {
             const fee = (s.nex_enrolments || []).reduce((t, e) => t + Number(e.fee || 0), 0), pd = paid[s.id] || 0;
             const pct = fee ? Math.min(100, Math.round(pd / fee * 100)) : 0;
             const idx = PATH.indexOf(en.stage), isStu = kindOf(s.nex_student_paid) === 'student';
-            return '<tr class="nx-tr" data-id="' + s.id + '"><td><div class="nx-who"><span class="nx-avatar">' + esc(initials(fullName(s))) + '</span><div><b>' + esc(fullName(s)) + (twinN[s.id] ? ' <span class="nx-pill warn" title="' + twinN[s.id] + ' other ' + (twinN[s.id] === 1 ? 'person' : 'people') + ' in Yatra with the same or a similar name (same letters, any order). Open the profile to compare; it is not always the same person.">Same name' + (twinN[s.id] > 1 ? ' ×' + (twinN[s.id] + 1) : '') + '</span>' : '') + (s.needs_details ? ' <span class="nx-pill warn" title="Started from a call; details still needed. Flagged to ' + esc(s.flagged_to || 'the logger') + '">Unfinished' + (s.flagged_to ? ' · ' + esc(s.flagged_to) : '') + '</span>' : '') + (kind === 'all' ? ' <span class="nx-pill ' + (isStu ? 'accent' : 'info') + '">' + (isStu ? 'Student' : 'Lead') + '</span>' : '') + '</b><span>' + esc(kind === 'lead' ? [s.email || 'No email', fmtPhone(s.phone)].filter(Boolean).join(' · ') : (s.email || 'No email')) + (s.nex_enrolments && s.nex_enrolments.length > 1 ? ' · ' + s.nex_enrolments.length + ' enrolments' : '') + '</span></div></div></td>' +
+            return '<tr class="nx-tr" data-id="' + s.id + '"><td><div class="nx-who"><span class="nx-avatar">' + esc(initials(fullName(s))) + '</span><div><b>' + esc(fullName(s)) + (twinN[s.id] ? ' <span class="nx-pill warn" title="' + twinN[s.id] + ' other ' + (twinN[s.id] === 1 ? 'person' : 'people') + ' in Yatra with the same or a similar name (same letters, any order). Open the profile to compare; it is not always the same person.">Same name' + (twinN[s.id] > 1 ? ' ×' + (twinN[s.id] + 1) : '') + '</span>' : '') + (s.needs_details ? ' <span class="nx-pill warn" title="Started from a call; details still needed. Flagged to ' + esc(s.flagged_to || 'the logger') + '">Unfinished' + (s.flagged_to ? ' · ' + esc(s.flagged_to) : '') + '</span>' : '') + (kind === 'lead' && isStu ? returnPill() : '') + (kind === 'all' ? ' <span class="nx-pill ' + (isStu ? 'accent' : 'info') + '">' + (isStu ? 'Student' : 'Lead') + '</span>' : '') + '</b><span>' + esc(kind === 'lead' ? [s.email || 'No email', fmtPhone(s.phone)].filter(Boolean).join(' · ') : (s.email || 'No email')) + (s.nex_enrolments && s.nex_enrolments.length > 1 ? ' · ' + s.nex_enrolments.length + ' enrolments' : '') + '</span></div></div></td>' +
               (kind === 'lead' ? '' : '<td class="nx-num nx-c-phone">' + esc(fmtPhone(s.phone)) + '</td>') + '<td class="nx-c-qual"><span class="nx-clamp">' + esc(qualShort(en.qualification_id) || '–') + '</span>' + (kind === 'lead' ? (t => t ? '<div class="nx-sub" title="' + esc(t) + '">' + esc(t) + '</div>' : '')([en.enrolled_on ? 'Enrolled ' + fmtDate(en.enrolled_on) : '', agentName(s.agent_id), s.referred_by ? 'Referred by ' + s.referred_by : ''].filter(Boolean).join(' · ')) : '') + '</td>' +
               '<td class="nx-c-stage">' + (en.stage ? '<div class="nx-stagecell">' + pill('enrolment', en.stage) + '<div class="nx-mini">' + PATH.map((p, i) => '<i class="' + (idx >= 0 && i <= idx ? 'on' : '') + '"></i>').join('') + '</div></div>' : '<span class="nx-muted">–</span>') + '</td>' +
               '<td class="nx-c-class">' + bkListCell(bkBy[s.id], today) + '</td>' +
@@ -358,7 +365,7 @@ route(/^\/(students|leads|search)(?:\?(.*))?$/, async m => {
               (kind === 'lead' ? '<td class="nx-c-fu">' + fuCellHtml(s.nex_lead_followup, today) + '</td>' : '') +
               (kind === 'lead' ? '' : '<td class="nx-c-date">' + esc(fmtDate(en.enrolled_on) || '–') + '</td><td class="nx-c-agent">' + esc(agentName(s.agent_id) || '–') + '</td>') + (kind === 'lead' ? '<td><button class="nx-btn sm" data-bk="' + s.id + '">Book class</button></td>' : '') + '</tr>';
           }).join('') + '</tbody></table></div>' :
-          empty('No ' + noun + ' found', filtered ? 'Try a different search or clear the filters.' : kind === 'lead' ? 'Everyone in Yatra has paid $200 or more.' : kind === 'student' ? 'Nobody has paid $200 yet. New people start as leads.' : 'Nobody is in Yatra yet.', kind === 'lead' && !filtered ? '<a class="nx-btn primary" href="#/leads?new=1">' + ico('plus') + 'New lead</a>' : '');
+          empty('No ' + noun + ' found', filtered ? 'Try a different search or clear the filters.' : kind === 'lead' ? 'Everyone in Yatra has paid $200 or more, and nobody is back for another course.' : kind === 'student' ? 'Nobody has paid $200 yet. New people start as leads.' : 'Nobody is in Yatra yet.', kind === 'lead' && !filtered ? '<a class="nx-btn primary" href="#/leads?new=1">' + ico('plus') + 'New lead</a>' : '');
         const from = total ? SL.page * SL.size + 1 : 0, to = SL.page * SL.size + rows.length;
         const more = total != null && to < total;
         $('#slFoot').innerHTML = '<span>' + (total != null ? (total ? from + '–' + to + ' of ' + total.toLocaleString('en-AU') + ' ' + noun : '') : rows.length + ' shown') + '</span>' + (SL.page || more ? '<span class="nx-btnrow"><button class="nx-btn sm" id="slPrev"' + (SL.page ? '' : ' disabled') + '>Previous</button><button class="nx-btn sm" id="slNext"' + (more ? '' : ' disabled') + '>Next</button></span>' : '');
@@ -390,7 +397,7 @@ route(/^\/(students|leads|search)(?:\?(.*))?$/, async m => {
     refreshChips();
     if (openNew) { history.replaceState(null, '', '#/leads'); newStudent(); }
   });
-  const head = kind === 'lead' ? pageHead('user', 'Paid less than $200 so far', 'Leads', '<button class="nx-btn primary" id="slNew" data-w>' + ico('plus') + 'New lead</button>')
+  const head = kind === 'lead' ? pageHead('user', 'Paid less than $200 so far, or back for another course', 'Leads', '<button class="nx-btn primary" id="slNew" data-w>' + ico('plus') + 'New lead</button>')
     : kind === 'student' ? pageHead('user', 'Paid $200 or more', 'Students', '')
     : pageHead('search', 'Leads and students', 'Search', '');
   return head +
@@ -602,13 +609,27 @@ function newLeadModal(f, save) {
   m.cw = '';
   const cwPaint = () => {
     if (!cwBox) return;
-    const docs = careWorkDocs(nlGroup(q ? q.value : ''));
+    const docs = m.nlExisting && !(q && q.value) ? [] : careWorkDocs(nlGroup(q ? q.value : ''));   /* someone already in Yatra is never given a course by default */
     cwBox.hidden = !docs.length;
     $$('[data-cw]', cwBox).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.cw === m.cw)));
     const names = docs.map(t => t.name.trim()).join(' and ');
     $('#nlCwHelp', cwBox).textContent = !docs.length ? '' : m.cw === 'yes' ? 'Also needed: ' + names + '.' : m.cw === 'no' ? names + ' will not be asked for.' : names + ' stay optional until someone asks.';
   };
   if (cwBox) { cwBox.onclick = e => { const b = e.target.closest('[data-cw]'); if (!b) return; m.cw = b.dataset.cw; cwPaint(); }; if (q) q.addEventListener('change', cwPaint); cwPaint(); }
+  /* someone already in Yatra was picked (or unpicked): the course has to be chosen, and the new enrolment is dated today. Unpicking puts the form back as it was. */
+  const on = $('#f_enrolled_on', m.el), blank0 = q && q.options[0] ? q.options[0].textContent : '', lbl = q && $('label[for="f_qualification_id"]', m.el), lbl0 = lbl ? lbl.textContent : '';
+  m.nlExist = ex => {
+    if (!!m.nlExisting === !!ex) return;
+    m.nlExisting = !!ex;
+    if (q && q.options[0]) q.options[0].textContent = ex ? 'Choose the course' : blank0;
+    if (lbl) lbl.textContent = ex ? lbl0 + ' *' : lbl0;
+    if (q) { if (ex) q.setAttribute('aria-required', 'true'); else { q.removeAttribute('aria-required'); q.removeAttribute('aria-invalid'); } }
+    if (on) {
+      if (ex) { on.dataset.typed = on.value; on.value = sydToday(); on.disabled = true; on.insertAdjacentHTML('afterend', '<div class="nx-help nx-lockhelp" id="nlOnLk">' + ico('calendar') + 'A new enrolment for someone already in Yatra starts today.</div>'); on.setAttribute('aria-describedby', 'nlOnLk'); }
+      else { on.value = on.dataset.typed || sydToday(); delete on.dataset.typed; on.disabled = false; on.removeAttribute('aria-describedby'); const n = $('#nlOnLk', m.el); if (n) n.remove(); }
+    }
+    cwPaint();
+  };
   /* ask before throwing away what was typed. A close that comes from a save (the Add lead button is busy then) goes straight through. */
   const snap = () => JSON.stringify($$('input,select,textarea', m.el).map(x => x.type === 'checkbox' ? x.checked : x.value).concat(m.cw));
   let base = null; setTimeout(() => { base = snap(); }, 0);
@@ -633,7 +654,7 @@ function newStudentForm() {
     { k: 'qualification_id', label: 'Qualification', type: 'select', options: REF.quals.filter(q => q.active), blank: defaultQual() ? defaultQual().name + ' (if left empty)' : 'Add later' },
     { k: 'fee', label: 'Agreed fee ($)', type: 'number' },
     { k: 'class_needed', label: 'Class needed', type: 'select', options: CLASS_NEED, value: 'full', blank: 'Choose', required: true, help: 'Any class booking they already have stays as it is.' },
-    { k: 'enrolled_on', label: 'Enquiry date', type: 'date', value: sydToday(), help: 'Saved as the enrolment date.' },
+    { k: 'enrolled_on', label: 'Enquiry date', type: 'date', value: sydToday(), help: 'Saved as the enrolment date. Follow-ups start if it is within the last 7 days.' },
     by('outside_sydney'),
     ...[by('course_type')].filter(Boolean),
     ...psFields(),
@@ -650,24 +671,13 @@ function newStudentForm() {
     const psx = {}; if (placement_status !== undefined) psx.placement_status = placement_status || 'plc_interested';   /* nothing chosen = Yes */ if (has_first_aid !== undefined) psx.has_first_aid = !!has_first_aid;
     if (class_needed && class_needed !== 'full') psx.class_needed = class_needed;   /* 'full' is the database default */
     if (cwAns != null) psx.care_work = cwAns;   /* only Yes or No is sent: Not asked yet is the database default (null) */
-    const psAny = !!((psx.placement_status && psx.placement_status !== 'plc_interested') || psx.has_first_aid || psx.class_needed || psx.care_work != null);   /* for a person already in Yatra, the preselected Yes is "not filled in" */
+    const psAny = !!((psx.placement_status && psx.placement_status !== 'plc_interested') || psx.has_first_aid || psx.class_needed || psx.care_work != null);
     if (stu.course_type == null) delete stu.course_type;
     if (existing) {
-      /* they are already in Yatra. A qualification or fee makes a new enrolment. Without one, what was filled in goes on the person and on their newest live enrolment (a new one only if they have none). */
-      const saved = [], today = sydToday(), yr = new Date().getFullYear();
-      if (qualification_id || fee != null) {
-        await ins('nex_enrolments', Object.assign({ student_id: existing.id, qualification_id, fee, stage, enrolled_on, year: yr, created_by: ME.name }, psx), true);
-        saved.push('a new enrolment');
-      } else if (psAny) {
-        const cur = (await sel('nex_enrolments', 'select=id,placement_status' + (CW.ready ? ',care_work' : '') + '&student_id=eq.' + existing.id + '&deleted_at=is.null&or=(stage.is.null,stage.not.in.(' + PP_ENDED + '))&order=enrolled_on.desc.nullslast,created_at.desc&limit=1'))[0], patch = {};   /* an ended enrolment (certificate issued, not interested...) is never prompted, so the answer goes on a live one, or on a new one */
-        if (psx.placement_status && psx.placement_status !== 'plc_interested' && !(cur && cur.placement_status)) patch.placement_status = psx.placement_status;   /* a Placement status staff already set is kept */
-        if (psx.class_needed) patch.class_needed = psx.class_needed;
-        if (psx.has_first_aid) patch.has_first_aid = true;   /* an untick is "not filled in", so it never clears what is there */
-        if (psx.care_work != null && !(cur && cur.care_work != null)) patch.care_work = psx.care_work;   /* a care work answer already on the enrolment is kept */
-        if (cur) { if (Object.keys(patch).length) await upd('nex_enrolments', 'id=eq.' + cur.id, patch); }
-        else await ins('nex_enrolments', Object.assign({ student_id: existing.id, stage, enrolled_on, year: yr, created_by: ME.name }, patch), true);
-        if (patch.placement_status) saved.push('Placement status'); if (patch.has_first_aid) saved.push('First Aid and CPR'); if (patch.class_needed) saved.push('Class needed'); if (patch.care_work != null) saved.push('Care work');
-      }
+      /* they are already in Yatra: always a new enrolment, for the course staff picked, dated today. The database starts its follow-ups and puts them at the top of Leads (nex_enrolment_new_cycle). */
+      if (!qualification_id) throw fieldError('#f_qualification_id', 'Choose the course they are enrolling in.');
+      const today = sydToday(), saved = ['a new enrolment'];
+      await ins('nex_enrolments', Object.assign({ student_id: existing.id, qualification_id, fee, stage, enrolled_on: today, year: Number(today.slice(0, 4)), created_by: ME.name }, psx), true);
       const pf = []; if (stu.outside_sydney) pf.push('outside_sydney'); if (stu.course_type) pf.push('course_type');
       if (pf.length) {
         const cur = (await sel('nex_students', 'select=outside_sydney' + (PS.ready ? ',course_type' : '') + '&id=eq.' + existing.id))[0] || {}, patch = {};
@@ -685,12 +695,12 @@ function newStudentForm() {
       const d = await findDupes(stu);
       if (d.length) { warned = true; dupeBox(m, d, 'Press Add lead again'); return false; }
     }
-    /* the first contact date is the day the lead is added, and the follow-up cycle (1st, 2nd, 3rd follow-up, 2, 4 and 6 days later) starts at once, assigned to whoever added them */
+    /* the first contact date is the day the lead is added. The follow-ups (1st, 2nd, 3rd, due 2, 4 and 6 days after the enquiry date) are started by the database when the enrolment below is saved,
+       for whoever added it. An enquiry date more than 7 days old starts none: staff can press Start follow-ups on the record. */
     const s = await ins('nex_students', Object.assign(stu, { created_by: ME.name, first_contact_on: sydToday() }));
-    try { await api('rpc/nex_start_lead_cycle', { method: 'POST', body: { p_student: s.id, p_first: sydToday(), p_assignee: ME.name } }); } catch (e) { toast('Lead added. Yatra could not start the follow-ups: ' + e.message, true); }
     /* a brand-new lead with no qualification chosen gets the AIN course (and its standard fee), so the enrolment is never empty. Someone already in Yatra is not given one: that branch is above. */
     const dq = !qualification_id ? defaultQual() : null, qid = qualification_id || (dq && dq.id) || null, efee = (fee == null && dq && dq.default_fee != null) ? Number(dq.default_fee) : fee;
-    if (qid || efee != null || stage || psAny) await ins('nex_enrolments', Object.assign({ student_id: s.id, qualification_id: qid, fee: efee, stage, enrolled_on, year: new Date().getFullYear(), created_by: ME.name }, psx), true);
+    if (qid || efee != null || stage || psAny) await ins('nex_enrolments', Object.assign({ student_id: s.id, qualification_id: qid, fee: efee, stage, enrolled_on: enrolled_on || sydToday(), year: new Date().getFullYear(), created_by: ME.name }, psx), true);
     let mailNote = '';
     if (send_welcome) {
       if (!stu.email) mailNote = ' No email address, so the enrolment email was not sent.';
@@ -704,7 +714,7 @@ function newStudentForm() {
   f.find(x => x.k === 'first_name').required = false; f.find(x => x.k === 'first_name').label = 'First name *';
   const m = newLeadModal(f, save);
   standardFee(m, 'f_qualification_id', 'f_fee');
-  lk = identityLookup(m, { ids: { phone: 'f_phone', email: 'f_email', first: 'f_first_name', last: 'f_last_name' }, onChange: s => { if (m.nlSync) m.nlSync(); const b = $('.modal-f .nx-btn.primary', m.el); if (b) b.textContent = s ? 'Add to ' + fullName(s) : 'Add lead'; } });
+  lk = identityLookup(m, { ids: { phone: 'f_phone', email: 'f_email', first: 'f_first_name', last: 'f_last_name' }, onChange: s => { if (m.nlSync) m.nlSync(); if (m.nlExist) m.nlExist(!!s); const b = $('.modal-f .nx-btn.primary', m.el); if (b) b.textContent = s ? 'Add to ' + fullName(s) : 'Add lead'; } });
   return m;
 }
 
@@ -712,7 +722,7 @@ function newStudentForm() {
 const SR = { tab: 'details' };
 route(/^\/students\/([0-9a-f-]{36})$/, async m => {
   const id = m[1];
-  const [two] = await Promise.all([ctReady(), psReady(), cwReady(), payMovesReady().then(ok => ok ? payTransferReady() : false).catch(() => false)]);   /* psReady: the Placement status item on the enrolment card shows for everyone, not only the Placement team */
+  const [two] = await Promise.all([ctReady(), feReady(), psReady(), cwReady(), payMovesReady().then(ok => ok ? payTransferReady() : false).catch(() => false)]);   /* psReady: the Placement status item on the enrolment card shows for everyone, not only the Placement team */
   const [stu, det, enr, pays, books, followups, tasks, calls, logs, ppRows, facs, hands] = await Promise.all([
     sel('nex_students', 'select=*&id=eq.' + id), api('rpc/nex_get_details', { method: 'POST', body: { p_student: id } }).then(r => r.json()).catch(e => ({ failed: e })),   /* a student that is gone makes this fail first: say "not found" below, not "could not load" */
     sel('nex_enrolments', 'select=*&student_id=eq.' + id + '&deleted_at=is.null&order=enrolled_on.desc.nullslast,created_at.desc'),
@@ -776,7 +786,7 @@ route(/^\/students\/([0-9a-f-]{36})$/, async m => {
     (twins.length ? '<div class="nx-card nx-unfbar"><div class="nx-note">' + ico('bell') + '<span><b>Same or similar name in Yatra.</b> ' + twins.map(x => '<a href="#/students/' + x.id + '">' + esc(fullName(x)) + '</a> (' + (kindOf(x.nex_student_paid) === 'student' ? 'Student' : 'Lead') + ' ' + esc(String(x.student_no || '')) + (x.email || x.phone ? ' · ' + esc([x.email, fmtPhone(x.phone)].filter(Boolean).join(' · ')) : '') + ')').join(', ') + '. Same or similar name does not always mean the same person; check the email and phone before merging or paying anyone.</span></div></div>' : '') +
     courseFlag(ctx) +
     (s.needs_details ? '<div class="nx-card nx-unfbar"><div class="nx-note">' + ico('bell') + '<span><b>Unfinished lead.</b> Started from a call' + (s.flagged_to ? ' logged by <b>' + esc(s.flagged_to) + '</b>' : '') + '. Add their email, course and any other details, then mark it complete.</span> <button class="nx-btn sm primary" data-a="doneDetails">' + ico('check') + 'Mark complete</button></div></div>' : '') +
-    '<div class="nx-card"><div class="nx-hl"><span class="nx-avatar">' + esc(initials(fullName(s))) + '</span><div><div class="nx-eyebrow">' + (isStudent ? 'Student ' : 'Lead ') + esc(String(s.student_no || '')) + '</div><h1 class="nx-title">' + esc(fullName(s)) + ' <span class="nx-pill ' + (isStudent ? 'accent' : 'info') + '">' + (isStudent ? 'Student' : 'Lead') + '</span></h1></div>' +
+    '<div class="nx-card"><div class="nx-hl"><span class="nx-avatar">' + esc(initials(fullName(s))) + '</span><div><div class="nx-eyebrow">' + (isStudent ? 'Student ' : 'Lead ') + esc(String(s.student_no || '')) + '</div><h1 class="nx-title">' + esc(fullName(s)) + ' <span class="nx-pill ' + (isStudent ? 'accent' : 'info') + '">' + (isStudent ? 'Student' : 'Lead') + '</span>' + (isStudent && fuReturning(ctx) ? returnPill() : '') + '</h1></div>' +
     '<dl class="nx-facts">' + fact('Email', esc(s.email || '')) + (s.email2 ? fact('Second email', esc(s.email2)) : '') + fact('Phone', esc(fmtPhone(s.phone))) + fact('Agent', esc(agentName(s.agent_id))) + (s.referred_by ? fact('Referred by', esc(s.referred_by)) : '') + fact('Paid and fee', totalFee || totalPaid ? money(totalPaid) + ' of ' + money(totalFee) : '') + fact('Added', esc(fmtDate(s.created_at))) + (!isStudent && s.first_contact_on ? fact('First contact', esc(fmtDate(s.first_contact_on))) : '') + '</dl>' +
     '<div class="nx-btnrow"><button class="nx-btn" data-a="editStu">' + ico('edit') + 'Edit</button><button type="button" class="nx-btn" data-a="copyInfo">' + ico('copy') + 'Copy info</button>' + (isStudent ? '' : '<button class="nx-btn primary" data-a="bookFA">' + ico('aid') + 'Book class</button>') + (isStudent ? (!enr.length || enr.some(e => !e.other_college) ? (ctx.hasForm ? '<button class="nx-btn" data-a="fillForm" data-tool="formcraft" style="display:none">' + ico('notebook') + 'Fill form</button>' : '<button class="nx-btn" disabled aria-disabled="true" data-tool="formcraft" style="display:none" title="The student has not filled in the enrolment form yet.">' + ico('notebook') + 'Fill form</button><span class="nx-muted" data-tool="formcraft" style="display:none">Form not filled</span>') : '<span class="nx-pill info" title="They are doing the course at a different college, so no form is needed.">Form not needed: different college</span>') : '') + '' + '<button class="nx-btn quiet' + lockCls(ME.admin) + '" data-a="archive"' + lockIf(ME.admin, LOCK.admin) + '>' + lockIco(ME.admin, 'archive') + 'Archive</button><button class="nx-btn quiet' + lockCls(ME.admin) + '" data-a="wipe"' + lockIf(ME.admin, LOCK.admin) + '>' + lockIco(ME.admin, 'trash') + 'Delete permanently</button>' + '</div></div>' +
     (main.id ? '<div style="padding:0 16px 16px"><ol class="nx-path">' + PATH.map((p, i) => '<li class="' + (i < idx ? 'done' : i === idx ? 'now' : '') + '" title="' + esc(statusLabel('enrolment', p)) + '">' + (i < idx ? ico('check') : '') + esc(statusLabel('enrolment', p)) + '</li>').join('') + '</ol>' + (idx < 0 && main.stage ? '<div style="margin-top:8px">Current stage: ' + pill('enrolment', main.stage) + '</div>' : '') + '</div>' : '') + '</div>' +
@@ -804,20 +814,44 @@ async function copyInfo(c) {
   toast('Info copied', false, false);
 }
 
+/* ---------- which enrolment a follow-up belongs to ---------- */
+/* steps the database closed by itself, and how the history says it (convreport leaves them out too) */
+const FU_AUTO = { 'Nex (new enrolment date)': 'replaced: the enrolment date moved', 'Nex (class booked)': 'closed: a class was booked', 'Nex (enrolment removed)': 'closed: the enrolment was removed' };
+const fuLead = c => c.followups.filter(f => f.kind === 'lead_cycle');
+/* the course in front of a step, only when the person has two or more enrolments */
+function fuCourseTag(c, f) {
+  if (c.enr.length < 2 || !f.enrolment_id) return '';
+  const e = c.enr.find(x => x.id === f.enrolment_id);
+  return e ? '<b>' + esc(qualShort(e.qualification_id) || 'No course yet') + '</b> · ' : '';
+}
+/* paid $200 or more, but a follow-up is still open on one of their live enrolments: back for another course */
+const fuReturning = c => FE.ready && fuLead(c).some(f => !f.done_at && c.enr.some(e => e.id === f.enrolment_id && !fuPaidStop(c, e)));
+/* the live enrolments that never had follow-ups and are still to be chased. The database has the last word (paid enough, class booked). */
+const FU_STAGE_OFF = ['hold', 'not_interested', 'docs_completed', 'processed', 'placement', 'certificate_issued', 'blended', 'issue'];
+/* paid enough on this enrolment to stop its follow-ups: $200 for Cert III, Cert IV and AIN (or no course yet), any confirmed payment for the rest. The same rule as nex_enrol_paid_stop. */
+function fuPaidStop(c, e) {
+  const q = REF.quals.find(x => x.id === e.qualification_id), paid = sumPaid(c.pays.filter(p => p.enrolment_id === e.id));
+  return !e.qualification_id || (q && /^(AIN|CERT3|CERT4)-/.test(q.code || '')) ? paid >= STUDENT_MIN : paid > 0;
+}
+function fuStartable(c) {
+  const lc = fuLead(c);
+  return c.enr.filter(e => !FU_STAGE_OFF.includes(e.stage || '') && !lc.some(f => f.enrolment_id === e.id) && !fuPaidStop(c, e) && !c.books.some(b => b.enrolment_id === e.id && ['booked', 'attended'].includes(b.status)));
+}
+const fuCanStart = c => FE.ready && c.enr.length ? fuStartable(c).length > 0 : !c.isStudent && !fuLead(c).length;
 function sideCards(c) {
   const bk = c.books.slice().sort((a, b) => String((b.nex_class_sessions || {}).class_date || '').localeCompare(String((a.nex_class_sessions || {}).class_date || '')));
   const open = c.followups.filter(f => !f.done_at);
   /* the done follow-ups are the history: the latest few show, the rest sit under a fold */
   const doneAll = c.followups.filter(f => f.done_at).sort((a, b) => String(b.done_at).localeCompare(String(a.done_at)) || (b.step || 0) - (a.step || 0));
-  /* steps Yatra closed itself when the enrolment date moved (a new cycle took over) are not follow-ups anyone did: they are one line per cycle, not "Follow-up done" rows */
-  const REPL = 'Nex (new enrolment date)', replBy = {};
-  doneAll.filter(f => f.done_by === REPL).forEach(f => { const k = f.cycle || 1; (replBy[k] = replBy[k] || { repl: 0, done_at: f.done_at, id: 'r' + k }).repl++; });
-  const doneN = doneAll.filter(f => f.done_by !== REPL).length;
-  const doneFu = doneAll.filter(f => f.done_by !== REPL).concat(Object.values(replBy)).sort((a, b) => String(b.done_at).localeCompare(String(a.done_at)) || (b.step || 0) - (a.step || 0));
+  /* steps Yatra closed itself (the enrolment date moved and a new cycle took over, a class was booked, the enrolment was removed) are not follow-ups anyone did: they are one line per cycle, not "Follow-up done" rows */
+  const replBy = {};
+  doneAll.filter(f => FU_AUTO[f.done_by]).forEach(f => { const k = (f.cycle || 1) + f.done_by; (replBy[k] = replBy[k] || { repl: 0, why: FU_AUTO[f.done_by], enrolment_id: f.enrolment_id, done_at: f.done_at, id: 'r' + k }).repl++; });
+  const doneN = doneAll.filter(f => !FU_AUTO[f.done_by]).length;
+  const doneFu = doneAll.filter(f => !FU_AUTO[f.done_by]).concat(Object.values(replBy)).sort((a, b) => String(b.done_at).localeCompare(String(a.done_at)) || (b.step || 0) - (a.step || 0));
   /* history row: step badge, the note without its "Nth follow-up:" prefix, then who and when */
   const fuText = f => { let t = String(f.note || '').replace(/^\s*\d+(st|nd|rd|th)\s+follow-?up\s*:?\s*/i, '').trim(); if (t && t === t.toUpperCase() && /[A-Z]/.test(t)) t = t.charAt(0) + t.slice(1).toLowerCase(); return t || 'Follow-up done'; };
   const fuNum = f => f.step || ((String(f.note || '').match(/^\s*(\d+)(?:st|nd|rd|th)/i) || [])[1] || '');
-  const fuDoneRow = f => f.repl ? '<li><span class="nx-fu-n" aria-hidden="true">↻</span><span class="nx-fu-t"><span>' + f.repl + (f.repl === 1 ? ' unfinished follow-up' : ' unfinished follow-ups') + ' replaced: the enrolment date moved</span><small>' + esc(fmtDate(f.done_at)) + '</small></span></li>' : '<li><span class="nx-fu-n" aria-hidden="true">' + esc(fuNum(f) || '·') + '</span><span class="nx-fu-t"><span>' + esc(fuText(f)) + '</span><small>' + esc(fmtDate(f.done_at)) + (f.done_by ? ' · ' + esc(f.done_by) : '') + '</small></span></li>';
+  const fuDoneRow = f => f.repl ? '<li><span class="nx-fu-n" aria-hidden="true">↻</span><span class="nx-fu-t"><span>' + f.repl + (f.repl === 1 ? ' unfinished follow-up' : ' unfinished follow-ups') + ' ' + f.why + '</span><small>' + fuCourseTag(c, f) + esc(fmtDate(f.done_at)) + '</small></span></li>' : '<li><span class="nx-fu-n" aria-hidden="true">' + esc(fuNum(f) || '·') + '</span><span class="nx-fu-t"><span>' + esc(fuText(f)) + '</span><small>' + fuCourseTag(c, f) + esc(fmtDate(f.done_at)) + (f.done_by ? ' · ' + esc(f.done_by) : '') + '</small></span></li>';
   const fuShown = 3;
   const fuHistory = doneFu.length ? '<div class="nx-fu-hist">' +
     (open.length || !doneN ? '<div class="nx-fu-hist-h">' + (doneN ? 'Done · ' + doneN : 'History') + '</div>' : '<div class="nx-fu-sum"><span class="nx-pill ok">All done</span><span>' + doneN + (doneN === 1 ? ' follow-up' : ' follow-ups') + ' · last ' + esc(fmtDate(doneFu[0].done_at)) + '</span></div>') +
@@ -828,8 +862,8 @@ function sideCards(c) {
     '<div class="nx-card"><div class="nx-card-h"><h3>Placement</h3></div>' +
     (c.plcs.length || c.reqs.length ? '<div class="nx-related">' + c.plcs.slice(0, 3).map(p => '<div><span><b>' + esc((p.nex_facilities || {}).name || p.facility_text || 'Placement') + '</b><small>' + (p.start_date ? 'Starts ' + esc(fmtDate(p.start_date)) : 'No start date') + '</small></span>' + pill('placement_stage', p.status) + '</div>').join('') +
       c.reqs.slice(0, 3).map(r => '<div><span><b>' + esc((r.nex_facilities || {}).name || r.facility_text || 'Request') + '</b><small>' + (r.self_placement ? 'Self placement' : 'Request') + (r.emailed_on ? ' · emailed ' + esc(fmtDate(r.emailed_on)) : '') + '</small></span>' + pill('placement', r.status) + '</div>').join('') + '</div>' : empty('No placement yet')) + '</div>' +
-    '<div class="nx-card"><div class="nx-card-h"><h3>Follow-ups</h3><span class="nx-btnrow">' + (!c.isStudent && !c.followups.some(f => f.kind === 'lead_cycle') ? '<button class="nx-btn sm" data-a="startCycle">Start follow-ups</button>' : '') + (!open.length && (c.isStudent || c.followups.some(f => f.kind === 'lead_cycle')) ? '<button class="nx-btn sm" data-a="addFu">' + ico('plus') + (fuPayDue(c) ? 'Add payment follow-up' : 'Add follow-up') + '</button>' : '') + '</span></div>' +
-    (open.length ? '<div class="nx-related">' + open.slice().sort((a, b) => String(a.due_at || '9').localeCompare(String(b.due_at || '9'))).map(f => { const late = f.due_at && new Date(f.due_at).toLocaleDateString('en-CA', { timeZone: TZ }) < sydToday(); return '<div><span><b>' + esc(f.note) + '</b><small' + (late ? ' class="nx-neg"' : '') + '>' + (f.due_at ? 'Due ' + esc(fmtDate(f.due_at)) + (late ? ' (overdue)' : '') : 'No date') + '</small></span><span class="nx-btnrow">' + (f.kind === 'lead_cycle' && f.step ? '<button class="nx-btn sm" data-a="emailFu" data-step="' + f.step + '">' + ico('mail') + 'Send email</button>' : '') + '<button class="nx-btn sm" data-a="doneFu" data-id="' + f.id + '">Done</button></span></div>'; }).join('') + '</div>' : (doneFu.length ? '' : empty('Nothing to follow up'))) + fuHistory + '</div>' +
+    '<div class="nx-card"><div class="nx-card-h"><h3>Follow-ups</h3><span class="nx-btnrow">' + (fuCanStart(c) ? '<button class="nx-btn sm" data-a="startCycle">Start follow-ups</button>' : '') + (!open.length && (c.isStudent || c.followups.some(f => f.kind === 'lead_cycle')) ? '<button class="nx-btn sm" data-a="addFu">' + ico('plus') + (fuPayDue(c) ? 'Add payment follow-up' : 'Add follow-up') + '</button>' : '') + '</span></div>' +
+    (open.length ? '<div class="nx-related">' + open.slice().sort((a, b) => String(a.due_at || '9').localeCompare(String(b.due_at || '9'))).map(f => { const late = f.due_at && new Date(f.due_at).toLocaleDateString('en-CA', { timeZone: TZ }) < sydToday(); return '<div><span><b>' + esc(f.note) + '</b><small' + (late ? ' class="nx-neg"' : '') + '>' + fuCourseTag(c, f) + (f.due_at ? 'Due ' + esc(fmtDate(f.due_at)) + (late ? ' (overdue)' : '') : 'No date') + '</small></span><span class="nx-btnrow">' + (f.kind === 'lead_cycle' && f.step ? '<button class="nx-btn sm" data-a="emailFu" data-id="' + f.id + '">' + ico('mail') + 'Send email</button>' : '') + '<button class="nx-btn sm" data-a="doneFu" data-id="' + f.id + '">Done</button></span></div>'; }).join('') + '</div>' : (doneFu.length ? '' : empty('Nothing to follow up'))) + fuHistory + '</div>' +
     '<div class="nx-card"><div class="nx-card-h"><h3>Tasks</h3><button class="nx-btn sm" data-a="addTask">Add</button></div>' +
     (c.tasks.length ? '<div class="nx-related">' + c.tasks.map(t => { const late = t.due_on && t.due_on < sydToday(); return '<div><span><b>' + esc(t.title) + '</b><small' + (late ? ' class="nx-neg"' : '') + '>' + (t.due_on ? 'Due ' + esc(fmtDate(t.due_on)) + (late ? ' (overdue)' : '') : 'No date') + ' · ' + esc(tkLabel(TK_PRI, t.priority)) + (t.assigned_to ? ' · ' + esc(t.assigned_to) : '') + '</small></span><button class="nx-btn sm" data-a="doneTask" data-id="' + t.id + '">Done</button></div>'; }).join('') + '</div>' : empty('No open tasks')) + '</div>';
 }
@@ -847,17 +881,36 @@ function fuDocsDone(c) { return c.enr.some(e => ['docs_completed', 'processed', 
 const fuMin = c => c && c.minPaid != null && Number(c.minPaid) >= 0 && !isNaN(Number(c.minPaid)) ? Number(c.minPaid) : 500;
 function fuPayDue(c) { return fuDocsDone(c) && Number(c.paidNet || 0) < fuMin(c); }
 function fuDueAt(d) { return d + 'T09:00:00' + crOffset(d); }
+/* where the next follow-up goes: the newest cycle of that enrolment, or a new cycle number when the enrolment has none. Cycle numbers run per person (1, 2, 3 ...). */
+function fuNextSlot(lc, enrId) {
+  const mine = enrId ? lc.filter(f => f.enrolment_id === enrId) : lc, max = l => l.reduce((m, f) => Math.max(m, f.cycle || 1), 0);
+  const cycle = mine.length ? max(mine) : max(lc) + 1;
+  return { cycle, step: mine.filter(f => (f.cycle || 1) === cycle).reduce((m, f) => Math.max(m, f.step || 0), 0) + 1 };
+}
+const fuEnrOpts = list => list.map(e => ({ id: e.id, label: (qualName(e.qualification_id) || 'No course yet') + (e.enrolled_on ? ' · ' + fmtDate(e.enrolled_on) : '') }));
+/* Start follow-ups: on one enrolment. With no enrolment (or before followup-per-enrolment.sql has run) it is on the person, from first contact, as before. */
+function startFollowups(c) {
+  const s = c.s, list = FE.ready ? fuStartable(c) : [], e0 = list[0];
+  return formModal('Start follow-ups', [
+    ...(list.length > 1 ? [{ k: 'enrolment', label: 'Course', type: 'select', options: fuEnrOpts(list), value: e0.id, noBlank: true, required: true, full: true }] : []),
+    { k: 'first', label: e0 ? 'Count from' : 'First contact', type: 'date', value: e0 ? sydToday() : s.first_contact_on || new Date(s.created_at).toLocaleDateString('en-CA', { timeZone: TZ }), required: true, full: true, help: 'The 1st follow-up is 2 days after this date, the 2nd 4 days after, the 3rd 6 days after.' }], async v => {
+    const r = await api('rpc/nex_start_lead_cycle', { method: 'POST', body: Object.assign({ p_student: s.id, p_first: v.first }, e0 ? { p_enrolment: v.enrolment || e0.id } : {}) });
+    if (Number(await r.json()) === 0) throw new Error('No follow-ups were started. This enrolment already has some, or it has been paid, has a class booked, or is on hold. Close this and refresh the page.');
+    toast('3 follow-ups set'); render();
+  }, 'Start');
+}
 async function addFollowup(c) {
-  const s = c.s, pay = fuPayDue(c), lc = c.followups.filter(f => f.kind === 'lead_cycle'), cyc = lc.reduce((m, f) => Math.max(m, f.cycle || 1), 1);   /* cycle 1, 2, 3 ...: a new one starts when the enrolment date moves to a later day (followup-cycle-from-enrolment-date.sql); only the newest counts here */
-  const top = lc.filter(f => (f.cycle || 1) === cyc).reduce((m, f) => Math.max(m, f.step || 0), 0);
+  const s = c.s, pay = fuPayDue(c), lc = fuLead(c);
+  const last = lc.slice().sort((a, b) => (b.cycle || 1) - (a.cycle || 1))[0], def = (last && c.enr.find(e => e.id === last.enrolment_id)) || c.enr[0];   /* the enrolment followed up last, else the newest */
   const d2 = new Date(sydToday() + 'T12:00:00Z'); d2.setUTCDate(d2.getUTCDate() + 2);
   return formModal(pay ? 'Add a payment follow-up' : 'Add a follow-up', [
+    ...(FE.ready && c.enr.length > 1 ? [{ k: 'enrolment', label: 'Course', type: 'select', options: fuEnrOpts(c.enr), value: def.id, noBlank: true, required: true, full: true }] : []),
     { k: 'due', label: pay ? 'Chase the payment on' : 'Follow up on', type: 'date', value: d2.toISOString().slice(0, 10), required: true, full: true, help: pay ? 'Their documents are complete and they have paid less than ' + money(fuMin(c)) + ', so this follow-up is about payment.' : 'It shows on the Leads list when it is due, like the 1st to 3rd follow-ups.' },
     { k: 'note', label: 'Note (optional)', type: 'textarea', full: true, placeholder: pay ? 'e.g. balance still owing, promised to pay Friday' : 'e.g. waiting on their passport' }], async v => {
     if (!v.due) throw new Error('Pick a date.');
     if (v.due < sydToday()) throw new Error('Pick a date from today on.');
-    const step = top + 1, text = (v.note || '').trim();
-    await ins('nex_followups', Object.assign({ student_id: s.id, due_at: fuDueAt(v.due), note: FU_NTH(step) + ' follow-up' + (pay ? ': Payment' + (text ? ' - ' + text : '') : (text ? ': ' + text : '')), assigned_to: ME.name, kind: 'lead_cycle', step }, cyc > 1 ? { cycle: cyc } : {}), true);
+    const enrId = FE.ready ? v.enrolment || (def && def.id) || null : null, slot = fuNextSlot(lc, enrId), step = slot.step, text = (v.note || '').trim();
+    await ins('nex_followups', Object.assign({ student_id: s.id, due_at: fuDueAt(v.due), note: FU_NTH(step) + ' follow-up' + (pay ? ': Payment' + (text ? ' - ' + text : '') : (text ? ': ' + text : '')), assigned_to: ME.name, kind: 'lead_cycle', step }, enrId ? { enrolment_id: enrId } : {}, slot.cycle > 1 ? { cycle: slot.cycle } : {}), true);
     toast('Follow-up added for ' + fmtDate(v.due)); render();
   }, 'Add follow-up');
 }
@@ -870,7 +923,10 @@ async function doneFollowup(id) {
       async v => { await done(v.next); toast('Done. Next follow-up on ' + fmtDate(v.next)); render(); }, 'Save and mark done');
   }
 }
-async function emailFollowup(s, step) {
+/* f: the follow-up itself, so the email ticks that one and not the same step of another course */
+async function emailFollowup(s, f) {
+  if (!f) return;
+  const step = f.step;
   if (!s.email) { toast('Add an email address on the Details tab first.', true); return; }
   let force = false, sending = false;
   const m = openModal({ title: 'Email ' + FU_NTH(step) + ' follow-up', wide: true, noFocus: true,
@@ -880,7 +936,7 @@ async function emailFollowup(s, step) {
   const go = document.createElement('button'); go.className = 'nx-btn primary'; go.textContent = 'Send email'; go.disabled = true;
   foot.appendChild(cancel); foot.appendChild(go);
   let pv, left = null;
-  try { pv = await fn('nex-send-followup', { student_id: s.id, step, preview: true }); }
+  try { pv = await fn('nex-send-followup', { student_id: s.id, step, followup_id: f.id, preview: true }); }
   catch (e) { if (!m.gone) { q('top').textContent = e.code === 'no_email' ? 'There is no valid email address on file.' : e.message; q('top').classList.add('nx-neg'); } return; }
   if (m.gone) return;
   const miss = (pv.missing || []).reduce((n, g) => n + g.docs.length, 0);
@@ -896,11 +952,11 @@ async function emailFollowup(s, step) {
     if (!subject || !body) { q('err').hidden = false; q('err').textContent = 'The subject and message cannot be empty.'; return; }
     sending = true; go.disabled = true; cancel.disabled = true; go.classList.add('busy'); go.textContent = 'Sending…';
     try {
-      const r = await fn('nex-send-followup', { student_id: s.id, step, subject, body, force });
+      const r = await fn('nex-send-followup', { student_id: s.id, step, followup_id: f.id, subject, body, force });
       toast('Email sent to ' + pv.to + (r && typeof r.remaining === 'number' && r.remaining <= 20 ? '. ' + r.remaining + ' more can be sent today.' : ''));
       m.close(); render();
       if (step >= 3 && !(r && r.ticked)) {   /* the 3rd and later follow-ups are finished here, so the date of the next one is asked for */
-        try { const o = await sel('nex_followups', 'select=id&student_id=eq.' + s.id + '&kind=eq.lead_cycle&step=eq.' + step + '&done_at=is.null&limit=1'); if (o[0]) await doneFollowup(o[0].id); } catch (e2) { toast(e2.message, true); }
+        try { await doneFollowup(f.id); } catch (e2) { showError(e2); }
       }
     } catch (e) {
       if (e.code === 'recent' && !force) { force = true; q('note').innerHTML = '<div class="nx-pill warn" style="white-space:normal;height:auto;padding:6px 10px">' + esc(e.message) + ' Press Send again to send it anyway.</div>'; go.textContent = 'Send again'; }
@@ -1257,10 +1313,10 @@ async function studentAction(a, ds, c) {
   if (a === 'refund') return refundForm(c.enr.find(e => e.id === ds.id), c.pays);
   if (a === 'addTask') return taskForm(null, () => render(), s);
   if (a === 'doneTask') { await upd('nex_tasks', 'id=eq.' + ds.id, { status: 'done' }); toast('Task done'); return render(); }
-  if (a === 'startCycle') return formModal('Start follow-ups', [{ k: 'first', label: 'First contact', type: 'date', value: s.first_contact_on || new Date(s.created_at).toLocaleDateString('en-CA', { timeZone: TZ }), required: true, full: true, help: 'The 1st follow-up is 2 days after this date, the 2nd 4 days after, the 3rd 6 days after.' }], async v => { await api('rpc/nex_start_lead_cycle', { method: 'POST', body: { p_student: s.id, p_first: v.first } }); toast('3 follow-ups set'); render(); }, 'Start');
+  if (a === 'startCycle') return startFollowups(c);
   if (a === 'addFu') return addFollowup(c);
   if (a === 'doneFu') return doneFollowup(ds.id);
-  if (a === 'emailFu') return emailFollowup(s, Number(ds.step));
+  if (a === 'emailFu') return emailFollowup(s, c.followups.find(f => f.id === ds.id));
   if (a === 'doneDetails') { await upd('nex_students', 'id=eq.' + s.id, { needs_details: false, flagged_to: null }); toast('Marked complete'); return render(); }
   if (a === 'bookFA') return bookClassModal(s, (c.enr.find(e => e.id === ds.id) || c.enr[0] || {}).id || null, () => render());
 }

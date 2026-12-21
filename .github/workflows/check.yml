@@ -26,3 +26,4 @@ jobs:
       - run: node scripts/test-formanswers.mjs
       - run: node scripts/test-pushkey.mjs
       - run: node scripts/test-oldsession.mjs
+      - run: node scripts/test-followups.mjs

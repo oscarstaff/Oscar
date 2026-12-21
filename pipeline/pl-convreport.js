@@ -43,7 +43,7 @@ async function crData(from, to) {
   const orQ = encodeURIComponent('(and(enrolled_on.gte.' + from + ',enrolled_on.lte.' + to + '),and(enrolled_on.is.null,created_at.gte.' + A + ',created_at.lt.' + B + '))');
   const [enr, fus, bks, pays] = await Promise.all([
     sel('nex_enrolments', 'select=id,stage,student_id,class_needed,nex_students!inner(outside_sydney)&nex_students.deleted_at=is.null&deleted_at=is.null&or=' + orQ + '&limit=1000'),
-    sel('nex_followups', 'select=step,kind&done_at=gte.' + encodeURIComponent(A) + '&done_at=lt.' + encodeURIComponent(B) + '&or=' + encodeURIComponent('(done_by.is.null,done_by.neq."Nex (new enrolment date)")') + '&limit=1000'),
+    sel('nex_followups', 'select=step,kind&done_at=gte.' + encodeURIComponent(A) + '&done_at=lt.' + encodeURIComponent(B) + '&or=' + encodeURIComponent('(done_by.is.null,done_by.not.in.("Nex (new enrolment date)","Nex (class booked)","Nex (enrolment removed)"))') + '&limit=1000'),
     sel('nex_class_bookings', 'select=student_id,name&created_at=gte.' + encodeURIComponent(A) + '&created_at=lt.' + encodeURIComponent(B) + '&status=not.in.(cancelled,info_only)&limit=1000'),
     crPayments(from, to)
   ]);
