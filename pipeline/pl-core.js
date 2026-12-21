@@ -230,6 +230,19 @@ function money(n) {
 }
 function initials(s) { return String(s || '?').trim().split(/\s+/).slice(0, 2).map(w => w[0] || '').join('').toUpperCase() || '?'; }
 function fullName(s) { return [s && s.first_name, s && s.last_name].filter(Boolean).join(' ') || '(no name)'; }
+/* How a staff member's name signs off emails to students (21 Dec 2026). Keep in step with public.staff_sign_name() in
+   scripts/sql/staff-sign-name.sql, which the email senders use. style: initial_last (default, "T. Yuzu"), first, full, first_initial.
+   lastWords 2 makes the last two words the last name, for names of three or more words. */
+const SIGN_STYLES = ['initial_last', 'first', 'full', 'first_initial'];
+function signName(name, style, lastWords) {
+  const nm = String(name || '').replace(/[\u0000-\u001f\u007f<>&"]/g, '').trim().replace(/\s+/g, ' ');
+  if (!nm) return '';
+  const w = nm.split(' '), n = w.length;
+  if (n === 1) return nm.slice(0, 60);
+  const fst = w[0], lst = lastWords === 2 && n >= 3 ? w[n - 2] + ' ' + w[n - 1] : w[n - 1];
+  const out = style === 'first' ? fst : style === 'full' ? nm : style === 'first_initial' ? fst + ' ' + lst.charAt(0).toUpperCase() : fst.charAt(0).toUpperCase() + '. ' + lst;
+  return out.slice(0, 60);
+}
 function cleanPhone(v) {
   let d = String(v || '').replace(/\D/g, '');
   if (d.startsWith('61') && d.length === 11) d = '0' + d.slice(2);

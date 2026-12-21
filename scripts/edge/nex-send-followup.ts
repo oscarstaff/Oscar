@@ -8,6 +8,7 @@
 // 25 Nov 2026: the sign-off is the Student Centre Team signature. The email goes out as plain HTML (orange bold sign-off, bold contact lines, blue links, logo under it) with the plain-text wording alongside.
 // 18 Dec 2026: follow-ups 2 and 3 list a missing enrolment form with the link to the Google Form (FORM_URL). Follow-up 1 and 4 on are unchanged.
 // 18 Dec 2026 (3): the HTML is a centred 600px white card; document lists sit in a grey panel with an orange edge instead of the yellow highlight.
+// 21 Dec 2026: the sign-off uses the name style the sender picked in their Yatra profile (default "T. Yuzu"), see signNameOf.
 // 18 Dec 2026 (2): from the 4th follow-up on, each student gets their own email built from their record (laterEmail). The sign-off is signed with the
 // sender's first name, has the secondary email line, and the Students Center logo instead of the Oscars Training Centre one.
 // 19 Dec 2026: no Reply-To any more. It was the sending staff member's login email, and staff logins end in @oscars.local, which cannot
@@ -109,6 +110,14 @@ const SIGN_TAIL = [
   "Address: Suite 5/5 King St, Rockdale, NSW, 2216",
 ];
 const firstNameOf = (s: string) => String(s || "").trim().split(/\s+/)[0].replace(/[\u0000-\u001f<>&"]/g, "").slice(0, 40);
+const cleanSign = (s: unknown) => String(s || "").replace(/[\u0000-\u001f\u007f<>&"]/g, "").replace(/\s+/g, " ").trim().slice(0, 60);
+async function signNameOf(staff: string, jwt: string): Promise<string> {
+  try {
+    const v = cleanSign(await rest("rpc/staff_sign_name", jwt, { method: "POST", body: JSON.stringify({ p_name: staff }) }));
+    if (v) return v;
+  } catch { /* function not there yet: fall back to the first name */ }
+  return firstNameOf(staff);
+}
 export const signText = (sender = "") => ["Best Regards,", ...(sender ? [sender] : []), ...SIGN_TAIL].join("\n");
 const MAPS = "https://www.google.com/maps/search/5+King+St,+Rockdale,+NSW,+2216";
 const BLUE = "color:#1a56c4";
@@ -350,7 +359,9 @@ serve(async (req) => {
     if (!EMAIL_RE.test(to)) return json({ error: "no_email", message: "This person has no valid email address on file." }, 422);
 
     let staff = String(staffRaw || "");
-    const sender = firstNameOf(staff);   // signs the email; blank when Yatra cannot tell who is sending
+    // signs the email; blank when Yatra cannot tell who is sending. 21 Dec 2026: the style each person picked in their profile
+    // (staff_sign_name in scripts/sql/staff-sign-name.sql, default "T. Yuzu"); the first name, as before, until that has run.
+    const sender = staff ? await signNameOf(staff, jwt) : "";
     if (!staff) staff = staffEmail.split("@")[0];
 
     const got = enr.length
