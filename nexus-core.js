@@ -268,7 +268,7 @@
   // Safety net: any alert() we missed still gets the in-app look.
   window.alert=function(m){ nxAlert(m==null?'':String(m)); };
 })();
-const SB="https://jcfgldqrdbfkgbixszds.supabase.co";
+const SB="https://kokvtrlhdbxwtbcppzuo.supabase.co";
 const AUTH_EMAIL_DOMAIN = 'oscars.local';
 const AUTH_ONLY_MODE = true;
 let _authClient = null;
@@ -445,7 +445,7 @@ function esc(s){
     .replace(/'/g,'&#39;');
 }
 const escAttr = esc;
-const KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpjZmdsZHFyZGJma2diaXhzemRzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ1Nzc3NzEsImV4cCI6MjA5MDE1Mzc3MX0.Wj8cCpnlsoZOPj5sKWeEdfvgjG4Nc-UuTTYgbcrPfeI";
+const KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imtva3Z0cmxoZGJ4d3RiY3BwenVvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc2NTQxMjQsImV4cCI6MjExMzIzMDEyNH0.zt0BUhXnh6Kv3dXY87dxJp2b-7UDI-65ugXZ39pY2io";
 let STAFF=["Abhishek Karki","Anish Dhodari","Anurag Dahal","Bikash Dahal","Kushal Piya","Monika Kawadi","Musica Karki","Nabina Uchchai Thakuri","Nidhi Subedi","Nippu Pokhrel","Pavneet Kaur","Presna Aryal","Prashna Sapkota","Roshana Puri","Sachin Sanwa Limbu","Sagun Panta","Saksham Shrestha","Sami Basnet","Sameekshya Regmi","Sanju Gharti Magar","Sandhya Sangroula","Sanskar Pokharel","Santosh Singh Basnet","Supriya Thapa","Tejaswee Bhetwal","Umisha Ghimire","Usam Adhikari"];
 
 async function loadStaffList(){

@@ -401,7 +401,10 @@ async function checkNewNotifications(){
 /* Training and quizzes now live in Yatra (Quizzes). */
 
 
-const VAPID_PUBLIC_KEY = 'BM7i-tJCr4RLEfKLJmtdAfVvw0XQT0lsCgdlz6MXPZX9KNfmmpQUGAV0DLSD-fOo0vb-WYoy7BQjDq0qNwKJpkI';
+/* Sydney's push key (new Dec 2026). A device that subscribed with the old Seoul key can't get
+   pushes signed with this one, so pushSubIsCurrent() spots it and the device subscribes again. */
+const VAPID_PUBLIC_KEY = 'BLB7wHe5bygUkJr6S1JQUeWp97_rCtuVWF9IYQipL0Oq2lYjcxs36mZQ8DBVBSzu___z1TRqDQvO3VeEkfFizY0';
+const PUSH_KEY_MARK = 'nexus_push_key';
 const SEND_PUSH_URL = SB + '/functions/v1/send-push';
 
 function urlBase64ToUint8Array(base64String){
@@ -425,13 +428,65 @@ async function registerServiceWorker(){
   }
 }
 
+/* Was this subscription made with today's VAPID key? Browsers that expose the key are checked
+   byte for byte; others go by the key this device last subscribed with (no mark = an old device). */
+function pushSubIsCurrent(sub){
+  if(!sub) return false;
+  try{
+    const k = sub.options && sub.options.applicationServerKey;
+    if(k){
+      const have = new Uint8Array(k), want = urlBase64ToUint8Array(VAPID_PUBLIC_KEY);
+      if(have.length !== want.length) return false;
+      for(let i=0; i<want.length; i++) if(have[i] !== want[i]) return false;
+      return true;
+    }
+  }catch(e){}
+  try{ return localStorage.getItem(PUSH_KEY_MARK) === VAPID_PUBLIC_KEY; }catch(e){ return false; }
+}
+
+/* Forget a subscription made with an old key: drop its row and unsubscribe it in the browser. */
+async function dropStalePushSub(sub){
+  try{
+    await fetch(SB+'/rest/v1/push_subscriptions?endpoint=eq.'+encodeURIComponent(sub.endpoint),{
+      method:'DELETE',
+      headers:{'apikey':KEY,'Authorization':'Bearer '+KEY}
+    });
+  }catch(e){}
+  try{ await sub.unsubscribe(); }catch(e){}
+  try{ localStorage.removeItem(PUSH_KEY_MARK); }catch(e){}
+}
+
+/* Subscribe this device with today's key (replacing an old-key subscription) and save it. No toasts. */
+async function pushSubscribeQuiet(reg){
+  let sub = await reg.pushManager.getSubscription();
+  if(sub && !pushSubIsCurrent(sub)){ await dropStalePushSub(sub); sub = null; }
+  if(!sub){
+    sub = await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY)
+    });
+  }
+  const subJson = sub.toJSON();
+  try{ window._myEndpoint = sub.endpoint; }catch(e){}
+  await sbPost('push_subscriptions', {
+    staff_name: me,
+    endpoint: sub.endpoint,
+    p256dh: subJson.keys.p256dh,
+    auth: subJson.keys.auth,
+    user_agent: navigator.userAgent.slice(0,200)
+  }, true);
+  try{ localStorage.setItem(PUSH_KEY_MARK, VAPID_PUBLIC_KEY); }catch(e){}
+  localStorage.setItem('push_enabled_'+me, '1');
+  return sub;
+}
+
 async function isPushSubscribed(){
   if(!('serviceWorker' in navigator) || !('PushManager' in window)) return false;
   try{
     const reg = await navigator.serviceWorker.getRegistration();
     if(!reg) return false;
     const sub = await reg.pushManager.getSubscription();
-    return !!sub;
+    return pushSubIsCurrent(sub);
   }catch(e){ return false; }
 }
 
@@ -450,23 +505,7 @@ async function subscribeToPush(){
     if(!reg) reg = await registerServiceWorker();
     if(!reg){ showToast('Service worker not available', 'error'); return false; }
     await navigator.serviceWorker.ready;
-    let sub = await reg.pushManager.getSubscription();
-    if(!sub){
-      sub = await reg.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY)
-      });
-    }
-    const subJson = sub.toJSON();
-    try{ window._myEndpoint = sub.endpoint; }catch(e){}
-    await sbPost('push_subscriptions', {
-      staff_name: me,
-      endpoint: sub.endpoint,
-      p256dh: subJson.keys.p256dh,
-      auth: subJson.keys.auth,
-      user_agent: navigator.userAgent.slice(0,200)
-    }, true);
-    localStorage.setItem('push_enabled_'+me, '1');
+    await pushSubscribeQuiet(reg);
     showToast('Push notifications enabled!', 'success');
     return true;
   }catch(e){
@@ -489,6 +528,7 @@ async function unsubscribeFromPush(){
         await sub.unsubscribe();
       }
     }
+    try{ localStorage.removeItem(PUSH_KEY_MARK); }catch(e){}
     localStorage.removeItem('push_enabled_'+me);
     showToast('Push notifications disabled', 'info');
     return true;
@@ -652,6 +692,18 @@ async function captureMyPushEndpoint(){
     const reg = await navigator.serviceWorker.getRegistration();
     if(!reg) return;
     const sub = await reg.pushManager.getSubscription();
+    if(sub && !pushSubIsCurrent(sub)){
+      /* Made with the old push key (before the Sydney move): it can't receive pushes any more.
+         Where notifications are already allowed, subscribe again quietly; otherwise drop it so the
+         Enable button and the clock-in popup offer push again. */
+      if(('Notification' in window) && Notification.permission === 'granted'){
+        try{ await navigator.serviceWorker.ready; await pushSubscribeQuiet(reg); console.log('[push] renewed with the new key'); return; }
+        catch(e){ console.warn('[push] renew failed:', e); }
+      }
+      const left = await reg.pushManager.getSubscription();
+      if(left && !pushSubIsCurrent(left)) await dropStalePushSub(left);
+      return;
+    }
     if(sub && sub.endpoint){
       window._myEndpoint = sub.endpoint;
       console.log('[notif-sync] endpoint captured');
