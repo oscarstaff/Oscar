@@ -813,7 +813,8 @@ function showAuth(s){
         n.id='nxEndedNote'; n.setAttribute('role','alert');
         n.style.cssText='margin:0 0 14px;padding:11px 14px;border-radius:10px;font-size:13px;line-height:1.45;font-weight:600;background:#fff7ed;color:#9a3412;border:1px solid #fdba74;';
         /* idleguard.js signs people out for inactivity and says why; any other value is a session that ended on its own */
-        n.textContent=endedWhy==='idle'?'You were signed out after 72 hours with no activity. Sign in again to carry on.'
+        n.textContent=endedWhy==='moved'?'Nexus has moved to a faster server, so please sign in again. Any clock-in saved on this device will be sent once you are signed in.'
+          :endedWhy==='idle'?'You were signed out after 72 hours with no activity. Sign in again to carry on.'
           :endedWhy==='confirm'?'You were signed out because the check was not finished. Sign in again to carry on.'
           :endedWhy==='other'?'You were signed out because that passkey belongs to a different person. Sign in again to carry on.'
           :'Your Nexus session ended, so you were signed out. Sign in again to carry on. Any app tabs you had open need to be opened again from here.';
