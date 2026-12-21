@@ -10,8 +10,8 @@
    Their "Enrolment form" box is ticked on every enrolment they have. If they have no enrolment yet, it ticks the moment one is added.
    If nobody matches, nothing is ticked and the submission is kept in nex_enrolment_form_log with the reason. */
 
-const SB_URL = 'https://jcfgldqrdbfkgbixszds.supabase.co';
-const SB_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpjZmdsZHFyZGJma2diaXhzemRzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ1Nzc3NzEsImV4cCI6MjA5MDE1Mzc3MX0.Wj8cCpnlsoZOPj5sKWeEdfvgjG4Nc-UuTTYgbcrPfeI';   // public anon key, already in the app
+const SB_URL = 'https://kokvtrlhdbxwtbcppzuo.supabase.co';
+const SB_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imtva3Z0cmxoZGJ4d3RiY3BwenVvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc2NTQxMjQsImV4cCI6MjExMzIzMDEyNH0.zt0BUhXnh6Kv3dXY87dxJp2b-7UDI-65ugXZ39pY2io';   // public anon key, already in the app
 
 /* The form's headings. In the response sheet the mobile number column is headed "Column 8"; on the form itself the question is "Mobile No". Both work. */
 const MAP = {

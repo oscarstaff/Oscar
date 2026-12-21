@@ -1,4 +1,4 @@
--- NOT APPLIED. Do NOT run on the live project (jcfgldqrdbfkgbixszds) until Sanny has said go for THIS step. Run between 19:30 and 8:00 Sydney (the file refuses outside it).
+-- NOT APPLIED. Do NOT run on the live project (kokvtrlhdbxwtbcppzuo) until Sanny has said go for THIS step. Run between 19:30 and 8:00 Sydney (the file refuses outside it).
 -- STEP 4 of the Placement status move: the behaviour switch. After it, the database rules (placement documents, the Ready list, the "documents are back" email) follow
 -- nex_enrolments.placement_status instead of the newest payment queue row. Needs Steps 1, 2 and 3 of placement-status-enrolment-move.sql done and verified (V1 to V5).
 --

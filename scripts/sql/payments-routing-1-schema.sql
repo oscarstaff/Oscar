@@ -1,4 +1,4 @@
--- NOT APPLIED. Do NOT run on the live project (jcfgldqrdbfkgbixszds) until Sanny has said go.
+-- NOT APPLIED. Do NOT run on the live project (kokvtrlhdbxwtbcppzuo) until Sanny has said go.
 -- Payments verification routing, STEP 1 of 2: columns and indexes only. Additive. No behaviour changes until payments-routing-2-logic.sql.
 -- Run between 19:30 and 8:00 Sydney (the file refuses outside it). Safe to run twice. One transaction.
 -- Read payments-routing-step0-read-only.sql first and paste the answers back.

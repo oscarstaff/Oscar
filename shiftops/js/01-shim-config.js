@@ -4,8 +4,8 @@
 // all staff devices. No file I/O, no nodemailer, no Electron.
 // ═══════════════════════════════════════════════════════════════
 (function(){
-  const SB='https://jcfgldqrdbfkgbixszds.supabase.co';
-  const KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpjZmdsZHFyZGJma2diaXhzemRzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ1Nzc3NzEsImV4cCI6MjA5MDE1Mzc3MX0.Wj8cCpnlsoZOPj5sKWeEdfvgjG4Nc-UuTTYgbcrPfeI';
+  const SB='https://kokvtrlhdbxwtbcppzuo.supabase.co';
+  const KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imtva3Z0cmxoZGJ4d3RiY3BwenVvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc2NTQxMjQsImV4cCI6MjExMzIzMDEyNH0.zt0BUhXnh6Kv3dXY87dxJp2b-7UDI-65ugXZ39pY2io';
   const ROW_ID=1; // single shared roster document
   window.shiftops={
     async loadData(){
@@ -45,8 +45,8 @@
 // further down made them hit the temporal dead zone ->loadStaffFromSupabase
 // threw "Cannot access 'SUPABASE_KEY' before initialization", silently failed,
 // and the roster fell back to the cached/seed staff — which then wiped Nexus.
-const SUPABASE_URL='https://jcfgldqrdbfkgbixszds.supabase.co';
-const SUPABASE_KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpjZmdsZHFyZGJma2diaXhzemRzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ1Nzc3NzEsImV4cCI6MjA5MDE1Mzc3MX0.Wj8cCpnlsoZOPj5sKWeEdfvgjG4Nc-UuTTYgbcrPfeI';
+const SUPABASE_URL='https://kokvtrlhdbxwtbcppzuo.supabase.co';
+const SUPABASE_KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imtva3Z0cmxoZGJ4d3RiY3BwenVvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc2NTQxMjQsImV4cCI6MjExMzIzMDEyNH0.zt0BUhXnh6Kv3dXY87dxJp2b-7UDI-65ugXZ39pY2io';
 
 // ── SIGNED-IN PROFILE (header chip + popover) ──────────────────────────────
 // Identity comes from the verified launch token (so_me). Everything else is read

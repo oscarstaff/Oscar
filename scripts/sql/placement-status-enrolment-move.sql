@@ -1,4 +1,4 @@
--- NOT APPLIED. Do NOT run on the live project (jcfgldqrdbfkgbixszds) until Sanny has said go for EACH step below.
+-- NOT APPLIED. Do NOT run on the live project (kokvtrlhdbxwtbcppzuo) until Sanny has said go for EACH step below.
 -- Every step runs between 19:30 and 8:00 Sydney (Sanny's rule; each step refuses to run outside it). Safe to run twice. Each step is its own transaction.
 --
 -- Placement status moves from nex_payment_queue.placement_status (one value per payment) to nex_enrolments.placement_status (one value per enrolment).

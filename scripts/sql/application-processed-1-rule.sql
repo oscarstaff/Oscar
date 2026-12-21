@@ -1,4 +1,4 @@
--- NOT APPLIED until Sanny says go (live project jcfgldqrdbfkgbixszds). Safe to run twice. One transaction. No data changes on its own.
+-- NOT APPLIED until Sanny says go (live project kokvtrlhdbxwtbcppzuo). Safe to run twice. One transaction. No data changes on its own.
 -- A PROCESSED PAYMENT MEANS A PROCESSED APPLICATION (Sanny, 19 Dec 2026: "the processing step means the application basically so when a payment is processed the application is also processed").
 --
 -- WHAT IT DOES

@@ -1,4 +1,4 @@
--- NOT APPLIED. Do NOT run on the live project (jcfgldqrdbfkgbixszds) until Sanny has said go. Needs payment-moves-1-schema.sql, payment-moves-2-logic.sql and payment-transfer-1-schema.sql first (it refuses without them).
+-- NOT APPLIED. Do NOT run on the live project (kokvtrlhdbxwtbcppzuo) until Sanny has said go. Needs payment-moves-1-schema.sql, payment-moves-2-logic.sql and payment-transfer-1-schema.sql first (it refuses without them).
 -- Payment transfers to ANOTHER STUDENT, STEP 2 of 2: the rules. Run between 19:30 and 8:00 Sydney (the file refuses outside it). Safe to run twice. One transaction.
 --
 -- THE RULE (Sanny): moving a payment to a different student's enrolment is a request, not an immediate move.

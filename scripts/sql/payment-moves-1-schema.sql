@@ -1,4 +1,4 @@
--- NOT APPLIED. Do NOT run on the live project (jcfgldqrdbfkgbixszds) until Sanny has said go.
+-- NOT APPLIED. Do NOT run on the live project (kokvtrlhdbxwtbcppzuo) until Sanny has said go.
 -- Payment moves, voids and deletes, STEP 1 of 2: columns and the history table only. Additive. No behaviour changes until payment-moves-2-logic.sql.
 -- Run between 19:30 and 8:00 Sydney (the file refuses outside it). Safe to run twice. One transaction.
 --

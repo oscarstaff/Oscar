@@ -1,5 +1,5 @@
 -- NOT APPLIED. READ ONLY. Nothing in this file changes data, schema, functions or triggers. It is Step 0 of Payments verification routing.
--- Run each numbered query on its own in the Supabase SQL editor on the live project (jcfgldqrdbfkgbixszds), between 19:30 and 8:00 Sydney (Sanny's rule),
+-- Run each numbered query on its own in the Supabase SQL editor on the live project (kokvtrlhdbxwtbcppzuo), between 19:30 and 8:00 Sydney (Sanny's rule),
 -- BEFORE payments-routing-1-schema.sql, and paste ALL the answers back. The live function bodies are not in the repo: payments-routing-2-logic.sql was written from the
 -- plan, the docs and the nex_pay_guard body read on 13 Dec 2026, so every "Read for" line below is something to confirm before Step 2 is approved.
 --
