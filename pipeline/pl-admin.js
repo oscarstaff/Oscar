@@ -84,14 +84,21 @@ function yaCard() {
 async function bindYa() {
   const box = $('#adYa'); if (!box) return;
   try {
-    const [people, sets] = await Promise.all([sel('staff_credentials', 'select=staff_name,team&order=staff_name.asc'), sel('staff_settings', 'select=id,name,is_hub_admin,is_yatra_admin')]);
+    const [people, sets] = await Promise.all([
+      /* sign_style / sign_last_words come from scripts/sql/staff-sign-name.sql; until it has run the table is shown without the Signs emails as column */
+      sel('staff_credentials', 'select=staff_name,team,sign_style,sign_last_words&order=staff_name.asc').catch(() => sel('staff_credentials', 'select=staff_name,team&order=staff_name.asc')),
+      sel('staff_settings', 'select=id,name,is_hub_admin,is_yatra_admin')]);
+    const signs = (people || []).some(p => 'sign_style' in p);
     const by = {}; (sets || []).forEach(x => { by[x.name] = x; });
     const rows = (people || []).filter(x => x.staff_name);
-    box.innerHTML = rows.length ? '<div class="nx-tablewrap"><table class="nx-table auto tight"><thead><tr><th>Staff member</th><th>Team</th><th>Admin in Yatra</th></tr></thead><tbody>' + rows.map(r => {
+    box.innerHTML = rows.length ? '<div class="nx-tablewrap"><table class="nx-table auto tight"><thead><tr><th>Staff member</th><th>Team</th><th>Admin in Yatra</th>' + (signs ? '<th>Signs emails as</th>' : '') + '</tr></thead><tbody>' + rows.map(r => {
       const st = by[r.staff_name] || {};
       const cell = st.is_hub_admin === true ? '<span class="nx-pill ok">Hub admin</span>' :
         '<label class="nx-check"><input type="checkbox" data-ya="' + esc(r.staff_name) + '"' + (st.is_yatra_admin === true ? ' checked' : '') + '> Yatra admin</label>';
-      return '<tr><td>' + esc(r.staff_name) + '</td><td>' + esc(r.team || '') + '</td><td>' + cell + '</td></tr>';
+      const lw = r.sign_last_words === 2 ? 2 : 1, cur = SIGN_STYLES.indexOf(r.sign_style) >= 0 ? r.sign_style : 'initial_last';
+      const sign = !signs ? '' : '<td><select class="nx-in sm" data-signfor="' + esc(r.staff_name) + '" data-lw="' + lw + '" aria-label="How ' + esc(r.staff_name) + ' signs emails">' +
+        SIGN_STYLES.map(k => '<option value="' + k + '"' + (k === cur ? ' selected' : '') + '>' + esc(signName(r.staff_name, k, lw)) + (k === 'initial_last' ? ' (default)' : '') + '</option>').join('') + '</select></td>';
+      return '<tr><td>' + esc(r.staff_name) + '</td><td>' + esc(r.team || '') + '</td><td>' + cell + '</td>' + sign + '</tr>';
     }).join('') + '</tbody></table></div>' : empty('No staff found', 'Staff appear here once they have a Nexus login.');
     $$('[data-ya]', box).forEach(cb => cb.onchange = async () => {
       const name = cb.dataset.ya, on = cb.checked; cb.disabled = true;
@@ -102,6 +109,16 @@ async function bindYa() {
         toast(on ? name + ' is now a Yatra admin' : name + ' is no longer a Yatra admin');
         bindYa();
       } catch (e) { cb.checked = !on; cb.disabled = false; toast(e.message, true); }
+    });
+    /* a hub admin can change how someone signs their emails (staff_credentials sc_admin_write); the person can change it back in their profile */
+    $$('[data-signfor]', box).forEach(sl => {
+      let was = sl.value;
+      sl.onchange = async () => {
+        const name = sl.dataset.signfor, v = sl.value; sl.disabled = true;
+        try { await upd('staff_credentials', 'staff_name=eq.' + encodeURIComponent(name) + '&select=staff_name', { sign_style: v }); was = v; toast(name + ' now signs emails as ' + signName(name, v, Number(sl.dataset.lw) === 2 ? 2 : 1)); }
+        catch (e) { sl.value = was; toast(e.message, true); }
+        sl.disabled = false;
+      };
     });
   } catch (e) { if (e.message !== 'session') box.innerHTML = empty('Could not load', e.message); }
 }

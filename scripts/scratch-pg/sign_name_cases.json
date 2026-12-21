@@ -1,0 +1,20 @@
+[
+  { "name": "Testing Yuzu", "style": null, "lw": null, "want": "T. Yuzu" },
+  { "name": "Testing Yuzu", "style": "initial_last", "lw": 1, "want": "T. Yuzu" },
+  { "name": "Testing Yuzu", "style": "first", "lw": 1, "want": "Testing" },
+  { "name": "Testing Yuzu", "style": "full", "lw": 1, "want": "Testing Yuzu" },
+  { "name": "Testing Yuzu", "style": "first_initial", "lw": 1, "want": "Testing Y" },
+  { "name": "Testing Yuzu", "style": "first_initial", "lw": 2, "want": "Testing Y" },
+  { "name": "Sanju Gharti Magar", "style": null, "lw": null, "want": "S. Magar" },
+  { "name": "Sanju Gharti Magar", "style": "initial_last", "lw": 2, "want": "S. Gharti Magar" },
+  { "name": "Sanju Gharti Magar", "style": "first_initial", "lw": 2, "want": "Sanju G" },
+  { "name": "Sanju Gharti Magar", "style": "full", "lw": 2, "want": "Sanju Gharti Magar" },
+  { "name": "Santosh Singh Basnet", "style": "first_initial", "lw": 1, "want": "Santosh B" },
+  { "name": "Santosh Singh Basnet", "style": "first", "lw": 1, "want": "Santosh" },
+  { "name": "  spaced   out  name ", "style": "initial_last", "lw": 1, "want": "S. name" },
+  { "name": "  spaced   out  name ", "style": "full", "lw": 1, "want": "spaced out name" },
+  { "name": "Madonna", "style": "first_initial", "lw": 2, "want": "Madonna" },
+  { "name": "Madonna", "style": null, "lw": null, "want": "Madonna" },
+  { "name": "Bad <b>Name&\"", "style": "full", "lw": 1, "want": "Bad bName" },
+  { "name": "", "style": null, "lw": null, "want": "" }
+]

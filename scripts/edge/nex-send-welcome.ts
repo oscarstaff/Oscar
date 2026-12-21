@@ -69,8 +69,17 @@ serve(async (req) => {
         await rest(`nex_welcome_mail?student_id=eq.${row.student_id}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ status: "failed", attempts: MAX_TRIES, last_error: "Waited more than 3 days to be sent. Use Send enrolment email on the student to send it now." }) });
         skipped++; continue;
       }
-      // sign with the first name of the staff member who added the lead (created_by is their name); blank for imports
-      const sender = String(row.created_by || "").trim().split(/\s+/)[0].replace(/[\u0000-\u001f<>]/g, "").slice(0, 40);
+      // sign with the name of the staff member who added the lead (created_by is their name); blank for imports.
+      // 21 Dec 2026: in the style they picked in their Yatra profile (staff_sign_name, default "T. Yuzu"); the first name until that has run.
+      const who = String(row.created_by || "").trim();
+      let sender = who.split(/\s+/)[0].replace(/[\u0000-\u001f<>]/g, "").slice(0, 40);
+      if (who) {
+        try {
+          const v = String((await rest("rpc/staff_sign_name", { method: "POST", body: JSON.stringify({ p_name: who }) })) || "")
+            .replace(/[\u0000-\u001f\u007f<>&"]/g, "").replace(/\s+/g, " ").trim().slice(0, 60);
+          if (v) sender = v;
+        } catch { /* keep the first name */ }
+      }
       try {
         const mr = await fetch(MAIL_URL, {
           method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, redirect: "follow",

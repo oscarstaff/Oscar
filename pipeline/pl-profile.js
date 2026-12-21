@@ -111,7 +111,8 @@ route(/^\/documents$/, async () => {
 
 /* ---------- Profile (the parts that are about you; password, themes and notifications stay in Nexus) ---------- */
 route(/^\/profile$/, async () => {
-  const [me, dir] = await Promise.all([loadMe(true), staffDir().catch(() => ({}))]);
+  const [me, dir, sg] = await Promise.all([loadMe(true), staffDir().catch(() => ({})),
+    sel('staff_credentials', 'select=sign_style,sign_last_words&staff_name=eq.' + encodeURIComponent(ME.name) + '&limit=1').then(r => (r && r[0]) || {}).catch(() => null)]);   /* null until scripts/sql/staff-sign-name.sql has run: the card stays hidden */
   const teams = {}; Object.keys(dir).sort().forEach(n => { const t = dir[n].team || 'No team'; (teams[t] = teams[t] || []).push(n); });
   afterRender(() => {
     const f = k => $('#pf_' + k);
@@ -138,6 +139,7 @@ route(/^\/profile$/, async () => {
       catch (e) { toast('Photo not saved. ' + e.message, true); }
       pick.classList.remove('busy'); pick.disabled = false;
     };
+    bindSignCard(sg);
     const so = $('#pfSignOut'); if (so) so.onclick = () => { so.disabled = true; so.textContent = 'Signing out…'; siSignOut(); };   /* no confirmation: it is one tap and signing in again is quick */
     const skinBox = $('#pfSkins');
     if (skinBox) skinBox.addEventListener('click', async e => {
@@ -165,12 +167,47 @@ route(/^\/profile$/, async () => {
     '<div class="full"><label class="nx-lbl" for="pf_bio">Bio</label><textarea class="nx-ta" id="pf_bio" rows="3" maxlength="280">' + esc(me.bio) + '</textarea></div>' +
     '<div class="full"><label class="nx-check"><input type="checkbox" id="pf_show_bio"' + (me.show_bio ? ' checked' : '') + '> Show my bio to other staff</label></div></div>' +
     '<div class="nx-btnrow" style="margin-top:16px"><button class="nx-btn primary" id="pfSave" disabled>Save changes</button><span class="nx-err" id="pfMsg" role="alert"></span></div></div></div>' +
+    signCard(sg) +
     (glowAllowed(dir[ME.name]).length ? '<div class="nx-card"><div class="nx-card-h"><div><h3>Name glow</h3><div class="nx-muted">You earned it. Pick how your name shimmers. Nexus shows the same one.</div></div></div><div class="nx-card-b"><div class="nx-skins" id="pfSkins">' + glowAllowed(dir[ME.name]).map(k => '<button type="button" class="nx-skin' + (k === glowSkin(dir[ME.name]) ? ' on' : '') + '" data-skin="' + k + '"><span class="glow-name glow-' + k + '">' + esc(GLOW_LABELS[k] || k) + '</span></button>').join('') + '</div><div class="nx-err" id="pfSkinMsg" role="alert"></div></div></div>' : '') +
     (Object.keys(teams).length ? '<div class="nx-card"><div class="nx-card-h"><div><h3>Team directory</h3><div class="nx-muted">Open anyone’s profile.</div></div></div><div class="nx-card-b nx-dir">' + Object.keys(teams).sort().map(t => '<div><div class="nx-lbl">' + esc(t) + '</div><div class="nx-dirnames">' + teams[t].map(n => '<a href="' + esc(staffHref(n)) + '">' + esc(n) + '</a>').join('') + '</div></div>').join('') + '</div></div>' : '') +
     (ownMode() ? '<div class="nx-card"><div class="nx-card-h"><div><h3>Sign out of Yatra</h3><div class="nx-muted">Signs out of Yatra in this browser. Nexus stays as it is.</div></div></div><div class="nx-card-b"><div class="nx-btnrow"><button class="nx-btn" id="pfSignOut">Sign out</button></div></div></div>' : '') +
     '<div class="nx-card"><div class="nx-note">' + ico('lock') + 'Password, security questions, themes and notification settings are changed in Nexus.</div></div>';
 });
 /* shrink the photo to 320px JPEG in the browser, store it in the avatars bucket under the person's own folder, then point staff_avatars at it */
+/* How your name signs off (21 Dec 2026): four styles built from your own name, a live preview of the email sign-off,
+   and, for names of three or more words, which words are the last name. Saved as soon as it is picked, like the name glow. */
+function signCard(sg) {
+  if (!sg) return '';
+  const n = String(ME.name || '').trim().split(/\s+/).filter(Boolean).length;
+  const st = SIGN_STYLES.indexOf(sg.sign_style) >= 0 ? sg.sign_style : 'initial_last', lw = sg.sign_last_words === 2 ? 2 : 1;
+  const one = n < 2;
+  return '<div class="nx-card"><div class="nx-card-h"><div><h3>How your name signs off</h3><div class="nx-muted">Used at the end of the follow-up and enrolment emails that students get from you.</div></div></div><div class="nx-card-b">' +
+    (one ? '<div class="nx-help">Your emails are signed <b>' + esc(signName(ME.name)) + '</b>.</div>' :
+      '<div class="nx-skins" id="pfSign" role="radiogroup" aria-label="How your name signs off">' + SIGN_STYLES.map(k => '<button type="button" class="nx-skin' + (k === st ? ' on' : '') + '" role="radio" aria-checked="' + (k === st) + '" data-sign="' + k + '">' + esc(signName(ME.name, k, lw)) + (k === 'initial_last' ? ' <span class="nx-muted">(default)</span>' : '') + '</button>').join('') + '</div>' +
+      (n >= 3 ? '<div style="margin-top:14px"><div class="nx-lbl" id="pfSignLwL">Your last name</div><div class="nx-skins" id="pfSignLw" role="radiogroup" aria-labelledby="pfSignLwL">' + [1, 2].map(k => { const w = String(ME.name).trim().split(/\s+/); return '<button type="button" class="nx-skin' + (k === lw ? ' on' : '') + '" role="radio" aria-checked="' + (k === lw) + '" data-signlw="' + k + '">' + esc(w.slice(-k).join(' ')) + '</button>'; }).join('') + '</div></div>' : '')) +
+    '<div class="nx-lbl" style="margin-top:14px">Preview</div><div class="nx-note" id="pfSignPv" style="white-space:pre-line">' + esc('Best Regards,\n' + signName(ME.name, st, lw) + '\nStudent Centre Team') + '</div>' +
+    '<div class="nx-err" id="pfSignMsg" role="alert"></div></div></div>';
+}
+function bindSignCard(sg) {
+  const box = $('#pfSign'); if (!sg || !box) return;
+  const lwBox = $('#pfSignLw'), msg = $('#pfSignMsg'), pv = $('#pfSignPv');
+  const cur = { style: SIGN_STYLES.indexOf(sg.sign_style) >= 0 ? sg.sign_style : 'initial_last', lw: sg.sign_last_words === 2 ? 2 : 1 };
+  const paint = () => {
+    $$('[data-sign]', box).forEach(b => { const on = b.dataset.sign === cur.style; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); b.firstChild.textContent = signName(ME.name, b.dataset.sign, cur.lw) + (b.dataset.sign === 'initial_last' ? ' ' : ''); });
+    if (lwBox) $$('[data-signlw]', lwBox).forEach(b => { const on = Number(b.dataset.signlw) === cur.lw; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
+    pv.textContent = 'Best Regards,\n' + signName(ME.name, cur.style, cur.lw) + '\nStudent Centre Team';
+  };
+  let busy = false;
+  const save = async (next) => {
+    if (busy) return;
+    const was = Object.assign({}, cur); Object.assign(cur, next); paint(); msg.textContent = ''; busy = true;
+    try { await upd('staff_credentials', 'staff_name=eq.' + encodeURIComponent(ME.name) + '&select=staff_name', { sign_style: cur.style, sign_last_words: cur.lw }); toast('Your emails will be signed ' + signName(ME.name, cur.style, cur.lw)); }
+    catch (e) { Object.assign(cur, was); paint(); msg.textContent = 'Not saved. ' + e.message; }
+    busy = false;
+  };
+  box.addEventListener('click', e => { const b = e.target.closest('button[data-sign]'); if (b && b.dataset.sign !== cur.style) save({ style: b.dataset.sign }); });
+  if (lwBox) lwBox.addEventListener('click', e => { const b = e.target.closest('button[data-signlw]'); if (b && Number(b.dataset.signlw) !== cur.lw) save({ lw: Number(b.dataset.signlw) }); });
+}
 async function savePhoto(file) {
   const dataUrl = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(new Error('Could not read that file.')); r.readAsDataURL(file); });
   const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('That file is not a photo Yatra can open.')); i.src = dataUrl; });
