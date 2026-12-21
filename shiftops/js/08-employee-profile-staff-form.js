@@ -12,7 +12,7 @@
 // wiped when the panel closes. It is never logged or stored.
 // ═══════════════════════════════════════════════════════════════════════
 const OB={p:null,pw:'',st:null,copied:false,warned:false,pwShown:false,credSeen:false,flash:'',opener:null,open:false};
-const OB_SIGNIN_URL='https://oscarstaff.github.io/Oscar/';
+const OB_SIGNIN_URL=new URL('./', location.href).href;
 const OB_STEPS=['roster','account','email'];
 
 function _obTmpPw(){

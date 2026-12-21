@@ -136,7 +136,7 @@ function feedItem(a, c) {
 /* ---------- FormCraft and Slip, opened from the student record ----------
    Whoever has FormCraft or Slip access in the Nexus hub (app_access) sees the button. The app opens on top of the record with this student already chosen:
    FormCraft autofills from the student's enrolment form row, Slip starts an invoice for the enrolment. Nothing about the student is put in the address. */
-const TOOL_URL = { formcraft: 'https://oscarstaff.github.io/Oscar/formcraft.html', slip: 'https://oscarstaff.github.io/Oscar/slip.html' };
+const TOOL_URL = { formcraft: './formcraft.html', slip: './slip.html' };
 const TOOL_GATE = 'oscars_nexus_gate_v1_8f3a2c91';   /* the same launch-token key the Nexus hub uses; the apps still check access on the server with the person's own sign-in */
 const TOOL_ACCESS = {};
 function hasTool(app) {
