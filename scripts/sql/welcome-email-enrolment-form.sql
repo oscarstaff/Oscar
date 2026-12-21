@@ -35,7 +35,7 @@ create or replace function public.nex_welcome_kick() returns void
 language plpgsql security definer set search_path to 'public','vault','net','pg_temp' as $f$
 begin
   perform net.http_post(
-    url := 'https://jcfgldqrdbfkgbixszds.supabase.co/functions/v1/nex-send-welcome',
+    url := 'https://kokvtrlhdbxwtbcppzuo.supabase.co/functions/v1/nex-send-welcome',
     headers := jsonb_build_object('Content-Type','application/json','x-cron-secret',(select decrypted_secret from vault.decrypted_secrets where name='cron_secret')),
     body := '{}'::jsonb);
 exception when others then null;   -- never block adding a lead

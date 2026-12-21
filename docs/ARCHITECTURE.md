@@ -1,6 +1,6 @@
 # Yatra architecture
 
-Last updated: 16 Dec 2026. Yatra is the student tracker for Oscars Training Centre (leads, students, enrolments, payments, classes, placement). It is one web page, `nex.html`, plus plain JavaScript files in `pipeline/`, talking straight to Supabase (project `jcfgldqrdbfkgbixszds`). There is no build step and no server of our own.
+Last updated: 16 Dec 2026. Yatra is the student tracker for Oscars Training Centre (leads, students, enrolments, payments, classes, placement). It is one web page, `nex.html`, plus plain JavaScript files in `pipeline/`, talking straight to Supabase (project `kokvtrlhdbxwtbcppzuo`). There is no build step and no server of our own.
 
 **Keep this file current.** If a change adds a file, a table or a column, or changes a rule below, update this file in the same PR.
 
