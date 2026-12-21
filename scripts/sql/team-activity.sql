@@ -1,5 +1,4 @@
--- NOT APPLIED. Do NOT run on Seoul (jcfgldqrdbfkgbixszds): the Sydney move checks that Seoul's structure still matches Sydney's.
--- Apply on Sydney (kokvtrlhdbxwtbcppzuo) after the move, once Sanny says go. Safe to run twice. One transaction. Read-only for the data: it adds one index and two functions.
+-- APPLIED on Sydney (kokvtrlhdbxwtbcppzuo) on 21 Dec 2026 after the move, on Sanny's go (migration team_activity). Never applied on Seoul. Safe to run twice. One transaction. Read-only for the data: it adds one index and two functions.
 --
 -- TEAM ACTIVITY on the Overview (pl-teamact.js, card "What the team has been up to").
 --   nex_team_activity(p_team text default null, p_days int default 7, p_limit int default 40) returns jsonb:
