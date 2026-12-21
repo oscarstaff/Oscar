@@ -23,4 +23,5 @@ jobs:
       - run: node scripts/test-leaddup.mjs
       - run: node scripts/test-quietlook.mjs
       - run: node scripts/test-nexus-tour.mjs
+      - run: node scripts/test-formanswers.mjs
       - run: node scripts/test-pushkey.mjs
