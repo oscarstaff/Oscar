@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#ffffff">
 <meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-kuUDs3udYXfaO4Ajtg+/halg93Gsg4l7XiHVtr5UbXA=' 'sha256-4kelWK0laV9Gvphuq2/lZg6KvrqLCLwBGM3WpNgd3FU='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data: https://kokvtrlhdbxwtbcppzuo.supabase.co https://oscarstaff.github.io https://tile.openstreetmap.org; frame-src https://oscarstaff.github.io; connect-src https://kokvtrlhdbxwtbcppzuo.supabase.co wss://kokvtrlhdbxwtbcppzuo.supabase.co https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-kuUDs3udYXfaO4Ajtg+/halg93Gsg4l7XiHVtr5UbXA=' 'sha256-G0TKLicYe8EYWtBUwnYDshQ1t1MEbOb89+QVZF4i7oE='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data: https://kokvtrlhdbxwtbcppzuo.supabase.co https://oscarstaff.github.io https://tile.openstreetmap.org; frame-src https://oscarstaff.github.io; connect-src https://kokvtrlhdbxwtbcppzuo.supabase.co wss://kokvtrlhdbxwtbcppzuo.supabase.co https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>Yatra · Student management</title>
 <script src="pipeline/theme.js?v=7"></script>
 <script src="idleguard.js?v=4"></script>
@@ -173,6 +173,19 @@
 .nx-feed .dot.info{background:var(--nx-info-weak);color:var(--nx-info)}
 .nx-feed b{font-weight:600}
 .nx-feed time{display:block;color:var(--nx-ink-3);font-size:12px}
+/* Overview: What the team has been up to (pl-teamact.js). The people strip filters the feed to one person; the feed itself is .nx-feed */
+.nx-teamact .nx-card-h .nx-sel{max-width:150px}
+.nx-ta-scope{padding:10px 16px 0;font-size:12px}
+.nx-ta-people{display:flex;gap:6px;overflow-x:auto;padding:10px 16px 4px;scrollbar-width:thin}
+.nx-ta-person{display:inline-flex;align-items:center;gap:8px;flex:none;padding:4px 10px 4px 4px;border:1px solid var(--nx-line);border-radius:999px;background:var(--nx-surface);color:var(--nx-ink-2);font:inherit;text-align:left;cursor:pointer}
+.nx-ta-person:hover{background:var(--nx-hover)}
+.nx-ta-person.on{border-color:var(--nx-accent);background:var(--nx-accent-weak);color:var(--nx-ink)}
+.nx-ta-person:focus-visible{outline:2px solid var(--nx-accent);outline-offset:2px}
+.nx-ta-person .nx-avatar{width:26px;height:26px;font-size:11px}
+.nx-ta-person b{display:block;font-size:12px;font-weight:600;line-height:1.2}
+.nx-ta-person small{display:block;font-size:11px;color:var(--nx-ink-3);line-height:1.2}
+.nx-teamact .nx-feed a{color:inherit;text-decoration:underline;text-decoration-color:var(--nx-line-strong);text-underline-offset:2px}
+.nx-ta-more{padding:0 16px 12px}
 .nx-related{display:flex;flex-direction:column}
 .nx-related > div{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;border-bottom:1px solid var(--nx-line)}
 .nx-related > div:last-child{border-bottom:0}
@@ -2750,7 +2763,7 @@ html .hrs-adm .hrs-lk.is-armed,html[data-theme^="glass"] .hrs-adm .hrs-lk.is-arm
    The cache-busting number is this page's own ?v= (the Nexus Nodes card opens nex.html?v=N), so bumping that one number in index.html
    refreshes every file. */
 (function(){
-  var PL_FILES=['pl-core','pl-ui','pl-router','pl-students','pl-payments','pl-firstaid','pl-placement','pl-map','pl-batches','pl-readyq','pl-tasks','pl-admin','pl-staff','pl-quizzes','pl-profile','pl-teamreport','pl-faq','pl-convreport','pl-calls','pl-logbooks','pl-classes','pl-pip','pl-motion','pl-security','pl-signin','pl-lock','pl-live','pl-start'];
+  var PL_FILES=['pl-core','pl-ui','pl-router','pl-students','pl-payments','pl-firstaid','pl-placement','pl-map','pl-batches','pl-readyq','pl-tasks','pl-admin','pl-staff','pl-quizzes','pl-profile','pl-teamreport','pl-faq','pl-convreport','pl-calls','pl-logbooks','pl-classes','pl-pip','pl-motion','pl-security','pl-signin','pl-lock','pl-live','pl-teamact','pl-start'];
   var m=(location.search||'').match(/[?&]v=([^&]*)/), v=m?m[1]:'0';
   function broke(n){
     try{console.error('Yatra: could not load pipeline/'+n+'.js');}catch(e){}
