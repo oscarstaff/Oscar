@@ -852,6 +852,9 @@ async function hmacHex(secret,msg){
   const sig=await crypto.subtle.sign('HMAC',key,enc.encode(msg));
   return Array.from(new Uint8Array(sig)).map(x=>x.toString(16).padStart(2,'0')).join('');
 }
+/* Signs the hand-over link that Oprs EMS, FormCraft, Slip and the other hub apps check (they hold the same value).
+   It lived in dialtrac.js until the Call Log was removed on Dec 20, which left every app but Yatra unable to open. */
+const APP_GATE_SECRET='oscars_nexus_gate_v1_8f3a2c91';
 async function makeAppToken(app,name){
   const payload={app:app,name:name||'',is_admin:(typeof myIsAdmin!=='undefined'&&myIsAdmin===true),exp:Date.now()+1000*60*5};
   try{
@@ -898,25 +901,11 @@ async function loadHubAccess(){
   if(bk) bk.style.display=(_ac.borekade||[]).includes(me)?'':'none';
   const vg=document.getElementById('hubcard-vgc');
   if(vg) vg.style.display=(_ac.vgc||[]).includes(me)?'':'none';
-  gateCallLog();
   try{ if(typeof hubRadialLayout==='function') hubRadialLayout(); }catch(e){}
   const adminArea=document.getElementById('hubAdminArea');
   if(adminArea) adminArea.style.display=(typeof myIsAdmin!=='undefined'&&myIsAdmin)?'block':'none';
 }
 
-/**
- * Reveal the Call Log tab. Everyone on the Enrolment team gets it
- * automatically; anyone outside Enrolment can be granted it individually
- * through the dialtrac access list. Runs at login, so the tab is there
- * without anyone having to visit Nodes first.
- */
-async function gateCallLog(){
-  try{
-    const clNav=document.getElementById('nav-calllog');
-    if(clNav) clNav.style.display = '';
-    window._canCallLog = true;
-  }catch(e){ console.warn('gateCallLog',e); }
-}
 function loadMe(){const n=sessionStorage.getItem("ou");if(n){me=n;return true;}return false;}
 function saveMe(n){me=n;sessionStorage.setItem("ou",n);}
 

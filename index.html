@@ -977,7 +977,6 @@ html[data-sb="collapsed"] .sb-user > div:nth-child(2) {
 .f-input::placeholder{color:#cbd5e1;}
 .f-input.error{border-color:#dc2626!important;}
 
-/* Call Log styles live in dialtrac.js (injected at load) */
 
 /* ── BUTTONS ── */
 
@@ -4593,11 +4592,6 @@ html .notif-drop .notif-drop-actions{ background:none !important; border:0 !impo
         Nodes
       </div>
 
-      <!-- CALL LOG — access-gated (dialtrac) -->
-      <div class="nav-item" id="nav-calllog" data-tab="calllog" onclick="goTo('calllog')">
-        <svg class="nav-icon" viewBox="0 0 20 20" fill="currentColor"><path d="M2 3a1 1 0 011-1h2.153a1 1 0 01.986.836l.74 4.435a1 1 0 01-.54 1.06l-1.548.773a11.037 11.037 0 006.105 6.105l.774-1.548a1 1 0 011.059-.54l4.435.74a1 1 0 01.836.986V17a1 1 0 01-1 1h-2C7.82 18 2 12.18 2 5V3z"/></svg>
-        Call Log
-      </div>
 
     </nav>
   </aside>
@@ -4701,25 +4695,6 @@ html .notif-drop .notif-drop-actions{ background:none !important; border:0 !impo
           <svg width="18" height="18" viewBox="0 0 20 20" fill="var(--accent)" style="flex-shrink:0;"><path fill-rule="evenodd" d="M6 2a1 1 0 00-1 1v1H4a2 2 0 00-2 2v10a2 2 0 002 2h12a2 2 0 002-2V6a2 2 0 00-2-2h-1V3a1 1 0 10-2 0v1H7V3a1 1 0 00-1-1zm0 5a1 1 0 000 2h8a1 1 0 100-2H6z" clip-rule="evenodd"/></svg>
           <span id="todayChipText" style="flex:1;font-size:13px;font-weight:600;color:var(--m-ink,var(--ui-ink,#0f172a));"></span>
           <span style="font-size:11px;font-weight:700;color:var(--accent-text);">Calendar ›</span>
-        </button>
-      </div>
-
-      <!-- Reports menu: Team Report (people whose team has one, and admins). Manager Tools lives in the sidebar only.
-           Shown by nxUpdateReportNav; the last answer is cached so it doesn't pop in late. -->
-      <div id="homeReportsMenu" class="card" style="display:none;margin-bottom:12px;padding:6px 8px;">
-        <style>
-          #homeReportsMenu .hm-row{display:flex;align-items:center;gap:12px;width:100%;padding:11px 8px;background:transparent;border:0;border-radius:12px;cursor:pointer;font-family:inherit;font-size:14px;font-weight:600;color:var(--ui-ink,#0f172a);text-align:left;-webkit-tap-highlight-color:transparent;touch-action:manipulation;user-select:none;-webkit-user-select:none;outline:none;transform:translateZ(0);transition:transform .38s cubic-bezier(.22,1.2,.36,1),background-color .32s ease;}
-          #homeReportsMenu .hm-row:active{background:var(--ui-line-soft,#f1f5f9);transform:scale(.975);transition:transform .12s ease-out,background-color .08s ease;}
-          #homeReportsMenu .hm-row:focus-visible{box-shadow:0 0 0 2px var(--ui-accent,#4f46e5);}
-          @media (prefers-reduced-motion:reduce){#homeReportsMenu .hm-row,#homeReportsMenu .hm-row:active{transition:background-color .15s linear;transform:none;}}
-          #homeReportsMenu .hm-ico{width:34px;height:34px;border-radius:10px;display:flex;align-items:center;justify-content:center;flex-shrink:0;}
-          #homeReportsMenu .hm-chev{margin-left:auto;color:var(--ui-ink-4,#94a3b8);}
-        </style>
-        <div style="font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--ui-ink-4,#94a3b8);padding:6px 8px 2px;" id="homeMenuHd">Reports</div>
-        <button type="button" class="hm-row" id="homeMenuTeamReport" style="display:none;" onclick="goTo('teamreport')">
-          <span class="hm-ico" style="background:#e0e7ff;"><svg width="18" height="18" viewBox="0 0 20 20" fill="#4338ca"><path d="M2 11a1 1 0 011-1h2a1 1 0 011 1v5a1 1 0 01-1 1H3a1 1 0 01-1-1v-5zm6-4a1 1 0 011-1h2a1 1 0 011 1v9a1 1 0 01-1 1H9a1 1 0 01-1-1V7zm6-3a1 1 0 011-1h2a1 1 0 011 1v12a1 1 0 01-1 1h-2a1 1 0 01-1-1V4z"/></svg></span>
-          Team Report
-          <svg class="hm-chev" width="14" height="14" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M7.293 14.707a1 1 0 010-1.414L10.586 10 7.293 6.707a1 1 0 011.414-1.414l4 4a1 1 0 010 1.414l-4 4a1 1 0 01-1.414 0z" clip-rule="evenodd"/></svg>
         </button>
       </div>
 
@@ -5114,94 +5089,6 @@ html .notif-drop .notif-drop-actions{ background:none !important; border:0 !impo
       </div>
     </div>
 
-    <!-- TEAM REPORT: its own page (team members with a report, and admins) -->
-    <div class="page" id="page-teamreport">
-      <div class="page-hd">
-        <div class="page-title">Team Report</div>
-      </div>
-      <div id="rsec-teamreport">
-
-        <!-- Admin: switch which team's report to view -->
-        <div id="trTeamPicker" class="card" style="margin-bottom:14px;padding:12px 16px;display:none;"></div>
-
-        <!-- Admin/lead: generate the weekly report. Kept first so it's never
-             buried below the daily log on long weeks. -->
-        <div class="card" id="trAdminCard" style="margin-bottom:14px;padding:16px;display:none;">
-          <div class="card-title" style="margin-bottom:4px;">Generate weekly report</div>
-          <div class="tr-gen-sub">Choose a week; the report covers Monday to Saturday for the whole team.</div>
-          <div id="trThemePicker" style="margin-bottom:12px;display:none;"></div>
-          <div class="tr-gen-row">
-            <div class="tr-week">
-              <label class="tr-week-lbl" for="trWeekPick">Week</label>
-              <div class="tr-week-ctl">
-                <button type="button" class="tr-week-step" onclick="trWeekStep(-1)" aria-label="Previous week">&lsaquo;</button>
-                <input type="date" id="trWeekPick" class="tr-week-in" onchange="trWeekChanged()">
-                <button type="button" class="tr-week-step" onclick="trWeekStep(1)" aria-label="Next week">&rsaquo;</button>
-                <button type="button" class="tr-week-today" onclick="trWeekStep(0)">This week</button>
-              </div>
-              <div class="tr-week-range" id="trWeekRange" aria-live="polite"></div>
-            </div>
-            <div class="tr-gen-actions">
-              <button onclick="trGenerateReport()" id="trGenBtn" class="btn btn-green">Generate</button>
-              <button onclick="trDownloadPdf()" id="trPrintBtn" class="btn btn-outline" disabled title="Generate a report first">Download PDF</button>
-            </div>
-          </div>
-          <div id="trReportOut" class="tr-out-empty" style="margin-top:16px;" aria-live="polite">Pick a week, then press <b>Generate</b>.</div>
-        </div>
-
-
-        <!-- Placement: lead-authored weekly sections 1–4 -->
-        <div class="card" id="trPlacementCard" style="margin-bottom:14px;padding:16px;display:none;">
-          <div class="card-title" style="margin-bottom:4px;">Weekly report sections (lead)</div>
-          <div style="font-size:11.5px;color:var(--ui-ink-3,#64748b);margin-bottom:12px;max-width:70ch;">Student numbers and issue tables for the week selected above. Section 5 (the daily task grid) is built automatically from each member's daily log.</div>
-          <div id="trPlacementBody"></div>
-        </div>
-
-        <!-- Staff daily entry -->
-        <!-- Staff: this week's entries (shown first — overview before the form) -->
-        <div class="card" id="trMyWeekCard" style="margin-bottom:14px;padding:16px;">
-          <div class="card-title" style="margin-bottom:10px;">Your week so far</div>
-          <div id="trMyWeek"><div style="font-size:12px;color:var(--ui-ink-4,#94a3b8);"><div class="nx-sk" data-sk="lines" data-n="3" aria-hidden="true"></div></div></div>
-        </div>
-
-        <div class="card" id="trEntryCard" style="margin-bottom:14px;padding:16px;">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:4px;">
-            <div class="card-title" id="trEntryTitle" style="margin:0;">Daily work log</div>
-            <input type="date" id="trDate" onchange="trDateChanged()" style="border:1.5px solid var(--ui-line,#e2e8f0);border-radius:8px;padding:7px 11px;font-size:13px;font-family:inherit;outline:none;">
-          </div>
-          <div id="trEntryHint" style="font-size:11.5px;color:var(--ui-ink-3,#64748b);margin:2px 0 14px;max-width:60ch;">Log your work for the day. You can update it any time during the week; the totals roll up into the weekly report.</div>
-
-          <div id="trMetricFields" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:14px;">
-            <div style="font-size:12px;color:var(--ui-ink-4,#94a3b8);"><div class="nx-sk" data-sk="lines" data-n="2" aria-hidden="true"></div></div>
-          </div>
-          <div style="margin-bottom:12px;">
-            <label class="tr-lbl">Today's tasks <span style="color:var(--ui-ink-4,#94a3b8);font-weight:500;">(one per line — these appear in the weekly checklist)</span></label>
-            <textarea id="tr_tasks" rows="4" class="tr-txt" placeholder="e.g.&#10;Replied ~100 emails&#10;Sent 20 certs&#10;Handled phone calls"></textarea>
-          </div>
-          <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
-            <button onclick="trSaveDay(this)" class="btn btn-green" id="trSaveBtn" style="padding:10px 20px;font-size:13px;">Save today's log</button>
-            <button onclick="trNewToday()" class="btn" id="trBackToday" style="display:none;padding:10px 16px;font-size:13px;background:var(--ui-surface-3,#f1f5f9);color:var(--ui-ink-2b,#475569);">← Back to today</button>
-            <span id="trSaveMsg" style="font-size:12px;color:#059669;font-weight:600;"></span>
-          </div>
-        </div>
-
-        <!-- Admin: generate the weekly report -->
-        <!-- Admin: manage which metrics staff log -->
-        <div class="card" id="trMetricAdminCard" style="margin-bottom:14px;padding:16px;display:none;">
-          <div class="card-title" style="margin-bottom:4px;">Manage metrics</div>
-          <div style="font-size:11.5px;color:var(--ui-ink-3,#64748b);margin-bottom:12px;max-width:60ch;">Add, rename, reorder, or archive the metrics your team logs each day. Archiving hides a metric from the form and future reports but keeps past data. Calls are counted automatically and aren't listed here.</div>
-          <div id="trMetricList"><div style="font-size:12px;color:var(--ui-ink-4,#94a3b8);"><div class="nx-sk" data-sk="list" data-n="4" aria-hidden="true"></div></div></div>
-          <div style="display:flex;gap:8px;align-items:center;margin-top:12px;flex-wrap:wrap;">
-            <input type="text" id="trNewMetric" placeholder="New metric name (e.g. Certificates Sent)" maxlength="40" style="flex:1;min-width:180px;border:1.5px solid var(--ui-line,#e2e8f0);border-radius:8px;padding:8px 12px;font-size:13px;font-family:inherit;outline:none;" onkeydown="if(event.key==='Enter')trAddMetric()">
-            <button onclick="trAddMetric()" class="btn btn-green" style="padding:9px 16px;font-size:12px;">Add metric</button>
-          </div>
-          <div id="trMetricMsg" style="font-size:12px;margin-top:8px;"></div>
-        </div>
-
-
-      </div>
-    </div>
-
     <div class="page" id="page-myreports">
       <div class="page-hd">
         <div class="page-title">Manager Tools</div>
@@ -5344,50 +5231,12 @@ html .notif-drop .notif-drop-actions{ background:none !important; border:0 !impo
       </div><!-- /msec-notices -->
       </div>
 
-      <!-- TEAM REPORT (Processing team only; report generator is admin-only) -->
 
       
 
     </div>
 
     <style>
-.pl-sec{margin-bottom:18px;}
-.pl-h{font-size:13px;font-weight:800;color:var(--ui-ink,#0f172a);margin-bottom:8px;}
-.pl-grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;}
-@media(max-width:640px){ .pl-grid3{grid-template-columns:1fr;} }
-.tr-addrow{margin-top:8px;background:var(--ui-surface-2,#f1f5f9);border:1px solid var(--ui-line,#e2e8f0);border-radius:8px;padding:6px 12px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;color:var(--ui-ink-2b,#475569);}
-.tr-addrow:hover{border-color:var(--accent);color:var(--accent);}
-.tr-x{background:none;border:none;color:#cbd5e1;font-size:18px;line-height:1;cursor:pointer;padding:0 4px;}
-.tr-x:hover{color:#dc2626;}
-.tr-lbl{display:block;font-size:11px;font-weight:600;color:var(--ui-ink-3,#64748b);margin-bottom:5px;}
-.tr-num{width:100%;box-sizing:border-box;border:1.5px solid var(--ui-line,#e2e8f0);border-radius:8px;padding:9px 12px;font-size:14px;font-family:inherit;outline:none;}
-.tr-num:focus{border-color:var(--accent);}
-.tr-txt{width:100%;box-sizing:border-box;border:1.5px solid var(--ui-line,#e2e8f0);border-radius:8px;padding:9px 12px;font-size:13px;font-family:inherit;outline:none;resize:vertical;line-height:1.5;}
-.tr-txt:focus{border-color:var(--accent);}
-.tr-table{width:100%;border-collapse:collapse;font-size:12.5px;}
-.tr-table th,.tr-table td{padding:8px 10px;text-align:left;border-bottom:1px solid #eef2f7;}
-.tr-table th{font-size:10.5px;text-transform:uppercase;letter-spacing:.04em;color:var(--ui-ink-4,#94a3b8);font-weight:700;}
-.tr-table td.num,.tr-table th.num{text-align:right;font-variant-numeric:tabular-nums;}
-.tr-table tr.tot td{font-weight:800;border-top:2px solid var(--ui-line,#e2e8f0);background:var(--ui-surface-2,#f8fafc);}
-.tr-table tr.tr-wk-row:hover td{background:var(--ui-surface-3,#f1f5f9);}
-.tr-table tr.tr-wk-empty td{color:var(--ui-ink-4,#94a3b8);}
-.tr-table tr.tr-wk-today td{background:#eef2ff;}
-.tr-table tr.tr-wk-today:hover td{background:#e0e7ff;}
-.tr-dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:7px;vertical-align:middle;}
-.tr-dot-ok{background:#10b981;}
-.tr-dot-miss{background:var(--ui-surface-4,#e2e8f0);border:1px solid var(--ui-line-hi,#cbd5e1);}
-.tr-day-btn{border:none;border-radius:8px;padding:5px 11px;font-size:11.5px;font-weight:700;font-family:inherit;cursor:pointer;white-space:nowrap;transition:all .12s;}
-.tr-day-btn.tr-edit{background:#eef2ff;color:#4f46e5;}
-.tr-day-btn.tr-edit:hover{background:#e0e7ff;}
-.tr-day-btn.tr-add{background:#f0fdf4;color:#059669;border:1px dashed #86efac;}
-.tr-day-btn.tr-add:hover{background:#dcfce7;}
-.tr-nav-btn{border:1px solid var(--ui-line,#e2e8f0);background:var(--ui-surface,#fff);border-radius:8px;min-width:30px;height:30px;padding:0 10px;font-size:15px;font-weight:700;color:var(--ui-ink-2b,#475569);cursor:pointer;font-family:inherit;line-height:1;transition:all .12s;}
-.tr-nav-btn:hover:not(:disabled){background:var(--ui-surface-2,#f8fafc);border-color:var(--ui-line-hi,#cbd5e1);}
-.tr-nav-btn:disabled{opacity:.4;cursor:default;}
-.tr-nav-btn.tr-nav-today{min-width:0;font-size:12px;font-weight:600;color:#6366f1;border-color:#c7d2fe;background:#eef2ff;}
-.tr-editing-flash{animation:trFlash .9s ease;}
-@keyframes trFlash{0%{box-shadow:0 0 0 0 rgba(99,102,241,.45);}100%{box-shadow:0 0 0 8px rgba(99,102,241,0);}}
-.tr-person-h{font-size:14px;font-weight:800;color:var(--ui-ink,#0f172a);margin:18px 0 6px;}
 .app-footer{
   text-align:center;font-size:11px;color:#cbd5e1;
   padding:20px 16px 30px;letter-spacing:.04em;
@@ -5397,11 +5246,6 @@ html .notif-drop .notif-drop-actions{ background:none !important; border:0 !impo
 
 
     <!-- HUB PAGE — external apps launcher -->
-    <!-- ══════════ CALL LOG ══════════ -->
-    <div class="page" id="page-calllog">
-      <!-- DialTRAC mounts here (see dialtrac.js) -->
-    </div>
-
     <div class="page" id="page-hub">
       <div class="hub-wrap">
         <div class="hub-hdr">
@@ -5430,7 +5274,7 @@ html .notif-drop .notif-drop-actions{ background:none !important; border:0 !impo
             <svg class="hub-card-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17L17 7"/><polyline points="7 7 17 7 17 17"/></svg>
           </a>
           <!-- Yatra (key: nex): student management (access-gated) -->
-          <a class="hub-card" id="hubcard-nex" style="display:none;cursor:pointer;" onclick="openGatedApp(event,'nex','https://oscarstaff.github.io/Oscar/nex.html?v=279')">
+          <a class="hub-card" id="hubcard-nex" style="display:none;cursor:pointer;" onclick="openGatedApp(event,'nex','https://oscarstaff.github.io/Oscar/nex.html?v=285')">
             <div class="hub-card-icon hub-icon-nex">
               <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 8.5h13v7h-13z"/><path d="M4 6.5v11M20 6.5v11" stroke-width="2.6"/><path d="M9.5 10.5 11.5 12l-2 1.5M13 10.5l2 1.5-2 1.5" stroke-width="1.6"/></svg>
             </div>
@@ -5439,7 +5283,6 @@ html .notif-drop .notif-drop-actions{ background:none !important; border:0 !impo
             </div>
             <svg class="hub-card-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17L17 7"/><polyline points="7 7 17 7 17 17"/></svg>
           </a>
-          <!-- Call Logger moved into Nexus as a native tab (sidebar → Call Log) -->
           <!-- ShiftOps — roster manager (access-gated) -->
           <a class="hub-card" id="hubcard-shiftops" style="display:none;cursor:pointer;" onclick="openGatedApp(event,'shiftops','https://oscarstaff.github.io/Oscar/shiftops.html')">
             <div class="hub-card-icon hub-icon-shiftops">
@@ -5553,6 +5396,20 @@ html .notif-drop .notif-drop-actions{ background:none !important; border:0 !impo
             <svg width="16" height="16" viewBox="0 0 20 20" fill="#94a3b8"><path fill-rule="evenodd" d="M7.293 14.707a1 1 0 010-1.414L10.586 10 7.293 6.707a1 1 0 011.414-1.414l4 4a1 1 0 010 1.414l-4 4a1 1 0 01-1.414 0z" clip-rule="evenodd"/></svg>
           </div>
         </div>
+        <button type="button" class="card" id="profTourBtn" style="margin-bottom:12px;cursor:pointer;width:100%;text-align:left;font-family:inherit;font-size:inherit;color:inherit;background:var(--ui-surface,#fff);display:block;" onclick="replayTour()">
+          <div style="display:flex;align-items:center;justify-content:space-between;">
+            <div style="display:flex;align-items:center;gap:12px;">
+              <div style="width:36px;height:36px;border-radius:50%;background:var(--accent-dim);display:flex;align-items:center;justify-content:center;">
+                <svg width="18" height="18" viewBox="0 0 20 20" fill="#2563eb" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.5 6.4a.75.75 0 00-1.15.63v5.94a.75.75 0 001.15.63l4.75-2.97a.75.75 0 000-1.26L8.5 6.4z" clip-rule="evenodd"/></svg>
+              </div>
+              <div>
+                <div style="font-size:13px;font-weight:600;color:var(--ui-ink,#0f172a);">Take the Nexus tour again</div>
+                <div style="font-size:11px;color:var(--ui-ink-4,#94a3b8);margin-top:2px;">A one-minute look at where everything is</div>
+              </div>
+            </div>
+            <svg width="16" height="16" viewBox="0 0 20 20" fill="#94a3b8" aria-hidden="true"><path fill-rule="evenodd" d="M7.293 14.707a1 1 0 010-1.414L10.586 10 7.293 6.707a1 1 0 011.414-1.414l4 4a1 1 0 010 1.414l-4 4a1 1 0 01-1.414 0z" clip-rule="evenodd"/></svg>
+          </div>
+        </button>
         <div class="card" style="margin-bottom:12px">
           <div class="card-hd"><div class="card-title">Password</div><button class="card-action" onclick="toggleSection('profPassSection')">Change</button></div>
           <div id="profPassSection" style="display:none;margin-top:12px;">
@@ -6103,19 +5960,19 @@ function hideNexusBoot(){
 </div>
 
 <script src="idleguard.js?v=4"></script>
-<script src="nexus-core.js?v=34"></script>
-<script src="nexus-ui.js?v=21"></script>
+<script src="nexus-core.js?v=35"></script>
+<script src="nexus-ui.js?v=23"></script>
 <script src="nexus-profile.js?v=12"></script>
 <script src="nexus-clock.js?v=9"></script>
 <script src="nexus-xmas.js?v=8"></script>
 <script src="nexus-live.js?v=1"></script>
-<script src="nexus-agent.js?v=14"></script>
-<script src="nexus-reports.js?v=6"></script>
-<script src="nexus-team.js?v=13"></script>
+<script src="nexus-agent.js?v=15"></script>
+<script src="nexus-reports.js?v=9"></script>
+<script src="nexus-team.js?v=14"></script>
 <script src="nexus-hours.js?v=11"></script>
 <script src="nexus-copy-timesheet.js?v=4"></script>
-<script src="nexus-home.js?v=18"></script>
-<script src="nexus-notices.js?v=9"></script>
+<script src="nexus-home.js?v=20"></script>
+<script src="nexus-notices.js?v=10"></script>
 <script src="nexus-wellbeing.js?v=8"></script>
 <script src="nexus-mobile.js?v=2"></script>
 
@@ -6360,9 +6217,6 @@ function hideNexusBoot(){
     .hub-icon-formcraft {
       background: linear-gradient(135deg, #10b981 0%, #047857 100%);
     }
-    .hub-icon-dialtrac {
-      background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
-    }
     .hub-icon-arcade {
       background: linear-gradient(135deg, #8b5cf6 0%, #6d28d9 100%);
     }
@@ -6474,8 +6328,15 @@ function hideNexusBoot(){
 <style>
 /* ── SPOTLIGHT TOUR ── */
 #spotlightTour{display:none;position:fixed;inset:0;z-index:9990;pointer-events:none;transition:opacity .35s ease;}
-#spotMask{position:absolute;inset:0;background:rgba(15,23,42,.72);pointer-events:auto;}
-#spotRing{display:none;position:absolute;border-radius:14px;box-shadow:0 0 0 9999px rgba(15,23,42,.72), 0 0 0 3px var(--accent,#10b981);transition:left .3s ease,top .3s ease,width .3s ease,height .3s ease;pointer-events:none;animation:spotPulse 1.8s ease-in-out infinite;}
+/* v2 tour: the mask always catches clicks so nothing under the tour runs (no accidental clock-in);
+   while a target is lit the mask is see-through and the ring's shadow does the dimming. */
+#spotMask{position:absolute;inset:0;background:rgba(15,23,42,.72);pointer-events:auto;transition:background .3s ease;}
+#spotMask.spot-clear{background:transparent;}
+#spotRing{display:none;position:absolute;border-radius:14px;box-shadow:0 0 0 9999px rgba(15,23,42,.72), 0 0 0 3px var(--accent,#10b981);transition:left .35s cubic-bezier(.2,.8,.2,1),top .35s cubic-bezier(.2,.8,.2,1),width .35s cubic-bezier(.2,.8,.2,1),height .35s cubic-bezier(.2,.8,.2,1);pointer-events:auto;cursor:pointer;animation:spotPulse 1.8s ease-in-out infinite;}
+#spotCard{transition:left .35s cubic-bezier(.2,.8,.2,1),top .35s cubic-bezier(.2,.8,.2,1),opacity .2s ease;}
+#spotCard.spot-moving{opacity:.55;}
+#spotBack:focus-visible,#spotNext:focus-visible{outline:2px solid var(--accent,#10b981);outline-offset:2px;}
+@media (prefers-reduced-motion:reduce){ #spotRing{animation:none;transition:none;} #spotCard,#spotMask{transition:none;} }
 @keyframes spotPulse{0%,100%{box-shadow:0 0 0 9999px rgba(15,23,42,.72),0 0 0 3px var(--accent,#10b981);}50%{box-shadow:0 0 0 9999px rgba(15,23,42,.72),0 0 0 7px rgba(16,185,129,.45);}}
 #spotCard{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:var(--ui-surface,#fff);border-radius:16px;padding:22px 22px 18px;width:90%;max-width:380px;box-shadow:0 24px 60px rgba(0,0,0,.4);pointer-events:auto;}
 /* One-time profile prompt modal */
@@ -6494,7 +6355,7 @@ function hideNexusBoot(){
 :is([data-theme="nexus"],[data-theme="dark"],[data-theme="midnight"],[data-theme="graphite"],[data-theme="evergreen"],[data-theme="ember"],[data-theme="plum"],[data-theme="deepsea"]) #profilePromptOverlay .pp-card{background:#1e293b;}
 :is([data-theme="nexus"],[data-theme="dark"],[data-theme="midnight"],[data-theme="graphite"],[data-theme="evergreen"],[data-theme="ember"],[data-theme="plum"],[data-theme="deepsea"]) #profilePromptOverlay .pp-title{color:#f1f5f9;}
 :is([data-theme="nexus"],[data-theme="dark"],[data-theme="midnight"],[data-theme="graphite"],[data-theme="evergreen"],[data-theme="ember"],[data-theme="plum"],[data-theme="deepsea"]) #profilePromptOverlay .pp-skip{background:#334155;border-color:#475569;color:#cbd5e1;}
-#spotCard.anchored{max-width:320px;}
+#spotCard.anchored{width:min(340px,calc(100vw - 24px));max-width:none;}
 #spotHeader{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;}
 #spotKicker{font-size:11px;font-weight:800;letter-spacing:.12em;color:var(--accent,#10b981);text-transform:uppercase;}
 #spotNum{font-size:11px;font-weight:700;color:var(--ui-ink-4,#94a3b8);font-variant-numeric:tabular-nums;}
@@ -8685,43 +8546,8 @@ input[type="date"].f-input{ width:100%; }
 :is([data-theme="nexus"],[data-theme="dark"],[data-theme="midnight"],[data-theme="renaissance"],[data-theme="graphite"],[data-theme="evergreen"],[data-theme="ember"],[data-theme="plum"],[data-theme="deepsea"]) .cal-view-btn.active,
 :is([data-theme="nexus"],[data-theme="dark"],[data-theme="midnight"],[data-theme="renaissance"],[data-theme="graphite"],[data-theme="evergreen"],[data-theme="ember"],[data-theme="plum"],[data-theme="deepsea"]) .task-form-save{ color:var(--accent-text) !important; }
 
-/* Team Report: generate area (steady height, soft states, busy button) */
-#trReportOut{ min-height:96px; }
-#trReportOut.tr-out-empty b{ margin-left:.3em; }
-#trReportOut.tr-out-empty{ display:flex; align-items:center; justify-content:center; text-align:center; padding:26px 16px;
-  border:1px dashed var(--m-border-hi); border-radius:12px; color:var(--m-ink-3); font-size:13px; }
-#trReportOut.tr-out-loading{ min-height:220px; }
-#trReportOut.tr-out-in{ animation:trOutIn .24s cubic-bezier(.22,1,.36,1) both; }
-#trReportOut.tr-out-err{ color:var(--warn,#dc2626); font-size:13px; padding:14px 2px; }
-@keyframes trOutIn{ from{ opacity:0; transform:translateY(6px); } to{ opacity:1; transform:none; } }
-.tr-sk{ display:flex; flex-direction:column; gap:12px; padding:6px 0 2px; }
-.tr-sk i{ display:block; height:12px; border-radius:6px; background:linear-gradient(90deg,var(--m-card-2) 25%,var(--m-border-hi) 50%,var(--m-card-2) 75%); background-size:200% 100%; animation:trShimmer 1.3s linear infinite; }
-.tr-sk-msg{ margin-top:12px; font-size:12.5px; color:var(--m-ink-3); }
-@keyframes trShimmer{ from{ background-position:200% 0; } to{ background-position:-200% 0; } }
-#trGenBtn{ min-width:132px; }
-#trPrintBtn{ min-width:132px; }
-#trGenBtn.is-busy{ cursor:progress; }
-#trGenBtn.is-busy::before{ content:""; display:inline-block; width:12px; height:12px; margin-right:8px; vertical-align:-2px;
-  border:2px solid currentColor; border-right-color:transparent; border-radius:50%; animation:trSpin .7s linear infinite; }
-@keyframes trSpin{ to{ transform:rotate(360deg); } }
-@media (prefers-reduced-motion:reduce){ #trReportOut.tr-out-in,.tr-sk i,#trGenBtn.is-busy::before{ animation:none; } }
-
-/* Generate row: Week label / controls + buttons / range, so the buttons line up with the controls (not the whole block) */
-.tr-gen-row{ display:grid; grid-template-columns:minmax(0,1fr) auto; grid-template-areas:"lbl lbl" "ctl act" "rng rng"; column-gap:12px; row-gap:0; align-items:center; }
-.tr-gen-row .tr-week{ display:contents; }
-.tr-gen-row .tr-week-lbl{ grid-area:lbl; }
-.tr-gen-row .tr-week-ctl{ grid-area:ctl; }
-.tr-gen-row .tr-week-range{ grid-area:rng; }
-.tr-gen-row .tr-gen-actions{ grid-area:act; align-self:stretch; align-items:stretch; }
-.tr-gen-row .tr-gen-actions .btn{ min-height:44px; }
-@media(max-width:700px){
-  .tr-gen-row{ grid-template-columns:1fr; grid-template-areas:"lbl" "ctl" "rng" "act"; }
-  .tr-gen-row .tr-gen-actions{ margin-top:12px; }
-}
 </style>
 
-<!-- DialTRAC (Call Log tab) — extracted module. Bump ?v= on each deploy. -->
-<script src="dialtrac.js?v=47"></script>
 <script src="availlock.js?v=10"></script>
 <script src="hubradial.js?v=3"></script>
 <script src="sessionlimit.js?v=4"></script>
@@ -9128,7 +8954,7 @@ function nxEarlyAdminInit(){
 </script>
 <script id="nexus-reports-periods">
 /* ════════════════════════════════════════════════════════════════
-   MY REPORTS · pay-fortnight picker, and TEAM REPORT · week stepper
+   MY REPORTS · pay-fortnight picker
    Fortnights are anchored to Mon 4 May 2026 (the same cycle the home Hours
    card uses). All maths is in whole calendar days, never milliseconds, so the
    daylight-saving hour can't shift a fortnight.
@@ -9243,101 +9069,6 @@ function nxInitReportPeriods(){
   document.querySelectorAll('.nx-fort').forEach(function(w){ if(w._nxSync) w._nxSync(); });
 }
 
-/* ── Team Report: week stepper for "Generate weekly report" ───────────── */
-let _nxPlSnap=null;
-let _nxWeekPrev=null;
-if(typeof trLoadPlacementWeek==='function'){
-  const _nxOrigPlLoad=trLoadPlacementWeek;
-  trLoadPlacementWeek=async function(){
-    const out=await _nxOrigPlLoad.apply(this,arguments);
-    try{ if(typeof _plHarvest==='function') _plHarvest(); _nxPlSnap=JSON.stringify(_plWeek); }catch(e){ _nxPlSnap=null; }
-    return out;
-  };
-}
-if(typeof plSaveWeek==='function'){
-  const _nxOrigPlSave=plSaveWeek;
-  plSaveWeek=async function(){
-    const out=await _nxOrigPlSave.apply(this,arguments);
-    try{
-      const m=document.getElementById('plSaveMsg');
-      if(m && m.textContent==='Saved') _nxPlSnap=JSON.stringify(_plWeek);
-    }catch(e){}
-    return out;
-  };
-}
-function _nxPlDirty(){
-  const card=document.getElementById('trPlacementCard');
-  if(!card || card.style.display==='none' || _nxPlSnap===null) return false;
-  try{ if(typeof _plHarvest==='function') _plHarvest(); }catch(e){ return false; }
-  try{ return JSON.stringify(_plWeek)!==_nxPlSnap; }catch(e){ return false; }
-}
-function _trOutState(state, html){
-  var out=document.getElementById('trReportOut'); if(!out) return;
-  out.classList.remove('tr-out-empty','tr-out-loading','tr-out-in','tr-out-err');
-  out.removeAttribute('aria-busy');
-  if(state==='report'){
-    out.innerHTML=html; void out.offsetWidth; out.classList.add('tr-out-in');
-  }else if(state==='loading'){
-    out.classList.add('tr-out-loading'); out.setAttribute('aria-busy','true');
-    out.innerHTML='<div class="tr-sk" aria-hidden="true"><i style="width:30%"></i><i style="width:94%"></i><i style="width:80%"></i><i style="width:88%"></i><i style="width:62%"></i></div><div class="tr-sk-msg" role="status">Generating report\u2026</div>';
-  }else if(state==='error'){
-    out.classList.add('tr-out-err'); out.innerHTML='<strong>Couldn\u2019t generate the report.</strong> Check your connection, then press Generate to try again.';
-  }else{
-    out.classList.add('tr-out-empty'); out.innerHTML='Pick a week, then press <b>Generate</b>.';
-  }
-}
-function _trPdf(on){ var pb=document.getElementById('trPrintBtn'); if(pb){ pb.disabled=!on; pb.title=on?'':'Generate a report first'; } }
-var _trGenBusy=false;
-(function(){
-  var orig=trGenerateReport;
-  trGenerateReport=async function(){
-    if(_trGenBusy) return;
-    var b=document.getElementById('trGenBtn');
-    _trGenBusy=true;
-    if(b){ b.disabled=true; b.classList.add('is-busy'); b.setAttribute('aria-busy','true'); b.textContent='Generating\u2026'; }
-    try{ return await orig.apply(this,arguments); }
-    finally{ _trGenBusy=false; if(b){ b.disabled=false; b.classList.remove('is-busy'); b.removeAttribute('aria-busy'); b.textContent='Generate'; } }
-  };
-})();
-function trWeekRangeLabel(){
-  const el=document.getElementById('trWeekRange'), inp=document.getElementById('trWeekPick');
-  if(!el || !inp) return;
-  const v=inp.value || (typeof _trToday==='function' ? _trToday() : '');
-  const mon=_nxDateFromYMD(typeof _trMonday==='function' ? _trMonday(v) : v);
-  if(!mon){ el.textContent=''; return; }
-  const sat=new Date(mon.getFullYear(),mon.getMonth(),mon.getDate()+5);
-  const o={weekday:'short',day:'numeric',month:'short'};
-  const thisMon=_nxDateFromYMD(typeof _trMonday==='function' ? _trMonday(_trToday()) : '');
-  const tag = (thisMon && +thisMon===+mon) ? 'This week · ' : '';
-  el.textContent=tag+mon.toLocaleDateString('en-AU',o)+' – '+sat.toLocaleDateString('en-AU',o);
-}
-async function trWeekChanged(){
-  const inp=document.getElementById('trWeekPick'); if(!inp) return;
-  if(_nxWeekPrev!==null && inp.value!==_nxWeekPrev && _nxPlDirty()){
-    const ok=await nxConfirm('Switch weeks and discard them?',{title:'Unsaved placement changes',okText:'Discard changes',danger:true});
-    if(!ok){ inp.value=_nxWeekPrev; trWeekRangeLabel(); return; }
-  }
-  _nxWeekPrev=inp.value;
-  _trOutState('empty'); _trPdf(false);
-  trWeekRangeLabel();
-  const card=document.getElementById('trPlacementCard');
-  if(card && card.style.display!=='none' && typeof trLoadPlacementWeek==='function') trLoadPlacementWeek();
-}
-function trWeekStep(dir){
-  const inp=document.getElementById('trWeekPick'); if(!inp) return;
-  if(_nxWeekPrev===null) _nxWeekPrev=inp.value || _trToday();
-  const base=(dir===0) ? _trToday() : (inp.value || _trToday());
-  inp.value = dir===0 ? base : _trAddDays(_trMonday(base), dir*7);
-  trWeekChanged();
-}
-if(typeof initTeamReport==='function'){
-  const _nxOrigInitTR=initTeamReport;
-  initTeamReport=async function(){
-    const out=await _nxOrigInitTR.apply(this,arguments);
-    try{ const inp=document.getElementById('trWeekPick'); if(inp) _nxWeekPrev=inp.value; trWeekRangeLabel(); }catch(e){}
-    return out;
-  };
-}
 </script>
 <script id="nexus-clock-ring">
 /* ════════════════════════════════════════════════════════════════

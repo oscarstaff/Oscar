@@ -880,7 +880,7 @@ const NotifManager = (function(){
     const item = load().find(function(n){return n.id === id;});
     if(!item) return;
     markRead(id);
-    const validPages = ['home','schedule','leave','availability','shifts','myhours','teamreport','engagement','calendar','myreports','notifs','profile'];
+    const validPages = ['home','schedule','leave','availability','shifts','myhours','engagement','calendar','myreports','notifs','profile'];
     if(item.link && typeof goTo === 'function' && validPages.indexOf(item.link) >= 0){
       _closePanels();
       goTo(item.link);
@@ -1143,21 +1143,12 @@ function showToast(msg, variant){
 
 
 let _autoRefreshTimer = null;
-document.addEventListener('visibilitychange', function(){
-  if(document.hidden) return;
-  if(typeof clScheduleQueueRefresh === 'function'){ window._clQueueDirty = true; clScheduleQueueRefresh(); }
-});
 function startAutoRefresh(){
   stopAutoRefresh();
   _autoRefreshTimer = setInterval(function(){
     if(document.hidden) return;
     loadNotifications();
     checkFeedbackInvites();
-    const active = document.querySelector('.page.active');
-    if(!active) return;
-    if(active.id === 'page-calllog' && typeof clScheduleQueueRefresh === 'function'){
-      window._clQueueDirty = true; clScheduleQueueRefresh();
-    }
   }, 60000);
 }
 function stopAutoRefresh(){
@@ -1228,14 +1219,6 @@ async function initRealtime(){
 function setupRealtimeChannels(){
   _realtimeChannels.forEach(function(ch){ try{ _realtimeClient.removeChannel(ch); }catch(e){} });
   _realtimeChannels = [];
-
-  const callCh = _realtimeClient.channel('calllog-live')
-    .on('postgres_changes', {event:'*', schema:'public', table:'call_log'}, function(){
-      window._clQueueDirty = true;
-      if(typeof clScheduleQueueRefresh==='function') clScheduleQueueRefresh();
-    })
-    .subscribe();
-  _realtimeChannels.push(callCh);
 
   const hkCh = _realtimeClient.channel('housekeeping-live')
     .on('postgres_changes', {event:'*', schema:'public', table:'housekeeping_roster'}, function(payload){

@@ -83,6 +83,21 @@ function checkIdleGuard() {
   if (new Set(seen.values()).size > 1) fail(`idleguard.js ?v= differs between pages: ${[...seen].map(([f, v]) => f + '=' + v).join(', ')}`);
   if (!fs.existsSync(path.join(root, 'idleguard.js'))) fail('idleguard.js is missing from the repo root');
 }
+// Scripts that share one page's global scope must not both declare the same top-level const, let or class:
+// the second file then fails to load at all ("Identifier has already been declared"), as Yatra's Team report did on 20 Dec 2026.
+function checkSharedScope(label, files) {
+  const seen = new Map();
+  for (const f of files) {
+    const src = fs.readFileSync(path.join(root, f), 'utf8');
+    for (const m of src.matchAll(/^(?:const|let|class)\s+([A-Za-z_$][\w$]*)/gm)) {
+      if (seen.has(m[1]) && seen.get(m[1]) !== f) fail(`${label}: top-level ${m[1]} is declared in both ${seen.get(m[1])} and ${f} (the later file will not load)`);
+      else seen.set(m[1], f);
+    }
+  }
+}
+const inDir = (d, re) => fs.existsSync(path.join(root, d)) ? fs.readdirSync(path.join(root, d)).filter(n => re.test(n)).map(n => path.join(d, n)) : [];
+checkSharedScope('Yatra', inDir('pipeline', /^pl-.*\.js$/));
+checkSharedScope('Nexus', inDir('.', /^nexus-.*\.js$/));
 checkIdleGuard();
 checkPipeline();
 if (bad) { console.error(`\n${bad} problem(s)`); process.exit(1); }
