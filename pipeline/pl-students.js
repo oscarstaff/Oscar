@@ -762,7 +762,7 @@ route(/^\/students\/([0-9a-f-]{36})$/, async m => {
   const grossPaid = sumPaid(pays);
   const isStudent = grossPaid >= STUDENT_MIN;
   const totalPaid = grossPaid - refunds.reduce((t, r) => t + Number(r.amount), 0);
-  const ctx = { pp: ppRows[0] || null, facs, s, d, limited, enr, pays, books, followups: followups.filter(f => f.kind !== 'moved_to_task'), tasks, queue, refunds, reqs, plcs, hist, aud, docs, calls, logs, hands, pevents, pnewest, isStudent, welcome: welcome[0] || null, notes, plcMail, plcLog, confMail, formLog, psInfo, hasForm: !!(formRows && formRows.length), paidNet: totalPaid, minPaid };
+  const ctx = { pp: ppRows[0] || null, facs, s, d, limited, formText: (det && det.form) || '', formAt: (det && det.form_at) || null, enr, pays, books, followups: followups.filter(f => f.kind !== 'moved_to_task'), tasks, queue, refunds, reqs, plcs, hist, aud, docs, calls, logs, hands, pevents, pnewest, isStudent, welcome: welcome[0] || null, notes, plcMail, plcLog, confMail, formLog, psInfo, hasForm: !!(formRows && formRows.length), paidNet: totalPaid, minPaid };
 
   afterRender(() => { bindStudent(ctx); setNav(isStudent ? '!/students' : '!/leads'); });
   const fact = (k, v) => '<div><dt>' + k + '</dt><dd>' + (v || '<span class="nx-muted">–</span>') + '</dd></div>';
@@ -952,10 +952,30 @@ function field(k, v) { return '<div class="nx-field"><dt>' + k + '</dt><dd>' + (
 function section(title, inner, action) {
   return '<div class="nx-sec"><button class="nx-sec-h" aria-expanded="true">' + ico('chev') + esc(title) + (action ? '<span class="nx-edit" role="presentation"></span>' : '') + '</button><div>' + inner + '</div></div>';
 }
+/* Every answer from the student's newest enrolment form (nex_get_details returns it with the details, so the look is logged the same way).
+   The answers come as "Heading: value" lines from scripts/enrolment-form-sync.gs. A heading can run over more than one line (the First Aid availability
+   question does), so lines with no ": " are joined onto the next heading. Long headings lose their bracketed help text. */
+function formAnswerRows(text) {
+  const out = []; let pre = [];
+  String(text || '').split('\n').forEach(ln => {
+    const i = ln.indexOf(': ');
+    if (i < 0) { if (ln.trim()) pre.push(ln.trim()); return; }
+    const head = (pre.length ? pre[0] : ln.slice(0, i)).trim(), v = ln.slice(i + 2).trim(); pre = [];
+    const label = head.replace(/\s*\([^)]*\)?\s*/g, ' ').replace(/\s+([?.:])/g, '$1').replace(/\s+/g, ' ').trim();
+    if (label.length < 3 || !v) return;
+    out.push([label, v]);
+  });
+  return out;
+}
+function formAnswersBlock(c) {
+  const rows = formAnswerRows(c.formText);
+  if (!rows.length) return '';
+  return '<div class="nx-formans"><div class="nx-sub-h">Enrolment form answers' + (c.formAt ? ' <span class="nx-muted">· sent ' + esc(fmtDT(c.formAt)) + '</span>' : '') + '</div><dl class="nx-fields">' + rows.map(r => field(esc(r[0]), esc(r[1]))).join('') + '</dl></div>';
+}
 function tabDetails(c) {
   const s = c.s, d = c.d;
   const sens = c.limited ? section('Personal and sensitive', '<div class="nx-note">' + ico('lock') + ' You have opened a lot of student records in a short time, so personal details are paused for now. Try again later, or ask an admin.</div>') : section('Personal and sensitive', '<div class="nx-note">' + ico('lock') + ' Visible to all Yatra staff. Every look and every change is logged.</div><dl class="nx-fields">' + field('Date of birth', esc(fmtDate(d.dob))) + field('USI', esc(d.usi)) + field('Address', esc([d.address, d.suburb, d.state, d.postcode].filter(Boolean).join(', '))) +
-      field('Emergency contact', esc([d.emergency_name, d.emergency_relation && '(' + d.emergency_relation + ')', fmtPhone(d.emergency_phone)].filter(Boolean).join(' '))) + field('Disability', esc(d.disability)) + field('Indigenous status', esc(d.indigenous_status)) + '</dl><div style="padding:0 16px 16px"><button class="nx-btn sm" data-a="editDet">' + ico('edit') + 'Edit personal details</button></div>');
+      field('Emergency contact', esc([d.emergency_name, d.emergency_relation && '(' + d.emergency_relation + ')', fmtPhone(d.emergency_phone)].filter(Boolean).join(' '))) + field('Disability', esc(d.disability)) + field('Indigenous status', esc(d.indigenous_status)) + '</dl>' + formAnswersBlock(c) + '<div style="padding:0 16px 16px"><button class="nx-btn sm" data-a="editDet">' + ico('edit') + 'Edit personal details</button></div>');
   return section('Contact', '<dl class="nx-fields">' + field('First name', esc(s.first_name)) + field('Last name', esc(s.last_name)) + field('Email', esc(s.email)) + (CT.ready ? field('Second email', esc(s.email2)) : '') + field('Phone', esc(fmtPhone(s.phone))) + field('Second phone', esc(fmtPhone(s.phone2))) + field('Agent', esc(agentName(s.agent_id))) + field('Outside Sydney', s.outside_sydney ? 'Yes' : 'No') + (PS.ready ? field('Course type', esc((PS_COURSE.find(x => x.id === s.course_type) || {}).label || '')) : '') + '</dl><div style="padding:0 16px 16px"><button class="nx-btn sm" data-a="editStu">' + ico('edit') + 'Edit contact</button></div>') +
     sens +
     welcomeSection(c) +

@@ -16,8 +16,10 @@
 --           moment a matching student is added or gets that email or mobile.
 --   STEP 3  One-off backfill: links the old unmatched submissions, then fills empty details for every student from their form answers, oldest first
 --           so the newest answer wins among blanks.
+--   STEP 4  nex_get_details (the logged read behind Personal and sensitive) also returns the student's newest form answers, so every Yatra staff member
+--           sees them in Personal Details (Sanny's choice, 21 Dec 2026). Same checks as now: Yatra open, nex_open, and the bulk-opening limit.
 --
--- ROLLBACK: drop trigger t_nex_students_link_form on public.nex_students; drop function public.nex_students_link_form();
+-- ROLLBACK: step 4: put nex_get_details back as in the comment at step 4. Then: drop trigger t_nex_students_link_form on public.nex_students; drop function public.nex_students_link_form();
 --           drop function public.nex_enrolment_form_link(uuid); drop function public.nex_fill_details_blanks(uuid, text);
 --           (Filled values stay; staff can edit them. Snapshot below lets you put them back.)
 -- PREFLIGHT (read only):
@@ -155,3 +157,31 @@ begin
 end $$;
 commit;
 -- Drop the snapshot once Sanny is happy:  drop table public.zz_backup_student_details_20261221;
+
+-- =====================================================================================================================================================
+-- STEP 4. Personal Details shows the full form answers to all Yatra staff. Body read live on 21 Dec 2026, plus the form answers (marked ADDED).
+-- Previous body, for rollback:
+--   begin if not public.yatra_lock_ok() then raise exception 'Yatra is closed.' using errcode = '42501'; end if;
+--     if not coalesce(public.nex_open(), false) then raise exception 'No access'; end if;
+--     if not public.nex_view_allowed(p_student) then return jsonb_build_object('limited', true, 'details', null); end if;
+--     return jsonb_build_object('limited', false, 'details', (select to_jsonb(d) from public.nex_student_details d where d.student_id = p_student)); end
+-- =====================================================================================================================================================
+begin;
+CREATE OR REPLACE FUNCTION public.nex_get_details(p_student uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare fr record;
+BEGIN
+  if not public.yatra_lock_ok() then raise exception 'Yatra is closed.' using errcode = '42501'; end if;
+  if not coalesce(public.nex_open(), false) then raise exception 'No access'; end if;
+  if not public.nex_view_allowed(p_student) then return jsonb_build_object('limited', true, 'details', null); end if;
+  -- ADDED: the newest enrolment form answers for this student
+  select w.row_text, g.created_at into fr from public.nex_enrolment_form_rows w join public.nex_enrolment_form_log g on g.id = w.log_id
+    where coalesce(g.student_id, w.student_id) = p_student order by g.created_at desc limit 1;
+  return jsonb_build_object('limited', false, 'details', (select to_jsonb(d) from public.nex_student_details d where d.student_id = p_student),
+    'form', fr.row_text, 'form_at', fr.created_at);
+end $function$;
+commit;
