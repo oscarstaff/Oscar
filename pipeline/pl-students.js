@@ -620,11 +620,12 @@ function newLeadModal(f, save) {
   const on = $('#f_enrolled_on', m.el), blank0 = q && q.options[0] ? q.options[0].textContent : '', lbl = q && $('label[for="f_qualification_id"]', m.el), lbl0 = lbl ? lbl.textContent : '';
   m.nlExist = ex => {
     if (!!m.nlExisting === !!ex) return;
-    m.nlExisting = !!ex;
+    m.nlExisting = !!ex; clearErr(m);   /* "Choose the course" must not stay up for someone it no longer applies to */
     if (q && q.options[0]) q.options[0].textContent = ex ? 'Choose the course' : blank0;
     if (lbl) lbl.textContent = ex ? lbl0 + ' *' : lbl0;
     if (q) { if (ex) q.setAttribute('aria-required', 'true'); else { q.removeAttribute('aria-required'); q.removeAttribute('aria-invalid'); } }
     if (on) {
+      const h = $('.nx-help:not(.nx-lockhelp)', on.parentElement); if (h) h.hidden = !!ex;   /* the usual help is about a date they can change */
       if (ex) { on.dataset.typed = on.value; on.value = sydToday(); on.disabled = true; on.insertAdjacentHTML('afterend', '<div class="nx-help nx-lockhelp" id="nlOnLk">' + ico('calendar') + 'A new enrolment for someone already in Yatra starts today.</div>'); on.setAttribute('aria-describedby', 'nlOnLk'); }
       else { on.value = on.dataset.typed || sydToday(); delete on.dataset.typed; on.disabled = false; on.removeAttribute('aria-describedby'); const n = $('#nlOnLk', m.el); if (n) n.remove(); }
     }
@@ -841,6 +842,8 @@ const fuCanStart = c => FE.ready && c.enr.length ? fuStartable(c).length > 0 : !
 function sideCards(c) {
   const bk = c.books.slice().sort((a, b) => String((b.nex_class_sessions || {}).class_date || '').localeCompare(String((a.nex_class_sessions || {}).class_date || '')));
   const open = c.followups.filter(f => !f.done_at);
+  /* every row has the same two buttons, so a screen reader hears which step (and course) each one is for */
+  const fuBtnName = (word, f) => ' aria-label="' + word + ': ' + esc(f.note || 'follow-up') + (fuCourseTag(c, f) ? ', ' + esc(qualShort((c.enr.find(e => e.id === f.enrolment_id) || {}).qualification_id) || 'No course yet') : '') + '"';
   /* the done follow-ups are the history: the latest few show, the rest sit under a fold */
   const doneAll = c.followups.filter(f => f.done_at).sort((a, b) => String(b.done_at).localeCompare(String(a.done_at)) || (b.step || 0) - (a.step || 0));
   /* steps Yatra closed itself (the enrolment date moved and a new cycle took over, a class was booked, the enrolment was removed) are not follow-ups anyone did: they are one line per cycle, not "Follow-up done" rows */
@@ -863,7 +866,7 @@ function sideCards(c) {
     (c.plcs.length || c.reqs.length ? '<div class="nx-related">' + c.plcs.slice(0, 3).map(p => '<div><span><b>' + esc((p.nex_facilities || {}).name || p.facility_text || 'Placement') + '</b><small>' + (p.start_date ? 'Starts ' + esc(fmtDate(p.start_date)) : 'No start date') + '</small></span>' + pill('placement_stage', p.status) + '</div>').join('') +
       c.reqs.slice(0, 3).map(r => '<div><span><b>' + esc((r.nex_facilities || {}).name || r.facility_text || 'Request') + '</b><small>' + (r.self_placement ? 'Self placement' : 'Request') + (r.emailed_on ? ' · emailed ' + esc(fmtDate(r.emailed_on)) : '') + '</small></span>' + pill('placement', r.status) + '</div>').join('') + '</div>' : empty('No placement yet')) + '</div>' +
     '<div class="nx-card"><div class="nx-card-h"><h3>Follow-ups</h3><span class="nx-btnrow">' + (fuCanStart(c) ? '<button class="nx-btn sm" data-a="startCycle">Start follow-ups</button>' : '') + (!open.length && (c.isStudent || c.followups.some(f => f.kind === 'lead_cycle')) ? '<button class="nx-btn sm" data-a="addFu">' + ico('plus') + (fuPayDue(c) ? 'Add payment follow-up' : 'Add follow-up') + '</button>' : '') + '</span></div>' +
-    (open.length ? '<div class="nx-related">' + open.slice().sort((a, b) => String(a.due_at || '9').localeCompare(String(b.due_at || '9'))).map(f => { const late = f.due_at && new Date(f.due_at).toLocaleDateString('en-CA', { timeZone: TZ }) < sydToday(); return '<div><span><b>' + esc(f.note) + '</b><small' + (late ? ' class="nx-neg"' : '') + '>' + fuCourseTag(c, f) + (f.due_at ? 'Due ' + esc(fmtDate(f.due_at)) + (late ? ' (overdue)' : '') : 'No date') + '</small></span><span class="nx-btnrow">' + (f.kind === 'lead_cycle' && f.step ? '<button class="nx-btn sm" data-a="emailFu" data-id="' + f.id + '">' + ico('mail') + 'Send email</button>' : '') + '<button class="nx-btn sm" data-a="doneFu" data-id="' + f.id + '">Done</button></span></div>'; }).join('') + '</div>' : (doneFu.length ? '' : empty('Nothing to follow up'))) + fuHistory + '</div>' +
+    (open.length ? '<div class="nx-related">' + open.slice().sort((a, b) => String(a.due_at || '9').localeCompare(String(b.due_at || '9'))).map(f => { const late = f.due_at && new Date(f.due_at).toLocaleDateString('en-CA', { timeZone: TZ }) < sydToday(); return '<div><span><b>' + esc(f.note) + '</b><small' + (late ? ' class="nx-neg"' : '') + '>' + fuCourseTag(c, f) + (f.due_at ? 'Due ' + esc(fmtDate(f.due_at)) + (late ? ' (overdue)' : '') : 'No date') + '</small></span><span class="nx-btnrow">' + (f.kind === 'lead_cycle' && f.step ? '<button class="nx-btn sm" data-a="emailFu" data-id="' + f.id + '"' + fuBtnName('Send email', f) + '>' + ico('mail') + 'Send email</button>' : '') + '<button class="nx-btn sm" data-a="doneFu" data-id="' + f.id + '"' + fuBtnName('Done', f) + '>Done</button></span></div>'; }).join('') + '</div>' : (doneFu.length ? '' : empty('Nothing to follow up'))) + fuHistory + '</div>' +
     '<div class="nx-card"><div class="nx-card-h"><h3>Tasks</h3><button class="nx-btn sm" data-a="addTask">Add</button></div>' +
     (c.tasks.length ? '<div class="nx-related">' + c.tasks.map(t => { const late = t.due_on && t.due_on < sydToday(); return '<div><span><b>' + esc(t.title) + '</b><small' + (late ? ' class="nx-neg"' : '') + '>' + (t.due_on ? 'Due ' + esc(fmtDate(t.due_on)) + (late ? ' (overdue)' : '') : 'No date') + ' · ' + esc(tkLabel(TK_PRI, t.priority)) + (t.assigned_to ? ' · ' + esc(t.assigned_to) : '') + '</small></span><button class="nx-btn sm" data-a="doneTask" data-id="' + t.id + '">Done</button></div>'; }).join('') + '</div>' : empty('No open tasks')) + '</div>';
 }
@@ -887,13 +890,13 @@ function fuNextSlot(lc, enrId) {
   const cycle = mine.length ? max(mine) : max(lc) + 1;
   return { cycle, step: mine.filter(f => (f.cycle || 1) === cycle).reduce((m, f) => Math.max(m, f.step || 0), 0) + 1 };
 }
-const fuEnrOpts = list => list.map(e => ({ id: e.id, label: (qualName(e.qualification_id) || 'No course yet') + (e.enrolled_on ? ' · ' + fmtDate(e.enrolled_on) : '') }));
+const fuEnrOpts = list => list.map(e => ({ id: e.id, label: (qualShort(e.qualification_id) || 'No course yet') + (e.enrolled_on ? ' · ' + fmtDate(e.enrolled_on) : '') }));
 /* Start follow-ups: on one enrolment. With no enrolment (or before followup-per-enrolment.sql has run) it is on the person, from first contact, as before. */
 function startFollowups(c) {
   const s = c.s, list = FE.ready ? fuStartable(c) : [], e0 = list[0];
   return formModal('Start follow-ups', [
     ...(list.length > 1 ? [{ k: 'enrolment', label: 'Course', type: 'select', options: fuEnrOpts(list), value: e0.id, noBlank: true, required: true, full: true }] : []),
-    { k: 'first', label: e0 ? 'Count from' : 'First contact', type: 'date', value: e0 ? sydToday() : s.first_contact_on || new Date(s.created_at).toLocaleDateString('en-CA', { timeZone: TZ }), required: true, full: true, help: 'The 1st follow-up is 2 days after this date, the 2nd 4 days after, the 3rd 6 days after.' }], async v => {
+    { k: 'first', label: e0 ? 'Count from' : 'First contact', type: 'date', value: e0 ? sydToday() : s.first_contact_on || new Date(s.created_at).toLocaleDateString('en-CA', { timeZone: TZ }), required: true, full: true, help: (list.length === 1 && c.enr.length > 1 ? 'For ' + (qualShort(e0.qualification_id) || 'the enrolment with no course yet') + '. ' : '') + 'The 1st follow-up is 2 days after this date, the 2nd 4 days after, the 3rd 6 days after.' }], async v => {
     const r = await api('rpc/nex_start_lead_cycle', { method: 'POST', body: Object.assign({ p_student: s.id, p_first: v.first }, e0 ? { p_enrolment: v.enrolment || e0.id } : {}) });
     if (Number(await r.json()) === 0) throw new Error('No follow-ups were started. This enrolment already has some, or it has been paid, has a class booked, or is on hold. Close this and refresh the page.');
     toast('3 follow-ups set'); render();

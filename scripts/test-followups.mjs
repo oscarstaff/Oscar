@@ -82,17 +82,17 @@ await T('the Leads list is wired to both, waits for the answer first, and shows 
 /* the New lead form */
 const nlx = between(src, "  const on = $('#f_enrolled_on', m.el)", '  /* ask before throwing away');
 function form() {
-  const el = v => ({ value: v, disabled: false, dataset: {}, attrs: {}, html: '', setAttribute(k, x) { this.attrs[k] = x; }, removeAttribute(k) { delete this.attrs[k]; }, insertAdjacentHTML(w, h) { this.html = h; note = { remove() { note = null; } }; } });
-  let note = null; const on = el('2026-12-10'), q = Object.assign(el(''), { options: [{ textContent: 'AIN course (if left empty)' }] }), lbl = { textContent: 'Qualification' }, m = { el: {} }; let paints = 0;
-  const $ = s => s === '#f_enrolled_on' ? on : s === '#nlOnLk' ? note : lbl;
-  new Function('$', 'm', 'q', 'cwPaint', 'sydToday', 'ico', nlx)($, m, q, () => { paints++; }, () => TODAY, () => '');
-  return { m, on, q, lbl, note: () => note, paints: () => paints };
+  const el = v => ({ value: v, disabled: false, parentElement: 'date', dataset: {}, attrs: {}, html: '', setAttribute(k, x) { this.attrs[k] = x; }, removeAttribute(k) { delete this.attrs[k]; }, insertAdjacentHTML(w, h) { this.html = h; note = { remove() { note = null; } }; } });
+  let note = null; const on = el('2026-12-10'), q = Object.assign(el(''), { options: [{ textContent: 'AIN course (if left empty)' }] }), lbl = { textContent: 'Qualification' }, m = { el: {} }, help = { hidden: false }; let paints = 0, cleared = 0;
+  const $ = (s, root) => root === 'date' ? help : s === '#f_enrolled_on' ? on : s === '#nlOnLk' ? note : lbl;
+  new Function('$', 'm', 'q', 'cwPaint', 'sydToday', 'ico', 'clearErr', nlx)($, m, q, () => { paints++; }, () => TODAY, () => '', () => { cleared++; });
+  return { m, on, q, lbl, help, cleared: () => cleared, note: () => note, paints: () => paints };
 }
 await T('New lead, someone already in Yatra picked: Choose the course, required, dated today and locked; unpicked puts everything back', () => {
   const f = form(); f.m.nlExist(false); assert.equal(f.paints(), 0, 'nothing to undo');
-  f.m.nlExist(true); assert.equal(f.q.options[0].textContent, 'Choose the course'); assert.equal(f.lbl.textContent, 'Qualification *'); assert.equal(f.q.attrs['aria-required'], 'true'); assert.equal(f.on.value, TODAY); assert.equal(f.on.disabled, true); assert.match(f.on.html, /starts today/);
+  f.m.nlExist(true); assert.equal(f.q.options[0].textContent, 'Choose the course'); assert.equal(f.lbl.textContent, 'Qualification *'); assert.equal(f.q.attrs['aria-required'], 'true'); assert.equal(f.on.value, TODAY); assert.equal(f.on.disabled, true); assert.match(f.on.html, /starts today/); assert.equal(f.help.hidden, true, 'the help about a date they can change is hidden');
   f.m.nlExist(true); assert.equal(f.lbl.textContent, 'Qualification *', 'picking someone else does not add a second star'); assert.equal(f.on.dataset.typed, '2026-12-10');
-  f.q.attrs['aria-invalid'] = 'true'; f.m.nlExist(false);
+  f.q.attrs['aria-invalid'] = 'true'; f.m.nlExist(false); assert.equal(f.cleared(), 2, 'an old error goes when the person changes'); assert.equal(f.help.hidden, false);
   assert.equal(f.q.options[0].textContent, 'AIN course (if left empty)'); assert.equal(f.lbl.textContent, 'Qualification'); assert.deepEqual(f.q.attrs, {}); assert.equal(f.on.value, '2026-12-10'); assert.equal(f.on.disabled, false); assert.equal(f.note(), null);
   assert.ok(/onChange: s => \{[^\n]*if \(m\.nlExist\) m\.nlExist\(!!s\);/.test(src)); assert.ok(src.includes("m.nlExisting && !(q && q.value) ? [] : careWorkDocs"));
 });
@@ -123,7 +123,7 @@ await T('a brand-new lead: the person, then the enrolment with the enquiry date;
 const two = o => C(Object.assign({ enr: [E('e2', 'fa'), E('e1', 'c3', { enrolled_on: '2026-01-05' })] }, o));
 await T('the course shows on each step, open and done, only when they have two or more enrolments', () => {
   const list = [fu({ step: 1, cycle: 2, enrolment_id: 'e2' }), fu({ step: 1, enrolment_id: 'e1', done_at: '2026-12-01T00:00:00Z', done_by: 'Test Staff' })];
-  const h = R('sideCards')(two({ followups: list })); assert.match(h, /<b>First Aid<\/b> · Due /); assert.match(h, /<b>Cert III<\/b> · D:2026-12-01/); assert.match(h, /data-a="emailFu" data-id="f21"/);
+  const h = R('sideCards')(two({ followups: list })); assert.match(h, /<b>First Aid<\/b> · Due /); assert.match(h, /<b>Cert III<\/b> · D:2026-12-01/); assert.match(h, /data-a="emailFu" data-id="f21" aria-label="Send email: 1th follow-up, First Aid"/); assert.match(h, /data-id="f21" aria-label="Done: 1th follow-up, First Aid">Done</);
   assert.ok(!/<b>First Aid<\/b> · Due/.test(R('sideCards')(C({ enr: [E('e2', 'fa')], followups: [list[0]] }))));
 });
 await T('steps the database closed are one line per set with the reason, not follow-ups someone did', () => {
@@ -143,7 +143,7 @@ await T('Start follow-ups shows for a live enrolment that never had any and is s
 });
 await T('Start follow-ups sends the enrolment; with two to choose from it asks which course; when the database starts none it says so in the form', async () => {
   R('startFollowups')(two({ followups: [fu({ step: 1, enrolment_id: 'e1' })] })); let m = LOG.modal;
-  assert.deepEqual(plain(m.fields.map(f => f.k)), ['first']); assert.equal(m.fields[0].value, TODAY);
+  assert.deepEqual(plain(m.fields.map(f => f.k)), ['first']); assert.equal(m.fields[0].value, TODAY); assert.match(m.fields[0].help, /^For First Aid\. The 1st/, 'the only course it can be is named');
   await m.save({ first: TODAY }); assert.deepEqual(plain(LOG.api[0]), ['rpc/nex_start_lead_cycle', { method: 'POST', body: { p_student: 's1', p_first: TODAY, p_enrolment: 'e2' } }]); assert.equal(LOG.toast[0][0], '3 follow-ups set');
   R('startFollowups')(two({})); m = LOG.modal; assert.deepEqual(plain(m.fields.map(f => f.k)), ['enrolment', 'first']); await m.save({ first: TODAY, enrolment: 'e1' }); assert.equal(LOG.api[1][1].body.p_enrolment, 'e1');
   X.rpc = 0; await assert.rejects(m.save({ first: TODAY, enrolment: 'e1' }), /No follow-ups were started/); assert.equal(LOG.toast.length, 2, 'the error is not a toast');
