@@ -674,6 +674,11 @@ function newLeadModal(f, save) {
 function nlGroup(qid) { const q = qid ? (REF.quals || []).find(x => x.id === qid) : defaultQual(); return q ? q.doc_group || '' : ''; }
 /* the care work answer on New lead: true / false, or null for Not asked yet, for a form without the question, or for a course with no care work documents */
 function nlCareWork(m, qid) { return m && m.cw && careWorkDocs(nlGroup(qid)).length ? cwVal(m.cw) : null; }
+/* queue the enrolment email for a person just added, or added again, and give the words for the message after saving. The lead is already saved, so a problem here is only told. */
+async function queueWelcomeNote(id, email) {
+  if (!email) return ' No email address, so the enrolment email was not sent.';
+  try { await api('rpc/nex_queue_welcome', { method: 'POST', body: { p_student: id } }); return ' The enrolment email is queued to send.'; } catch (e) { return ' The enrolment email could not be queued: ' + e.message; }
+}
 function newStudentForm() {
   const base = studentFields(), by = k => base.find(x => x.k === k);
   const f = [by('first_name'), by('last_name'), by('phone'), by('email'), by('email2'), by('phone2'), by('agent_id'), by('referred_by')].filter(Boolean).concat([
@@ -716,7 +721,8 @@ function newStudentForm() {
         if (stu.course_type && !cur.course_type) { patch.course_type = stu.course_type; saved.push('Course type'); }   /* a Course type already on their record is kept */
         if (Object.keys(patch).length) await upd('nex_students', 'id=eq.' + existing.id, patch);
       }
-      toast(done ? done + (saved.length ? ' Saved ' + saved.join(', ') + '.' : '') : saved.length ? 'Added to ' + fullName(existing) + ': saved ' + saved.join(', ') + '.' : 'Opened ' + fullName(existing)); go('#/students/' + existing.id); return;
+      const mailNote = send_welcome ? await queueWelcomeNote(existing.id, existing.email) : '';   /* someone already in Yatra: it goes to the address on their record */
+      toast((done ? done + (saved.length ? ' Saved ' + saved.join(', ') + '.' : '') : saved.length ? 'Added to ' + fullName(existing) + ': saved ' + saved.join(', ') + '.' : 'Opened ' + fullName(existing)) + mailNote); go('#/students/' + existing.id); return;
     }
     if (!stu.first_name) { const e = $('#f_first_name', m.el); if (e) { e.setAttribute('aria-invalid', 'true'); try { e.focus(); } catch (x) {} } throw new Error('First name is required.'); }
     tidyStudent(stu); checkEmail2(stu, m);
@@ -735,11 +741,7 @@ function newStudentForm() {
     /* a brand-new lead with no qualification chosen gets the AIN course (and its standard fee), so the enrolment is never empty. Someone already in Yatra is not given one: that branch is above. */
     const dq = !qualification_id ? defaultQual() : null, qid = qualification_id || (dq && dq.id) || null, efee = (fee == null && dq && dq.default_fee != null) ? Number(dq.default_fee) : fee;
     if (qid || efee != null || stage || psAny) await ins('nex_enrolments', Object.assign({ student_id: s.id, qualification_id: qid, fee: efee, stage, enrolled_on: enrolled_on || sydToday(), year: new Date().getFullYear(), created_by: ME.name }, psx), true);
-    let mailNote = '';
-    if (send_welcome) {
-      if (!stu.email) mailNote = ' No email address, so the enrolment email was not sent.';
-      else { try { await api('rpc/nex_queue_welcome', { method: 'POST', body: { p_student: s.id } }); mailNote = ' The enrolment email is queued to send.'; } catch (e) { mailNote = ' The enrolment email could not be queued: ' + e.message; } }
-    }
+    const mailNote = send_welcome ? await queueWelcomeNote(s.id, stu.email) : '';
     toast('Lead added' + (dq ? ' with the ' + dq.name + '. Change it on the enrolment if it is a different course.' : '.') + mailNote);
     go('#/students/' + s.id);
     if (fuErr) setTimeout(() => showError(fuErr), 350);
@@ -1080,18 +1082,17 @@ function tabDetails(c) {
     (c.s.source_note ? section('Source note', '<div style="padding:16px">' + esc(c.s.source_note) + '</div>') : '');
 }
 /* the enrolment email (steps and documents list, from the support mailbox): sent when staff tick the box on the New lead form, or press the button here */
-/* PAUSED for students only: every student from the Jan-Sep import already had their enrolment email, so the button is greyed out on a student's page. Leads can be sent (or sent again) with the button. Set to false to turn it back on for students too. */
-const WELCOME_PAUSED = true;
+/* the enrolment email: leads and students alike (it was held for students until 22 Dec 2026, because the imported ones had already had theirs). Nothing is sent by itself. */
 function welcomeSection(c) {
-  const w = c.welcome, s = c.s, paused = WELCOME_PAUSED && c.isStudent, mine = canWelcomeMail();
+  const w = c.welcome, s = c.s, mine = canWelcomeMail();
   const when = w && w.sent_at ? fmtDT(w.sent_at) : '';
   const state = !w ? (s.email ? '<span class="nx-pill">Not sent</span> <span class="nx-muted">' + (mine ? 'It is not sent by itself. Tick "Send the enrolment email now" when adding a lead, or use the button.' : 'It has not been sent.') + '</span>' : '<span class="nx-muted">Add an email address to this person to send it.</span>')
     : w.status === 'sent' ? '<span class="nx-pill ok">Sent</span> <span class="nx-muted">' + esc(when) + ' to ' + esc(w.to_email) + ' from support' + (w.created_by ? ' · queued by ' + esc(w.created_by) : '') + '</span>'
     : w.status === 'failed' ? '<span class="nx-pill bad">Not sent</span> <span class="nx-muted">' + esc(w.last_error || 'It could not be sent.') + '</span>'
     : '<span class="nx-pill warn">Sending</span> <span class="nx-muted">To ' + esc((!s.deleted_at && s.email) || w.to_email) + '. It goes out within a few minutes.' + (w.last_error ? ' ' + esc(w.last_error) : '') + '</span>';
-  /* the role decides locked or not; the state (no email, already queued, paused) decides shown and disabled, exactly as before */
+  /* the role decides locked or not; the state (no email, already queued) decides shown */
   const can = s.email && !(w && (w.status === 'pending' || w.status === 'sending'));
-  return section('Enrolment email', '<div style="padding:16px">' + state + '</div>' + (can ? '<div style="padding:0 16px 16px"><button class="nx-btn sm' + lockCls(mine || paused) + '" data-a="welcomeSend"' + (paused ? ' disabled style="opacity:.45;cursor:not-allowed" title="Paused: the existing students were already emailed"' : lockIf(mine, LOCK.welcome)) + '>' + lockIco(mine || paused, 'mail') + (w && w.status === 'sent' ? 'Send again' : 'Send enrolment email') + '</button>' + (paused ? ' <span class="nx-muted">Paused for students. Existing students were already emailed.</span>' : '') + '</div>' : ''));
+  return section('Enrolment email', '<div style="padding:16px">' + state + '</div>' + (can ? '<div style="padding:0 16px 16px"><button class="nx-btn sm' + lockCls(mine) + '" data-a="welcomeSend"' + lockIf(mine, LOCK.welcome) + '>' + lockIco(mine, 'mail') + (w && w.status === 'sent' ? 'Send again' : 'Send enrolment email') + '</button></div>' : ''));
 }
 /* the placement checklist email (documents needed before placement, from the placement mailbox). Only the Placement team (and admins) can send it or send it again.
    It is sent to the email on the student's record. If it was sent from the Placement box on the Overview, that shows here too. */
@@ -1310,7 +1311,6 @@ async function studentAction(a, ds, c) {
   }
   if (a === 'welcomeSend') {
     if (!canWelcomeMail()) return toast('Only the Enrolment team can send the enrolment email.', true);
-    if (WELCOME_PAUSED && c.isStudent) return toast('Enrolment emails are paused for students. Existing students were already emailed.', true);
     if (c.welcome && c.welcome.status === 'sent' && !(await confirmBox('Send again', 'They were already sent the enrolment email. Send it to ' + s.email + ' again?', 'Send again'))) return;
     await api('rpc/nex_queue_welcome', { method: 'POST', body: { p_student: s.id } }); toast('Enrolment email is on its way'); return render();
   }
@@ -1457,27 +1457,55 @@ function enrolmentForm(s, e, isStudent) {
   return em;
 }
 /* shared: payment form. opts {student, enrolment} or none (global add with picker) */
+/* "Was it found?" on both Record payment forms. Money not found: the student says they paid but it is not on the bank statement. It is saved as Not received with the reason, never counts as paid and
+   joins no queue (the database keeps that mark on a new payment: scripts/sql/payment-not-found.sql). Student not found: the money came in and nobody knows whose it is, so it is saved on the payer's name
+   under Unmatched. */
+const payFoundFields = withStudent => [
+  { k: 'found', label: 'Was it found?', type: 'select', options: [{ id: 'yes', label: 'Yes' }, { id: 'money', label: 'Money not found' }].concat(withStudent ? [{ id: 'student', label: 'Student not found' }] : []), value: 'yes', noBlank: true, required: true },
+  { k: 'found_why', label: 'Why was the money not found? *', placeholder: 'For example: not on the statement yet', full: true, help: 'It is saved as Not received and does not count as paid. If the money turns up, record the payment again.' }];
+/* the reason shows only for Money not found */
+function payFoundWire(m, on) {
+  const s = $('#f_found', m.el), w = $('#f_found_why', m.el).parentElement, go = () => { w.hidden = s.value !== 'money'; if (on) on(s.value); };
+  s.addEventListener('change', go); go();
+}
+/* takes the two answers out of the form values: { pay, found, extra }. extra is what a Money not found payment is saved with */
+function payFoundRead(v) {
+  const { found, found_why, ...pay } = v;
+  if (found === 'money' && !found_why) throw fieldError('#f_found_why', 'Say why the money was not found.');
+  if (found === 'money' && String(pay.method || '').toLowerCase() === 'cash') throw fieldError('#f_found', 'Cash cannot be marked Money not found. If no cash was handed over, do not record a payment.');
+  return { pay, found, extra: found === 'money' ? { verify_status: 'rejected', verify_note: found_why } : {} };
+}
+/* the database has the last word: if it did not keep the mark, the person is told, so nobody thinks the payment was left out of the totals */
+function payFoundSaved(found, p) {
+  if (found !== 'money') return false;
+  if (p && p.verify_status === 'rejected') toast('Saved as Not received. It does not count as paid.');
+  else showError(new Error('The payment was saved, but Yatra could not mark it as not found. Tell an admin so they can correct it.'));
+  return true;
+}
 function paymentForm(o) {
   o = o || {};
   const f = [{ k: 'amount', label: 'Amount ($)', type: 'number', required: true }, { k: 'paid_on', label: 'Payment date', type: 'date', value: sydToday(), required: true },
     { k: 'method', label: 'Method', type: 'select', options: payMethodOpts(), value: canPay() ? '' : 'Cash', blank: 'Choose', required: true }, { k: 'reference', label: 'Reference', placeholder: 'Bank reference or receipt' },
     { k: 'method_help', type: 'help', text: payMethodHelp() },
-    { k: 'payer_name', label: 'Paid by', value: o.student ? fullName(o.student) : '' }, { k: 'note', label: 'Note' }];
+    { k: 'payer_name', label: 'Paid by', value: o.student ? fullName(o.student) : '' }, { k: 'note', label: 'Note' }, ...payFoundFields(false)];
   const closed = enrClosed(o.enrolment);   /* a payment can be added to a closed enrolment: the form says so and asks for a tick */
   if (closed) f.push({ k: 'closed_ok', type: 'check', label: 'I understand and want to add it', full: true, help: ENR_CLOSED_WARN });
   const extra = o.student ? (o.showCourse ? '<p class="nx-help" style="margin:0 0 12px">' + (o.enrolment ? 'This payment goes to <b>' + esc(qualName(o.enrolment.qualification_id) || 'their enrolment (no course chosen yet)') + '</b>, the course they enrolled in most recently.' : 'They have no enrolment yet, so this payment is saved on the student only.') + '</p>' : '') : '<div class="full" style="margin-bottom:12px"><div class="nx-warnbox">You will pick the student after you save this form. You can also leave the payment unmatched and link it later.</div></div>';
-  return formModal(o.student ? 'Record payment for ' + fullName(o.student) : 'Record payment', f, async (v0, m) => {
-    const { closed_ok, ...v } = v0;
+  const pm = formModal(o.student ? 'Record payment for ' + fullName(o.student) : 'Record payment', f, async (v0, m) => {
+    const { closed_ok, ...v1 } = v0, { pay: v, found, extra: nf } = payFoundRead(v1);
     if (closed && !closed_ok) throw fieldError('#f_closed_ok', 'Tick the box to add a payment to a closed enrolment.');
-    const row = Object.assign({ student_id: o.student ? o.student.id : null, enrolment_id: o.enrolment ? o.enrolment.id : null, created_by: ME.name }, v);
+    const row = Object.assign({ student_id: o.student ? o.student.id : null, enrolment_id: o.enrolment ? o.enrolment.id : null, created_by: ME.name }, v, nf);
     const p = await ins('nex_payments', row);
-    if (o.enrolment && o.addToQueue !== false) await queuePayment(o.enrolment.id, p.id);
-    toast(payDoneMsg(v.method, p)); if (o.after) o.after(p); else render();
+    if (found !== 'money' && o.enrolment && o.addToQueue !== false) await queuePayment(o.enrolment.id, p.id);
+    if (!payFoundSaved(found, p)) toast(payDoneMsg(v.method, p));
+    if (o.after) o.after(p); else render();
   }, 'Save payment', extra);
+  payFoundWire(pm);
+  return pm;
 }
 function refundForm(e, pays) {
   if (!e) return;
-  const mine = pays.filter(p => p.enrolment_id === e.id);
+  const mine = pays.filter(p => p.enrolment_id === e.id && payConfirmed(p));   /* only money that came in can be refunded */
   const f = [{ k: 'amount', label: 'Refund amount ($)', type: 'number', required: true }, { k: 'refunded_on', label: 'Refund date', type: 'date', value: sydToday(), required: true },
     { k: 'payment_id', label: 'Payment being refunded', type: 'select', options: mine.map(p => ({ id: p.id, label: fmtDate(p.paid_on) + ' · ' + money(p.amount) })), blank: 'Not linked' },
     { k: 'approved_by', label: 'Approved by', type: 'select', options: REF.staff, required: true, blank: 'Choose' }, { k: 'reason', label: 'Reason', type: 'textarea', full: true, required: true }];

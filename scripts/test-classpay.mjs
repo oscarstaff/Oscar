@@ -7,8 +7,8 @@ const lift = (s, name) => { const m = new RegExp('(async )?function ' + name + '
 const L = { sel: [], ins: [], queue: [], err: [], forms: [] }; let rows = [], fail = false;
 const ctx = { console, Object, String, Promise, ME: { name: 'Test Staff' }, sydToday: () => '2026-12-22', payMethodOpts: () => [], payMethodHelp: () => '', canPay: () => false, enrClosed: () => false, ENR_CLOSED_WARN: '', fullName: s => s.first_name + ' ' + s.last_name,
   esc: v => String(v).replace(/</g, '&lt;'), qualName: id => ({ fa: 'First Aid', c3: '<Cert III' }[id] || ''), payDoneMsg: () => '', toast() {}, render() {}, showError: e => L.err.push(e.message), queuePayment: async (e, p) => { L.queue.push([e, p]); },
-  sel: async (t, q) => { L.sel.push([t, q]); if (fail) throw new Error('no connection'); return rows; }, ins: async (t, r) => { L.ins.push([t, r]); return { id: 'p1' }; }, formModal: (title, f, save, label, extra) => { L.forms.push({ title, save, extra }); } };
-vm.createContext(ctx); vm.runInContext([lift(fa, 'newestEnrolment'), lift(fa, 'bookingPay'), lift(st, 'paymentForm')].join('\n'), ctx);
+  sel: async (t, q) => { L.sel.push([t, q]); if (fail) throw new Error('no connection'); return rows; }, ins: async (t, r) => { L.ins.push([t, r]); return { id: 'p1' }; }, formModal: (title, f, save, label, extra) => { L.forms.push({ title, save, extra }); return {}; } };
+vm.createContext(ctx); vm.runInContext([lift(fa, 'newestEnrolment'), lift(fa, 'bookingPay'), lift(st, 'paymentForm'), 'var payFoundFields = () => [], payFoundWire = () => {}, payFoundRead = v => ({ pay: v, extra: {} }), payFoundSaved = () => false;'].join('\n'), ctx);
 const x = { student_id: 's1', name: 'Test Person', enrolment_id: 'old', nex_students: { first_name: 'Test', last_name: 'Person' } }, pay = b => vm.runInContext('bookingPay', ctx)(x, b || {}, () => { L.after = true; });
 let n = 0; const T = async (name, f) => { for (const k of ['sel', 'ins', 'queue', 'err', 'forms']) L[k].length = 0; L.after = false; fail = false; await f(); n++; console.log('ok  ' + name); };
 await T('asks for the newest live enrolment, saves the payment on it, puts it in the queue and redraws the row', async () => {
@@ -22,4 +22,11 @@ await T('no enrolment at all: the form says so and it is saved on the student', 
 await T('the courses cannot be read: an error, no form, and the button works again', async () => { fail = true; const b = {}; await pay(b); assert.deepEqual(L.err, ['no connection']); assert.equal(L.forms.length, 0); assert.equal(b.disabled, false); });
 await T('a double click opens one form', async () => { rows = [{ id: 'e2', qualification_id: 'fa' }]; const b = {}; await Promise.all([pay(b), pay(b)]); assert.equal(L.forms.length, 1); });
 await T('the student record form is unchanged, and the class page has no other way to add a payment', () => { ctx.paymentForm({ student: { first_name: 'A', last_name: 'B' }, enrolment: { id: 'z' } }); assert.equal(L.forms[0].extra, ''); assert.equal((fa.match(/paymentForm\(/g) || []).length, 1); assert.ok(fa.includes('bookingPay(x, b, () => payDone(x))')); });
+await T('the enrolment email is no longer held for students, and the New lead tick works for someone already in Yatra too', async () => {
+  assert.ok(!/WELCOME_PAUSED|Paused for students/.test(st)); const sec = lift(st, 'welcomeSection'); assert.ok(!/isStudent|disabled/.test(sec)); assert.ok(sec.includes('lockIf(mine, LOCK.welcome)'), 'still only for the Enrolment team');
+  assert.ok(st.includes('send_welcome ? await queueWelcomeNote(existing.id, existing.email)') && st.includes('send_welcome ? await queueWelcomeNote(s.id, stu.email)'));
+  const calls = []; ctx.api = async (p, o) => { calls.push([p, o.body.p_student]); if (fail) throw new Error('closed'); }; vm.runInContext(lift(st, 'queueWelcomeNote'), ctx);
+  assert.match(await ctx.queueWelcomeNote('s1', 'a@example.test'), /queued to send/); assert.deepEqual(calls, [['rpc/nex_queue_welcome', 's1']]);
+  assert.match(await ctx.queueWelcomeNote('s1', null), /No email address/); assert.equal(calls.length, 1); fail = true; assert.match(await ctx.queueWelcomeNote('s1', 'a@example.test'), /could not be queued: closed/);
+});
 console.log('\ntest-classpay: all ' + n + ' tests passed');
