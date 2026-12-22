@@ -38,24 +38,43 @@ async function crPayments(from, to) {
   return all;
 }
 
+/* Returning students: people with an enrolment added in the range who, before that day, already had an earlier enrolment and had paid $200 or more (confirmed) on something else.
+   inR = the enrolments in the range, all = every live enrolment of those people, pays = their confirmed payments. Paid for the new course is the same rule that takes them off Leads (fuPaidStop):
+   $200 for Cert III, Cert IV and AIN, any payment for other courses; a payment linked to no enrolment counts for the new course when it came on or after the day they came back. */
+function crReturning(inR, all, pays) {
+  const day = e => e.enrolled_on || new Date(e.created_at).toLocaleDateString('en-CA', { timeZone: TZ }), who = {}, courses = {};
+  inR.forEach(e => {
+    const d = day(e), mine = pays.filter(p => p.student_id === e.student_id);
+    if (!all.some(o => o.student_id === e.student_id && o.id !== e.id && day(o) < d)) return;
+    if (sumPaid(mine.filter(p => p.enrolment_id !== e.id && p.paid_on && p.paid_on < d)) < STUDENT_MIN) return;
+    const paid = fuPaidStop({ pays: mine.map(p => !p.enrolment_id && p.paid_on >= d ? Object.assign({}, p, { enrolment_id: e.id }) : p) }, e);
+    who[e.student_id] = who[e.student_id] || paid;
+    const k = e.qualification_id || ''; (courses[k] = courses[k] || new Set()).add(e.student_id);
+  });
+  const ids = Object.keys(who), paid = ids.filter(i => who[i]).length;
+  return { n: ids.length, paid, open: ids.length - paid, courses: Object.keys(courses).map(k => ({ id: k, n: courses[k].size })).sort((a, b) => b.n - a.n) };
+}
+
 async function crData(from, to) {
   const A = crStart(from), B = crStart(crNext(to));
   const orQ = encodeURIComponent('(and(enrolled_on.gte.' + from + ',enrolled_on.lte.' + to + '),and(enrolled_on.is.null,created_at.gte.' + A + ',created_at.lt.' + B + '))');
   const [enr, fus, bks, pays] = await Promise.all([
-    sel('nex_enrolments', 'select=id,stage,student_id,class_needed,nex_students!inner(outside_sydney)&nex_students.deleted_at=is.null&deleted_at=is.null&or=' + orQ + '&limit=1000'),
-    sel('nex_followups', 'select=step,kind&done_at=gte.' + encodeURIComponent(A) + '&done_at=lt.' + encodeURIComponent(B) + '&or=' + encodeURIComponent('(done_by.is.null,done_by.neq."Nex (new enrolment date)")') + '&limit=1000'),
+    sel('nex_enrolments', 'select=id,stage,student_id,class_needed,qualification_id,enrolled_on,created_at,nex_students!inner(outside_sydney)&nex_students.deleted_at=is.null&deleted_at=is.null&or=' + orQ + '&limit=1000'),
+    sel('nex_followups', 'select=step,kind&done_at=gte.' + encodeURIComponent(A) + '&done_at=lt.' + encodeURIComponent(B) + '&or=' + encodeURIComponent('(done_by.is.null,done_by.not.in.("Nex (new enrolment date)","Nex (class booked)","Nex (enrolment removed)"))') + '&limit=1000'),
     sel('nex_class_bookings', 'select=student_id,name&created_at=gte.' + encodeURIComponent(A) + '&created_at=lt.' + encodeURIComponent(B) + '&status=not.in.(cancelled,info_only)&limit=1000'),
     crPayments(from, to)
   ]);
   const people = Array.from(new Set(enr.map(e => e.student_id)));
   /* Class needed: each person is judged on ALL their live enrolments (not only the ones added in these dates) and all their bookings */
-  const needsOf = {}, booksOf = {};
+  const needsOf = {}, booksOf = {}, allEnr = [], allPays = [];
   for (let i = 0; i < people.length; i += 80) {
     const ids = people.slice(i, i + 80).join(',');
-    const [ens, rows] = await Promise.all([
-      selAll('nex_enrolments', 'select=id,student_id,class_needed&deleted_at=is.null&student_id=in.(' + ids + ')&order=id'),
-      selAll('nex_class_bookings', 'select=id,student_id,status,sections,nex_class_sessions(kind)&student_id=in.(' + ids + ')&order=id')
+    const [ens, rows, ps] = await Promise.all([
+      selAll('nex_enrolments', 'select=id,student_id,class_needed,enrolled_on,created_at&deleted_at=is.null&student_id=in.(' + ids + ')&order=id'),
+      selAll('nex_class_bookings', 'select=id,student_id,status,sections,nex_class_sessions(kind)&student_id=in.(' + ids + ')&order=id'),
+      selAll('nex_payments', 'select=id,student_id,enrolment_id,amount,paid_on,verify_status&verify_status=eq.confirmed&student_id=in.(' + ids + ')&order=id')
     ]);
+    allEnr.push(...ens); allPays.push(...ps);
     ens.forEach(r => { (needsOf[r.student_id] = needsOf[r.student_id] || []).push(r.class_needed || 'full'); });
     rows.forEach(r => { (booksOf[r.student_id] = booksOf[r.student_id] || []).push(r); });
   }
@@ -69,7 +88,7 @@ async function crData(from, to) {
   const pay = { n: pays.length, amt: 0, people: new Set(), unN: 0, unAmt: 0, ver: 0 };
   pays.forEach(p => { const a = Number(p.amount) || 0; pay.amt += a; if (p.student_id) pay.people.add(p.student_id); else { pay.unN++; pay.unAmt += a; } if (p.verify_status === 'pending_verification') pay.ver++; });
   pay.people = pay.people.size;
-  return { pay, total: enr.length, byStage, steps, other, fuTotal: fus.length, classDone: cn.done, without: cn.without, notNeeded: cn.notneeded, peopleN: people.length, classBooked, outside, capped: enr.length >= 1000 || fus.length >= 1000 };
+  return { ret: crReturning(enr, allEnr, allPays), pay, total: enr.length, byStage, steps, other, fuTotal: fus.length, classDone: cn.done, without: cn.without, notNeeded: cn.notneeded, peopleN: people.length, classBooked, outside, capped: enr.length >= 1000 || fus.length >= 1000 };
 }
 
 function crPie(rows, total) {
@@ -103,14 +122,17 @@ function crHtml(d, from, to) {
   const P = d.pay;
   const pays = '<tr class="nx-totrow"><td>Money received</td><td class="nx-num">' + money(Math.round(P.amt * 100) / 100) + '</td></tr><tr><td>Payments</td><td class="nx-num">' + P.n + '</td></tr><tr><td>People who paid</td><td class="nx-num">' + P.people + '</td></tr><tr><td>Not linked to a person yet</td><td class="nx-num">' + P.unN + (P.unN ? ' (' + money(Math.round(P.unAmt * 100) / 100) + ')' : '') + '</td></tr><tr><td>Waiting to be verified</td><td class="nx-num">' + P.ver + '</td></tr>';
   const cls = '<tr class="nx-totrow"><td>People added in these dates</td><td class="nx-num">' + d.peopleN + '</td></tr><tr><td>Class done</td><td class="nx-num">' + d.classDone + '</td></tr><tr><td>Without First Aid and CPR</td><td class="nx-num">' + d.without + '</td></tr><tr><td>Class not needed</td><td class="nx-num">' + d.notNeeded + '</td></tr><tr><td>Class booked</td><td class="nx-num">' + d.classBooked + '</td></tr><tr><td>Outside Sydney</td><td class="nx-num">' + d.outside + '</td></tr>';
+  const R = d.ret, back = '<tr class="nx-totrow"><td>Came back for another course</td><td class="nx-num">' + R.n + '</td></tr><tr><td>Paid for the new course</td><td class="nx-num">' + R.paid + '</td></tr><tr><td>Not paid for it yet</td><td class="nx-num">' + R.open + '</td></tr>' +
+    R.courses.map(c => '<tr><td>Came back for ' + esc(c.id ? qualShort(c.id) || 'another course' : 'a course not chosen yet') + '</td><td class="nx-num">' + c.n + '</td></tr>').join('');
   return '<div class="nx-report nx-crep">' +
     '<div class="nx-crhead"><div><span class="nx-muted">From</span><b>' + esc(crLong(from)) + '</b></div><div><span class="nx-muted">To</span><b>' + esc(crLong(to)) + '</b></div></div>' +
     (d.capped ? '<div class="nx-note">This range has more rows than Yatra can count in one go (1,000). Pick a shorter range for exact numbers.</div>' : '') +
     '<div class="nx-crgrid"><div><h3>Student conversion</h3>' + statusTable + '</div><div class="nx-crpie">' + crPie(rows, d.total) + '</div></div>' +
     '<div class="nx-crgrid2"><div><h3>Follow-ups</h3><div class="nx-tablewrap"><table class="nx-table auto tight"><thead><tr><th>Follow-up</th><th class="nx-num">Number</th></tr></thead><tbody>' + fu + '</tbody></table></div></div>' +
     '<div><h3>Class status</h3><div class="nx-tablewrap"><table class="nx-table auto tight"><thead><tr><th>Class status</th><th class="nx-num">Number</th></tr></thead><tbody>' + cls + '</tbody></table></div>' +
-    '<p class="nx-muted nx-crnote">Status: enrolments added in these dates, by the stage they are in now. Follow-ups: marked done in these dates. Class status: Class done, Without First Aid and CPR and Class not needed add up to People added in these dates. Class done means a class is booked (for First Aid, CPR and Manual Handling only: attended). Class not needed: every enrolment is set to No class needed. Class booked: bookings made in these dates. Outside Sydney: ticked on their record. Payments: dated in these dates, not counting rejected ones.</p></div>' +
-    '<div><h3>Payments</h3><div class="nx-tablewrap"><table class="nx-table auto tight"><thead><tr><th>Payments</th><th class="nx-num">Number</th></tr></thead><tbody>' + pays + '</tbody></table></div></div></div></div>';
+    '<p class="nx-muted nx-crnote">Status: enrolments added in these dates, by the stage they are in now. Follow-ups: marked done in these dates. Class status: Class done, Without First Aid and CPR and Class not needed add up to People added in these dates. Class done means a class is booked (for First Aid, CPR and Manual Handling only: attended). Class not needed: every enrolment is set to No class needed. Class booked: bookings made in these dates. Outside Sydney: ticked on their record. Payments: dated in these dates, not counting rejected ones. Returning students: added to a course in these dates, after an earlier course and $200 or more already paid. Paid for the new course: $200 for Cert III, Cert IV and AIN, any payment for other courses.</p></div>' +
+    '<div><h3>Payments</h3><div class="nx-tablewrap"><table class="nx-table auto tight"><thead><tr><th>Payments</th><th class="nx-num">Number</th></tr></thead><tbody>' + pays + '</tbody></table></div></div>' +
+    '<div><h3>Returning students</h3><div class="nx-tablewrap"><table class="nx-table auto tight"><thead><tr><th>Returning students</th><th class="nx-num">Number</th></tr></thead><tbody>' + back + '</tbody></table></div></div></div></div>';
 }
 
 route(/^\/convreport$/, async () => {

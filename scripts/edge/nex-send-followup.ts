@@ -1,5 +1,5 @@
 // Nex: build and send a lead follow-up email through the workspace Apps Script mail relay.
-// POST { student_id, step: 1, 2, 3, 4 ... (any follow-up number), preview?: true, subject?, body?, force?: true }  or  { quota: true } (how many sends are left today)
+// POST { student_id, step: 1, 2, 3, 4 ... (any follow-up number), followup_id?, preview?: true, subject?, body?, force?: true }  or  { quota: true } (how many sends are left today)
 // The recipient is ALWAYS the email on the student's record; the caller cannot choose it.
 // Auth: the caller's token must say role=authenticated and not be expired; the database then checks the
 // token's signature and the person's access on every read (RLS), so a forged token reads nothing.
@@ -13,6 +13,8 @@
 // sender's first name, has the secondary email line, and the Students Center logo instead of the Oscars Training Centre one.
 // 19 Dec 2026: no Reply-To any more. It was the sending staff member's login email, and staff logins end in @oscars.local, which cannot
 // receive mail from the internet, so student replies bounced. With no Reply-To, replies go to the From address (support@studentscenter.com.au).
+// 22 Dec 2026: follow-ups belong to an enrolment, so a person can have two 1st follow-ups open. followup_id (optional) says which one this email is for: it is read with the
+// caller's own token, must be an open lead follow-up of this person with this number, and is the only one ticked off. Without it, it works as before.
 // Deployed as one file: index.ts (= this file).
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 
@@ -333,6 +335,15 @@ serve(async (req) => {
     if (!UUID_RE.test(studentId)) return json({ error: "Missing person." }, 400);
     if (!Number.isInteger(step) || step < 1 || step > 50) return json({ error: "Step must be a follow-up number from 1 up." }, 400);
 
+    // which follow-up is this? Read as the caller, so the database's access rules decide whether they can see it.
+    const followupId = b.followup_id == null || b.followup_id === "" ? "" : String(b.followup_id);
+    if (followupId) {
+      if (!UUID_RE.test(followupId)) return json({ error: "bad_followup", message: "That follow-up was not recognised. Refresh the page and try again." }, 400);
+      const fu = (await rest(`nex_followups?id=eq.${followupId}&select=id,student_id,step,kind,done_at`, jwt))[0];
+      if (!fu || fu.student_id !== studentId || fu.kind !== "lead_cycle" || Number(fu.step) !== step) return json({ error: "bad_followup", message: "That follow-up does not match this person. Refresh the page and try again." }, 400);
+      if (fu.done_at) return json({ error: "followup_done", message: "That follow-up is already done, so nothing was sent. Refresh the page." }, 409);
+    }
+
     // everything below is independent, so read it at the same time instead of one after another.
     // cwOff: the enrolment read without care_work was used, so the care work rule is switched off below and every document counts as before
     let cwOff = false;
@@ -430,7 +441,10 @@ serve(async (req) => {
     let ticked = false;
     if (step < 3) {
       try {
-        const r = await rest(`nex_followups?student_id=eq.${studentId}&kind=eq.lead_cycle&step=eq.${step}&done_at=is.null`, jwt, {
+        // an app tab from before followup_id: a person can have a set open on two courses, so tick the newest one only
+        const open = followupId ? null : await rest(`nex_followups?select=id&student_id=eq.${studentId}&kind=eq.lead_cycle&step=eq.${step}&done_at=is.null&order=cycle.desc&limit=1`, jwt);
+        const tickId = followupId || (Array.isArray(open) && open[0] ? open[0].id : null);
+        const r = !tickId ? [] : await rest(`nex_followups?student_id=eq.${studentId}&kind=eq.lead_cycle&step=eq.${step}&done_at=is.null&id=eq.${tickId}`, jwt, {
           method: "PATCH", headers: { Prefer: "return=representation" },
           body: JSON.stringify({ done_at: new Date().toISOString(), done_by: staff }),
         });

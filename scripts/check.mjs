@@ -43,6 +43,15 @@ function check(p) {
 }
 walk(root);
 
+// An open Yatra reloads itself when yatra-version.json is higher than its own ?v=, so the two numbers must always move together.
+{
+  const want = (/nex\.html\?v=(\d+)/.exec(fs.readFileSync(path.join(root, 'index.html'), 'utf8')) || [])[1];
+  let have = ''; try { have = String(JSON.parse(fs.readFileSync(path.join(root, 'yatra-version.json'), 'utf8')).v); } catch (e) { have = 'nothing readable'; }
+  const code = (/const VR = \{ mine: (\d+),/.exec(fs.readFileSync(path.join(root, 'pipeline', 'pl-live.js'), 'utf8')) || [])[1];
+  if (want !== code) fail(`pipeline/pl-live.js says VR.mine ${code} but index.html opens nex.html?v=${want}. Put the same number in both.`);
+  if (want !== have) fail(`yatra-version.json says ${have} but index.html opens nex.html?v=${want}. Put the same number in both.`);
+}
+
 // YatraLine (nex.html): every inline script must be listed in its Content-Security-Policy by sha256, and the
 // loader's file list must match the pl-*.js files on disk (pl-core first, pl-start last).
 function checkPipeline() {

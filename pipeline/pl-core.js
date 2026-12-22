@@ -544,8 +544,22 @@ async function count(table, q, col) {
 /* a person is a student once they have paid $200 or more in total; before that they are a lead */
 const STUDENT_MIN = 200;
 function kindOf(sp) { if (Array.isArray(sp)) sp = sp[0]; return sp && Number(sp.paid_total) >= STUDENT_MIN ? 'student' : 'lead'; }
+/* Follow-ups per enrolment (scripts/sql/followup-per-enrolment.sql). Until it has been run FE.ready stays false: Leads is everyone under $200, newest first contact first, as before.
+   After it, Leads is nex_student_paid.on_leads: under $200, or back for another course with a follow-up still open (a "Returning" lead, who is on Students too).
+   Same probe pattern as ctReady() below: a "not there" answer is asked again after 5 minutes; other failures straight away. */
+const FE = { ready: false, p: null, at: 0 };
+function feReady() {
+  if (FE.ready) return Promise.resolve(true);
+  if (FE.p && Date.now() - FE.at < 5 * 60000) return FE.p;
+  FE.at = Date.now();
+  return (FE.p = Promise.all([sel('nex_students', 'select=lead_on,relead_at&limit=1'), sel('nex_student_paid', 'select=on_leads&limit=1')])
+    .then(() => (FE.ready = true), e => { if (!e || e.status !== 400) FE.p = null; return false; }));
+}
+/* the filter for the Leads or the Students list, on a nex_students query that embeds nex_student_paid!inner (callers await feReady() first) */
+const kindQ = kind => '&nex_student_paid.' + (kind === 'lead' ? (FE.ready ? 'on_leads=is.true' : 'paid_total=lt.' + STUDENT_MIN) : 'paid_total=gte.' + STUDENT_MIN);
 async function countKind(kind) {
-  const r = await api('nex_students?select=id,nex_student_paid!inner(paid_total)&deleted_at=is.null&nex_student_paid.paid_total=' + (kind === 'lead' ? 'lt.' : 'gte.') + STUDENT_MIN, { method: 'HEAD', headers: { Prefer: 'count=exact', Range: '0-0', 'Range-Unit': 'items' } });
+  if (kind === 'lead') await feReady();
+  const r = await api('nex_students?select=id,nex_student_paid!inner(paid_total)&deleted_at=is.null' + kindQ(kind), { method: 'HEAD', headers: { Prefer: 'count=exact', Range: '0-0', 'Range-Unit': 'items' } });
   const n = parseInt((r.headers.get('Content-Range') || '').split('/')[1], 10);
   return isNaN(n) ? 0 : n;
 }
