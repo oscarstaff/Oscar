@@ -119,6 +119,10 @@ function fbTable(cur, live, payBy, showSeats) {
     list.map((b, i) => fbRow(cur, b, i, payBy, showSeats)).join('') + '</tbody></table></div>';
 }
 
+/* A flag set on a booking that had none changes the student's Placement status, and clearing the flag again does not change it back (a blank flag says nothing). So no Undo is offered there:
+   an Undo that only cleared the flag would look as if it had worked. To correct it, press the flag again and pick the right one. */
+const planNoUndo = (list, v) => !!v && list.some(x => !x.placement_plan);
+
 route(/^\/firstaid(?:\/([0-9a-f-]{36}))?$/, async m => {
   const today = sydToday();
   const back = CF.from || today;   /* a class closes once its date has passed: the day strip starts today unless you ask for earlier dates; older days are also reached with Past classes */
@@ -296,11 +300,13 @@ function bindFirstAid(cur, books, ctx) {
     const cur_ = x.placement_plan || '';
     const radio = (v, l, h) => '<label><input type="radio" name="ppv" value="' + v + '"' + (v === cur_ ? ' checked' : '') + '><span><b>' + l + '</b><small>' + h + '</small></span></label>';
     openModal({ title: 'Placement plan: ' + esc(x.name), noFocus: true,
-      body: '<div class="nx-radios" role="radiogroup" aria-label="Placement plan">' + radio('yes', 'Yes', 'Going ahead with placement.') + radio('done', 'Done', 'Placement sorted.') + radio('no', 'No', 'Not doing placement.') + radio('', 'Not set', 'Clear the flag.') + '</div>',
+      body: '<div class="nx-radios" role="radiogroup" aria-label="Placement plan">' + radio('yes', 'Yes', 'Going ahead with placement.') + radio('done', 'Done', 'Placement sorted.') + radio('no', 'No', 'Not doing placement.') + radio('', 'Not set', 'Clear the flag. The student’s Placement status stays as it is.') + '</div>',
       buttons: [{ label: 'Cancel', close: true }, { label: 'Save', primary: true, run: async mm => {
         const v = ($('input[name=ppv]:checked', mm.el) || {}).value || '';
         if (v === cur_) return;
-        await setFlags([x], { placement_plan: v || null }); toast('Placement plan saved', false, () => setFlags([x], { placement_plan: cur_ || null }));
+        const fixed = planNoUndo([x], v);
+        await setFlags([x], { placement_plan: v || null });
+        toast('Placement plan saved' + (fixed ? '. To change it, press the flag again' : ''), false, fixed ? false : () => setFlags([x], { placement_plan: cur_ || null }));
       } }] });
   };
   const flagClick = async (x, key) => {
@@ -340,7 +346,8 @@ function bindFirstAid(cur, books, ctx) {
         const patch = {}, q = ($('#mfQs', mm.el) || {}).value, pp = ($('#mfPp', mm.el) || {}).value;
         if (q) patch.quiz_sent = q === 'on'; if (pp) patch.placement_plan = pp === 'clear' ? null : pp;
         if (!Object.keys(patch).length) throw new Error('Choose a flag to change, or press Cancel.');
-        await setFlags(picked, patch); toast('Flags updated on ' + picked.length + ' booking' + (picked.length === 1 ? '' : 's'));
+        const fixed = planNoUndo(picked, patch.placement_plan);
+        await setFlags(picked, patch); toast('Flags updated on ' + picked.length + ' booking' + (picked.length === 1 ? '' : 's'), false, fixed ? false : undefined);
       } }] });
   };
   const fbRoles = () => { const t = $('#fbRows table'); if (!t) return; t.setAttribute('role', 'table'); $$('thead,tbody', t).forEach(x => x.setAttribute('role', 'rowgroup')); $$('tr', t).forEach(x => x.setAttribute('role', 'row')); $$('th', t).forEach(x => x.setAttribute('role', 'columnheader')); $$('td', t).forEach(x => x.setAttribute('role', 'cell')); };   /* the phone layout turns the table into blocks, which drops its meaning for screen readers; say it again */
@@ -559,7 +566,7 @@ function bookingForm(cur, b, books) {
     { k: 'status', label: 'Status', type: 'select', options: opts('booking', true), value: b.status || (b.id ? '' : 'booked'), blank: 'Not set', help: 'A booking is confirmed with or without payment. Payment is tracked on its own.' },
     { k: 'quiz_sent', label: 'Quiz link sent', type: 'check', value: b.quiz_sent }]);
   if (b.id) f.splice(1, 0, { type: 'help', text: bkBookedBy(b) + '.' });   /* an existing booking says who made it */
-  if (cur.kind !== 'renewal') f.push({ k: 'placement_plan', label: 'Placement plan', type: 'select', options: Object.keys(PLAN_PL).map(k => ({ id: k, label: PLAN_PL[k] })), value: b.placement_plan, blank: 'Not set', help: 'Yes = going ahead with placement. Done = placement sorted. No = not doing placement.' });
+  if (cur.kind !== 'renewal') f.push({ k: 'placement_plan', label: 'Placement plan', type: 'select', options: Object.keys(PLAN_PL).map(k => ({ id: k, label: PLAN_PL[k] })), value: b.placement_plan, blank: 'Not set', help: 'Yes = going ahead with placement. Done = placement sorted. No = not doing placement. Not set = the student’s Placement status stays as it is.' });
   const runs = cur.kind === 'renewal' ? [] : faRunning(cur);
   /* what a student can sign up for: CPR is issued with First Aid, so First Aid always comes with CPR */
   const OPTS = [['info', 'Info session', ['info']], ['fa_cpr', 'First Aid + CPR', ['first_aid', 'cpr']], ['cpr', 'CPR only', ['cpr']], ['manual', 'Manual Handling', ['manual']]]
@@ -617,7 +624,7 @@ function bookingForm(cur, b, books) {
         await ins('nex_class_bookings', Object.assign({ session_id: cur.id, student_id: studentId, created_by: ME.name }, v), true);
       }
     } catch (e) { throw e; }
-    toast(newLead ? 'Booking saved. ' + v.name + ' was added as a new lead.' : 'Booking saved'); render();
+    toast(newLead ? 'Booking saved. ' + v.name + ' was added as a new lead.' : 'Booking saved', false, planNoUndo([b], v.placement_plan) ? false : undefined); render();
   }, 'Save booking', top);
   { const fa = $('#f_sec_fa_cpr', m.el), cp = $('#f_sec_cpr', m.el);
     if (fa && cp) { fa.addEventListener('change', () => { if (fa.checked) cp.checked = false; }); cp.addEventListener('change', () => { if (cp.checked) fa.checked = false; }); } }

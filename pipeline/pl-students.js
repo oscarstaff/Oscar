@@ -19,7 +19,7 @@ route(/^\/$/, async () => {
     count('nex_payments', 'student_id=is.null' + vq),
     count('nex_tasks', 'status=neq.done&due_on=lte.' + today + '&assigned_to=eq.' + encodeURIComponent(ME.name)),
     sel('nex_class_sessions', 'select=*&kind=neq.renewal&class_date=gte.' + today + '&order=class_date&limit=4'),
-    placementMailLoad().catch(() => []),
+    placementMailLoad().catch(() => null),   /* null: could not be read, which the box says */
     psMailLoad().catch(() => null),   /* Placement status: Sydney ready to send, outside Sydney reached the minimum (empty until the SQL has been run) */
     canVerify() ? count('nex_payments', 'verify_status=eq.pending_verification' + vq) : 0,
     ME.admin ? count('nex_payments', 'handover_status=eq.awaiting' + vq) : 0,
