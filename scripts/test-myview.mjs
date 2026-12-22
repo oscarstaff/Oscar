@@ -36,25 +36,25 @@ function parse(html, parent) {
   return top;
 }
 const router = read('pipeline/pl-router.js'), cut = (a, b) => { const i = router.indexOf(a), j = router.indexOf(b, i); assert.ok(i > -1 && j > i, a); return router.slice(i, j); };
-const CODE = [cut('const SCROLLY', 'let SCROLL_KEYS'), cut('const NAV = [', '/* icon and title per section'), cut('function baseOf', '/* after a page paints'), cut('/* Draws the menu', '/* ---------- New look sidebar'), cut('function miscClose', '/* placeholder shaped like'), cut('const TOUR = [', 'const TOUR_ST'), read('pipeline/pl-view.js')].join('\n');
+const CODE = [cut('const SCROLLY', 'let SCROLL_KEYS'), cut('const NAV = [', '/* icon and title per section'), cut('function baseOf', '/* after a page paints'), cut('/* Draws the menu', '/* ---------- New look sidebar'), cut('function miscClose', '/* placeholder shaped like'), cut('const TOUR = [', 'const TOUR_ST')].join('\n'), VIEW = read('pipeline/pl-view.js');
 const STD = ['/leads', '/students', '/payments', '/firstaid', '/placement', '/tasks', '/calls', '/documents', '/logbooks', '/teamreport', '/convreport', '/quizzes', '/achievements'];
 
-function page(o = {}) {
+function page(o = {}) {   // o.noView: pl-view.js did not load; o.after: code run once everything is loaded (to break something)
   const store = o.store || {}, body = new El('body'), doc = new El('html'), att = {}, win = {}, S = { store, body, asked: 0, count: 0, scrolled: [], went: [], z: null };
   doc.appendChild(body); body.innerHTML = '<button id="viewBtn" data-view-open>My view</button><nav id="nav"></nav>'; doc.activeElement = body;
   const root = { getAttribute: k => (k in att ? att[k] : null), setAttribute: (k, v) => { att[k] = String(v); }, removeAttribute: k => { delete att[k]; }, hasAttribute: k => k in att, classList: { add() {}, remove() {} } };
   const document = { documentElement: root, body, get activeElement() { return doc.activeElement; }, createElement: t => new El(t), querySelector: s => doc.querySelector(s), querySelectorAll: s => doc.querySelectorAll(s), getElementById: i => doc.querySelector('#' + i), addEventListener: (t, f) => { (S.doc[t] = S.doc[t] || []).push(f); } }; S.doc = {}; S.win = win; S.att = att;
   const localStorage = { getItem: k => { if (o.dead) throw new Error('SecurityError'); return k in store ? store[k] : null; }, setItem: (k, v) => { if (o.dead || o.full) throw new Error('QuotaExceededError'); store[k] = String(v); }, removeItem: k => { if (o.dead) throw new Error('SecurityError'); delete store[k]; } };
   const zoom = () => ({ small: 0.7, medium: 0.85, large: 1 })[att['data-size']] || (att['data-look'] === 'quiet' ? 0.7 : 1);
-  const ctx = { console, document, localStorage, navigator: {}, Date, JSON, Math, setTimeout, location: { hash: o.hash || '' }, matchMedia: () => ({ matches: true }), innerWidth: 1366, innerHeight: 800, scrollY: 700, scrollTo: (x, y) => S.scrolled.push(y), dispatchEvent: e => { S.resized = (S.resized || 0) + 1; }, Event: class {},
+  const ctx = { console: { ...console, warn() {} }, document, localStorage, navigator: {}, Date, JSON, Math, setTimeout, location: { hash: o.hash || '' }, matchMedia: () => ({ matches: true }), innerWidth: 1366, innerHeight: 800, scrollY: 700, scrollTo: (x, y) => S.scrolled.push(y), dispatchEvent: e => { S.resized = (S.resized || 0) + 1; }, Event: class {},
     addEventListener: (t, f) => { (win[t] = win[t] || []).push(f); }, history: { state: o.state || null, replaceState: (s, t, u) => { S.went.push(u); ctx.location.hash = u; } },
     ME: { name: o.name || 'Test Staff', admin: !!o.admin }, $: (s, r) => (r || document).querySelector(s), $$: (s, r) => [...(r || document).querySelectorAll(s)], esc: s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'), ico: n => '<svg class="nx-ico" data-i="' + n + '"></svg>',
     bodyZoom: zoom, plMapResize: () => { S.map = (S.map || 0) + 1; }, hidToggle: (l, on) => { l.hidden = !on; }, pageFade: f => f(), navDrawer() {}, navSideInit() {}, tourStart() {}, isRecord: () => false, canDecideTransfer: () => true, payTransferReady: async () => true, payTransferCount: async () => { S.asked++; return S.count; } };
   ctx.window = ctx; ctx.globalThis = ctx; vm.createContext(ctx); if (o.old) store.yl_look = 'pro';
-  vm.runInContext(read('pipeline/theme.js'), ctx); vm.runInContext(CODE, ctx);
+  vm.runInContext(read('pipeline/theme.js'), ctx); vm.runInContext(CODE, ctx); if (!o.noView) vm.runInContext(VIEW, ctx); if (o.after) vm.runInContext(o.after, ctx);
   S.r = x => vm.runInContext(x, ctx); S.j = x => JSON.parse(S.r('JSON.stringify(' + x + ')')); S.nav = doc.querySelector('#nav'); S.q = s => doc.querySelector(s); S.qa = s => doc.querySelectorAll(s);
   S.links = () => S.qa('#nav a[data-k]').map(a => a.dataset.k); S.saved = () => JSON.parse(store['yl_view_' + ctx.ME.name] || 'null');
-  if (!o.noBoot) { S.r('viewBoot()'); S.r('setNav("' + (o.at || '/') + '")'); }
+  if (!o.noBoot) { S.r('navViewBoot()'); S.r('setNav("' + (o.at || '/') + '")'); }
   return S;
 }
 const groups = (gs, hidden) => ({ 'yl_view_Test Staff': JSON.stringify({ v: 1, menu: { groups: gs, hidden: hidden || [] } }) });
@@ -122,7 +122,7 @@ await T('7. two people on one computer each get their own view, before the app s
   const store = {}; const a = page({ store, name: 'Maya Sample' }); a.r('viewSet("size", "large")'); a.r('viewSet("rows", "compact")'); a.r('viewShow("/quizzes", false)'); assert.equal(store.yl_size, 'large'); assert.equal(store.yl_rows, 'compact');
   const b = page({ store, name: 'Tom Example' }); assert.equal(b.att['data-size'], undefined); assert.equal(b.att['data-rows'], undefined); assert.equal(b.q('#navHid'), null); assert.equal(store.yl_size, undefined);
   const a2 = page({ store, name: 'Maya Sample' }); assert.equal(a2.att['data-size'], 'large'); assert.equal(a2.att['data-rows'], 'compact'); assert.ok(a2.q('#navHid'));
-  const bt = router.slice(router.indexOf('async function boot()')); assert.ok(bt.indexOf('viewBoot();') > 0 && bt.indexOf('viewBoot();') < bt.indexOf("$('#app').hidden = false")); assert.ok(bt.indexOf('viewStart();') < bt.indexOf('\n  render();'));
+  const bt = router.slice(router.indexOf('async function boot()')); assert.ok(bt.indexOf('navViewBoot()') > 0 && bt.indexOf('navViewBoot()') < bt.indexOf("$('#app').hidden = false")); assert.ok(bt.indexOf('viewStart()') < bt.indexOf('\n  render();'));
 });
 await T('8. storage blocked or full: it works for this visit and says it is not saved', () => {
   for (const o of [{ dead: true }, { full: true }]) { const p = page(o); p.r('viewSet("size", "medium")'); assert.equal(p.att['data-size'], 'medium'); p.r('viewShow("/calls", false)'); assert.ok(p.q('#navHid')); assert.equal(p.r('VW.blocked'), true); assert.equal(p.r('viewCanSave()'), false); p.r('viewReset()'); assert.equal(p.att['data-size'], undefined); }
@@ -145,6 +145,34 @@ await T('11. ten menu edits: one More menu, one set of page listeners, and the b
 });
 await T('12. a new size scales the remembered places and the current one, and the map measures again', () => {
   const p = page(); p.r('SCROLLY["/leads"] = 140'); p.r('viewSet("size", "large")'); assert.ok(Math.abs(p.r('SCROLLY["/leads"]') - 200) < 1e-9); assert.ok(Math.abs(p.scrolled[0] - 1000) < 1e-9); assert.equal(p.map, 1); assert.equal(p.resized, 1); p.r('viewSet("rows", "compact")'); assert.equal(p.map, 1);
+});
+await T('13. My view broken or missing: the standard menu, "not hidden", and nothing stops', async () => {
+  const std = page({ admin: true }), saved = groups([{ id: 'main', name: 'Mine', items: ['/calls'] }], ['/payments', '/leads']), boomIn = n => n + ' = function () { throw new Error("broken"); };';
+  const bad = [{ noView: true }, ...['viewLoad', 'viewApply', 'viewBoot', 'viewStart', 'viewLayout', 'viewMenu', 'viewHidden', 'viewIsStd', 'viewPages', 'viewStd'].map(n => ({ after: boomIn(n) })), { after: 'viewMenu = () => null;' }, { after: 'viewMenu = () => ({ top: { items: [undefined] }, more: [], hidden: [] });' }];
+  for (const b of bad) {
+    const own = /viewLoad|viewApply|viewBoot|viewLayout|viewMenu|viewPages|viewStd/.test(b.after || 'viewLayout'), p = page({ ...b, admin: true, store: { ...saved } }), why = b.after || 'no file';
+    if (own) { assert.equal(p.nav.textContent, std.nav.textContent, why); assert.deepEqual(p.links(), std.links(), why); assert.equal(p.q('#navHid'), null); }
+    p.count = 1; await p.r('navTransferDot()'); p.r('setNav("/calls")'); assert.equal(p.q('#nav a[aria-current="page"]').dataset.k, '/calls', why); p.q('#navMisc').fire('click'); assert.equal(p.q('#miscMenu').hidden, false, why); assert.ok(p.qa('#miscMenu a').length > 0, why);
+    assert.equal(typeof p.r('navTry(() => viewStart())'), 'boolean'); assert.equal(typeof p.r('TOUR.find(x => /No more More/.test(x.t)).w()'), 'boolean');
+  }
+  assert.ok(!page({ noView: true }).att.hasOwnProperty('data-myview')); assert.ok(page().att.hasOwnProperty('data-myview'), 'the buttons show only once it works');
+  const bt = router.slice(router.indexOf('async function boot()')); assert.match(bt, /\n  navViewBoot\(\);/); assert.equal(page({ after: boomIn('viewApply'), noBoot: true, store: { ...saved, yl_size: 'large' } }).r('navViewBoot(); document.documentElement.getAttribute("data-size")'), null); assert.match(bt, /\n  navTry\(\(\) => viewStart\(\)\);\n  render\(\);/);
+  assert.equal((router.match(/viewMenu\(\)|viewHidden\(|viewIsStd\(/g) || []).length, 3, 'read only inside the safe wrappers (and one comment)');
+  const h = read('nex.html'); assert.match(h, /s\.onerror=function\(\)\{ if\(n==='pl-view'\)\{.*?return;\} broke\(n\); \};/); assert.match(h, /html:not\(\[data-myview\]\) \[data-view-open\]\[data-view-open\]\{display:none!important\}/);
+});
+await T('14. a sign-in in the same tab counts as a fresh opening; a page in the address always wins', () => {
+  const src = read('pipeline/pl-signin.js'), line = src.split('\n').find(l => l.startsWith('  if (fresh) try {')); assert.ok(line);
+  const run = (fresh, hash) => { let st = { nxi: 4 }; vm.runInNewContext(line, { fresh, location: { hash }, history: { replaceState: s => { st = s; } } }); return st; };
+  assert.equal(run(true, ''), null); assert.equal(run(true, '#'), null); assert.deepEqual(run(true, '#/leads'), { nxi: 4 }); assert.deepEqual(run(false, ''), { nxi: 4 }, 'carrying on a kept session is not a sign-in');
+  assert.ok(src.indexOf(line) < src.indexOf('if (siReload) { try { location.reload()'), 'before the page starts over');
+});
+await T('15. a group renamed here after it was removed in another tab says so', () => { const p = page(); boom(() => p.r('viewRename("g9", "New")'), /removed in another tab/); });
+await T('16. the listeners the panel adds to the page are taken off again when it closes', () => {
+  const c = VIEW.slice(VIEW.indexOf('    onClose() {'), VIEW.indexOf('    buttons: [{ label: ')); assert.match(c, /window\.removeEventListener\('resize', press\)/); assert.match(c, /document\.removeEventListener\('pointerdown', down, true\)/); assert.match(c, /'pointercancel'\]\.forEach\(n => document\.removeEventListener\(n, up, true\)\)/);
+});
+await T('17. room: the top bar button is an icon to 1100px, the tables scroll up to 1570 (Large) and 1330 (Medium), and the payment buttons stay in view', () => {
+  const h = read('nex.html'); assert.match(h, /@media \(max-width:1100px\)\{html\[data-theme\] \.nx-theme \.nx-viewbtn\{width:30px/); assert.match(h, /id="viewBtn"[^>]*aria-label="My view"/);
+  assert.match(h, /max-width:1330px\)\{[^\n]*data-size="medium"\] #slBody/); assert.match(h, /max-width:1570px\)\{[^\n]*data-size="large"\] #slBody/); assert.match(h, /td\.nx-acts\)\{position:sticky;right:0/);
 });
 await T('theme.js: first paint from the copies, and other tabs follow until the person is known', () => {
   const p = page({ noBoot: true, store: { yl_size: 'medium', yl_rows: 'compact' } }); assert.equal(p.att['data-size'], 'medium'); assert.equal(p.att['data-rows'], 'compact');

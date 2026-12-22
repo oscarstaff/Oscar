@@ -83,10 +83,13 @@ function viewApply() {
 }
 /* boot(): before the app shows */
 function viewBoot() {
-  viewLoad(); viewApply();
+  viewLoad(); viewApply(); viewBind();
+  document.documentElement.setAttribute('data-myview', '');   /* the My view buttons only show once it works */
+}
+function viewBind() {
   if (VW.bound) return; VW.bound = true;
-  document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-view-open]'); if (b) { if (document.documentElement.hasAttribute('data-navopen')) navDrawer(false); viewPanel(); } });
-  window.addEventListener('storage', e => { if (e.key !== viewKey()) return; viewLoad(); viewApply(); if ($('#nav').dataset.built) navBuild(); if (VW.panel) VW.panel.paint(); });   /* changed in another tab */
+  document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-view-open]'); if (b) { if (document.documentElement.hasAttribute('data-navopen')) navDrawer(false); viewOpen(); } });
+  window.addEventListener('storage', e => { if (e.key !== viewKey()) return; navTry(() => { viewLoad(); viewApply(); if ($('#nav').dataset.built) navBuild(); if (VW.panel) VW.panel.outside(); }); });   /* changed in another tab */
 }
 /* the pages this person can start on: their menu plus the hidden pages, and Admin for admins only */
 function viewStarts() {
@@ -95,7 +98,7 @@ function viewStarts() {
 }
 function viewStartOf() { const s = VW.d.start; return viewStarts().some(x => x[0] === s) ? s : '/'; }
 /* boot(), before the first page is drawn. Only a fresh opening with no page in the address: a history entry that was drawn before (a refresh or Back) carries
-   the number navMark() gave it and is left alone, and so is any link. */
+   the number navMark() gave it and is left alone, and so is any link. A sign-in in the same tab clears that number (siDone in pl-signin.js), so it counts as a fresh opening. */
 function viewStart() {
   if ((location.hash || '').replace(/^#/, '') || (history.state && typeof history.state.nxi === 'number')) return;
   const s = viewStartOf(); if (s === '/') return;
@@ -120,6 +123,7 @@ function viewNameCheck(v, L, id) {
   const name = viewName(v), n = Array.from(name).length;
   if (!n) throw new Error('Type a name for the group.');
   if (n > VW_NAME) throw new Error('Use ' + VW_NAME + ' characters or fewer.');
+  if (id && !L.groups.some(g => g.id === id)) throw new Error('This group was removed in another tab.');
   const same = L.groups.find(g => g.id !== id && viewSame(g.name, name)); if (same) throw new Error('You already have a group called ' + same.name + '. Use a different name.');
   return name;
 }
@@ -151,11 +155,22 @@ function viewMenuHtml() {
     '<div class="vw-add"><input class="nx-in" id="vwNew" placeholder="New group name" aria-label="New group name" maxlength="' + VW_NAME + '" autocomplete="off"' + (L.groups.length >= VW_MAXG ? ' disabled' : '') + '><button type="button" class="nx-btn" id="vwAdd"' + (L.groups.length >= VW_MAXG ? ' disabled' : '') + '>' + ico('plus') + 'Add group</button></div>' +
     (L.groups.length >= VW_MAXG ? '<div class="nx-help">You have ' + VW_MAXG + ' groups, which is the most. Remove one to add another.</div>' : '');
 }
+/* open it; if it cannot be drawn, take the half-made dialog away and say so. Yatra itself is not touched. */
+function viewOpen() {
+  const n = modalStack.length;
+  try { viewPanel(); } catch (e) {
+    console.warn('[my view] panel', e); VW.panel = null;
+    modalStack.slice(n).forEach(m => { try { m.close(); } catch (x) {} });
+    errorModal('My view could not open. The rest of Yatra works as normal. Refresh the page to try again.');
+  }
+}
 function viewPanel() {
   if (VW.panel) return;
   const root = document.documentElement, opener = document.activeElement && document.activeElement.id;
   const sec = (t, help, body) => '<section class="vw-sec"><h4 class="nx-fhead">' + t + '</h4>' + (help ? '<p class="nx-help">' + help + '</p>' : '') + body + '</section>';
   const seg = (id, label, list) => '<div class="nx-seg" id="' + id + '" role="group" aria-label="' + label + '">' + list.map(x => '<button type="button" data-v="' + x[0] + '" aria-pressed="false">' + x[1] + (x[2] ? ' <small>' + x[2] + '</small>' : '') + '</button>').join('') + '</div>';
+  let mo = null, later = false, held = false;   /* later: another tab changed the menu while a name was being typed here */
+  const down = () => { held = true; }, up = () => { held = false; settle(); };
   const m = openModal({
     title: 'My view', wide: true, noFocus: true,
     body: '<div class="vw"><p class="nx-muted vw-lead">Changes show straight away and are saved for you on this device only.</p><div class="nx-err" id="vwBlocked" role="alert" hidden></div>' +
@@ -168,7 +183,7 @@ function viewPanel() {
         '<label class="nx-check" id="vwFoldL"><input type="checkbox" id="vwFold"> Collapse the menu to icons</label><div id="vwMenu"></div>') +
       '<div class="nx-sr" id="vwSay" role="status" aria-live="polite"></div></div>',
     onClose() {
-      mo.disconnect(); VW.panel = null;
+      if (mo) mo.disconnect(); window.removeEventListener('resize', press); document.removeEventListener('pointerdown', down, true); ['pointerup', 'pointercancel'].forEach(n => document.removeEventListener(n, up, true)); VW.panel = null;
       const a = document.activeElement; if (a && a !== document.body && !m.el.contains(a)) return;   /* the button that opened it was drawn again: put focus on the new one */
       const back = [opener, 'navOpen', 'viewBtn'].map(x => x && document.getElementById(x)).find(x => x && x.getBoundingClientRect().right > 0 && x.offsetWidth); if (back) back.focus({ preventScroll: true });
     },
@@ -178,8 +193,10 @@ function viewPanel() {
       return false;
     } }, { label: 'Done', primary: true, run: () => !$('.nx-ferr', m.el) }]   /* a group name that cannot be used keeps the panel open, with the reason under it */
   });
-  const el = m.el, q = s => $(s, el);
-  const press = () => {   /* the parts that follow the look and the size */
+  const el = m.el, q = s => $(s, el), at = Date.now();
+  /* the second press of a double-click lands on the dialog that has just opened: it must not close it or change anything */
+  ['mousedown', 'click'].forEach(n => el.addEventListener(n, e => { const t = Date.now() - at; if (e.detail && t < 700 && (e.detail > 1 || e.target === el || (e.pointerType === 'touch' && t < 300))) { e.stopPropagation(); e.stopImmediatePropagation(); e.preventDefault(); } }, true));
+  function press() {   /* the parts that follow the look and the size */
     const th = root.getAttribute('data-theme') || 'pro', glass = /^glass/.test(th), quiet = !glass && root.getAttribute('data-look') === 'quiet', on = (b, v) => { if (b.getAttribute('aria-pressed') !== String(v)) b.setAttribute('aria-pressed', String(v)); };
     $$('[data-theme-tone]', el).forEach(b => on(b, (b.dataset.themeTone === 'dark') === /-dark$/.test(th)));
     on(q('[data-look-toggle]'), quiet); on(q('[data-theme-glass]'), glass); on(q('[data-fx-toggle]'), root.getAttribute('data-fx') === 'lite');
@@ -188,9 +205,9 @@ function viewPanel() {
     $$('#vwRows button', el).forEach(b => on(b, b.dataset.v === (VW.d.rows || '')));
     q('#vwSizeH').textContent = phone ? 'You can change this on a computer. Phones stay at 100%.' : 'How big everything looks on this computer.'; q('#vwOld').hidden = quiet;
     q('#vwFoldL').hidden = !quiet || phone; q('#vwFold').checked = root.getAttribute('data-nav') === 'folded';
-  };
+  }
   const starts = () => { q('#vwStart').innerHTML = viewStarts().map(x => '<option value="' + x[0] + '"' + (x[0] === viewStartOf() ? ' selected' : '') + '>' + esc(x[1]) + '</option>').join(''); };
-  const menu = () => { q('#vwMenu').innerHTML = viewMenuHtml(); starts(); };
+  const menu = () => { later = false; q('#vwMenu').innerHTML = viewMenuHtml(); starts(); };
   const paint = () => { press(); menu(); };
   /* the same redraw after a move: what moved glides from where it was, and a page that changed group fades in at its new place */
   const glide = () => { const was = rowsNote($$('#vwMenu [data-rq]', el)); menu(); $$('#vwMenu [data-rq]', el).forEach(r => { if (!(r.dataset.rq in was)) swapIn(r, true); else rowsFlip([r], was); }); };
@@ -204,11 +221,20 @@ function viewPanel() {
     inp.parentElement.insertAdjacentHTML('afterend', '<div class="nx-ferr" id="' + inp.id + '_e" role="alert">' + esc(msg) + '</div>');
   };
   const add = () => { const i = q('#vwNew'); try { const name = viewAddGroup(i.value); menu(); viewSay('Group ' + name + ' added'); const n = q('#vwNew'); if (!n.disabled) n.focus({ preventScroll: true }); } catch (e) { bad(i, e.message); i.focus(); } };
-  VW.panel = { el, paint };
-  const mo = new MutationObserver(press); mo.observe(root, { attributes: true, attributeFilter: ['data-theme', 'data-look', 'data-fx', 'data-nav'] });
-  window.addEventListener('resize', function rz() { if (m.gone) return window.removeEventListener('resize', rz); press(); });
+  /* A change from another tab. The list is not drawn over a name that is being typed (or one that cannot be used yet): that waits until the person leaves the box,
+     and until the press that took them out of it has landed. What they had typed for a new group, and their place in the list, are kept. */
+  const typing = () => { const a = document.activeElement; return !!(a && el.contains(a) && a.matches('.vw input.nx-in')) || !!q('[aria-invalid="true"]'); };
+  const here = () => { const a = document.activeElement; if (!a || !el.contains(a)) return ''; if (a.id) return '#' + a.id; const r = a.closest('[data-p]'), g = a.closest('[data-g]'), n = ['data-mv', 'data-gmv', 'data-grp', 'data-show', 'data-rm'].find(x => a.hasAttribute(x)); return n && g ? (r ? '[data-p="' + r.dataset.p + '"] ' : '[data-g="' + g.dataset.g + '"] .vw-grph ') + '[' + n + (a.getAttribute(n) ? '="' + a.getAttribute(n) + '"' : '') + ']' : ''; };
+  const redraw = () => { const w = here(), v = q('#vwNew').value; menu(); q('#vwNew').value = v; const t = w && q(w); if (t && !t.disabled) t.focus({ preventScroll: true }); };
+  function settle() { if (later) setTimeout(() => { if (later && !m.gone && !held && !typing()) redraw(); }, 60); }
+  const outside = () => { press(); if (typing() || held) later = true; else redraw(); };
+  VW.panel = { el, paint, outside };
+  document.addEventListener('pointerdown', down, true); ['pointerup', 'pointercancel'].forEach(n => document.addEventListener(n, up, true)); el.addEventListener('focusout', settle);
+  mo = new MutationObserver(press); mo.observe(root, { attributes: true, attributeFilter: ['data-theme', 'data-look', 'data-fx', 'data-nav'] });
+  window.addEventListener('resize', press);
   q('.vw').addEventListener('click', e => {
     const b = e.target.closest('button'), row = e.target.closest('[data-p]'); if (!b || b.disabled) return;
+    const box = b.closest('[data-g]'); if (box && !viewLayout().groups.some(g => g.id === box.dataset.g)) return menu();   /* gone in another tab */
     if (b.closest('#vwSize')) { viewSet('size', b.dataset.v); press(); }
     else if (b.closest('#vwRows')) { viewSet('rows', b.dataset.v); press(); }
     else if (b.dataset.mv) { const k = row.dataset.p, d = Number(b.dataset.mv); viewMove(k, d); glide(); focus(k, '[data-mv="' + d + '"]'); placed(viewPages().find(p => p.k === k).label, d, viewLayout().groups.find(g => g.items.includes(k)).items, k); }

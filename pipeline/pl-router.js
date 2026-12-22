@@ -70,15 +70,34 @@ function openInTab(a) {
   document.addEventListener('click', e => { if (e.button === 0 && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) { const a = link(e); if (a && openInTab(a)) e.preventDefault(); } });
   document.addEventListener('auxclick', e => { if (e.button === 1) { const a = link(e); if (a && openInTab(a)) e.preventDefault(); } });
 })();
-/* Draws the menu from viewMenu() (pl-view.js: this person's own order, groups and hidden pages; the standard menu when they have not changed it).
+/* Draws the menu from navMenu(), which asks viewMenu() (pl-view.js: this person's own order, groups and hidden pages; the standard menu when they have not changed it).
    Runs once at the start and again after each change in My view. The highlight, the Payments dot and an open Hidden pages list are put back. */
 let NAV_CUR = null, NAV_HIDOPEN = false;
+/* My view is an extra: whatever goes wrong in it, or if its file did not load, the menu falls back to the standard one. The menu is only ever read through these. */
+function navStd() {
+  const more = [];
+  MISC.forEach(x => { let g = more.find(y => y.name === x[2]); if (!g) more.push(g = { name: x[2], items: [] }); g.items.push({ k: x[0].slice(1), label: x[1], ico: MISC_ICO[x[0]] || 'list' }); });
+  return { top: { name: '', head: false, items: NAV.filter(n => !n[2] && n[0] !== '#/').map(n => ({ k: n[0].slice(1), label: n[1], ico: NAV_ICO[n[0]] || 'list' })) }, more, hidden: [] };
+}
+function navMenu() {
+  try { const M = viewMenu(), ok = a => Array.isArray(a) && a.every(x => x && x.k && x.label); if (ok(M.top.items) && ok(M.hidden) && M.more.every(g => ok(g.items))) return M; } catch (e) {}
+  return navStd();
+}
+function navIsHid(k) { return navMenu().hidden.some(x => x.k === k); }
+function navIsStd() { try { return viewIsStd(); } catch (e) { return true; } }
+/* run one step of My view; a failure is noted in the console and Yatra goes on. Returns whether it worked. */
+function navTry(fn) { try { fn(); return true; } catch (e) { try { console.warn('[my view] skipped', e); } catch (x) {} return false; } }
+/* boot(): this person's own view. If it cannot be applied they get the standard size and menu for this visit; what they saved is left as it is. */
+function navViewBoot() {
+  if (navTry(() => viewBoot())) return;
+  try { ['data-size', 'data-rows'].forEach(a => document.documentElement.removeAttribute(a)); VW.d = {}; } catch (e) {}
+}
 function navBuild() {
   const nav = $('#nav'); if (!nav) return;
   miscClose();
   /* Labels sit in their own span so the folded sidebar (New look) can hide them and keep the icons. The sidebar's head (Yatra and the fold button)
      and the More pages listed inline under their group names are built here too; outside the New look CSS hides them and More stays a popup. */
-  const lbl = t => '<span class="nx-navlbl">' + esc(t) + '</span>', M = viewMenu();
+  const lbl = t => '<span class="nx-navlbl">' + esc(t) + '</span>', M = navMenu();
   const link = (x, cls) => '<a' + (cls ? ' class="' + cls + '"' : '') + ' href="#' + x.k + '" data-k="' + x.k + '" title="' + esc(x.label) + '">' + ico(x.ico) + lbl(x.label) + '</a>';
   const head = g => '<span class="nx-navgrp" role="presentation">' + esc(g.name) + '</span>';
   nav.innerHTML = '<div class="nx-navhead"><a class="nx-navbrand" href="#/" aria-label="Yatra home"><span class="nx-navmark" aria-hidden="true">Y</span>' + lbl('Yatra') + '</a><button type="button" class="nx-navfold" id="navFold" aria-controls="nav" aria-expanded="true" aria-label="Collapse menu" title="Collapse menu">' + ico('panel') + '</button></div>' +
@@ -94,7 +113,7 @@ function navBuild() {
   const hb = $('#navHid', nav); if (hb) hb.onclick = () => navHidShow(!NAV_HIDOPEN, true);
   miscInit();
   nav.dataset.built = '1';
-  if (NAV_CUR !== null) { navPaint(NAV_CUR); if (viewHidden(NAV_CUR)) NAV_HIDOPEN = true; }
+  if (NAV_CUR !== null) { navPaint(NAV_CUR); if (navIsHid(NAV_CUR)) NAV_HIDOPEN = true; }
   navHidShow(NAV_HIDOPEN);
   NAVT.at = 0; navDotPaint();   /* the last known answer goes on the new buttons now; the next page change asks again */
 }
@@ -106,7 +125,7 @@ function navHidShow(on, ease) {   /* ease: the person pressed it, so it opens an
 function navPaint(cur) {
   const nav = $('#nav'); if (!nav) return;
   $$('a', nav).forEach(a => { if (a.dataset.k === cur) { if (a.getAttribute('aria-current') !== 'page') a.setAttribute('aria-current', 'page'); } else a.removeAttribute('aria-current'); });
-  const mb = $('#navMisc'); if (mb) { const M = viewMenu(), on = viewHidden(cur) || M.more.some(g => g.items.some(x => x.k === cur)); if (on) { if (!mb.classList.contains('on')) mb.classList.add('on'); } else mb.classList.remove('on'); }
+  const mb = $('#navMisc'); if (mb) { const M = navMenu(), on = navIsHid(cur) || M.more.some(g => g.items.some(x => x.k === cur)); if (on) { if (!mb.classList.contains('on')) mb.classList.add('on'); } else mb.classList.remove('on'); }
 }
 /* The tab bar is built once (and again when My view changes the menu); otherwise only the highlight moves, so it never flickers between pages.
    setNav('!/leads') forces a tab; a person's record keeps the Leads or Students tab it was opened from until the record says which it is. */
@@ -119,7 +138,7 @@ function setNav(h) {
   else cur = baseOf(h);
   navTransferDot();
   navPaint(cur);
-  if (cur !== NAV_CUR) { NAV_CUR = cur; navHidShow(viewHidden(cur)); }   /* a hidden page opens the Hidden pages list; any other page closes it. A redraw of the same page leaves it as it is. */
+  if (cur !== NAV_CUR) { NAV_CUR = cur; navHidShow(navIsHid(cur)); }   /* a hidden page opens the Hidden pages list; any other page closes it. A redraw of the same page leaves it as it is. */
   miscClose();
 }
 /* Admins: a small dot on the Payments tab while a request to move a payment to another student waits for them (the number is on Payments > To check, and on the Overview).
@@ -139,7 +158,7 @@ function navDotPaint() {
   const nav = $('#nav'); if (!nav) return;
   $$('.nx-navdot', nav).forEach(d => d.remove());
   if (!NAVT.n) return;
-  const a = $('a[data-k="/payments"]', nav), hid = viewHidden('/payments'), hb = $('#navHid', nav), mb = $('#navMisc', nav);
+  const a = $('a[data-k="/payments"]', nav), hid = navIsHid('/payments'), hb = $('#navHid', nav), mb = $('#navMisc', nav);
   if (a) a.insertAdjacentHTML('beforeend', navDotHtml());
   if (hid && hb) hb.lastElementChild.insertAdjacentHTML('beforebegin', navDotHtml());
   if (mb && (hid || (a && a.classList.contains('nx-navx')))) mb.lastElementChild.insertAdjacentHTML('beforebegin', navDotHtml());
@@ -212,7 +231,7 @@ const TOUR = [
   { s: '#navFold', t: 'Make room', b: 'Shrink the menu to icons only, and open it again here. Yatra remembers your choice.' },
   { s: '#nav a[data-k="/leads"]', t: 'Leads', b: 'Everyone who has paid under $200. Follow-ups due show at the top of the list.' },
   { s: '#nav a[data-k="/students"]', t: 'Students', b: 'Everyone who has paid $200 or more. Open a name for their record, with details on the right.' },
-  { s: '#nav .nx-navgrp', w: () => viewIsStd(), t: 'No more More button', b: 'Calls, Documents, Logbook receipts, the reports, Quizzes and Achievements are listed here now.' },
+  { s: '#nav .nx-navgrp', w: () => navIsStd(), t: 'No more More button', b: 'Calls, Documents, Logbook receipts, the reports, Quizzes and Achievements are listed here now.' },
   { s: '#gSearchIn', t: 'Search everyone', b: 'Type a name, email or phone number to find any lead or student.' },
   { s: '#rfBtn', t: 'Refresh', b: 'Fetches the latest for this page. Yatra also updates by itself when someone else makes a change.' },
   { s: '.nx-theme', t: 'Appearance', b: 'Switch between light and dark here. The New look button switches back to the old look if you need it (on a phone it is inside My view).' },
@@ -299,10 +318,10 @@ function miscClose(refocus) {
 function miscItems() { return $$('a,button', $('#miscMenu')).filter(x => !x.closest('[hidden]') && !(x.parentElement || {}).inert); }
 function miscOpen(focusLast) {
   const b = $('#navMisc'), m = $('#miscMenu'); if (!b || !m) return;
-  const cur = baseOf(location.hash.replace(/^#/, '') || '/'), M = viewMenu(), hidOn = viewHidden(cur);
+  const cur = baseOf(location.hash.replace(/^#/, '') || '/'), M = navMenu(), hidOn = navIsHid(cur);
   const item = x => '<a role="menuitem" tabindex="-1" href="#' + x.k + '"' + (x.k === cur ? ' aria-current="page"' : '') + '>' + ico(x.ico) + esc(x.label) + (x.k === '/payments' && NAVT.n ? navDotHtml() : '') + '</a>';
   m.innerHTML = M.more.map(g => '<div class="nx-menu-h" role="presentation">' + esc(g.name) + '</div>' + g.items.map(item).join('')).join('') +
-    (M.hidden.length ? '<button type="button" role="menuitem" tabindex="-1" class="nx-menu-hid" aria-expanded="' + hidOn + '">' + ico('eye') + '<span>Hidden pages (' + M.hidden.length + ')</span>' + (viewHidden('/payments') && NAVT.n ? navDotHtml() : '') + ico('chev') + '</button><div class="nx-menu-hidl" role="presentation"' + (hidOn ? '' : ' hidden') + '>' + M.hidden.map(item).join('') + '</div>' : '');
+    (M.hidden.length ? '<button type="button" role="menuitem" tabindex="-1" class="nx-menu-hid" aria-expanded="' + hidOn + '">' + ico('eye') + '<span>Hidden pages (' + M.hidden.length + ')</span>' + (navIsHid('/payments') && NAVT.n ? navDotHtml() : '') + ico('chev') + '</button><div class="nx-menu-hidl" role="presentation"' + (hidOn ? '' : ' hidden') + '>' + M.hidden.map(item).join('') + '</div>' : '');
   const r = b.getBoundingClientRect(), z = bodyZoom(), top = Math.round(r.bottom / z + 4);
   m.hidden = false; m.style.top = top + 'px'; m.style.maxHeight = Math.round(window.innerHeight / z - top - 8) + 'px';
   m.style.left = Math.round(Math.max(8, Math.min(r.left / z, (document.documentElement.clientWidth || window.innerWidth) / z - m.offsetWidth - 8))) + 'px';
@@ -518,7 +537,7 @@ async function boot() {
   await hrsP;
   if (locked) return;
   if (ME.viewOnly) { const n = $('#nav'); if (n && !$('#voBar')) n.insertAdjacentHTML('afterend', '<div class="nx-vobar" id="voBar" role="status"><b>View only for now.</b> You can look around, but changes are switched off.</div>'); }
-  viewBoot();   /* this person's own size, row spacing and menu, before anything shows */
+  navViewBoot();   /* this person's own size, row spacing and menu, before anything shows */
   $('#app').hidden = false;
   { const sk = $('#skipLink'); if (sk) sk.addEventListener('click', () => { const v = $('#view'); if (v) v.focus(); }); }
   $('#gSearch').addEventListener('submit', e => { e.preventDefault(); const q = $('#gSearchIn').value.trim(); go('#/search' + (q ? '?q=' + encodeURIComponent(q) : '')); });
@@ -530,7 +549,7 @@ async function boot() {
   await meP;
   lockStart();
   staffDir().then(d => { paintGlowWho(d); glowStart(); }).catch(() => {});   /* top-bar name shimmers once Glow is known; not worth holding the page for */
-  viewStart();
+  navTry(() => viewStart());
   render();
   setTimeout(() => tourMaybe(), 1400);   /* the New look's first-time tour, once the first page is up */
   try { liveStart(); } catch (e) { console.warn('[live] not started', e); }

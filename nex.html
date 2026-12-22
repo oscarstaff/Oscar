@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#ffffff">
 <meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-kuUDs3udYXfaO4Ajtg+/halg93Gsg4l7XiHVtr5UbXA=' 'sha256-sqxLUDNHt9od46M5fBCt4TxIslHRx//cU4ES56BAvRk='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data: https://kokvtrlhdbxwtbcppzuo.supabase.co https://oscarstaff.github.io https://tile.openstreetmap.org; frame-src https://oscarstaff.github.io; connect-src 'self' https://kokvtrlhdbxwtbcppzuo.supabase.co wss://kokvtrlhdbxwtbcppzuo.supabase.co https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-kuUDs3udYXfaO4Ajtg+/halg93Gsg4l7XiHVtr5UbXA=' 'sha256-tj6ffltDQbCkFh25KF3j0ZraXb7/T85cIZfonZAi5KU='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data: https://kokvtrlhdbxwtbcppzuo.supabase.co https://oscarstaff.github.io https://tile.openstreetmap.org; frame-src https://oscarstaff.github.io; connect-src 'self' https://kokvtrlhdbxwtbcppzuo.supabase.co wss://kokvtrlhdbxwtbcppzuo.supabase.co https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>Yatra · Student management</title>
 <script src="pipeline/theme.js?v=8"></script>
 <script src="oldsession.js?v=1"></script>
@@ -2629,13 +2629,21 @@ html[data-look="quiet"][data-theme^="pro"][data-nav="folded"] #nav .nx-navtour{j
 }
 /* beside the side menu a bigger page leaves less room: where the Leads and Students tables may not fit they scroll sideways instead of being cut off
    (their heading row then no longer sticks to the top). Above these widths, and at Small, they always fit. */
-@media screen and (min-width:1280px) and (max-width:1310px){html[data-look="quiet"][data-theme^="pro"][data-size="medium"] #slBody .nx-tablewrap{overflow-x:auto}}
-@media screen and (min-width:1280px) and (max-width:1540px){html[data-look="quiet"][data-theme^="pro"][data-size="large"] #slBody .nx-tablewrap{overflow-x:auto}}
+@media screen and (min-width:1280px) and (max-width:1330px){html[data-look="quiet"][data-theme^="pro"][data-size="medium"] #slBody .nx-tablewrap{overflow-x:auto}}
+@media screen and (min-width:1280px) and (max-width:1570px){html[data-look="quiet"][data-theme^="pro"][data-size="large"] #slBody .nx-tablewrap{overflow-x:auto}}
 /* the same page is too narrow for the email and reference on one line in Payments: they stay on two */
 @media screen and (min-width:761px) and (max-width:1540px){
   html[data-rows="compact"][data-look="quiet"][data-theme^="pro"][data-size="large"] .nx-pytable a.nx-paywho{display:inline}
   html[data-rows="compact"][data-look="quiet"][data-theme^="pro"][data-size="large"] .nx-pytable .nx-pymail{display:block;margin-right:0}
   html[data-rows="compact"][data-look="quiet"][data-theme^="pro"][data-size="large"] .nx-pytable .nx-pymail+.nx-refnote{display:flex;min-width:140px}
+}
+/* Payments: the buttons at the end of a row stay in view while the rest of a wide table scrolls under them */
+@media screen and (min-width:761px){
+  html[data-look="quiet"][data-theme^="pro"]:is([data-size="medium"],[data-size="large"]) .nx-pytable:not(.nx-pyq) :is(th:last-child,td.nx-acts){position:sticky;right:0;z-index:1;box-shadow:-1px 0 0 var(--nx-line)}
+  html[data-look="quiet"][data-theme^="pro"]:is([data-size="medium"],[data-size="large"]) .nx-pytable:not(.nx-pyq) th:last-child{z-index:3}
+  html[data-look="quiet"][data-theme^="pro"]:is([data-size="medium"],[data-size="large"]) .nx-pytable td.nx-acts{background:var(--nx-surface)}
+  html[data-look="quiet"][data-theme^="pro"]:is([data-size="medium"],[data-size="large"]) .nx-pytable tr.nx-needs>td.nx-acts{background:color-mix(in srgb,var(--nx-warn) 6%,var(--nx-surface))}
+  html[data-look="quiet"][data-theme^="pro"]:is([data-size="medium"],[data-size="large"]) .nx-pytable tbody tr:hover>td.nx-acts{background:color-mix(in srgb,var(--nx-accent-fill) 4%,var(--nx-surface))}
 }
 /* the menu: Hidden pages and My view */
 html[data-look="quiet"][data-theme^="pro"] #nav :is(.nx-navhid,.nx-navview){display:flex;align-items:center;gap:10px;flex:none;height:40px;padding:0 9px;border:0;border-radius:9px;background:transparent;color:var(--nx-ink-3);font:inherit;font-size:14px;font-weight:500;text-align:left;white-space:nowrap;cursor:pointer;position:relative;z-index:1;transition:background-color .14s,color .14s}
@@ -2663,7 +2671,16 @@ html[data-look="quiet"][data-theme^="pro"] #nav .nx-navview{margin-top:auto}html
 /* the button in the top bar */
 html[data-theme] .nx-theme .nx-viewbtn{display:inline-flex;align-items:center;gap:6px;width:auto;padding:0 9px 0 8px;font:inherit;font-size:12px;font-weight:500;line-height:1;white-space:nowrap}
 html[data-theme^="glass"] .nx-theme .nx-viewbtn{color:var(--nx-ink)}   /* it has words, so it needs more contrast on Glass than the icon buttons beside it */
-@media (max-width:900px){html[data-theme] .nx-theme .nx-viewbtn{width:30px;padding:0;justify-content:center}.nx-viewbtn span{display:none}}
+@media (max-width:1100px){html[data-theme] .nx-theme .nx-viewbtn{width:30px;padding:0;justify-content:center}.nx-viewbtn span{display:none}}   /* the icon only, so the search box keeps its room; the name stays for screen readers and as the tooltip */
+@media (max-width:1400px){html[data-theme^="pro"]:not([data-look="quiet"]) .nx-theme .nx-viewbtn{width:30px;padding:0;justify-content:center}html[data-theme^="pro"]:not([data-look="quiet"]) .nx-viewbtn span{display:none}}   /* the older Pro bar is full sooner */
+@media (max-width:480px){html[data-theme^="glass"] .nx-theme .nx-viewbtn{width:26px}}
+/* a bigger page beside the side menu leaves less room in the top bar */
+@media (min-width:761px) and (max-width:1240px){html[data-look="quiet"][data-theme^="pro"][data-size="medium"] .nx-theme .nx-viewbtn{width:30px;padding:0;justify-content:center}html[data-look="quiet"][data-theme^="pro"][data-size="medium"] .nx-viewbtn span{display:none}}
+@media (min-width:761px) and (max-width:1440px){html[data-look="quiet"][data-theme^="pro"][data-size="large"] .nx-theme .nx-viewbtn{width:30px;padding:0;justify-content:center}html[data-look="quiet"][data-theme^="pro"][data-size="large"] .nx-viewbtn span{display:none}}
+@media (min-width:761px) and (max-width:1060px){html[data-look="quiet"][data-theme^="pro"][data-size="medium"] .nx-theme button:is([data-theme-glass],[data-look-toggle]){width:30px;padding:0;justify-content:center}html[data-look="quiet"][data-theme^="pro"][data-size="medium"] .nx-theme button:is([data-theme-glass],[data-look-toggle])::after{display:none}}
+@media (min-width:761px) and (max-width:1240px){html[data-look="quiet"][data-theme^="pro"][data-size="large"] .nx-theme button:is([data-theme-glass],[data-look-toggle]){width:30px;padding:0;justify-content:center}html[data-look="quiet"][data-theme^="pro"][data-size="large"] .nx-theme button:is([data-theme-glass],[data-look-toggle])::after{display:none}}
+@media (min-width:761px) and (max-width:1000px){html[data-look="quiet"][data-theme^="pro"][data-size="large"] .nx-rf-t{display:none}}
+html:not([data-myview]) [data-view-open][data-view-open]{display:none!important}   /* pl-view.js did not load or could not start: no button that does nothing */
 @media (max-width:480px){html[data-theme] .nx-top .nx-theme button[data-look-toggle][data-look-toggle][data-look-toggle]{display:none}}   /* a small phone has room for one or the other: New look is inside My view there, and Refresh stays where it was */
 /* the panel */
 .vw-lead{margin:0}
@@ -2880,7 +2897,7 @@ html .hrs-adm .hrs-lk.is-armed,html[data-theme^="glass"] .hrs-adm .hrs-lk.is-arm
     var s=document.createElement('script');
     s.src='pipeline/'+n+'.js?v='+encodeURIComponent(v);
     s.async=false;   /* download together, run in this order */
-    s.onerror=function(){broke(n);};
+    s.onerror=function(){ if(n==='pl-view'){try{console.warn('Yatra: My view did not load. Everything else works.');}catch(e){} return;} broke(n); };   /* My view is an extra: Yatra runs without it */
     document.body.appendChild(s);
   });
 })();
