@@ -778,7 +778,7 @@ function newStudentForm() {
 /* ---------- Student record ---------- */
 const SR = { tab: 'details' };
 route(/^\/students\/([0-9a-f-]{36})$/, async m => {
-  const id = m[1];
+  const id = m[1], readAt = Date.now();
   const [two] = await Promise.all([ctReady(), feReady(), psReady(), cwReady(), dsReady(), payMovesReady().then(ok => ok ? payTransferReady() : false).catch(() => false)]);   /* psReady: the Placement status item on the enrolment card shows for everyone, not only the Placement team */
   const [stu, det, enr, pays, books, followups, tasks, calls, logs, ppRows, facs, hands] = await Promise.all([
     sel('nex_students', 'select=*&id=eq.' + id), api('rpc/nex_get_details', { method: 'POST', body: { p_student: id } }).then(r => r.json()).catch(e => ({ failed: e })),   /* a student that is gone makes this fail first: say "not found" below, not "could not load" */
@@ -822,7 +822,7 @@ route(/^\/students\/([0-9a-f-]{36})$/, async m => {
     sel('nex_enrolment_form_rows', 'select=log_id&student_id=eq.' + id + '&limit=1').catch(() => []),   /* has the enrolment form been recorded? Only people with FormCraft access can see this, and they are the only ones shown the button */   /* the course the student picked on the Google enrolment form (the column is made by scripts/sql/forms-slip-in-yatra.sql) */
     (typeof btMin === 'function' ? btMin() : Promise.resolve(500)).catch(() => 500),   /* the placement minimum: a follow-up is about payment only while the student has paid less than this */
     eids.length ? sel('nex_audit', 'select=*&table_name=eq.nex_enrolment_docs&action=eq.DELETE&old_row->>enrolment_id=in.' + inList(eids) + '&order=changed_at.desc&limit=40').catch(() => []) : [],   /* unticked documents, so the Activity tab says who unticked what */
-    DS.ready && eids.length ? sel('nex_doc_problems', 'select=*&enrolment_id=in.' + inList(eids)).catch(e => { if (e && e.status === 404) dsOff(); return []; }) : [],   /* documents with a problem */
+    DS.ready && eids.length ? sel('nex_doc_problems', 'select=*&enrolment_id=in.' + inList(eids)).catch(e => { if (e && e.status === 404) { dsOff(); return []; } return null; }) : [],   /* documents with a problem. null: could not be read, which the list says */
     DS.ready && eids.length ? sel('nex_audit', 'select=*&table_name=eq.nex_doc_problems&action=in.(INSERT,UPDATE)&new_row->>enrolment_id=in.' + inList(eids) + '&order=changed_at.desc&limit=40').catch(() => []) : [],   /* who marked a problem or changed its note... */
     DS.ready && eids.length ? sel('nex_audit', 'select=*&table_name=eq.nex_doc_problems&action=eq.DELETE&old_row->>enrolment_id=in.' + inList(eids) + '&order=changed_at.desc&limit=40').catch(() => []) : []   /* ...and who cleared it */
   ]);
@@ -833,7 +833,7 @@ route(/^\/students\/([0-9a-f-]{36})$/, async m => {
   const grossPaid = sumPaid(pays);
   const isStudent = grossPaid >= STUDENT_MIN;
   const totalPaid = grossPaid - refunds.reduce((t, r) => t + Number(r.amount), 0);
-  const ctx = { pp: ppRows[0] || null, facs, s, d, limited, formText: (det && det.form) || '', formAt: (det && det.form_at) || null, enr, pays, books, followups: followups.filter(f => f.kind !== 'moved_to_task'), tasks, queue, refunds, reqs, plcs, hist, aud, docs, problems, calls, logs, hands, pevents, pnewest, isStudent, welcome: welcome[0] || null, notes, plcMail, plcLog, confMail, formLog, psInfo, hasForm: !!(formRows && formRows.length), paidNet: totalPaid, minPaid };
+  const ctx = { pp: ppRows[0] || null, facs, s, d, limited, formText: (det && det.form) || '', formAt: (det && det.form_at) || null, enr, pays, books, followups: followups.filter(f => f.kind !== 'moved_to_task'), tasks, queue, refunds, reqs, plcs, hist, aud, docs, problems: problems || [], probsBad: !problems, readAt, calls, logs, hands, pevents, pnewest, isStudent, welcome: welcome[0] || null, notes, plcMail, plcLog, confMail, formLog, psInfo, hasForm: !!(formRows && formRows.length), paidNet: totalPaid, minPaid };
 
   afterRender(() => { bindStudent(ctx); setNav(isStudent ? '!/students' : '!/leads'); });
   const fact = (k, v) => '<div><dt>' + k + '</dt><dd>' + (v || '<span class="nx-muted">–</span>') + '</dd></div>';
@@ -1031,7 +1031,7 @@ async function emailFollowup(s, f) {
     }
   };
 }
-let SR_REDRAW = null;
+let SR_REDRAW = null, SR_NOW = null;   /* SR_NOW: the data the open student page is drawn from */
 function showActivity(c) { if (SR_REDRAW) SR_REDRAW(); }
 function bindStudent(c) {
   const view = $('#view');
@@ -1045,7 +1045,7 @@ function bindStudent(c) {
     if (SR.tab === 'money') { pmBind(tabBody, id => c.pays.find(p => p.id === id)); pmSettle(tabBody); }   /* Move, Void, Restore, Delete (hidden until the database has them) */
     revealTools(tabBody);
   };
-  SR_REDRAW = showTab;
+  SR_REDRAW = showTab; SR_NOW = c; docCatchUp(c);
   showTab();
   revealTools(view);
   view.onclick = async e => {
@@ -1108,7 +1108,7 @@ function docStateRow(e, t, st) {
     '<div class="nx-seg nx-doc3' + (st.maybe && cur === 'missing' ? ' is-maybe' : '') + '" role="group" aria-label="' + esc(t.name) + '">' + DOC_STATES.map(o => {
       const on = o.key === cur, why = ME.viewOnly ? LOCK.vo : docFromCourse(st.from, o.key), label = on && cur === 'problem' && !st.from ? t.name + ': Problem. Press to change the note' : t.name + ': ' + o.label;
       const cls = [busy === o.key ? 'is-saving' : '', on && DOC_SETTLE === key ? 'nx-cnsettle' : ''].filter(Boolean).join(' ');
-      return '<button type="button"' + (cls ? ' class="' + cls + '"' : '') + ' data-a="docState" data-enr="' + e.id + '" data-doc="' + t.id + '" data-v="' + o.key + '" aria-pressed="' + String(on) + '" aria-label="' + lockLabel(!why, label, why) + '"' + lockIf(!why, why) + (busy ? ' disabled' : '') + '>' + (on && DOC_ICO[cur] ? ico(DOC_ICO[cur]) : '') + o.label + '</button>'; }).join('') + '</div></li>';
+      return '<button type="button"' + (cls ? ' class="' + cls + '"' : '') + ' data-a="docState" data-enr="' + e.id + '" data-doc="' + t.id + '" data-v="' + o.key + '" aria-pressed="' + String(on) + '" aria-label="' + lockLabel(!why, label, why) + '"' + (!why && on && cur === 'problem' ? ' title="Press to change the note"' : '') + lockIf(!why, why) + (busy ? ' disabled' : '') + '>' + (on && DOC_ICO[cur] ? ico(DOC_ICO[cur]) : '') + o.label + '</button>'; }).join('') + '</div></li>';
 }
 /* what is wrong, then who and when. A long note is one line that opens to the whole note, so every row stays the same height. */
 function docProblemLine(note, who) {
@@ -1118,6 +1118,8 @@ function docProblemLine(note, who) {
 /* why a placement document cannot be set to `to` here, or '' when it can. from: what its course-list twin says */
 const docFromCourse = (from, to) => from === 'received' ? 'Received in the course list. Change it there' : from === 'problem' && to !== 'received' ? 'The problem is on the course list. Change it there' : '';
 const docProblemCount = n => n ? ' · ' + n + (n === 1 ? ' problem' : ' problems') : '';
+/* names the document, as another document's dialog may be open when the answer comes */
+const docNotSaved = (docId, e) => new Error('"' + lookupDocName(docId) + '" was not saved. ' + ((e && e.message) || 'Something went wrong.').replace(/^Nothing was saved\. /, ''));
 /* a press on one of the three buttons */
 async function pressDocState(ds, c) {
   if (ME.viewOnly) return showError(new Error(VIEW_ONLY_MSG));
@@ -1125,10 +1127,11 @@ async function pressDocState(ds, c) {
   const why = row ? docFromCourse(row.from, to) : '';
   if (why) return showError(new Error(why + '.'));
   if (DOC_BUSY[enrId + '|' + docId]) return;   /* still saving */
+  if (to === 'problem' && c.probsBad) return showError(new Error('The problem notes could not be loaded, so nothing was changed. Refresh the page and try again.'));
   if (to === 'problem') return docProblemModal(c, enrId, docId, doc, prob, row);
   if (to === 'received' ? doc : !doc && !prob) return;   /* already so */
   if (to === 'missing' && !(doc ? await askUntickDoc(c, enrId, docId) : await confirmBox('Mark this document as missing?', 'The problem with "' + lookupDocName(docId) + '" and its note will be removed: ' + prob.note, 'Yes, mark it missing'))) return;
-  try { await saveDocState(c, enrId, docId, to); } catch (e) { showError(e); }
+  try { await saveDocState(c, enrId, docId, to); } catch (e) { showError(docNotSaved(docId, e)); }
 }
 /* the note for a problem: required, up to 300 characters. Pressing Problem on a problem opens it again to change the note. */
 function docProblemModal(c, enrId, docId, doc, prob, row) {
@@ -1141,7 +1144,8 @@ function docProblemModal(c, enrId, docId, doc, prob, row) {
       const note = $('#docNote', mm.el).value.trim();
       if (!note) throw fieldError('#docNote', 'Say what is wrong with it, or pick a reason.');
       if (prob && note === prob.note) return;
-      await saveDocState(c, enrId, docId, 'problem', note);
+      try { await saveDocState(c, enrId, docId, 'problem', note); }
+      catch (e) { if (!mm.gone) throw e; showError(docNotSaved(docId, e)); }   /* closed while it was saving: the failure still has to be seen */
     } }], onClose: () => { if (document.activeElement === document.body) docFocus(enrId, docId); } });   /* the button that opened this was drawn again by the save */
   $$('[data-docreason]', m.el).forEach(b => b.onclick = () => { const t = $('#docNote', m.el); t.value = docReasonNote(t.value, b.dataset.docreason); clearErr(m); t.focus(); });
   return m;
@@ -1163,6 +1167,14 @@ function docFocus(enrId, docId, v) {
   const now = document.activeElement; if (now && now !== document.body) return;
   const b = docBtns(enrId, docId).find(x => v ? x.dataset.v === v : x.getAttribute('aria-pressed') === 'true'); if (b) b.focus({ preventScroll: true });
 }
+/* What the database last answered for each document. A refresh that started reading before a save finished holds the old state, so the answers that came after it started are put over it. */
+const DOC_DONE = [];
+function docApply(c, a) {
+  if (!c.enr.some(e => e.id === a.enrId)) return;
+  const rest = l => (l || []).filter(x => !(x.enrolment_id === a.enrId && x.doc_type_id === a.docId));
+  c.docs = rest(c.docs).concat(a.doc || []); c.problems = rest(c.problems).concat(a.problem || []);
+}
+function docCatchUp(c) { DOC_DONE.forEach(a => { if (a.at >= (c.readAt || 0)) docApply(c, a); }); }
 /* Save, then show what the database answered. The document's buttons are off while it saves. A failure is thrown to the caller. */
 async function saveDocState(c, enrId, docId, state, note) {
   const key = enrId + '|' + docId;
@@ -1170,8 +1182,9 @@ async function saveDocState(c, enrId, docId, state, note) {
   docBtns(enrId, docId).forEach(x => { x.disabled = true; x.classList.toggle('is-saving', x.dataset.v === state); });
   try {
     const r = await api('rpc/nex_set_doc', { method: 'POST', body: { p_enrolment: enrId, p_doc_type: docId, p_state: state, p_note: note == null ? null : note } }).then(x => x.json());
-    const rest = l => (l || []).filter(x => !(x.enrolment_id === enrId && x.doc_type_id === docId));
-    c.docs = rest(c.docs).concat((r && r.doc) || []); c.problems = rest(c.problems).concat((r && r.problem) || []);
+    const done = { enrId, docId, doc: (r && r.doc) || null, problem: (r && r.problem) || null, at: Date.now() };
+    DOC_DONE.push(done); if (DOC_DONE.length > 50) DOC_DONE.shift();
+    docApply(c, done); if (SR_NOW && SR_NOW !== c) docApply(SR_NOW, done);   /* the page was refreshed while this was saving: it is drawn from newer data now */
   } catch (e) {
     delete DOC_BUSY[key];
     docBtns(enrId, docId).forEach(x => { x.disabled = false; x.classList.remove('is-saving'); });   /* asked for again: the list may have been drawn again meanwhile */
@@ -1291,7 +1304,7 @@ function courseDocsBlock(c, e) {
   const shown = types.filter(t => docNeed(t, e) !== 'off' || got[t.id] || bad[t.id]), counted = shown.filter(t => docNeed(t, e) === 'need' || got[t.id] || bad[t.id]);
   const n = counted.filter(t => got[t.id]).length, np = docProblemCount(counted.filter(t => bad[t.id]).length);
   return { note: counted.length ? ' · ' + n + ' of ' + counted.length + ' documents' + np : '', html: wrap('Documents · ' + n + ' of ' + counted.length + ' received' + np,
-    careWorkQuestion(e, types) +
+    careWorkQuestion(e, types) + (c.probsBad ? '<div class="nx-help" role="alert" style="padding:0 16px 8px">Document problems could not be loaded, so some may show as Missing. Refresh the page.</div>' : '') +
     '<ul class="nx-list nx-doclist">' + shown.map(t => { const g = got[t.id], maybe = docNeed(t, e) === 'maybe';
       if (DS.ready) return docStateRow(e, t, { doc: g, prob: bad[t.id], maybe });
       return '<li><label class="nx-check"><input type="checkbox" data-doc="' + t.id + '" data-enr="' + e.id + '"' + (g ? ' checked' : '') + '> <span><b>' + esc(t.name) + '</b>' + (t.note ? '<small>' + esc(t.note) + '</small>' : '') + '</span></label>' +

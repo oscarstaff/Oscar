@@ -59,6 +59,10 @@ select ok('received to missing', sd(1, 'missing')::text || st(1), '{"doc": null,
 select ok('an older tab inserting the row clears the problem', (sd(1, 'problem', 'Blurry') is not null)::text, 'true');
 insert into public.nex_enrolment_docs (enrolment_id, doc_type_id, created_by) values ('40000000-0000-0000-0000-000000000001', '30000000-0000-0000-0000-000000000001', 'Sam Staff');
 select ok('  only received is left', st(1), 'received by Sam Staff');
+insert into public.nex_doc_problems (enrolment_id, doc_type_id, note) values ('40000000-0000-0000-0000-000000000001', '30000000-0000-0000-0000-000000000001', 'Blurry');
+select ok('a problem added directly removes received', st(1), 'problem Blurry by Sam Staff');
+select ok('nobody can sign a problem as someone else', err($$insert into public.nex_doc_problems (enrolment_id, doc_type_id, note, updated_by) values ('40000000-0000-0000-0000-000000000001', '30000000-0000-0000-0000-000000000002', 'x', 'Jo Sample')$$), 'permission denied for table nex_doc_problems');
+select sd(1, 'received');
 select ok('unknown state', err($$select sd(1, 'lost')$$), 'That is not a document state.');
 select ok('no state', err($$select sd(1, null)$$), 'That is not a document state.');
 select ok('blank note', err($$select sd(1, 'problem', E' \n ')$$), 'Say what the problem is.');
@@ -81,7 +85,7 @@ set role anon;
 select ok('anon cannot call it', err($$select nex_set_doc('40000000-0000-0000-0000-000000000001', '30000000-0000-0000-0000-000000000001', 'missing')$$), 'permission denied for function nex_set_doc');
 select ok('anon cannot read the table', err($$select * from public.nex_doc_problems$$), 'permission denied for table nex_doc_problems');
 reset role;
-select ok('only four rights for staff', (select string_agg(privilege_type, ',' order by privilege_type) from information_schema.role_table_grants where table_name = 'nex_doc_problems' and grantee = 'authenticated'), 'DELETE,INSERT,SELECT,UPDATE');
+select ok('only four rights for staff', (select string_agg(privilege_type, ',' order by privilege_type) from information_schema.role_table_grants where table_name = 'nex_doc_problems' and grantee = 'authenticated'), 'DELETE,SELECT');
 select ok('history: a received-to-problem save shares one time', (select count(*)::text from public.nex_audit p join public.nex_audit d on d.changed_at = p.changed_at and d.table_name = 'nex_enrolment_docs' and d.action = 'DELETE' where p.table_name = 'nex_doc_problems' and p.action = 'INSERT' and p.new_row->>'note' = 'Blurry' and p.changed_by = 'Alex Example'), '1');
 
 -- the Google Form. As live: it comes in as anon; the tick runs again when an enrolment's course is saved by staff.
@@ -104,12 +108,9 @@ select ok('an old form linked later: the problem stays', st(2), 'problem Page mi
 set role anon;
 select ok('a genuinely new form is accepted', (form('k2', 'test@example.com') is not null)::text, 'true');
 reset role;
-select ok('  it clears the problem and ticks', st(2) || ' ' || (select ticked from public.nex_enrolment_form_log where dedupe_key = 'k2'), 'received by Google Form 1');
+select ok('  the problem stays until staff look', st(2), 'problem Page missing by Alex Example');
 select ok('  the caller''s own identity is put back', current_setting('request.jwt.claims', true), '{"role":"anon"}');
 set role authenticated; set request.jwt.claims = '{"sub":"50000000-0000-0000-0000-000000000001","role":"authenticated","who":"Alex Example"}';
 select sd(2, 'received'); select sd(2, 'problem', 'Wrong name'); reset role;
-insert into public.nex_enrolment_form_log (id, dedupe_key, name, email, created_at) values ('60000000-0000-0000-0000-000000000002', 'late', 'No Match', 'test@example.com', now() + interval '1 second');
-select public.nex_enrolment_form_link('60000000-0000-0000-0000-000000000002');
-select ok('a form that arrived after the problem and is linked later clears it', st(2) || ' ' || (select ticked from public.nex_enrolment_form_log where dedupe_key = 'late'), 'received by Google Form 1');
 delete from public.nex_students;
 select ok('wiping a student takes the rows along', (select count(*) from public.nex_doc_problems)::text || (select count(*) from public.nex_enrolment_docs), '00');

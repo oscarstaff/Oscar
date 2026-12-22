@@ -7,32 +7,28 @@
 --
 -- WHAT IT ADDS
 --   1. table nex_doc_problems, with the same access rules, opening-hours lock and four triggers as nex_enrolment_docs.
---   2. trigger b_doc_state_guard (before insert on nex_enrolment_docs): the Google Form tick does not replace a Problem (see 4).
+--   2. trigger b_doc_state_guard (before insert on nex_enrolment_docs): the Google Form tick does not replace a Problem (see below).
 --      trigger t_doc_clears_problem (after insert on nex_enrolment_docs): a received document has no problem. Covers older tabs, which insert the row themselves.
 --   3. function nex_set_doc(enrolment, doc type, state, note): the one way the app changes a state. SECURITY INVOKER, so access rules, guards and history all apply.
---   4. trigger b_form_clears_problem (on nex_enrolment_form_log): a NEW enrolment form clears a Problem on 'Enrolment form' and ticks it.
---      Why: nex_tick_enrolment_form also runs again for an OLD form, each time an enrolment is added or its course is saved (t_form_on_enrol) and when an old unmatched form is
---      linked to a student later. Those re-runs must not wipe a Problem staff put on that form. So the tick is skipped while there is a Problem, and only a form that arrived
---      after the Problem was marked clears it. The live form functions are not replaced.
---      The form log's "ticked" count is right; the answer sent back to the Google script can say 'already_or_no_enrolment' for a form that cleared a Problem (it is only logged there).
+-- Only staff clear a Problem. nex_tick_enrolment_form runs for a new form and again for an OLD one (an enrolment added, its course saved, an old form linked later), and a form is
+-- matched by email, phone or name only. So the form's own tick never replaces a Problem: staff look at the new form and press Received. The live form functions are not replaced.
 --
 -- PREFLIGHT (read only): select to_regclass('public.nex_doc_problems');   -- null before the first run
 -- VERIFY (read only):
 --   select relrowsecurity from pg_class where oid = 'public.nex_doc_problems'::regclass;                                  -- true
 --   select policyname, permissive, cmd from pg_policies where tablename = 'nex_doc_problems' order by 1;                  -- 5 rows, yatra_lock_hours RESTRICTIVE
---   select tgname from pg_trigger where tgrelid = 'public.nex_doc_problems'::regclass and not tgisinternal order by 1;    -- a_view_only, nex_guard, t_audit, t_live_ping
+--   select tgname from pg_trigger where tgrelid = 'public.nex_doc_problems'::regclass and not tgisinternal order by 1;    -- a_view_only, nex_guard, t_audit, t_live_ping, t_problem_clears_doc
 --   select has_function_privilege('anon', 'public.nex_set_doc(uuid,uuid,text,text)', 'execute');                          -- false
 --
 -- UNDO (every Problem and its note is lost; those documents read as Missing. nex_audit keeps the history):
 --   begin;
---   drop trigger if exists b_form_clears_problem on public.nex_enrolment_form_log;
 --   drop trigger if exists t_doc_clears_problem on public.nex_enrolment_docs;
 --   drop trigger if exists b_doc_state_guard on public.nex_enrolment_docs;
---   drop function if exists public.nex_form_clears_problem();
 --   drop function if exists public.nex_doc_clears_problem();
 --   drop function if exists public.nex_doc_state_guard();
 --   drop function if exists public.nex_set_doc(uuid, uuid, text, text);
 --   drop table if exists public.nex_doc_problems;
+--   drop function if exists public.nex_problem_clears_doc();
 --   notify pgrst, 'reload schema';
 --   commit;
 -- The app goes back to tick boxes by itself on the next page load.
@@ -40,13 +36,15 @@
 begin;
 set local lock_timeout = '5s';
 
--- The form rule below relies on how the live tick function signs its rows and on the form being logged. Stop here if either has changed.
+-- The form rule below relies on how the live tick function signs its rows. Stop here if either has changed.
 do $$ begin
   if to_regprocedure('public.nex_tick_enrolment_form(uuid)') is null
      or (select prosrc from pg_proc where oid = 'public.nex_tick_enrolment_form(uuid)'::regprocedure) not like '%''Google Form''%' then
     raise exception 'nex_tick_enrolment_form is missing or no longer signs its rows as Google Form. Read it before running this.';
   end if;
-  if to_regclass('public.nex_enrolment_form_log') is null then raise exception 'nex_enrolment_form_log is missing.'; end if;
+  if not exists (select 1 from pg_constraint where conrelid = 'public.nex_enrolment_docs'::regclass and contype = 'u' and pg_get_constraintdef(oid) = 'UNIQUE (enrolment_id, doc_type_id)') then
+    raise exception 'nex_enrolment_docs has no one-row-per-document rule. nex_set_doc needs it.';
+  end if;
 end $$;
 
 -- 1. The table
@@ -65,7 +63,9 @@ comment on table public.nex_doc_problems is 'A document that came in but cannot 
 
 alter table public.nex_doc_problems enable row level security;
 revoke all on public.nex_doc_problems from public, anon, authenticated;
-grant select, insert, update, delete on public.nex_doc_problems to authenticated;
+-- only the columns the app writes: who marked it is always stamped by nex_guard
+grant select, delete on public.nex_doc_problems to authenticated;
+grant insert (enrolment_id, doc_type_id, note), update (note, updated_at) on public.nex_doc_problems to authenticated;
 
 drop policy if exists nex_doc_problems_sel on public.nex_doc_problems;
 create policy nex_doc_problems_sel on public.nex_doc_problems for select to authenticated using ((select public.nex_open()));
@@ -95,7 +95,7 @@ begin
   perform pg_advisory_xact_lock(hashtextextended('nex_doc:' || new.enrolment_id || ':' || new.doc_type_id, 0));
   if new.created_by = 'Google Form'
      and exists (select 1 from public.nex_doc_problems p where p.enrolment_id = new.enrolment_id and p.doc_type_id = new.doc_type_id) then
-    return null;   -- an old form ticking again: keep the Problem. A new form clears it first (nex_form_clears_problem).
+    return null;   -- the form ticking by itself: keep the Problem until staff press Received
   end if;
   return new;
 end $f$;
@@ -112,6 +112,17 @@ end $f$;
 revoke all on function public.nex_doc_clears_problem() from public, anon, authenticated;
 drop trigger if exists t_doc_clears_problem on public.nex_enrolment_docs;
 create trigger t_doc_clears_problem after insert on public.nex_enrolment_docs for each row execute function public.nex_doc_clears_problem();
+
+-- and the other way round, for anything that adds a Problem without nex_set_doc
+create or replace function public.nex_problem_clears_doc() returns trigger
+language plpgsql set search_path to 'public', 'pg_temp' as $f$
+begin
+  delete from public.nex_enrolment_docs where enrolment_id = new.enrolment_id and doc_type_id = new.doc_type_id;
+  return null;
+end $f$;
+revoke all on function public.nex_problem_clears_doc() from public, anon, authenticated;
+drop trigger if exists t_problem_clears_doc on public.nex_doc_problems;
+create trigger t_problem_clears_doc after insert on public.nex_doc_problems for each row execute function public.nex_problem_clears_doc();
 
 -- 3. The one way the app changes a state
 create or replace function public.nex_set_doc(p_enrolment uuid, p_doc_type uuid, p_state text, p_note text default null) returns jsonb
@@ -143,29 +154,6 @@ begin
 end $f$;
 revoke all on function public.nex_set_doc(uuid, uuid, text, text) from public, anon, authenticated, service_role;
 grant execute on function public.nex_set_doc(uuid, uuid, text, text) to authenticated;
-
--- 4. A form that arrived after the Problem was marked clears it. Runs as the form, not as staff (the same identity swap as nex_tick_enrolment_form). Never stops a form being recorded.
-create or replace function public.nex_form_clears_problem() returns trigger
-language plpgsql security definer set search_path to 'public', 'pg_temp' as $f$
-declare old_claims text := current_setting('request.jwt.claims', true); n int;
-begin
-  if new.student_id is null then return new; end if;
-  if tg_op = 'UPDATE' and new.student_id is not distinct from old.student_id then return new; end if;
-  perform set_config('request.jwt.claims', '{"role":"service_role"}', true);
-  delete from public.nex_doc_problems p using public.nex_enrolments e, public.nex_doc_types t
-   where e.id = p.enrolment_id and t.id = p.doc_type_id and t.name = 'Enrolment form'
-     and e.student_id = new.student_id and e.deleted_at is null
-     and p.updated_at <= new.created_at;
-  get diagnostics n = row_count;
-  perform set_config('request.jwt.claims', coalesce(old_claims, ''), true);
-  -- a new form was already ticked before this row was written, and that tick was skipped because of the Problem: tick again. A form linked later is ticked by the link function itself.
-  if n > 0 and tg_op = 'INSERT' then new.ticked := coalesce(new.ticked, 0) + public.nex_tick_enrolment_form(new.student_id); end if;
-  return new;
-exception when others then return new;
-end $f$;
-revoke all on function public.nex_form_clears_problem() from public, anon, authenticated;
-drop trigger if exists b_form_clears_problem on public.nex_enrolment_form_log;
-create trigger b_form_clears_problem before insert or update of student_id on public.nex_enrolment_form_log for each row execute function public.nex_form_clears_problem();
 
 notify pgrst, 'reload schema';
 commit;

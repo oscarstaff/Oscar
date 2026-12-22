@@ -32,7 +32,7 @@ function world(o) {
   };
   vm.createContext(g);
   vm.runInContext([
-    between(core, 'const DS = {', '/* the record embed for a query'), lift(core, 'docNeed'), 'let SR_REDRAW = null;', line(stu, 'const UUID_RE'), between(stu, 'const docSame =', 'function feedItem'), lift(stu, 'feedItem'),
+    between(core, 'const DS = {', '/* the record embed for a query'), lift(core, 'docNeed'), 'let SR_REDRAW = null, SR_NOW = null;', line(stu, 'const UUID_RE'), between(stu, 'const docSame =', 'function feedItem'), lift(stu, 'feedItem'),
     between(stu, 'const lookupDocName =', 'function field(k, v)'), lift(stu, 'docTypesFor'), lift(stu, 'docsBadge'), lift(stu, 'courseDocsBlock'), 'function careWorkQuestion() { return ""; }',
     lift(stu, 'placementDocState'), lift(stu, 'placementDocsSection'), lift(readyq, 'ppBadge')
   ].join('\n'), g);
@@ -54,6 +54,20 @@ await ok('missing to received: one press, no question; the page follows the answ
   assert.deepEqual(W.log, ['call rpc/nex_set_doc {"p_enrolment":"e1","p_doc_type":"c1","p_state":"received","p_note":null}']);
   assert.deepEqual(W.during, [true, true, true], 'buttons are off while saving'); assert.equal(c.docs.length, 2); assert.equal(c.docs[1].created_by, 'Alex Example'); assert.equal(W.draws, 1); assert.equal(W.focused, 'received');
   await W.press(c, 'c1', 'received'); assert.equal(W.log.length, 1, 'pressing the state it is in does nothing');
+});
+await ok('a refresh that overlaps a save never shows the old state', async () => {
+  const W = world(), old = ctx(), now = ctx(), other = Object.assign(ctx(), { enr: [{ id: 'e2' }] }); now.readAt = Date.now() - 50; W.reply = { doc: got('c1'), problem: null };
+  W.R('x => { SR_NOW = x; }')(now); await W.press(old, 'c1', 'received'); assert.equal(now.docs.length, 1, 'refreshed while saving');
+  const mid = ctx(); mid.readAt = Date.now() - 50; W.R('docCatchUp')(mid); assert.equal(mid.docs.length, 1, 'started reading before the save finished');
+  const later = ctx(); later.readAt = Date.now() + 1000; W.R('docCatchUp')(later); assert.equal(later.docs.length, 0, 'read afterwards: the database is right');
+  other.readAt = 0; W.R('docCatchUp')(other); assert.equal(other.docs.length, 0, 'never put on another student');
+});
+await ok('a failure is told even when the dialog was closed, and names the document', async () => {
+  const W = world(), c = ctx(); await W.press(c, 'c1', 'problem'); W.note.value = 'Blurry'; W.fail = new Error('No connection.');
+  await W.modal.buttons[1].run({ gone: true, el: 'modal' }); assert.equal(W.log.at(-1), 'error "Passport" was not saved. No connection.');
+});
+await ok('problem notes that could not be read are said so, and are not written over', async () => {
+  const W = world(), c = ctx(); c.probsBad = true; await W.press(c, 'c1', 'problem'); assert.equal(W.modal, null); assert.match(W.log[0], /could not be loaded/);
 });
 await ok('the answer wins over what was asked for', async () => {
   const W = world(), c = ctx(); W.reply = { doc: null, problem: bad('c1') }; await W.press(c, 'c1', 'received'); assert.equal(c.docs.length, 0); assert.equal(c.problems.length, 1);
@@ -130,7 +144,7 @@ await ok('view-only: every button is locked and the handler refuses', async () =
 });
 await ok('a failed save says so, changes nothing and turns the buttons back on', async () => {
   const W = world(), c = ctx(); W.fail = Object.assign(new Error('no'), { status: 400 }); await W.press(c, 'c1', 'received');
-  assert.equal(W.log[1], 'error no'); assert.equal(c.docs.length, 0); assert.ok(W.btns.every(b => !b.disabled)); assert.equal(W.R('DS.ready'), true);
+  assert.equal(W.log[1], 'error "Passport" was not saved. no'); assert.equal(c.docs.length, 0); assert.ok(W.btns.every(b => !b.disabled)); assert.equal(W.R('DS.ready'), true);
   await W.press(c, 'c1', 'problem'); W.note.value = 'Blurry'; await assert.rejects(W.modal.buttons[1].run({}), /no/, 'in the dialog the error shows in the dialog');
 });
 await ok('not in the database yet: tick boxes, as before; a missing function goes back to them', async () => {
@@ -139,7 +153,7 @@ await ok('not in the database yet: tick boxes, as before; a missing function goe
   h = W.R('placementDocsSection')(c, c.enr[0], 'x'); assert.match(h, /data-doc="p1" data-enr="e1" checked disabled title="Ticked in the course list above"/);
   W.probe = Object.assign(new Error('x'), { status: 404 }); assert.equal(await W.R('dsReady')(), false); W.probe = null; assert.equal(await W.R('dsReady')(), false, 'not asked again at once');
   W = world({ ready: false }); W.probe = Object.assign(new Error('x'), { status: 500 }); assert.equal(await W.R('dsReady')(), false); W.probe = null; assert.equal(await W.R('dsReady')(), true, 'another failure is asked again');
-  W = world(); c = ctx([], [bad('c2')]); W.fail = Object.assign(new Error('x'), { status: 404 }); await W.press(c, 'c1', 'received'); assert.match(W.log[1], /^error Nothing was saved/); assert.equal(W.R('DS.ready'), false); assert.equal(c.problems.length, 0); assert.equal(W.draws, 1);
+  W = world(); c = ctx([], [bad('c2')]); W.fail = Object.assign(new Error('x'), { status: 404 }); await W.press(c, 'c1', 'received'); assert.match(W.log[1], /^error "Passport" was not saved\. Marking problems is switched off/); assert.equal(W.R('DS.ready'), false); assert.equal(c.problems.length, 0); assert.equal(W.draws, 1);
 });
 await ok('Activity: marked, changed, cleared, and one line when a save did both', () => {
   const W = world(), at = '2026-12-05T01:00:00.123+00:00', f = (a, c) => W.R('feedItem')(Object.assign({ table_name: 'nex_doc_problems', changed_by: 'Jo Sample', changed_at: at }, a), c || ctx());
@@ -153,13 +167,13 @@ await ok('Activity: marked, changed, cleared, and one line when a save did both'
 });
 await ok('wiring: loader, live refresh, action, no stage change', () => {
   assert.equal((live.match(/'nex_enrolment_docs', 'nex_doc_problems'/g) || []).length, (live.match(/'nex_enrolment_docs'/g) || []).length);
-  assert.match(stu, /if \(a === 'docState'\) return pressDocState\(ds, c\);/); assert.match(stu, /cwReady\(\), dsReady\(\)/); assert.match(stu, /docs, problems, calls,/);
+  assert.match(stu, /if \(a === 'docState'\) return pressDocState\(ds, c\);/); assert.match(stu, /cwReady\(\), dsReady\(\)/); assert.match(stu, /docs, problems: problems \|\| \[\], probsBad: !problems, readAt, calls,/);
   assert.doesNotMatch(between(stu, 'async function pressDocState', 'function field(k, v)'), /stage|toast\(|upd\(/);
   assert.doesNotMatch(read('pipeline/pl-faq.js'), /Tick a document/);
 });
-await ok('SQL: one transaction, locked down, runs as the person, and an old form cannot wipe a problem (proved in scripts/scratch-pg/run-doc-states.sh)', () => {
+await ok('SQL: one transaction, locked down, runs as the person, and no form can wipe a problem (proved in scripts/scratch-pg/run-doc-states.sh)', () => {
   assert.equal((sql.match(/^begin;$/gm) || []).length, 1); assert.equal((sql.match(/^commit;$/gm) || []).length, 1);
   assert.match(sql, /security invoker set search_path/); assert.match(sql, /revoke all on public\.nex_doc_problems from public, anon, authenticated;/); assert.match(sql, /enable row level security/); assert.match(sql, /as restrictive for all to authenticated/);
-  assert.match(sql, /new\.created_by = 'Google Form'/); assert.match(sql, /p\.updated_at <= new\.created_at/);
+  assert.match(sql, /new\.created_by = 'Google Form'/); assert.match(sql, /grant insert \(enrolment_id, doc_type_id, note\)/); assert.doesNotMatch(sql, /security definer/);
 });
 console.log(n + ' passed');
