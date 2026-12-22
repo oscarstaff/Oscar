@@ -1,4 +1,4 @@
--- NOT APPLIED. Do not run on the live project until Sanny has confirmed it.
+-- APPLIED on Sydney (kokvtrlhdbxwtbcppzuo) on 23 Dec 2026, 10:28 am, after v306 was live. The Overview email list it would have started stays off (PS_LIST in pipeline/pl-placement.js).
 -- YatraLine: "already has First Aid and CPR" on the enrolment, and Full course / Class only on the person.
 -- CHANGED 13 Dec 2026 (branch claude/placement-status-enrolment): this file no longer creates nex_enrolments.plc_status (Yes / No). The Placement status is the five-value
 -- nex_enrolments.placement_status made by placement-status-enrolment-move.sql, which replaces it. This file was never applied, so nothing has to be undone.
