@@ -2697,12 +2697,12 @@ html[data-look="quiet"][data-theme^="pro"] :is(.nx-toolbar,.nx-table) :is(.nx-in
 /* a filter that is on is tinted, so it is found at a glance */
 html[data-look="quiet"][data-theme^="pro"] .nx-toolbar .nx-sel:has(option[value=""]):not(:has(option[value=""]:checked)):not(:focus):not(:disabled){background-color:var(--nx-accent-weak);border-color:var(--nx-accent-line);color:var(--nx-accent);font-weight:550}
 @media screen and (min-width:761px){
-  /* Payments filters: each list already says what it is ("Any method"), so its label is for screen readers; From and To keep theirs, on the same line */
-  html[data-look="quiet"][data-theme^="pro"] .nx-pyfl:not(:has(input))>span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  /* Payments filters: each list already says what it is ("Any method"), so its label is for screen readers; From, To and Recorded by ("Anyone") keep theirs, on the same line */
+  html[data-look="quiet"][data-theme^="pro"] .nx-pyfl:not(:has(input,[data-pf="by"]))>span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
   html[data-look="quiet"][data-theme^="pro"] .nx-pyfl{position:relative}
-  html[data-look="quiet"][data-theme^="pro"] .nx-pyfl:has(input){flex-direction:row;align-items:center;gap:7px}html[data-look="quiet"][data-theme^="pro"] .nx-pyfl:has(input)>span{font-weight:500;color:var(--nx-ink-3)}
+  html[data-look="quiet"][data-theme^="pro"] .nx-pyfl:has(input,[data-pf="by"]){flex-direction:row;align-items:center;gap:7px}html[data-look="quiet"][data-theme^="pro"] .nx-pyfl:has(input,[data-pf="by"])>span{white-space:nowrap;font-weight:500;color:var(--nx-ink-3)}
   html[data-look="quiet"][data-theme^="pro"] .nx-pyfilt{align-items:center;padding-top:2px;padding-bottom:14px;gap:8px}
-  html[data-look="quiet"][data-theme^="pro"] .nx-pyfilt .nx-sel.sm[data-pf="plc"]{width:142px}html[data-look="quiet"][data-theme^="pro"] .nx-pyfilt .nx-sel.sm{width:124px}   /* one width for all, so they fit on one line on a laptop; a long choice is cut short here and written out whole on its chip below */
+  html[data-look="quiet"][data-theme^="pro"] .nx-pyfilt .nx-sel.sm[data-pf="plc"]{width:142px}html[data-look="quiet"][data-theme^="pro"] .nx-pyfilt .nx-sel.sm[data-pf="by"]{width:104px}html[data-look="quiet"][data-theme^="pro"] .nx-pyfilt .nx-sel.sm:disabled{width:150px}html[data-look="quiet"][data-theme^="pro"] .nx-pyfilt .nx-sel.sm{width:124px}   /* one width for all, so they fit on one line on a laptop; a long choice is cut short here and written out whole on its chip below */
 }
 
 /* the "still being tested" line: there, but not the loudest thing on every page */
