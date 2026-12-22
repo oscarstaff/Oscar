@@ -782,7 +782,7 @@ function _epTime(iso){ if(!iso) return ''; try{ return new Date(iso).toLocaleTim
 // Date of a timestamp in Sydney local time as YYYY-MM-DD — matches how
 // roster_shifts.shift_date is stored, so clock-ins map to the right day.
 function _epYmd(iso){ try{
-  const p=new Date(iso).toLocaleDateString('en-CA',{timeZone:'Australia/Sydney'}); // en-CA → YYYY-MM-DD
+  const p=new Date(iso).toLocaleDateString('sv-SE',{timeZone:'Australia/Sydney'}); // sv-SE → YYYY-MM-DD
   return p;
 }catch(e){ return (iso||'').slice(0,10); } }
 // "08:00:00" → "8:00 am"

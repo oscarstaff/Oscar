@@ -21,7 +21,7 @@ const XM = {
 
 function _xmEsc(v) { return String(v == null ? '' : v).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
 function _xmH(extra) { return Object.assign({ apikey: KEY, Authorization: 'Bearer ' + _sbBearer() }, extra || {}); }
-function _xmToday() { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Sydney' }).format(new Date()); }
+function _xmToday() { return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Australia/Sydney' }).format(new Date()); }
 function _xmOpen() { return _xmToday() <= XM.closes; }
 function _xmLive() { return Date.now() >= Date.parse(XM.opensAt); }
 function _xmMB(n) { return (n / 1048576).toFixed(1) + ' MB'; }

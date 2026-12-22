@@ -104,7 +104,7 @@ function nxAutoOutSetDays(n){
   if(g) Array.prototype.forEach.call(g.querySelectorAll('button'), function(b){ b.classList.toggle('on', +b.getAttribute('data-d') === n); });
   nxAutoOutLoad();
 }
-function _acoSydDate(ts){ return new Date(ts).toLocaleDateString('en-CA', {timeZone:'Australia/Sydney'}); }
+function _acoSydDate(ts){ return new Date(ts).toLocaleDateString('sv-SE', {timeZone:'Australia/Sydney'}); }
 function _acoTime(ts){ return new Date(ts).toLocaleTimeString('en-AU', {timeZone:'Australia/Sydney', hour:'numeric', minute:'2-digit', hour12:true}).replace(' ','').toLowerCase(); }
 async function nxAutoOutLoad(){
   var box = document.getElementById('acoResults'); if(!box) return;

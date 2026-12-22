@@ -610,7 +610,7 @@ let _boardTimer = null;
 
 function _todayIsoSydney(){
   // Sydney-local calendar date as YYYY-MM-DD
-  const f = new Intl.DateTimeFormat('en-CA',{timeZone:'Australia/Sydney',year:'numeric',month:'2-digit',day:'2-digit'});
+  const f = new Intl.DateTimeFormat('sv-SE',{timeZone:'Australia/Sydney',year:'numeric',month:'2-digit',day:'2-digit'});
   return f.format(new Date());
 }
 function _todayDayIndex(){

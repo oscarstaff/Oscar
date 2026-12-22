@@ -32,7 +32,7 @@ function lbHintText(exp) {
 }
 async function lbLoad() {
   let q = '&order=received_on.desc,created_at.desc&limit=500';
-  if (LB.days !== 'all') { const d = new Date(Date.now() - Number(LB.days) * 86400000).toLocaleDateString('en-CA', { timeZone: TZ }); q += '&received_on=gte.' + d; }
+  if (LB.days !== 'all') { const d = new Date(Date.now() - Number(LB.days) * 86400000).toLocaleDateString('sv-SE', { timeZone: TZ }); q += '&received_on=gte.' + d; }
   await ctReady();
   /* if the database cannot join the records to the receipts (400), the list still loads with what was typed on each; any other failure is reported */
   const rows = await sel('nex_logbook_receipts', 'select=*,' + ctCols() + q).catch(e => { if (e.status !== 400) throw e; return sel('nex_logbook_receipts', 'select=*' + q); });

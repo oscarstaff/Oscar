@@ -13,8 +13,8 @@ const TR_NO_REPORT = { evershine: true };
 const TR_DAYS = 6;   /* Monday to Saturday */
 const TR = { team: '', date: '', week: '', metrics: [], editing: null, pl: null };
 const tKey = t => String(t || '').trim().toLowerCase();
-function trMonday(d) { const x = new Date(d + 'T12:00:00'); const wd = (x.getDay() + 6) % 7; x.setDate(x.getDate() - wd); return x.toLocaleDateString('en-CA'); }
-function trAdd(d, n) { const x = new Date(d + 'T12:00:00'); x.setDate(x.getDate() + n); return x.toLocaleDateString('en-CA'); }
+function trMonday(d) { const x = new Date(d + 'T12:00:00'); const wd = (x.getDay() + 6) % 7; x.setDate(x.getDate() - wd); return x.toLocaleDateString('sv-SE'); }
+function trAdd(d, n) { const x = new Date(d + 'T12:00:00'); x.setDate(x.getDate() + n); return x.toLocaleDateString('sv-SE'); }
 function trDay(d) { const x = new Date(d + 'T12:00:00'); return x.toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' }); }
 function trLines(v) { return String(v || '').split(/\r?\n/).map(x => x.trim()).filter(Boolean); }
 route(/^\/teamreport$/, async () => {
