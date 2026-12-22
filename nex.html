@@ -101,7 +101,7 @@
 .nx-seg{display:inline-flex;padding:3px;border-radius:9px;background:var(--nx-mute-weak);gap:2px;flex-wrap:wrap}
 .nx-seg button{display:flex;align-items:center;gap:8px;height:30px;padding:0 12px;border:0;border-radius:7px;background:transparent;color:var(--nx-ink-2);font:inherit;font-weight:500;cursor:pointer}
 .nx-seg button[aria-pressed="true"]{background:var(--nx-surface);color:var(--nx-ink);box-shadow:var(--nx-shadow);font-weight:600}
-.nx-seg .nx-count{background:var(--nx-surface);margin-left:0}
+.nx-seg .nx-count{background:var(--nx-surface);margin-left:0}.nx-seg .nx-count:empty::before{content:"0";visibility:hidden}   /* the number arrives later: its place is kept */
 
 /* ---------- table ---------- */
 .nx-tablewrap{overflow-x:auto}
@@ -629,7 +629,7 @@ html[data-theme^="pro"] .rd-legend,html[data-theme^="pro"] .rd-sum{padding-left:
 .nx-pytable .nx-chk{width:34px;text-align:center}
 .nx-pytable .nx-chk input:disabled{cursor:not-allowed}
 /* Payments filters: one wrapping row of labelled lists, the chips of what is on under it, and on a phone the row folds behind the Filters button */
-.nx-pyfilt{border-top:0;padding-top:4px;align-items:flex-end;gap:8px 10px}
+.nx-pyfilt{border-top:0;padding-top:4px;align-items:flex-end;gap:8px 6px}
 .nx-pyfl{display:flex;flex-direction:column;gap:3px;min-width:0}.nx-pyfl>span,.nx-pybk>span{font-size:12px;font-weight:600;color:var(--nx-ink-2)}
 .nx-pyfl .nx-in.sm{min-width:130px}
 .nx-pyfck{height:auto;min-height:30px}
@@ -2469,7 +2469,7 @@ html[data-look="quiet"][data-theme^="pro"] #nav .nx-navfold .nx-ico{width:16px;h
 html[data-look="quiet"][data-theme^="pro"] #nav a,html[data-look="quiet"][data-theme^="pro"] #nav .nx-navx{position:relative;z-index:1;display:flex;align-items:center;gap:10px;flex:none;height:40px;margin:0;padding:0 9px;border-radius:9px;background:transparent;box-shadow:none;
   color:var(--nx-ink-2);font-size:14.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-decoration:none;transition:background-color .14s var(--nx-move),color .14s var(--nx-move)}
 html[data-look="quiet"][data-theme^="pro"] #nav a:hover{background:color-mix(in srgb,var(--q-nav-on) 70%,transparent);color:var(--nx-ink)}
-html[data-look="quiet"][data-theme^="pro"] #nav a[aria-current="page"]{color:var(--nx-ink);font-weight:600}
+html[data-look="quiet"][data-theme^="pro"] #nav a[aria-current="page"]{color:var(--nx-ink)}
 html[data-look="quiet"][data-theme^="pro"] #nav:not([data-ink]) a[aria-current="page"]{background:var(--q-nav-on)}
 html[data-look="quiet"][data-theme^="pro"] #nav a[aria-current="page"]::after{display:none}
 html[data-look="quiet"][data-theme^="pro"] #nav a.nx-navbrand,html[data-look="quiet"][data-theme^="pro"] #nav a.nx-navbrand:hover{height:36px;padding:0;background:none;font-weight:650;font-size:16.5px;color:var(--nx-ink)}
@@ -2545,7 +2545,7 @@ html[data-look="quiet"][data-theme^="pro"] .nx-tabico{display:inline-block;width
 html[data-look="quiet"][data-theme^="pro"] .nx-tabs{gap:22px;padding:0 18px}
 html[data-look="quiet"][data-theme^="pro"] .nx-tab{display:inline-flex;align-items:center;gap:7px;height:44px;padding:0;font-size:13.5px;color:var(--nx-ink-3);font-weight:500;transition:color .14s}
 html[data-look="quiet"][data-theme^="pro"] .nx-tab:hover,html[data-look="quiet"][data-theme^="pro"] .nx-tab:hover .nx-tabico{color:var(--nx-ink)}
-html[data-look="quiet"][data-theme^="pro"] .nx-tab[aria-selected="true"]{color:var(--nx-ink);font-weight:600}
+html[data-look="quiet"][data-theme^="pro"] .nx-tab[aria-selected="true"]{color:var(--nx-ink)}   /* never bolder when picked: a wider word pushes the tabs after it sideways */
 html[data-look="quiet"][data-theme^="pro"] .nx-tab[aria-selected="true"] .nx-tabico{color:var(--nx-accent)}
 html[data-look="quiet"][data-theme^="pro"] .nx-tabs[data-ink]::after{height:2px;background:var(--nx-accent-fill)}
 html[data-look="quiet"][data-theme^="pro"] .nx-tabs[data-ink=on]::after,html[data-look="quiet"][data-theme^="pro"] .nx-seg[data-ink=on]::before{transition:transform .22s var(--nx-move),width .22s var(--nx-move),height .22s var(--nx-move)}
@@ -2553,7 +2553,7 @@ html[data-look="quiet"][data-theme^="pro"] .nx-seg{gap:2px;padding:3px;backgroun
 html[data-look="quiet"][data-theme^="pro"] .nx-seg[data-ink]::before{border-radius:7px;background:var(--nx-surface);box-shadow:0 0 0 1px var(--nx-line) inset,0 1px 3px rgba(31,35,40,.08)}
 html[data-look="quiet"][data-theme^="pro"] .nx-seg button{height:30px;padding:0 11px;gap:6px;border:0;border-radius:7px;background:transparent;color:var(--nx-ink-3);font-size:13px;font-weight:500;box-shadow:none;transition:color .14s}
 html[data-look="quiet"][data-theme^="pro"] .nx-seg button:hover{color:var(--nx-ink)}
-html[data-look="quiet"][data-theme^="pro"] .nx-seg button[aria-pressed="true"]{color:var(--nx-ink);font-weight:600}
+html[data-look="quiet"][data-theme^="pro"] .nx-seg button[aria-pressed="true"]{color:var(--nx-ink)}
 html[data-look="quiet"][data-theme^="pro"] .nx-seg:not([data-ink]) button[aria-pressed="true"]{background:var(--nx-surface);box-shadow:0 1px 3px rgba(31,35,40,.08)}
 html[data-look="quiet"][data-theme^="pro"] .nx-seg button[aria-pressed="true"] .nx-tabico{color:var(--nx-accent)}
 html[data-look="quiet"][data-theme^="pro"] .nx-seg .nx-count{background:color-mix(in srgb,var(--nx-ink-3) 12%,transparent);color:var(--nx-ink-2);padding:0 6px;font-weight:600}
@@ -2915,13 +2915,14 @@ html .hrs-adm .hrs-lk.is-armed,html[data-theme^="glass"] .hrs-adm .hrs-lk.is-arm
 .nx-autobanner .nx-btn{flex:none}
 .nx-autobar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 16px;border-top:1px solid var(--nx-line);font-size:12.5px;color:var(--nx-ink-2)}
 .nx-pysub{padding-top:0;border-top:0;flex-wrap:wrap;gap:8px}
+.nx-pysub::after{content:"";width:0;height:36px;margin-left:-8px}   /* as tall as the New / Ready to Process tabs on every tab, so the list below never moves */
 .nx-tr.nx-grp td:first-child{box-shadow:inset 3px 0 0 var(--nx-accent-line)}   /* payments of one enrolment in Drafts > New */
 .nx-grpcue{display:block;font-size:11.5px;color:var(--nx-ink-3)}
 @media (max-width:760px){
   .nx-autobanner{flex-direction:column;align-items:stretch}
   .nx-autobanner .nx-btn{width:100%;min-height:40px}
   .nx-pysub{padding-top:2px}
-  .nx-pysub .nx-seg{width:100%}
+  .nx-pysub .nx-seg,.nx-pysub #pyQ{width:100%}
   .nx-pysub .nx-seg button{flex:1 1 0;justify-content:center;min-height:38px}
   .nx-autobar .nx-btn{width:100%;min-height:40px}
 }
