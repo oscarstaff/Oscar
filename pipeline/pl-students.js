@@ -1026,7 +1026,7 @@ function bindStudent(c) {
   revealTools(view);
   view.onclick = async e => {
     const tb = e.target.closest('.nx-tab'); if (tb) { SR.tab = tb.dataset.tab; showTab(); return; }
-    const sh = e.target.closest('.nx-sec-h'); if (sh) { const open = sh.getAttribute('aria-expanded') !== 'false'; sh.setAttribute('aria-expanded', String(!open)); sh.nextElementSibling.hidden = open; return; }
+    const sh = e.target.closest('.nx-sec-h'); if (sh) { const open = sh.getAttribute('aria-expanded') !== 'false'; sh.setAttribute('aria-expanded', String(!open)); sh.nextElementSibling.hidden = open; if (sh.dataset.sk) SEC_OPEN[sh.dataset.sk] = !open; return; }
     const b = e.target.closest('[data-a]'); if (!b) return;
     try { await studentAction(b.dataset.a, b.dataset, c); } catch (err) { toast(err.message, true); }
   };
@@ -1047,8 +1047,12 @@ function bindStudent(c) {
 }
 
 function field(k, v) { return '<div class="nx-field"><dt>' + k + '</dt><dd>' + (v || '<span class="nx-muted">–</span>') + '</dd></div>'; }
-function section(title, inner, action) {
-  return '<div class="nx-sec"><button class="nx-sec-h" aria-expanded="true">' + ico('chev') + esc(title) + (action ? '<span class="nx-edit" role="presentation"></span>' : '') + '</button><div>' + inner + '</div></div>';
+/* A collapsible section. opt.open = false starts it closed. What someone opens or closes stays that way through redraws (SEC_OPEN, until the page is reloaded):
+   opt.key names a section whose title changes (a document count). */
+const SEC_OPEN = {};
+function section(title, inner, opt) {
+  const key = (opt && opt.key) || title, open = key in SEC_OPEN ? SEC_OPEN[key] : !(opt && opt.open === false);
+  return '<div class="nx-sec"><button type="button" class="nx-sec-h" data-sk="' + esc(key) + '" aria-expanded="' + open + '">' + ico('chev') + esc(title) + '</button><div' + (open ? '' : ' hidden') + '>' + inner + '</div></div>';
 }
 /* Every answer from the student's newest enrolment form (nex_get_details returns it with the details, so the look is logged the same way).
    The answers come as "Heading: value" lines from scripts/enrolment-form-sync.gs. A heading can run over more than one line (the First Aid availability
@@ -1070,15 +1074,21 @@ function formAnswersBlock(c) {
   if (!rows.length) return '';
   return '<div class="nx-formans"><div class="nx-sub-h">Enrolment form answers' + (c.formAt ? ' <span class="nx-muted">· sent ' + esc(fmtDT(c.formAt)) + '</span>' : '') + '</div><dl class="nx-fields">' + rows.map(r => field(esc(r[0]), esc(r[1]))).join('') + '</dl></div>';
 }
+/* every answer from the enrolment form: closed until asked for, as most of it repeats the fields above */
+function formSection(c) {
+  const block = c.limited ? '' : formAnswersBlock(c);
+  return block ? section('Enrolment form', block, { open: false }) : '';
+}
+/* one email inside the Emails section: its name, then what has happened to it and its button */
+function mailBlock(title, inner) { return '<div class="nx-subblock"><h4 class="nx-sub-t">' + title + '</h4>' + inner + '</div>'; }
 function tabDetails(c) {
   const s = c.s, d = c.d;
   const sens = c.limited ? section('Personal and sensitive', '<div class="nx-note">' + ico('lock') + ' You have opened a lot of student records in a short time, so personal details are paused for now. Try again later, or ask an admin.</div>') : section('Personal and sensitive', '<div class="nx-note">' + ico('lock') + ' Visible to all Yatra staff. Every look and every change is logged.</div><dl class="nx-fields">' + field('Date of birth', esc(fmtDate(d.dob))) + field('USI', esc(d.usi)) + field('Address', esc([d.address, d.suburb, d.state, d.postcode].filter(Boolean).join(', '))) +
-      field('Emergency contact', esc([d.emergency_name, d.emergency_relation && '(' + d.emergency_relation + ')', fmtPhone(d.emergency_phone)].filter(Boolean).join(' '))) + field('Disability', esc(d.disability)) + field('Indigenous status', esc(d.indigenous_status)) + '</dl>' + formAnswersBlock(c) + '<div style="padding:0 16px 16px"><button class="nx-btn sm" data-a="editDet">' + ico('edit') + 'Edit personal details</button></div>');
+      field('Emergency contact', esc([d.emergency_name, d.emergency_relation && '(' + d.emergency_relation + ')', fmtPhone(d.emergency_phone)].filter(Boolean).join(' '))) + field('Disability', esc(d.disability)) + field('Indigenous status', esc(d.indigenous_status)) + '</dl><div style="padding:0 16px 16px"><button class="nx-btn sm" data-a="editDet">' + ico('edit') + 'Edit personal details</button></div>');
   return section('Contact', '<dl class="nx-fields">' + field('First name', esc(s.first_name)) + field('Last name', esc(s.last_name)) + field('Email', esc(s.email)) + (CT.ready ? field('Second email', esc(s.email2)) : '') + field('Phone', esc(fmtPhone(s.phone))) + field('Second phone', esc(fmtPhone(s.phone2))) + field('Agent', esc(agentName(s.agent_id))) + field('Outside Sydney', s.outside_sydney ? 'Yes' : 'No') + (PS.ready ? field('Course type', esc((PS_COURSE.find(x => x.id === s.course_type) || {}).label || '')) : '') + '</dl><div style="padding:0 16px 16px"><button class="nx-btn sm" data-a="editStu">' + ico('edit') + 'Edit contact</button></div>') +
     sens +
-    welcomeSection(c) +
-    placementMailSection(c) +
-    classMailSection(c) +
+    formSection(c) +
+    section('Emails', welcomeSection(c) + placementMailSection(c) + classMailSection(c)) +
     (c.s.source_note ? section('Source note', '<div style="padding:16px">' + esc(c.s.source_note) + '</div>') : '');
 }
 /* the enrolment email (steps and documents list, from the support mailbox): sent when staff tick the box on the New lead form, or press the button here */
@@ -1092,7 +1102,7 @@ function welcomeSection(c) {
     : '<span class="nx-pill warn">Sending</span> <span class="nx-muted">To ' + esc((!s.deleted_at && s.email) || w.to_email) + '. It goes out within a few minutes.' + (w.last_error ? ' ' + esc(w.last_error) : '') + '</span>';
   /* the role decides locked or not; the state (no email, already queued) decides shown */
   const can = s.email && !(w && (w.status === 'pending' || w.status === 'sending'));
-  return section('Enrolment email', '<div style="padding:16px">' + state + '</div>' + (can ? '<div style="padding:0 16px 16px"><button class="nx-btn sm' + lockCls(mine) + '" data-a="welcomeSend"' + lockIf(mine, LOCK.welcome) + '>' + lockIco(mine, 'mail') + (w && w.status === 'sent' ? 'Send again' : 'Send enrolment email') + '</button></div>' : ''));
+  return mailBlock('Enrolment email', '<div style="padding:16px">' + state + '</div>' + (can ? '<div style="padding:0 16px 16px"><button class="nx-btn sm' + lockCls(mine) + '" data-a="welcomeSend"' + lockIf(mine, LOCK.welcome) + '>' + lockIco(mine, 'mail') + (w && w.status === 'sent' ? 'Send again' : 'Send enrolment email') + '</button></div>' : ''));
 }
 /* the placement checklist email (documents needed before placement, from the placement mailbox). Only the Placement team (and admins) can send it or send it again.
    It is sent to the email on the student's record. If it was sent from the Placement box on the Overview, that shows here too. */
@@ -1108,7 +1118,7 @@ function placementMailSection(c) {
   const noMail = s.email ? '' : ' Add an email address first.';
   const prompt = ps === 'ready' ? '<div class="nx-note">' + ico('bell') + '<span><b>Ready to send.</b> Placement status is ' + esc(statusLabel('placement_queue', 'plc_interested')) + ', they have paid ' + esc(pm) + ' or more and finished class (or already have First Aid and CPR).' + noMail + '</span></div>'
     : ps === 'hint' ? '<div class="nx-note">' + ico('bell') + '<span><b>Paid ' + esc(pm) + ' or more: send the placement email.</b> They are outside Sydney, so no class is needed.' + noMail + '</span></div>' : '';
-  return section('Placement email', prompt + '<div style="padding:16px">' + state + '</div>' +
+  return mailBlock('Placement email', prompt + '<div style="padding:16px">' + state + '</div>' +
     (s.email ? '<div style="padding:0 16px 16px"><button class="nx-btn sm' + lockCls(mine) + '" data-a="plcSend"' + lockIf(mine, LOCK.placement) + '>' + lockIco(mine, 'mail') + (last ? 'Send again' : 'Send placement email') + '</button></div>' : ''));
 }
 /* the First Aid and CPR confirmation, one per class booking. Only the Evershine team (and admins) can send it or send it again. */
@@ -1121,7 +1131,7 @@ function classMailSection(c) {
     return '<li><span><b>Class ' + esc(date(b) ? fmtDate(date(b)) : 'date not set') + '</b><small class="nx-muted" style="display:block">' + (x ? 'Sent ' + esc(fmtDT(x.updated_at)) + (who ? ' by ' + esc(who) : '') : 'Not sent') + (to ? ' · ' + (x ? 'now ' : 'to ') + esc(to) : ' · no email address') + '</small></span>' +
       (to ? '<button type="button" class="nx-btn sm' + lockCls(mine) + '" data-a="confSend" data-id="' + esc(b.id) + '"' + lockIf(mine, LOCK.classMail) + '>' + lockIco(mine, 'mail') + (x ? 'Send again' : 'Send') + '</button>' : '') + '</li>';
   }).join('');
-  return section('Class confirmation email', '<ul class="nx-list">' + rows + '</ul>');
+  return mailBlock('Class confirmation email', '<ul class="nx-list">' + rows + '</ul>');
 }
 /* the document list for an enrolment comes from its course (nex_qualifications.doc_group) */
 function docTypesFor(e) {
@@ -1133,19 +1143,20 @@ function docsBadge(c) {
   c.enr.forEach(e => { const ts = docTypesFor(e); if (!ts.length) return; any = true; const got = new Set(c.docs.filter(d => d.enrolment_id === e.id).map(d => d.doc_type_id)); miss += ts.filter(t => docNeed(t, e) === 'need' && !got.has(t.id)).length; });   /* a care work document only counts once they have said Yes (docNeed in pl-core.js) */
   return any ? (miss ? ' · ' + miss + ' missing' : ' · complete') : '';
 }
-/* the course's document tick list, shown right under its enrolment on the Enrolments and payments tab */
-function courseDocsSection(c, e) {
-  const types = docTypesFor(e), who = c.enr.length > 1 ? ' (' + (qualName(e.qualification_id) || 'Enrolment') + (e.year ? ' · ' + e.year : '') + ')' : '';
-  if (!types.length) return section('Documents' + who, '<div style="padding:16px" class="nx-muted">' + (e.qualification_id ? 'There is no document list for this course yet.' : 'Choose a qualification on this enrolment to see its document list.') + '</div>');
+/* the course's document tick list, inside its enrolment's section on the Enrolments and payments tab. note: what the section's heading says about it. */
+function courseDocsBlock(c, e) {
+  const types = docTypesFor(e);
+  const wrap = (head, inner) => '<div class="nx-subblock"><h4 class="nx-sub-t">' + head + '</h4>' + inner + '</div>';
+  if (!types.length) return { note: '', html: wrap('Documents', '<div style="padding:0 16px 16px" class="nx-muted">' + (e.qualification_id ? 'There is no document list for this course yet.' : 'Choose a qualification on this enrolment to see its document list.') + '</div>') };
   const got = {}; c.docs.filter(d => d.enrolment_id === e.id).forEach(d => { got[d.doc_type_id] = d; });
   /* a care work document they said No to is not shown, unless it was ticked anyway. The count is out of the documents that are needed, plus any optional one already received. */
   const shown = types.filter(t => docNeed(t, e) !== 'off' || got[t.id]), counted = shown.filter(t => docNeed(t, e) === 'need' || got[t.id]);
   const n = counted.filter(t => got[t.id]).length;
-  return section('Documents' + who + ' · ' + n + ' of ' + counted.length + ' received',
+  return { note: counted.length ? ' · ' + n + ' of ' + counted.length + ' documents' : '', html: wrap('Documents · ' + n + ' of ' + counted.length + ' received',
     careWorkQuestion(e, types) +
     '<ul class="nx-list nx-doclist">' + shown.map(t => { const g = got[t.id], maybe = docNeed(t, e) === 'maybe';
       return '<li><label class="nx-check"><input type="checkbox" data-doc="' + t.id + '" data-enr="' + e.id + '"' + (g ? ' checked' + lockIf(ME.admin, 'Admins only. Ask an admin to untick it.') : '') + '> <span><b>' + esc(t.name) + '</b>' + (t.note ? '<small>' + esc(t.note) + '</small>' : '') + '</span></label>' +
-        (g ? '<span class="nx-muted">' + esc(fmtDate(g.received_on)) + (g.created_by ? ' · ' + esc(g.created_by) : '') + '</span>' : maybe ? '<span class="nx-pill">Only if worked in care</span>' : '<span class="nx-pill warn">Missing</span>') + '</li>'; }).join('') + '</ul>');
+        (g ? '<span class="nx-muted">' + esc(fmtDate(g.received_on)) + (g.created_by ? ' · ' + esc(g.created_by) : '') + '</span>' : maybe ? '<span class="nx-pill">Only if worked in care</span>' : '<span class="nx-pill warn">Missing</span>') + '</li>'; }).join('') + '</ul>') };
 }
 /* The question above an aged care document list: has this student worked in aged care or disability care? Three buttons (Not asked yet, Yes, No), saved on the enrolment
    (nex_enrolments.care_work) as soon as one is pressed. Shown only when the list has care work documents (and so only after scripts/sql/care-work-docs.sql). */
@@ -1217,7 +1228,8 @@ function tabMoney(c) {
     const rf = c.refunds.filter(r => r.enrolment_id === e.id);
     const paid = sumPaid(ps) - rf.reduce((t, r) => t + Number(r.amount), 0), pend = sumPending(ps);
     const fee = Number(e.fee || 0); const bal = fee - paid;
-    return section((qualName(e.qualification_id) || 'Enrolment') + (e.year ? ' · ' + e.year : ''),
+    const docs = courseDocsBlock(c, e), name = (qualName(e.qualification_id) || 'Enrolment') + (e.year ? ' · ' + e.year : '');
+    return section(name + docs.note,
       '<div style="padding:16px;display:flex;flex-wrap:wrap;gap:16px;align-items:center"><div><label class="nx-lbl">Stage</label><select class="nx-sel sm" data-stage="' + e.id + '">' + selectOpts(stageOpts(c.isStudent, e.stage), e.stage, 'Not set') + '</select>' + (c.isStudent ? '<div class="nx-muted" style="margin-top:4px;font-size:11px">Incomplete docs and Placement set themselves.</div>' : '<div class="nx-muted" style="margin-top:4px;font-size:11px">Leads can be at Checklist sent or Docs completed until $200 is paid.</div>') + '</div>' +
       '<div><div class="nx-lbl">Agreed fee</div><div class="nx-money">' + (fee ? money(fee) : '–') + '</div></div><div><div class="nx-lbl">Paid</div><div class="nx-money" data-paidof="' + e.id + '" data-v="' + paid + '">' + money(paid) + '</div>' + (pend ? '<div class="nx-muted" style="font-size:11px">' + money(pend) + ' pending verification</div>' : '') + '</div><div><div class="nx-lbl">Balance</div><div class="nx-money ' + (bal > 0 ? 'nx-neg' : 'nx-pos') + '">' + (fee ? money(bal) : '–') + '</div></div><div class="nx-grow"></div>' +
       '<div class="nx-btnrow">' + (canCash() ? '<button class="nx-btn sm" data-a="addPay" data-id="' + e.id + '">' + ico('plus') + 'Payment</button>' : '') + '<button class="nx-btn sm" data-a="refund" data-id="' + e.id + '">Refund</button>' + (fee > 0 && paid >= fee ? '<button class="nx-btn sm" data-a="invoice" data-id="' + e.id + '" data-tool="slip" style="display:none">' + ico('notebook') + 'Invoice</button>' : '') + '<button class="nx-btn sm" data-a="editEnr" data-id="' + e.id + '">' + ico('edit') + 'Edit</button><button type="button" class="nx-btn sm' + lockCls(ME.admin) + '" data-a="rmEnr" data-id="' + e.id + '"' + lockIf(ME.admin, LOCK.admin) + '>' + lockIco(ME.admin, 'archive') + 'Remove</button></div></div>' +
@@ -1228,7 +1240,7 @@ function tabMoney(c) {
       (e.notes || e.follow_up_note ? '<div style="padding:0 16px 12px" class="nx-muted">' + esc(e.notes || '') + '</div>' : '') +
       (ps.length || rf.length ? '<div class="nx-tablewrap"><table class="nx-table auto tight nx-paytbl"><thead><tr><th>Date</th><th>Amount</th><th>Instalment</th><th>Method</th><th>Reference</th><th>Status</th><th>Processing</th><th></th></tr></thead><tbody>' +
         ps.map(p => { const q = c.queue.find(x => x.payment_id === p.id); return '<tr' + (p.voided_at ? ' class="nx-voided"' : '') + '><td>' + esc(fmtDate(p.paid_on)) + '</td><td class="nx-money">' + money(p.amount) + '</td><td>' + (x => x ? esc(x.label) : '–')(instalmentOf(e.fee, ps, p.id)) + '</td><td>' + esc(p.method || '–') + '</td><td>' + esc(p.reference || p.payer_name || '–') + '</td><td>' + payStatusHtml(p) + payVoidNote(p) + '</td><td>' + (p.voided_at ? '<span class="nx-muted">Voided</span>' : q ? ([q.queue_status && pill('payment_queue', q.queue_status), q.processing_step && pill('processing', q.processing_step)].filter(Boolean).join(' ') || '<span class="nx-muted">–</span>') : '<span class="nx-muted">–</span>') + '</td><td><div class="nx-btnrow nx-pmacts">' + (p.voided_at || pmPendingFor(p.id) ? '' : '<button class="nx-btn sm' + lockCls(canEditPay()) + '" data-a="editPay" data-id="' + p.id + '"' + lockIf(canEditPay(), payLockWhy(LOCK.pay)) + '>' + lockIco(canEditPay(), 'edit') + 'Edit</button>') + pmButtons(p, pev[p.id]) + '</div></td></tr>'; }).join('') +
-        rf.map(r => '<tr><td>' + esc(fmtDate(r.refunded_on)) + '</td><td class="nx-money nx-neg">-' + money(r.amount).replace('-', '') + '</td><td></td><td>Refund</td><td>' + esc(r.reason || '–') + '</td><td></td><td>Approved by ' + esc(r.approved_by || '–') + '</td><td></td></tr>').join('') + '</tbody></table></div>' : '<div style="padding:0 16px 16px" class="nx-muted">No payments recorded.</div>')) + courseDocsSection(c, e);
+        rf.map(r => '<tr><td>' + esc(fmtDate(r.refunded_on)) + '</td><td class="nx-money nx-neg">-' + money(r.amount).replace('-', '') + '</td><td></td><td>Refund</td><td>' + esc(r.reason || '–') + '</td><td></td><td>Approved by ' + esc(r.approved_by || '–') + '</td><td></td></tr>').join('') + '</tbody></table></div>' : '<div style="padding:0 16px 16px" class="nx-muted">No payments recorded.</div>') + docs.html, { key: 'enr:' + e.id });
   }).join('');
   const orphan = c.pays.filter(p => !linked.has(p.id));
   return addBar + cards + (orphan.length ? section('Payments not linked to an enrolment', '<div class="nx-tablewrap"><table class="nx-table auto tight"><tbody>' + orphan.map(p => '<tr' + (p.voided_at ? ' class="nx-voided"' : '') + '><td>' + esc(fmtDate(p.paid_on)) + '</td><td class="nx-money">' + money(p.amount) + '</td><td>' + esc(p.reference || p.payer_name || '–') + '</td><td>' + payStatusHtml(p) + payVoidNote(p) + '</td><td><div class="nx-btnrow nx-pmacts">' + (p.voided_at || pmPendingFor(p.id) ? '' : '<button class="nx-btn sm' + lockCls(canEditPay()) + '" data-a="editPay" data-id="' + p.id + '"' + lockIf(canEditPay(), payLockWhy(LOCK.pay)) + '>' + lockIco(canEditPay(), 'edit') + 'Edit</button>') + pmButtons(p, pev[p.id]) + '</div></td></tr>').join('') + '</tbody></table></div>') : '');
