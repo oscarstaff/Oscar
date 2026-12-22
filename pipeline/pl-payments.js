@@ -307,7 +307,7 @@ function bindPayments() {
         const evs = PAYM.ok && rows.length ? await pmNewest(rows.map(r => r.id)).catch(() => ({})) : {};   /* the newest history entry of each payment: it decides Restore and Move back */
         if (PAYT.ok && rows.length) await pmPendingOf(rows.map(r => r.id)).catch(() => ({}));   /* a payment waiting for a transfer check shows that instead of its buttons */
         if (mine !== seq) return;
-        body.innerHTML = rows.length ? (PY.view === 'autoreview' ? '<div class="nx-autobar"><span>A hub admin added these and they were verified at once. Check each against the bank statement or the cash, then acknowledge it.</span><button class="nx-btn sm primary' + lockCls(canVerify()) + '" id="pyAckAll"' + lockIf(canVerify(), LOCK.verify) + '>' + lockIco(canVerify()) + 'Acknowledge all shown (' + Math.min(rows.length, PY_ACK_MAX) + ')</button></div>' : '') + '<div class="nx-tablewrap"><table class="nx-table tight nx-pytable"><thead><tr><th>Date</th><th>Student</th><th class="nx-r">Amount</th><th>Queue status</th><th>Application</th><th>Status</th><th><span class="nx-sr">Actions</span></th></tr></thead><tbody>' +
+        body.innerHTML = rows.length ? (PY.view === 'autoreview' ? '<div class="nx-autobar"><span>A hub admin added these and they were verified at once. Check each against the bank statement or the cash, then acknowledge it.</span><button class="nx-btn sm primary' + lockCls(canVerify()) + '" id="pyAckAll"' + lockIf(canVerify(), LOCK.verify) + '>' + lockIco(canVerify()) + 'Acknowledge all shown (' + Math.min(rows.length, PY_ACK_MAX) + ')</button></div>' : '') + '<div class="nx-tablewrap"><table class="nx-table tight nx-pytable"><thead><tr><th class="c-date">Date</th><th>Student</th><th class="nx-r c-amt">Amount</th><th class="c-q">Queue status</th><th class="c-step">Application</th><th class="c-stat">Status</th><th class="c-act"><span class="nx-sr">Actions</span></th></tr></thead><tbody>' +
           rows.map(p => pyTableRow(p, PY.view, evs[p.id])).join('') + '</tbody></table></div>' : empty(filtered ? 'Nothing matches' : PY.view === 'unmatched' ? 'Every payment is linked to a student' : PY.view === 'verify' ? 'Nothing waiting for verification' : PY.view === 'autoreview' ? 'Nothing to review' : PY.view === 'cash' ? 'No cash receipts waiting for a check' : 'No payments found', filtered ? 'No payments match your search or filters.' : '');
       } else {
         await psReady();   /* its answer is PS.ready (the First Aid columns); Placement status needs only PS.plc, so read that flag */
@@ -333,7 +333,7 @@ function bindPayments() {
         /* the tick boxes and the bulk bar, for the people who can change the queue. Someone who cannot sees the boxes greyed, with the reason. */
         const chk = rows.some(r => ['edit', 'locked'].indexOf(pyInlineState(r.nex_payments, [r])) >= 0), bulk = chk && canEditPay();
         pySelPrune(bulk ? rows : []);
-        body.innerHTML = rows.length ? (bulk ? pyBulkHtml() : '') + '<div class="nx-tablewrap"><table class="nx-table tight nx-pytable nx-pyq"><thead><tr>' + (chk ? '<th class="nx-chk">' + pySelAllHtml(bulk) + '</th>' : '') + '<th>Student</th><th>Paid</th><th class="nx-r">Amount</th><th>Queue status</th><th>Application</th><th>Updated</th></tr></thead><tbody>' +
+        body.innerHTML = rows.length ? (bulk ? pyBulkHtml() : '') + '<div class="nx-tablewrap"><table class="nx-table tight nx-pytable nx-pyq"><thead><tr>' + (chk ? '<th class="nx-chk">' + pySelAllHtml(bulk) + '</th>' : '') + '<th class="c-date">Date</th><th>Student</th><th class="nx-r c-amt">Amount</th><th class="c-q">Queue status</th><th class="c-step">Application</th><th class="c-stat">Updated</th></tr></thead><tbody>' +
           rows.map(r => pyQueueRow(r, rows, gsz, chk)).join('') + '</tbody></table></div>' : empty('Nothing here', filtered ? 'No entries match your search or filters.' : PY.view === 'drafts' && PY.sub === 'ready' ? 'Nothing is ready to process.' : PY.view === 'drafts' ? 'No new drafts.' : 'No entries in this list.');
         /* a click on the row opens the drawer; a click on a list, tick box or link in it does not */
         $$('.nx-tr', body).forEach(tr => tr.onclick = e => { if (e.target.closest && e.target.closest('select,input,label,a,button')) return; openQueueDrawer(rowsCache.find(x => x.id === tr.dataset.id), load); });
@@ -423,12 +423,13 @@ function pyQSel(q, k, st, who) {
   const ok = st === 'edit', why = payLockWhy(LOCK.pay);   /* a view-only account hears that it is view-only, whatever its team */
   return '<select class="nx-sel sm nx-pyqe' + lockCls(ok) + '" data-qe="' + esc(q.id) + '" data-qf="' + k + '" data-old="' + esc(cur) + '" aria-label="' + esc(ok ? lbl : lbl + ' (' + why + ')') + '"' + (ok ? '' : ' disabled title="' + esc(why) + '"') + '>' + selectOpts(list, cur, k === 'queue_status' || !cur ? 'Not set' : null) + '</select>';
 }
+const pyNa = (t, tip) => '<span class="nx-pyna"' + (tip ? ' title="' + esc(tip) + '"' : '') + '>' + t + '</span>';
 /* the two queue cells of a payment row (All payments and the other table lists) */
 function pyQueueCells(p) {
   const qr = p.nex_payment_queue, st = pyInlineState(p, qr), who = pyStuName(p);
-  if (!Array.isArray(qr)) return '<td data-l="Queue status"><span class="nx-muted">–</span></td><td data-l="Application"><span class="nx-muted">–</span></td>';   /* the queue was not read */
-  if (st === 'none') return '<td data-l="Queue status"><span class="nx-muted">Not in queue</span></td><td data-l="Application"><span class="nx-muted">–</span></td>';
-  if (st === 'many') { const t = '<span class="nx-muted" title="This payment has ' + qr.length + ' queue rows. Open the student to see them.">' + qr.length + ' rows</span>'; return '<td data-l="Queue status">' + t + '</td><td data-l="Application">' + t + '</td>'; }
+  if (!Array.isArray(qr)) return '<td data-l="Queue status">' + pyNa('–') + '</td><td data-l="Application">' + pyNa('–') + '</td>';   /* the queue was not read */
+  if (st === 'none') return '<td data-l="Queue status">' + pyNa('Not in queue') + '</td><td data-l="Application">' + pyNa('–') + '</td>';
+  if (st === 'many') { const t = pyNa(qr.length + ' rows', 'This payment has ' + qr.length + ' queue rows. Open the student to see them.'); return '<td data-l="Queue status">' + t + '</td><td data-l="Application">' + t + '</td>'; }
   return '<td data-l="Queue status">' + pyQSel(qr[0], 'queue_status', st, who) + '</td><td data-l="Application">' + pyQSel(qr[0], 'processing_step', st, who) + '</td>';
 }
 const pyStuName = p => { const s = p && p.nex_students; return s && (s.first_name || s.last_name) ? fullName(s).trim() : pyName(p && p.payer_name); };
@@ -442,8 +443,9 @@ function pyQueueRow(r, rows, gsz, chk) {
   const gn = r.enrolment_id ? gsz[r.enrolment_id] || 0 : 0, gfirst = gn > 1 && rows.findIndex(x => x.enrolment_id === r.enrolment_id) === rows.indexOf(r);
   return '<tr class="nx-tr ' + (PY.sel === r.id ? 'sel' : '') + (gn > 1 ? ' nx-grp' : '') + '" data-id="' + r.id + '">' +
     (chk ? '<td class="nx-chk">' + pySelBox(r, st, 'Select ' + nm + ', ' + money(p.amount) + ' paid ' + fmtDate(p.paid_on)) + '</td>' : '') +
+    '<td class="nx-nw" data-l="Date">' + esc(fmtDate(p.paid_on)) + '</td>' +
     '<td data-l="Student"><div class="nx-pystu"><b>' + esc(nm) + '</b>' + (s ? (s.email ? '<div class="nx-pymail">' + esc(s.email) + '</div>' : '') : '<div class="nx-pymail">Not matched</div>') + (gn > 1 ? '<span class="nx-grpcue">Same enrolment' + (gfirst ? ' · ' + gn + ' payments, processed together' : '') + '</span>' : '') + '</div></td>' +
-    '<td class="nx-nw" data-l="Paid">' + esc(fmtDate(p.paid_on)) + '</td><td class="nx-money nx-r" data-l="Amount">' + money(p.amount) + pyMethodLine(p.method) + '</td>' +
+    '<td class="nx-money nx-r" data-l="Amount">' + money(p.amount) + pyMethodLine(p.method) + '</td>' +
     '<td data-l="Queue status">' + pyQSel(r, 'queue_status', st, nm) + '</td><td data-l="Application"><div class="nx-pystep">' + pyQSel(r, 'processing_step', st, nm) + pyInstBadge(r) + '</div></td>' +
     '<td class="nx-nw" data-l="Updated" title="' + esc(fmtDT(r.updated_at)) + '">' + esc(fmtDate(r.updated_at)) + (r.updated_by ? '<div class="nx-pymail">' + esc(r.updated_by) + '</div>' : '') + '</td></tr>';
 }
