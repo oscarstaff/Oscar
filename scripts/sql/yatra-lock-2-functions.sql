@@ -1,3 +1,4 @@
+-- AFTER RUNNING THIS FILE AGAIN, run yatra-lock-hub-only.sql again: it lets only hub admins change the lock for everyone, and this file would undo that.
 -- NOT APPLIED - needs Sanny's go-ahead.
 -- Yatra lock, step 2 of 5: the rules and the functions that answer "may this person use Yatra right now?".
 -- Needs yatra-lock-1-schema.sql first. Safe to run again. Nothing is refused by this file alone: steps 3, 4 and 5 call these functions,

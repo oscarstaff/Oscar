@@ -47,7 +47,7 @@ const HRS_TEXT = {
   stillLocked: t => 'Checked at ' + t + '. Still locked.',
   welcome: 'Welcome back',
   welcomeBody: 'Yatra is open again.',
-  adminLabel: 'Admin only',
+  adminLabel: 'Hub admins only',
   adminHelp: 'These change the lock for everyone.',
   adminWarn: 'Set to warn',
   adminOff: 'Switch lock off',
@@ -88,7 +88,7 @@ function hrsSod() {
   return (p[0] || 0) * 3600 + (p[1] || 0) * 60 + (p[2] || 0);
 }
 function hrsRefusal() { const e = new Error(HRS_TEXT.refused); e.hrs = true; return e; }
-const hrsAdmin = s => !!(ME.admin || (s && s.admin));
+const hrsAdmin = s => !!(ME.hub || (s && s.admin));   /* who may change the lock for everyone: hub admins only (Sanny, 22 Dec 2026). The database checks it too (scripts/sql/yatra-lock-hub-only.sql) */
 
 /* the heading and the plain words for a reason */
 function lockMsgFor(reason, s) {
@@ -421,16 +421,16 @@ async function bindLock() {
   const picked = new Set((cfg.only_teams || []).map(t => String(t).trim().toLowerCase()));
   const hours = hrsClock(String(cfg.opens).slice(0, 5)) + ' to ' + hrsClock(String(cfg.closes).slice(0, 5));
   const cur = LK_MODES.find(m => m[0] === cfg.mode) || LK_MODES[0];
-  let h = '<div class="nx-row-s"><div><b>Lock: ' + esc(cur[1]) + '</b><div class="nx-muted">Hours: ' + esc(hours) + ', every day, Sydney time.</div></div>' +
-    '<div class="nx-seg" id="lkMode" role="group" aria-label="Lock mode">' + LK_MODES.map(m => '<button type="button" data-m="' + m[0] + '" aria-pressed="' + (cfg.mode === m[0]) + '">' + m[1] + '</button>').join('') + '</div></div>' +
+  let h = '<div class="nx-row-s"><div><b>Lock: ' + esc(cur[1]) + '</b><div class="nx-muted">Hours: ' + esc(hours) + ', every day, Sydney time.' + (ME.hub ? '' : ' Only hub admins can change the lock or its teams.') + '</div></div>' +
+    '<div class="nx-seg" id="lkMode" role="group" aria-label="Lock mode">' + LK_MODES.map(m => '<button type="button" data-m="' + m[0] + '" aria-pressed="' + (cfg.mode === m[0]) + '"' + lockIf(ME.hub, LOCK.hub) + '>' + m[1] + '</button>').join('') + '</div></div>' +
     '<ul class="hrs-modes">' + LK_MODES.map(m => '<li' + (cfg.mode === m[0] ? ' class="is-now"' : '') + '><b>' + m[1] + (cfg.mode === m[0] ? '<span class="nx-pill info">Now</span>' : '') + '</b><span>' + esc(m[2]) + '</span></li>').join('') + '</ul>';
   /* a week with shifts that is not published locks everyone rostered in it */
   const warn = [];
   if (pubs) wk.forEach((w, i) => { if (counts[i] > 0 && !pubs.some(p => p.week_start === w)) warn.push('The roster for the week of ' + fmtDate(w) + ' is not published. ' + (cfg.mode === 'on' ? 'The lock is blocking everyone rostered that week.' : 'When the lock is On, it will block everyone rostered that week.') + ' Publish it in Oprs EMS.'); });
   if (warn.length) h += '<div class="nx-vobar hrs-warnbar" role="alert">' + warn.map(esc).join('<br>') + '</div>';
   /* teams */
-  h += '<hr class="nx-hr"><div class="nx-row-s"><div><b>Which teams</b><div class="nx-muted">' + (picked.size ? 'The lock applies only to the ticked teams. Everyone else is unaffected.' : 'With no team ticked, the lock applies to every team.') + '</div></div><div class="nx-btnrow"><button type="button" class="nx-btn sm" id="lkTeamsSave">Save teams</button></div></div>' +
-    '<div class="hrs-teams">' + (teams.length ? '' : '<div class="nx-empty-s">No teams found.</div>') + teams.map(t => '<label class="nx-check"><input type="checkbox" data-lkteam="' + esc(t) + '"' + (picked.has(t.toLowerCase()) ? ' checked' : '') + '> ' + esc(t) + '</label>').join('') + '</div>';
+  h += '<hr class="nx-hr"><div class="nx-row-s"><div><b>Which teams</b><div class="nx-muted">' + (picked.size ? 'The lock applies only to the ticked teams. Everyone else is unaffected.' : 'With no team ticked, the lock applies to every team.') + '</div></div><div class="nx-btnrow"><button type="button" class="nx-btn sm' + lockCls(ME.hub) + '" id="lkTeamsSave"' + lockIf(ME.hub, LOCK.hub) + '>' + lockIco(ME.hub, '') + 'Save teams</button></div></div>' +
+    '<div class="hrs-teams">' + (teams.length ? '' : '<div class="nx-empty-s">No teams found.</div>') + teams.map(t => '<label class="nx-check"><input type="checkbox" data-lkteam="' + esc(t) + '"' + (picked.has(t.toLowerCase()) ? ' checked' : '') + (ME.hub ? '' : ' disabled') + '> ' + esc(t) + '</label>').join('') + '</div>';
   /* passes */
   h += '<hr class="nx-hr"><div class="nx-row-s"><div><b>One-day passes</b><div class="nx-muted">Lets one person use Yatra for one day without a rostered shift. They must still clock in.</div></div><div class="nx-btnrow"><button type="button" class="nx-btn sm" id="lkAddPass">' + ico('plus') + 'Add pass</button></div></div>' +
     (passes.length ? '<ul class="nx-list">' + passes.map(p => '<li><span><b>' + esc(p.staff_name) + (p.pass_date === today ? ' <span class="nx-pill info">Today</span>' : '') + '</b><small>' + esc(fmtDate(p.pass_date)) + (p.reason ? ' · ' + esc(p.reason) : '') + (p.created_by ? ' · by ' + esc(p.created_by) : '') + '</small></span><button type="button" class="nx-btn sm quiet" data-lkpass="' + esc(p.id) + '" aria-label="Remove pass for ' + esc(p.staff_name) + '">Remove</button></li>').join('') + '</ul>' : '<div class="nx-empty-s">No passes for today or later. Add one when someone covers a shift and is not on the roster.</div>');
@@ -444,9 +444,10 @@ async function bindLock() {
   box.innerHTML = h; box.classList.remove('is-busy'); box.removeAttribute('aria-busy');
   const again = () => bindLock();
   $$('#lkMode button', box).forEach(b => b.onclick = async () => {
+    if (!ME.hub) return showError(new Error('Only hub admins can change the lock.'));
     const m = b.dataset.m; if (m === cfg.mode) return;
     const T = {
-      on: ['Switch the lock on?', 'From the next check, anyone outside ' + hours + ', off the published roster, or not clocked in sees the lock screen and cannot save. Admins follow the same rules. If you are not rostered and clocked in, you will see the lock screen too, and it has a Switch lock off button for admins.', 'Switch on', true],
+      on: ['Switch the lock on?', 'From the next check, anyone outside ' + hours + ', off the published roster, or not clocked in sees the lock screen and cannot save. Admins follow the same rules. If you are not rostered and clocked in, you will see the lock screen too, and it has a Switch lock off button for hub admins.', 'Switch on', true],
       warn: ['Switch to test mode?', 'Nobody is blocked. People who would be locked see a notice, and the list on this card shows who, so you can check the rules first.', 'Switch to Warn', false],
       off: ['Switch the lock off?', 'Everyone can use Yatra at any time.', 'Switch off', false]
     }[m];
@@ -456,9 +457,14 @@ async function bindLock() {
     again();
   });
   $('#lkTeamsSave', box).onclick = async () => {
+    if (!ME.hub) return showError(new Error('Only hub admins can change the lock.'));
     const chosen = $$('[data-lkteam]', box).filter(c => c.checked).map(c => c.dataset.lkteam), sv = $('#lkTeamsSave', box);
     sv.disabled = true; sv.textContent = 'Saving…';
-    try { await api('yatra_lock_config?id=eq.1', { method: 'PATCH', body: { only_teams: chosen.length ? chosen : null }, headers: { Prefer: 'return=minimal' } }); toast(chosen.length ? 'The lock applies to ' + chosen.join(', ') + ' only' : 'The lock applies to every team', false, false); } catch (e) { toast(e.message, true); }
+    try {
+      const rows = await api('yatra_lock_config?id=eq.1', { method: 'PATCH', body: { only_teams: chosen.length ? chosen : null }, headers: { Prefer: 'return=representation' } }).then(r => r.json());
+      if (!rows.length) throw new Error('Nothing was saved. Only hub admins can change the lock.');   /* the database skips the row without an error */
+      toast(chosen.length ? 'The lock applies to ' + chosen.join(', ') + ' only' : 'The lock applies to every team', false, false);
+    } catch (e) { showError(e); }
     again();
   };
   $('#lkAddPass', box).onclick = () => formModal('Add a one-day pass', [
