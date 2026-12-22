@@ -593,13 +593,13 @@ html[data-theme^="pro"] .rd-legend,html[data-theme^="pro"] .rd-sum{padding-left:
 @media screen and (min-width:761px){
   .nx-table.nx-pytable td{height:68px}
 }
-/* fixed column widths only where the page is wide enough for them; narrower screens size the columns to what is in them, as before */
-@media screen and (min-width:1400px){
-  .nx-table.nx-pytable{table-layout:fixed}
-  .nx-table.nx-pytable td{overflow-wrap:anywhere}
+/* the same column widths on every tab, as hints only (never table-layout:fixed): with the payment panel open, or a narrow window, the columns shrink to
+   what is in them and the list scrolls sideways. The student always keeps room for a name: a fixed layout once squeezed it to one letter a line. */
+@media screen and (min-width:761px){
+  .nx-pytable th.c-stu{min-width:230px}
   .nx-pytable th.c-date{width:120px}.nx-pytable th.c-amt{width:110px}.nx-pytable th.c-q,.nx-pytable th.c-step{width:200px}
   .nx-pytable th.c-stat{width:180px}.nx-pytable th.c-act{width:250px}.nx-pytable th.nx-chk{width:44px}
-  .nx-pytable.nx-pyq th.c-stat{width:430px}   /* no actions column here: Updated takes both widths, so the other columns do not move between tabs */
+  .nx-pytable td[data-l="Student"]{min-width:230px;overflow-wrap:break-word}
   .nx-pytable .nx-pyqe,.nx-pytable .nx-pyna{width:100%}
 }
 .nx-pytable .nx-chk{width:34px;text-align:center}
@@ -1423,8 +1423,8 @@ body{font-variant-numeric:tabular-nums;text-rendering:optimizeLegibility}
 #faBook .nx-att-top{display:flex;align-items:center;gap:6px}
 #faBook .nx-att-by{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.2;font-size:11px}
 /* payment cell: one line, same size whether nothing, some or a pending payment is shown */
-#faBook .nx-paycell{box-sizing:border-box;width:150px;height:38px;display:flex;align-items:center}
-#faBook .nx-paytop{display:flex;align-items:center;flex-wrap:nowrap;gap:4px;min-width:0}
+#faBook .nx-paycell{box-sizing:border-box;width:190px;min-height:38px;display:flex;align-items:center}
+#faBook .nx-paytop{display:flex;align-items:center;flex-wrap:wrap;gap:3px 4px;min-width:0}
 #faBook .nx-paytop .nx-pill,#faBook .nx-paytop .nx-muted{white-space:nowrap;font-size:12px}
 #faBook .nx-paytop .nx-btn{flex:none}
 /* flag colours: solid and bright, white text. Grey not set, blue yes, red no, brown done (the words are in each flag's title and aria-label and in the key) */

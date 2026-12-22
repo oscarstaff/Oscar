@@ -161,7 +161,7 @@ t('payActions: a voided payment and one waiting for a transfer check keep their 
 });
 t('the page: new header, the Open column is gone, and the styles are there', () => {
   const js = read('pipeline/pl-payments.js'), css = read('nex.html');
-  const cols = '<th class="c-date">Date</th><th>Student</th><th class="nx-r c-amt">Amount</th><th class="c-q">Queue status</th><th class="c-step">Application</th>';
+  const cols = '<th class="c-date">Date</th><th class="c-stu">Student</th><th class="nx-r c-amt">Amount</th><th class="c-q">Queue status</th><th class="c-step">Application</th>';
   assert.ok(js.includes(cols + '<th class="c-stat">Status</th><th class="c-act"><span class="nx-sr">Actions</span></th>'));
   assert.ok(js.includes(cols + '<th class="c-stat">Updated</th>'), 'Drafts and Processed: the same columns in the same order');
   assert.ok(!/nx-avatar|nx-steps|pyInstLine|Sheet row|Agreed fee/.test(js), 'the avatar, step dots, the fee line and the Sheet row chip are gone');
