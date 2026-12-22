@@ -1457,23 +1457,50 @@ function enrolmentForm(s, e, isStudent) {
   return em;
 }
 /* shared: payment form. opts {student, enrolment} or none (global add with picker) */
+/* "Was it found?" on both Record payment forms. Money not found: the student says they paid but it is not on the bank statement. It is saved as Not received with the reason, never counts as paid and
+   joins no queue (the database keeps that mark on a new payment: scripts/sql/payment-not-found.sql). Student not found: the money came in and nobody knows whose it is, so it is saved on the payer's name
+   under Unmatched. */
+const payFoundFields = withStudent => [
+  { k: 'found', label: 'Was it found?', type: 'select', options: [{ id: 'yes', label: 'Yes' }, { id: 'money', label: 'Money not found' }].concat(withStudent ? [{ id: 'student', label: 'Student not found' }] : []), value: 'yes', required: true },
+  { k: 'found_why', label: 'Why was the money not found? *', placeholder: 'For example: not on the statement yet', full: true, help: 'It is saved as Not received and does not count as paid. If the money turns up, record the payment again.' }];
+/* the reason shows only for Money not found */
+function payFoundWire(m, on) {
+  const s = $('#f_found', m.el), w = $('#f_found_why', m.el).parentElement, go = () => { w.hidden = s.value !== 'money'; if (on) on(s.value); };
+  s.addEventListener('change', go); go();
+}
+/* takes the two answers out of the form values: { pay, found, extra }. extra is what a Money not found payment is saved with */
+function payFoundRead(v) {
+  const { found, found_why, ...pay } = v;
+  if (found === 'money' && !found_why) throw fieldError('#f_found_why', 'Say why the money was not found.');
+  return { pay, found, extra: found === 'money' ? { verify_status: 'rejected', verify_note: found_why } : {} };
+}
+/* the database has the last word: if it did not keep the mark, the person is told, so nobody thinks the payment was left out of the totals */
+function payFoundSaved(found, p) {
+  if (found !== 'money') return false;
+  if (p && p.verify_status === 'rejected') toast('Saved as Not received. It does not count as paid.');
+  else showError(new Error('The payment was saved, but Yatra could not mark it as not found. Tell an admin so they can correct it.'));
+  return true;
+}
 function paymentForm(o) {
   o = o || {};
   const f = [{ k: 'amount', label: 'Amount ($)', type: 'number', required: true }, { k: 'paid_on', label: 'Payment date', type: 'date', value: sydToday(), required: true },
     { k: 'method', label: 'Method', type: 'select', options: payMethodOpts(), value: canPay() ? '' : 'Cash', blank: 'Choose', required: true }, { k: 'reference', label: 'Reference', placeholder: 'Bank reference or receipt' },
     { k: 'method_help', type: 'help', text: payMethodHelp() },
-    { k: 'payer_name', label: 'Paid by', value: o.student ? fullName(o.student) : '' }, { k: 'note', label: 'Note' }];
+    { k: 'payer_name', label: 'Paid by', value: o.student ? fullName(o.student) : '' }, { k: 'note', label: 'Note' }, ...payFoundFields(false)];
   const closed = enrClosed(o.enrolment);   /* a payment can be added to a closed enrolment: the form says so and asks for a tick */
   if (closed) f.push({ k: 'closed_ok', type: 'check', label: 'I understand and want to add it', full: true, help: ENR_CLOSED_WARN });
   const extra = o.student ? (o.showCourse ? '<p class="nx-help" style="margin:0 0 12px">' + (o.enrolment ? 'This payment goes to <b>' + esc(qualName(o.enrolment.qualification_id) || 'their enrolment (no course chosen yet)') + '</b>, the course they enrolled in most recently.' : 'They have no enrolment yet, so this payment is saved on the student only.') + '</p>' : '') : '<div class="full" style="margin-bottom:12px"><div class="nx-warnbox">You will pick the student after you save this form. You can also leave the payment unmatched and link it later.</div></div>';
-  return formModal(o.student ? 'Record payment for ' + fullName(o.student) : 'Record payment', f, async (v0, m) => {
-    const { closed_ok, ...v } = v0;
+  const pm = formModal(o.student ? 'Record payment for ' + fullName(o.student) : 'Record payment', f, async (v0, m) => {
+    const { closed_ok, ...v1 } = v0, { pay: v, found, extra: nf } = payFoundRead(v1);
     if (closed && !closed_ok) throw fieldError('#f_closed_ok', 'Tick the box to add a payment to a closed enrolment.');
-    const row = Object.assign({ student_id: o.student ? o.student.id : null, enrolment_id: o.enrolment ? o.enrolment.id : null, created_by: ME.name }, v);
+    const row = Object.assign({ student_id: o.student ? o.student.id : null, enrolment_id: o.enrolment ? o.enrolment.id : null, created_by: ME.name }, v, nf);
     const p = await ins('nex_payments', row);
-    if (o.enrolment && o.addToQueue !== false) await queuePayment(o.enrolment.id, p.id);
-    toast(payDoneMsg(v.method, p)); if (o.after) o.after(p); else render();
+    if (found !== 'money' && o.enrolment && o.addToQueue !== false) await queuePayment(o.enrolment.id, p.id);
+    if (!payFoundSaved(found, p)) toast(payDoneMsg(v.method, p));
+    if (o.after) o.after(p); else render();
   }, 'Save payment', extra);
+  payFoundWire(pm);
+  return pm;
 }
 function refundForm(e, pays) {
   if (!e) return;

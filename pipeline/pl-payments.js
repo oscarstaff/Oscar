@@ -635,20 +635,23 @@ function globalAddPayment() {
     { k: 'paid_on', label: 'Payment date', type: 'date', value: sydToday(), required: true },
     { k: 'method', label: 'Method', type: 'select', options: payMethodOpts(), blank: 'Choose', required: true },
     { k: 'method_help', type: 'help', text: payMethodHelp() },
-    { k: 'reference', label: 'Reference', placeholder: 'Bank reference or receipt' }, { k: 'note', label: 'Note' },
+    { k: 'reference', label: 'Reference', placeholder: 'Bank reference or receipt' }, { k: 'note', label: 'Note' }, ...payFoundFields(true),
     { k: 'closed_ok', type: 'check', label: 'I understand and want to add it', full: true, help: ENR_CLOSED_WARN }];   /* shown only when the chosen enrolment is closed */
   let lk = null, enr = [];
-  const m = formModal('Record payment', f, async v => {
-    const st = lk ? lk.get() : null;
+  const m = formModal('Record payment', f, async v0 => {
+    const st = lk ? lk.get() : null, { pay: v, found, extra: nf } = payFoundRead(v0);
+    if (st && found === 'student') throw fieldError('#f_found', 'You picked ' + fullName(st) + '. Press Not them first, or choose Yes.');
     if (!st && !v.payer_name) throw new Error('Enter the name of the person paying, or find them by phone or email.');
     if (st && enr.length > 1 && !v.enrolment_id) { const e = $('#f_enrolment_id', m.el); if (e) e.setAttribute('aria-invalid', 'true'); throw new Error('This student has more than one enrolment. Choose which one the payment is for.'); }
     const enrolmentId = st ? (v.enrolment_id || (enr.length === 1 ? enr[0].id : null)) : null;
     const { phone, email, enrolment_id, closed_ok, ...pay } = v;
     if (enrolmentId && enrClosed(enr.find(x => x.id === enrolmentId)) && !closed_ok) throw fieldError('#f_closed_ok', 'Tick the box to add a payment to a closed enrolment.');
-    const p = await ins('nex_payments', Object.assign(pay, { payer_name: pay.payer_name || fullName(st), student_id: st ? st.id : null, enrolment_id: enrolmentId, created_by: ME.name }));
-    if (enrolmentId) await queuePayment(enrolmentId, p.id);
-    toast(p && p.auto_verified ? payDoneMsg(v.method, p) : st ? payDoneMsg(v.method, p).replace(/^Payment recorded/, 'Payment recorded for ' + fullName(st)) : 'Payment recorded. Link it to a student later.'); render();
+    const p = await ins('nex_payments', Object.assign(pay, { payer_name: pay.payer_name || fullName(st), student_id: st ? st.id : null, enrolment_id: enrolmentId, created_by: ME.name }, nf));
+    if (enrolmentId && found !== 'money') await queuePayment(enrolmentId, p.id);
+    if (payFoundSaved(found, p)) return render();
+    toast(p && p.auto_verified && st ? payDoneMsg(v.method, p) : st ? payDoneMsg(v.method, p).replace(/^Payment recorded/, 'Payment recorded for ' + fullName(st)) : 'Payment recorded. It is under Unmatched until someone links it to a student.'); render();
   }, 'Save payment', idBoxHtml('Start with the student’s name (or their phone or email). If they are already in Yatra, pick them and their details and enrolment fill in. Otherwise the payment is saved unmatched and can be linked later.'));
+  payFoundWire(m);
   const wrap = $('#f_enrolment_id', m.el).parentElement; wrap.hidden = true;
   const ckWrap = $('#f_closed_ok', m.el).closest('.full'); ckWrap.hidden = true;
   const syncClosed = () => { const id = $('#f_enrolment_id', m.el).value || (enr.length === 1 ? enr[0].id : ''); ckWrap.hidden = !enrClosed(enr.find(x => x.id === id)); };
