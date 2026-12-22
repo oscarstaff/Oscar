@@ -128,6 +128,40 @@ async function payTransferCount() {
   const me = payMyUid();
   return count('nex_payment_transfer_requests', 'status=eq.pending' + (me ? '&requested_uid=neq.' + encodeURIComponent(me) : ''));
 }
+/* ---------- one shared status (Dec 2026, scripts/sql/shared-status-1-logic.sql) ----------
+   nex_enrolments.stage is the only status. Payments may set four of them (PAY_PICK) through nex_pay_set_status, for Processing, Accounts and admins, and only from a blank, one of the four or Processed.
+   nex_payment_queue.queue_status now holds only a payment tag (Not Found, Insufficient Payment, Instalment). PAY_TAG_OLD are the values that used to say what the status says: still readable, no longer offered.
+   Until the SQL is in, PST.ok is false: the status is a plain word and the old queue list works as before. The answer, yes or no, is kept for two minutes
+   only (PST_AGE) and pyStWatch asks again while Payments is open, so a page opened before the SQL picks the list up by itself, and one still open after a rollback drops it. */
+const PST_AGE = 2 * 60000;
+const PST = { ok: false, p: null, at: 0 };
+const PAY_PICK = ['checklist_sent', 'incomplete_docs', 'docs_completed', 'evershine'];
+const PAY_STAYS = ['checklist_sent', 'incomplete_docs'];   /* an application marked Processed here keeps its status until the documents are completed */
+const PAY_TAG_OLD = ['no_docs', 'issues', 'evershine', 'others'];
+function payStatusReady() {
+  if (PST.p && Date.now() - PST.at < PST_AGE) return PST.p;
+  PST.at = Date.now();
+  UNDO.mute++;   /* a check, not an action: it must not stop an Undo that is on screen */
+  const ask = api('rpc/nex_pay_status_ready');   /* a plain read (the function is stable), so it never counts as a save */
+  UNDO.mute--;
+  const has = () => payPickOpts().some(o => o.key === 'evershine');
+  return (PST.p = ask.then(r => r.json()).then(v => v === true, e => { if (e && (e.status === 404 || e.status === 400)) return false; throw e; }).then(async on => {
+    if (on !== has()) await loadRef(true);   /* the lists were read before the SQL went in, or before it was taken out */
+    return (PST.ok = on && has());
+  }).catch(e => { PST.p = null; throw e; }));   /* could not ask: the last answer stands, and it is asked again at once */
+}
+function payStatusReset() { PST.ok = false; PST.p = null; PST.at = 0; }
+const payPickOpts = () => PAY_PICK.map(k => opts('enrolment', true).find(o => o.key === k)).filter(Boolean);
+/* the shared status is on, for the words only (the student page does not ask payStatusReady) */
+const payStOn = () => PST.ok || opts('enrolment', true).some(o => o.key === 'evershine');
+/* the tags to offer, plus the one a row already has, so an old value is never lost from its list */
+function payTagOpts(cur) {
+  const list = opts('payment_queue', true).filter(o => !PST.ok || !PAY_TAG_OLD.includes(o.key));
+  return cur && !list.some(o => o.key === cur) ? list.concat({ key: cur, label: payTagLabel(cur) }) : list;
+}
+const payTagLabel = k => statusLabel('payment_queue', k) + (payStOn() && PAY_TAG_OLD.includes(k) ? ' (old)' : '');
+const payTagPill = k => pill('payment_queue', k).replace(/>[^<]*</, () => '>' + esc(payTagLabel(k)) + '<');
+const payTagWord = () => PST.ok ? 'Payment tag' : 'Queue status';
 const payLockWhy = role => ME.viewOnly ? LOCK.vo : role;   /* the lock message: a view-only account hears that first, whatever its team */
 /* reasons: 5 to 500 characters once trimmed */
 const PAY_REASON = { min: 5, max: 500 };
@@ -496,7 +530,7 @@ async function api(path, opt) {
   if (typeof HRS !== 'undefined' && HRS.locked && !HRS_OPEN.test(path)) throw hrsRefusal();   /* the opening-hours lock screen is up (pl-lock.js): only its own few calls go through */
   if (ME.viewOnly && opt.method && !/^(GET|HEAD)$/.test(opt.method) && !VO_OPEN.test(path)) throw new Error(VIEW_ONLY_MSG);
   const doFetch = async () => fetch(SB + '/rest/v1/' + path, {
-    method: opt.method || 'GET',
+    method: opt.method || 'GET', signal: opt.signal,   /* signal: lets the caller stop the request */
     headers: Object.assign({ apikey: KEY, Authorization: 'Bearer ' + await bearer(), 'Content-Type': 'application/json' }, opt.headers || {}),
     body: opt.body == null ? undefined : JSON.stringify(opt.body)
   });

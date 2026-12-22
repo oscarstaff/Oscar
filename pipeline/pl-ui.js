@@ -31,7 +31,7 @@ function agentName(id) { const a = REF.agents.find(x => x.id === id); return a ?
 
 /* ---------- status pill ---------- */
 const TONE = {
-  enrolment: { docs_completed: 'info', processed: 'accent', placement: 'accent', certificate_issued: 'ok', hold: 'warn', issue: 'bad', not_interested: '', incomplete_docs: 'warn', blended: 'info' },
+  enrolment: { docs_completed: 'info', processed: 'accent', placement: 'accent', certificate_issued: 'ok', hold: 'warn', issue: 'bad', not_interested: '', incomplete_docs: 'warn', evershine: 'info', blended: 'info' },
   placement_queue: { plc_interested: 'accent', plc_nyc: 'warn', plc_done: 'ok', confirmed_no_plc: '' },
   payment_queue: { instalment: 'info', done_plc: 'ok', confirmed_no_plc: 'ok', yes_plc: 'accent', yes_plc_less_payment: 'warn', less_payment: 'warn', no_docs: 'bad', not_found: 'bad', issues: 'bad', no_plc_issues: 'bad' },
   processing: { processed: 'ok', ready_to_process: 'accent', draft_made: 'info', draft_not_made: 'warn' },
@@ -48,8 +48,8 @@ function pill(ctx, key) {
   return '<span class="nx-pill ' + t + '">' + esc(statusLabel(ctx, key)) + '</span>';
 }
 /* Stages a person can be moved to by hand.
-   Leads (paid under $200) can be at Checklist sent or Docs completed (documents can come in before any payment), with Hold and Lost as ways out.
-   Incomplete docs (payment sheet Issues) and Placement (the database sets it when a placement gets a batch, trigger nex_placement_stage_sync, and puts it back when the last live one ends) are set by the system, so they are only listed
+   Leads (paid under $200) can be at Checklist sent or Docs completed (documents can come in before any payment), with Hold and Lost as ways out. Evershine is for students only.
+   Incomplete docs (set in Payments, by Processing, Accounts and admins) and Placement (the database sets it when a placement gets a batch, trigger nex_placement_stage_sync, and puts it back when the last live one ends) are set by the system, so they are only listed
    while a record is already on them. Retired stages stay listed only on records that still have them. */
 const STAGE_LEAD_OK = new Set(['checklist_sent', 'docs_completed', 'hold', 'blended']);
 const STAGE_AUTO = new Set(['incomplete_docs', 'placement']);
@@ -80,7 +80,7 @@ function toast(msg, bad, undo) {
   if (undo) {
     /* a toast can carry an Undo: it stays a little longer, and the button puts the change back */
     const b = document.createElement('button'); b.type = 'button'; b.className = 'toast-undo'; b.textContent = 'Undo';
-    b.onclick = async () => { b.disabled = true; try { await undo(); close(); toast('Undone'); } catch (e) { close(); showError(e.message || 'Could not undo that'); } };
+    b.onclick = async () => { b.disabled = true; try { await undo(); close(); toast('Undone'); } catch (e) { close(); showError(e.message || 'Could not undo that', e.title); } };
     el.appendChild(b);
   }
   $('#toasts').appendChild(el); setTimeout(close, life - 200); setTimeout(() => el.remove(), life);

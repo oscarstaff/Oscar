@@ -30,7 +30,7 @@ function taPhrase(it) {
     case 'payment_linked': return many('linked a payment', 'linked {n} payments');
     case 'payment_deleted': return many('deleted a payment', 'deleted {n} payments');
     case 'processing': return many('set processing to ', 'set processing on {n} payments to ') + statusLabel('processing', d);
-    case 'queue': return many('set payment status to ', 'set payment status on {n} payments to ') + statusLabel('payment_queue', d);
+    case 'queue': return many('set the payment tag to ', 'set the payment tag on {n} payments to ') + (d ? payTagLabel(d) : 'blank');
     case 'doc_added': return many('received a document', 'received {n} documents');
     case 'doc_removed': return many('removed a document', 'removed {n} documents');
     case 'class_booked': return many('booked a class', 'booked {n} class seats');

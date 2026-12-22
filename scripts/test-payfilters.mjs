@@ -1,5 +1,5 @@
 // Tests for the Payments tab filters, inline and bulk queue edits (pipeline/pl-payments.js: pyKeys, pyFilterQ, pyTableSelect, pyQueueSelect, pyHashRead, pyHashOf, pyClean,
-// pyQuick, pyQuickOf, pyRange, pyDateSet, pyChips, pyInlineState, pyQSel, pyQueueCells, pySelBox, pySelAllHtml, pyBulkHtml, pyBulkBind, pyBulkPatch, pyBulkAsk, pyBulkApply, pyBulkSaid),
+// pyQuick, pyQuickOf, pyRange, pyDateSet, pyChips, pyInlineState, pyQSel, pyStepCell, pyAmtCell, pySelBox, pySelAllHtml, pyBulkHtml, pyBulkBind, pyBulkPatch, pyBulkAsk, pyBulkApply, pyBulkSaid),
 // lvBusy (pipeline/pl-live.js) and the payment follow-up rule (pipeline/pl-students.js: fuPayDue).
 // The real files are loaded into a node `vm` context with a stub browser. Every network call is stubbed: nothing here touches a database. Names are made up.
 import fs from 'node:fs';
@@ -19,9 +19,9 @@ vm.runInContext(`
   REF.status.payment_queue = [{ key: 'instalment', label: 'Instalment', active: true }, { key: 'not_found', label: 'Not found', active: true }, { key: 'old_one', label: 'Old one', active: false }];
   REF.status.processing = [{ key: 'draft_not_made', label: 'Draft not made', active: true }, { key: 'draft_made', label: 'Draft made', active: true }, { key: 'ready_to_process', label: 'Ready to process', active: true }, { key: 'processed', label: 'Processed', active: true }];
   REF.staff = ['Test Staff One', 'Test Staff Two'];
-  PS.plc = true;
+  PS.plc = true; PST.ok = true;   /* the shared status is in the database; scripts/test-sharedstatus.mjs covers both */
   this.T = { ME, PY, PS, PAYT, PMT, REF, LOCK, PY_SEL, VIEW_ONLY_MSG, pyKeys, pyFilterQ, pyTableSelect, pyQueueSelect, pyHashRead, pyHashOf, pyClean, pyQuick, pyQuickOf, pyRange, pyDateSet, pyChips, pyFilterHtml,
-    pyInlineState, pyQSel, pyQueueCells, pyQueueRow, pySelBox, pySelAllHtml, pySelPrune, pyBulkHtml, pyBulkBind, pyBulkPatch, pyBulkAsk, pyBulkApply, pyBulkSaid, pyMinPaid, fuPayDue, fuMin, sydToday };
+    pyInlineState, pyQSel, pyStepCell, pyAmtCell, pyQueueRow, pySelBox, pySelAllHtml, pySelPrune, pyBulkHtml, pyBulkBind, pyBulkPatch, pyBulkAsk, pyBulkApply, pyBulkSaid, pyMinPaid, fuPayDue, fuMin, sydToday };
   this.SET = { upd: null, confirm: null };
 `, ctx);
 /* the saves and the confirm box, recorded and never sent */
@@ -32,6 +32,8 @@ vm.runInContext(`
   updAll = async (t, m, p) => { LOG.upd.push([t, m, JSON.parse(JSON.stringify(p))]); const ids = (m.match(/"([^"]+)"/g) || []).map(x => x.slice(1, -1)).filter(i => RLS_DROP.indexOf(i) < 0); if (!ids.length) throw new Error('Yatra did not change anything. You may not have permission.'); return ids.map(id => ({ id })); };
   confirmBox = async (title, msg, ok) => { LOG.confirm.push([title, msg, ok]); return CONFIRM_ANSWER; };
   toast = (m, bad) => { LOG.toast.push([m, !!bad]); };
+  showError = e => { LOG.toast.push([e.message || e, true]); };
+  openModal = o => { LOG.toast.push([o.body, true]); return { el: null }; };
 `, ctx);
 const T = ctx.T, R = s => vm.runInContext(s, ctx);
 let n = 0; const t = async (name, fn) => { await fn(); n++; console.log('ok  ' + name); };
@@ -41,12 +43,12 @@ const parts = q => q ? q.slice(1).split('&') : [];
 
 await t('pyKeys: each tab shows only the filters that make sense there', () => {
   T.PY.sub = 'new';
-  assert.deepEqual([...T.pyKeys('all')], ['d', 'from', 'to', 'method', 'qs', 'step', 'by', 'below']);
-  assert.deepEqual([...T.pyKeys('drafts')], ['d', 'from', 'to', 'method', 'qs', 'step', 'plc', 'by', 'below']);
+  assert.deepEqual([...T.pyKeys('all')], ['d', 'from', 'to', 'method', 'st', 'tag', 'step', 'by', 'below']);
+  assert.deepEqual([...T.pyKeys('drafts')], ['d', 'from', 'to', 'method', 'st', 'tag', 'step', 'plc', 'by', 'below']);
   T.PY.sub = 'ready'; assert.ok(!T.pyKeys('drafts').includes('step'), 'Ready to Process has one step, so no step filter'); T.PY.sub = 'new';
   assert.ok(!T.pyKeys('processed').includes('step'), 'Processed is all one step');
   assert.deepEqual([...T.pyKeys('cash')], ['d', 'from', 'to', 'by']); assert.deepEqual([...T.pyKeys('transfers')], []);
-  ['verify', 'unmatched', 'autoreview', 'cash'].forEach(v => assert.ok(!T.pyKeys(v).some(k => ['qs', 'step', 'plc', 'below'].includes(k)), v));
+  ['verify', 'unmatched', 'autoreview', 'cash'].forEach(v => assert.ok(!T.pyKeys(v).some(k => ['st', 'tag', 'step', 'plc', 'below'].includes(k)), v));
   T.PS.plc = false; assert.ok(!T.pyKeys('drafts').includes('plc'), 'no Placement filter before the column exists'); T.PS.plc = true;
   assert.ok(!Object.values(R('PY_FKEYS')).some(l => l.includes('agent')), 'no Agent filter');
 });
@@ -56,8 +58,8 @@ await t('pyFilterQ on a payment list: each filter, as PostgREST text', () => {
   assert.equal(one({ from: '2026-12-01' }), '&paid_on=gte.2026-12-01');
   assert.equal(one({ to: '2026-12-19' }), '&paid_on=lte.2026-12-19', 'paid_on is a date: lte takes the whole day');
   assert.equal(one({ method: 'Bank transfer' }), '&method=ilike.Bank%20transfer');
-  assert.equal(one({ qs: 'not_found' }), '&qf.queue_status=eq.not_found', 'on the filter copy of the queue (qf), not the shown one');
-  assert.equal(one({ qs: '__none' }), '&qf.queue_status=is.null');
+  assert.equal(one({ tag: 'not_found' }), '&qf.queue_status=eq.not_found', 'on the filter copy of the queue (qf), not the shown one');
+  assert.equal(one({ tag: '__none' }), '&qf.queue_status=is.null');
   assert.equal(one({ step: 'draft_made' }), '&qf.processing_step=eq.draft_made');
   assert.equal(one({ by: 'import' }), '&created_by=like.Import*');
   assert.equal(one({ by: 'yatra' }), '&and=(or(created_by.is.null,created_by.not.like.Import*))', 'not "or=": that key is the search\'s');
@@ -71,7 +73,7 @@ await t('pyFilterQ on the queue (Drafts, Processed): the payment\'s columns sit 
   const one = (f, view, sub) => { setF(view || 'drafts', f, sub); return T.pyFilterQ(view || 'drafts', true); };
   assert.equal(one({ from: '2026-12-01', to: '2026-12-02' }), '&nex_payments.paid_on=gte.2026-12-01&nex_payments.paid_on=lte.2026-12-02');
   assert.equal(one({ method: 'Cash' }), '&nex_payments.method=ilike.Cash');
-  assert.equal(one({ qs: 'instalment' }), '&queue_status=eq.instalment'); assert.equal(one({ qs: '__none' }), '&queue_status=is.null');
+  assert.equal(one({ tag: 'instalment' }), '&queue_status=eq.instalment'); assert.equal(one({ tag: '__none' }), '&queue_status=is.null');
   assert.equal(one({ step: 'draft_made' }), '&processing_step=eq.draft_made');
   assert.equal(one({ step: 'draft_made' }, 'drafts', 'ready'), '', 'a step filter left over from New is not used on Ready to Process');
   assert.equal(one({ plc: 'plc_done' }), '&nex_enrolments.placement_status=eq.plc_done');
@@ -79,17 +81,17 @@ await t('pyFilterQ on the queue (Drafts, Processed): the payment\'s columns sit 
   assert.equal(one({ by: 'import' }), '&nex_payments.created_by=like.Import*');
   assert.equal(one({ by: 'yatra' }), '&nex_payments.or=(created_by.is.null,created_by.not.like.Import*)');
   assert.equal(one({ below: '1' }), '&nex_enrolments.nex_students.nex_student_paid.paid_total=lt.500');
-  assert.equal(one({ qs: 'instalment', step: 'draft_made' }, 'processed'), '&queue_status=eq.instalment', 'Processed has no step filter');
-  setF('verify', { qs: 'instalment', below: '1', from: '2026-12-01' }); assert.equal(T.pyFilterQ('verify', false), '&paid_on=gte.2026-12-01', 'To verify ignores the filters it does not show');
+  assert.equal(one({ tag: 'instalment', step: 'draft_made' }, 'processed'), '&queue_status=eq.instalment', 'Processed has no step filter');
+  setF('verify', { tag: 'instalment', below: '1', from: '2026-12-01' }); assert.equal(T.pyFilterQ('verify', false), '&paid_on=gte.2026-12-01', 'To verify ignores the filters it does not show');
   setF('transfers', { from: '2026-12-01' }); assert.equal(T.pyFilterQ('transfers', false), '');
 });
 await t('the select: an embed is !inner only when a filter needs it', () => {
   setF('all', {});
-  assert.equal(T.pyTableSelect(''), 'select=*,nex_students(first_name,last_name,email),nex_payment_queue(id,queue_status,processing_step,updated_at,updated_by)');
-  assert.equal(T.pyTableSelect('&qf.queue_status=is.null'), 'select=*,nex_students(first_name,last_name,email),nex_payment_queue(id,queue_status,processing_step,updated_at,updated_by),qf:nex_payment_queue!inner(id)',
+  assert.equal(T.pyTableSelect(''), 'select=*,nex_students(first_name,last_name,email),nex_enrolments(id,stage,placement_status),nex_payment_queue(id,queue_status,processing_step,updated_at,updated_by)');
+  assert.equal(T.pyTableSelect('&qf.queue_status=is.null'), 'select=*,nex_students(first_name,last_name,email),nex_enrolments(id,stage,placement_status),nex_payment_queue(id,queue_status,processing_step,updated_at,updated_by),qf:nex_payment_queue!inner(id)',
     'the filter goes on an aliased copy: the shown queue rows stay whole');
-  assert.equal(T.pyTableSelect('&nex_students.nex_student_paid.paid_total=lt.500'), 'select=*,nex_students!inner(first_name,last_name,email,nex_student_paid!inner(paid_total)),nex_payment_queue(id,queue_status,processing_step,updated_at,updated_by)');
-  T.PY.noQ = true; assert.equal(T.pyTableSelect(''), 'select=*,nex_students(first_name,last_name,email)', 'without the queue join the list still loads'); T.PY.noQ = false;
+  assert.equal(T.pyTableSelect('&nex_students.nex_student_paid.paid_total=lt.500'), 'select=*,nex_students!inner(first_name,last_name,email,nex_student_paid!inner(paid_total)),nex_enrolments(id,stage,placement_status),nex_payment_queue(id,queue_status,processing_step,updated_at,updated_by)');
+  T.PY.noQ = T.PY.noE = true; assert.equal(T.pyTableSelect(''), 'select=*,nex_students(first_name,last_name,email)', 'without the queue join the list still loads'); T.PY.noQ = T.PY.noE = false;
   const base = T.pyQueueSelect('', false, false, '');
   assert.ok(base.startsWith('select=*,nex_payments(id,amount,') && /nex_enrolments\(id,student_id,qualification_id,stage,fee,nex_students\(id,first_name,last_name,email\)\)$/.test(base), base);
   assert.ok(!/pays:nex_payments/.test(base), 'the fee figures are no longer read');
@@ -100,10 +102,10 @@ await t('the select: an embed is !inner only when a filter needs it', () => {
 });
 await t('the address: filters go in and come back out the same', () => {
   T.PY.f = {}; T.PY.page = 3; T.PY.sel = 'row1';
-  assert.equal(T.pyHashRead('view=drafts&from=2026-12-01&to=2026-12-19&qs=not_found&step=draft_made&plc=plc_done&method=Cash&by=Test+Staff+One&below=1'), true);
+  assert.equal(T.pyHashRead('view=drafts&from=2026-12-01&to=2026-12-19&tag=not_found&step=draft_made&plc=plc_done&method=Cash&by=Test+Staff+One&below=1'), true);
   assert.equal(T.PY.view, 'drafts'); assert.equal(T.PY.sub, 'new'); assert.equal(T.PY.page, 0); assert.equal(T.PY.sel, null);
-  assert.deepEqual({ ...T.PY.f.drafts }, { from: '2026-12-01', to: '2026-12-19', method: 'Cash', qs: 'not_found', step: 'draft_made', plc: 'plc_done', by: 'Test Staff One', below: '1' });
-  const h = T.pyHashOf(); assert.equal(h, 'view=drafts&from=2026-12-01&to=2026-12-19&method=Cash&qs=not_found&step=draft_made&plc=plc_done&by=Test+Staff+One&below=1');
+  assert.deepEqual({ ...T.PY.f.drafts }, { from: '2026-12-01', to: '2026-12-19', method: 'Cash', tag: 'not_found', step: 'draft_made', plc: 'plc_done', by: 'Test Staff One', below: '1' });
+  const h = T.pyHashOf(); assert.equal(h, 'view=drafts&from=2026-12-01&to=2026-12-19&method=Cash&tag=not_found&step=draft_made&plc=plc_done&by=Test+Staff+One&below=1');
   const keep = JSON.stringify(T.PY.f.drafts); T.PY.f = {}; T.pyHashRead(h); assert.equal(JSON.stringify(T.PY.f.drafts), keep, 'round trip');
   T.pyHashRead('view=processed&from=2026-11-01'); assert.equal(T.pyHashOf(), 'view=processed&from=2026-11-01');
   T.pyHashRead('view=all'); assert.equal(T.pyHashOf(), 'view=all');
@@ -118,11 +120,11 @@ await t('the address: old links keep working, and a bad value is dropped', () =>
   T.PY.view = 'processed'; T.PY.f.processed = { method: 'Cash' };
   assert.equal(T.pyHashRead(''), false, 'a plain #/payments keeps the tab and its filters'); assert.equal(T.PY.view, 'processed'); assert.equal(T.PY.f.processed.method, 'Cash');
   T.pyHashRead('view=nonsense'); assert.equal(T.PY.view, 'all');
-  T.pyHashRead('view=all&from=19-12-2026&to=2026-12-19);drop&method=Cheque&qs=drop_table&step=x&by=Somebody+Else&below=yes&plc=zz');
+  T.pyHashRead('view=all&from=19-12-2026&to=2026-12-19);drop&method=Cheque&st=drop_table&tag=drop_table&step=x&by=Somebody+Else&below=yes&plc=zz');
   assert.deepEqual({ ...T.PY.f.all }, {}, 'nothing the list does not offer is kept');
   ['from', 'to'].forEach(k => assert.equal(T.pyClean(k, '2026-02-30'), '2026-02-30', 'shape only: the database answers an impossible day'));
-  assert.equal(T.pyClean('by', 'import'), 'import'); assert.equal(T.pyClean('by', 'yatra'), 'yatra'); assert.equal(T.pyClean('qs', '__none'), '__none');
-  assert.equal(T.pyClean('qs', 'old_one'), 'old_one', 'a retired queue status can still be looked for');
+  assert.equal(T.pyClean('by', 'import'), 'import'); assert.equal(T.pyClean('by', 'yatra'), 'yatra'); assert.equal(T.pyClean('tag', '__none'), '__none');
+  assert.equal(T.pyClean('tag', 'old_one'), 'old_one', 'a retired queue status can still be looked for');
 });
 await t('Sydney days: the quick picks and their bounds', () => {
   const D = '2026-12-19';
@@ -143,9 +145,9 @@ await t('Sydney days: the quick picks and their bounds', () => {
 });
 await t('the chips: what is on, removable, with a quick pick as one chip', () => {
   const D = T.sydToday();
-  setF('drafts', { d: 'week', method: 'Cash', qs: '__none', by: 'import', below: '1', plc: 'plc_nyc' });
+  setF('drafts', { d: 'week', method: 'Cash', tag: '__none', by: 'import', below: '1', plc: 'plc_nyc' });
   const c = JSON.parse(JSON.stringify(T.pyChips('drafts').map(([k, w]) => [[...k].join(','), w])));
-  assert.deepEqual(c, [['d', 'Paid: Last 7 days'], ['method', 'Method: Cash'], ['qs', 'Queue status: Not set'], ['plc', 'Placement: Not decided'], ['by', 'Recorded by: Sheet import'], ['below', 'Paid below $500']]);
+  assert.deepEqual(c, [['d', 'Paid: Last 7 days'], ['method', 'Method: Cash'], ['tag', 'Payment tag: Not set'], ['plc', 'Placement: Not decided'], ['by', 'Recorded by: Sheet import'], ['below', 'Paid below $500']]);
   const html = T.pyFilterHtml('drafts');
   assert.match(html, /id="pyChips"/); assert.match(html, /id="pyClr">Clear filters</); assert.match(html, /data-clr="d" aria-label="Remove the filter Paid: Last 7 days"/);
   assert.match(html, /<option value="week" selected>Last 7 days/); assert.match(html, /data-pf="below" checked/);
@@ -170,23 +172,23 @@ await t('inline edit: who and which rows', () => {
   asRole({ admin: true, viewOnly: true }); assert.equal(T.pyInlineState(p, [q]), 'locked', 'view-only');
   asRole({ admin: true });
   let h = T.pyQSel(q, 'queue_status', 'edit', 'Test Student');
-  assert.match(h, /^<select class="nx-sel sm nx-pyqe" data-qe="q1" data-qf="queue_status" data-old="" aria-label="Queue status for Test Student">/); assert.match(h, /<option value="">Not set<\/option>/);
+  assert.match(h, /^<select class="nx-sel sm nx-pytag is-blank" data-qe="q1" data-qf="queue_status" data-old="" aria-label="Payment tag for Test Student">/); assert.match(h, /<option value="">Add tag<\/option>/);
   assert.ok(!/Old one/.test(h), 'a retired status is not offered'); assert.match(T.pyQSel({ id: 'q1', queue_status: 'old_one' }, 'queue_status', 'edit'), /value="old_one" selected>Old one/, 'but stays readable when set');
   h = T.pyQSel(q, 'processing_step', 'locked'); assert.match(h, / is-locked"/); assert.match(h, / disabled title="Processing and Accounts teams only"/);
   assert.match(T.pyQSel(q, 'processing_step', 'ro'), /^<span class="nx-pill[^>]*>Draft made<\/span>$/);
-  assert.match(T.pyQSel(q, 'queue_status', 'ro'), /Not set/);
-  assert.match(T.pyQueueCells({ id: 'p1', nex_payment_queue: [] }), /Not in queue/);
-  assert.match(T.pyQueueCells({ id: 'p1', nex_payment_queue: [q, { id: 'q2' }] }), /2 rows/);
-  assert.equal((T.pyQueueCells({ id: 'p1', nex_payment_queue: [q] }).match(/<select /g) || []).length, 2);
-  assert.ok(!/<select/.test(T.pyQueueCells({ id: 'p1', voided_at: 'x', nex_payment_queue: [q] })), 'no list on a voided payment');
-  assert.match(T.pyQueueCells({ id: 'p1' }), /–/, 'the queue was not read');
+  assert.equal(T.pyQSel(q, 'queue_status', 'ro'), '', 'no tag, nothing to read');
+  assert.match(T.pyStepCell({ id: 'p1', nex_payment_queue: [] }), /Not in queue/);
+  assert.match(T.pyStepCell({ id: 'p1', nex_payment_queue: [q, { id: 'q2' }] }), /2 rows/);
+  assert.equal(((T.pyAmtCell({ id: 'p1' }, [q]) + T.pyStepCell({ id: 'p1', nex_payment_queue: [q] })).match(/<select /g) || []).length, 2);
+  assert.ok(!/<select/.test(T.pyStepCell({ id: 'p1', voided_at: 'x', nex_payment_queue: [q] })), 'no list on a voided payment');
+  assert.match(T.pyStepCell({ id: 'p1' }), /–/, 'the queue was not read');
 });
 await t('Drafts and Processed rows: tick box only on a row that can be edited', () => {
   asRole({ admin: true }); T.PY.sel = null;
   const r = { id: 'q1', enrolment_id: 'e1', payment_id: 'p1', queue_status: 'instalment', processing_step: 'draft_made', updated_at: '2026-12-18T01:00:00Z', updated_by: 'Test Staff One', instalment_no: 2,
     nex_payments: { id: 'p1', amount: 250, paid_on: '2026-12-10', method: 'Card' }, nex_enrolments: { nex_students: { id: 's1', first_name: 'Test', last_name: 'Student', email: 'ts@example.test' } } };
   let h = T.pyQueueRow(r, [r], {}, true);
-  assert.match(h, /data-pysel="q1"/); assert.match(h, /nx-pymail">ts@example.test</); assert.match(h, /nx-pymeth">Card</); assert.match(h, /2nd instalment/); assert.match(h, /nx-pymail">Test Staff One</);
+  assert.match(h, /data-pysel="q1"/); assert.match(h, /nx-pymail"[^>]*>ts@example.test</); assert.match(h, /nx-pymeth">Card</); assert.match(h, /2nd instalment/); assert.match(h, /nx-pymail">Test Staff One</);
   assert.ok(!/nx-avatar|nx-steps|to go/.test(h), 'no avatar, step dots or fee line');
   T.PAYT.ok = true; T.PMT.byPay.p1 = { id: 'r1' }; h = T.pyQueueRow(r, [r], {}, true); assert.ok(!/data-pysel/.test(h) && !/<select/.test(h), 'frozen while a transfer waits'); delete T.PMT.byPay.p1;
   assert.ok(!/nx-chk/.test(T.pyQueueRow(r, [r], {}, false)), 'no tick column for someone who cannot edit');
@@ -259,17 +261,17 @@ await t('fix: pyDateSet: a pick clears the dates, a typed date turns a pick into
   assert.match(js, /if \(!pyDateSet\(pyF\(PY\.view\), k, v\)\) return; fchanged\(\);/);
 });
 await t('fix: All payments: a queue filter does not trim the shown queue rows (a payment with 2 rows stays "2 rows")', () => {
-  setF('all', { qs: 'instalment', step: 'draft_made' });
+  setF('all', { tag: 'instalment', step: 'draft_made' });
   const fq = T.pyFilterQ('all', false), sl = T.pyTableSelect(fq);
   assert.equal(fq, '&qf.queue_status=eq.instalment&qf.processing_step=eq.draft_made');
   assert.ok(sl.includes(',nex_payment_queue(id,queue_status,processing_step,updated_at,updated_by)'), 'the shown embed is plain (all rows)');
   assert.ok(sl.endsWith(',qf:nex_payment_queue!inner(id)'), 'the filter embed is aliased and !inner');
   assert.ok(!/nex_payment_queue!inner\(id,queue_status/.test(sl));
   asRole({ admin: true }); const two = { id: 'p1', nex_payment_queue: [{ id: 'q1', queue_status: 'instalment' }, { id: 'q2', queue_status: null }], qf: [{ id: 'q1' }] };
-  assert.match(T.pyQueueCells(two), /2 rows/); assert.ok(!/<select/.test(T.pyQueueCells(two)), 'not editable');
-  T.PY.noQ = true; assert.equal(T.pyTableSelect(''), 'select=*,nex_students(first_name,last_name,email)'); T.PY.noQ = false;
+  assert.match(T.pyStepCell(two), /2 rows/); assert.ok(!/<select/.test(T.pyStepCell(two)), 'not editable');
+  T.PY.noQ = T.PY.noE = true; assert.equal(T.pyTableSelect(''), 'select=*,nex_students(first_name,last_name,email)'); T.PY.noQ = T.PY.noE = false;
   assert.match(read('pipeline/pl-payments.js'), /!PY\.noQ && !pyHas\(fq, 'qf\.'\) && \/relationship/);
-  setF('drafts', { qs: 'instalment' }); assert.equal(T.pyFilterQ('drafts', true), '&queue_status=eq.instalment', 'the queue lists filter their own column');
+  setF('drafts', { tag: 'instalment' }); assert.equal(T.pyFilterQ('drafts', true), '&queue_status=eq.instalment', 'the queue lists filter their own column');
 });
 /* a stand-in page for pyBulkBind: the tick boxes, the header box, the bar and its parts */
 function fakePage(ids) {
@@ -293,15 +295,15 @@ await t('fix: a redraw keeps the ticks (a live refresh), drops rows no longer on
   assert.equal(P.m['#pySelAll'].indeterminate, true);
   T.PY_SEL.clear(); T.PY_SEL.add('q1'); T.PY_SEL.add('x9'); T.pySelPrune([rowOf('q1'), rowOf('q2')]); assert.deepEqual([...T.PY_SEL], ['q1'], 'pySelPrune keeps the editable rows on the page');
   T.pySelPrune([]); assert.equal(T.PY_SEL.size, 0);
-  T.PY_SEL.add('q1'); T.pyHashRead('view=drafts&qs=instalment'); assert.equal(T.PY_SEL.size, 0, 'a new address clears them');
-  const js = read('pipeline/pl-payments.js'), load = js.slice(js.indexOf('const load = async () => {'), js.indexOf('const mine = ++seq'));
+  T.PY_SEL.add('q1'); T.pyHashRead('view=drafts&tag=instalment'); assert.equal(T.PY_SEL.size, 0, 'a new address clears them');
+  const js = read('pipeline/pl-payments.js'), load = js.slice(js.indexOf('const load = async () => {'), js.indexOf('mine = ++seq'));
   assert.ok(!/^\s*PY_SEL\.clear\(\);/m.test(load), 'the load itself does not clear them');
   assert.match(load, /if \(!pyQueueView\(PY\.view\)\) PY_SEL\.clear\(\);/, 'only on a list with no tick boxes');
   assert.match(js, /const fchanged = \(\) => \{ PY\.page = 0; PY\.sel = null; PY_SEL\.clear\(\);/);
   assert.match(js, /\$\('#pyPrev'\)\.onclick = \(\) => \{ PY\.page--; PY_SEL\.clear\(\); load\(\); \}; \$\('#pyNext'\)\.onclick = \(\) => \{ PY\.page\+\+; PY_SEL\.clear\(\); load\(\); \};/);
   assert.match(js, /\$\$\('#pySeg button'\)\.forEach\(b => b\.onclick = \(\) => \{ PY\.view = b\.dataset\.v; PY\.page = 0; PY\.sel = null; PY_SEL\.clear\(\);/);
   assert.match(js, /\$\$\('#pySub button'\)\.forEach\(b => b\.onclick = \(\) => \{ PY\.sub = b\.dataset\.sub; PY\.page = 0; PY\.sel = null; PY_SEL\.clear\(\);/);
-  assert.match(js, /if \(await pyBulkApply\(ids, patch\)\) \{ PY_SEL\.clear\(\); render\(\); \}/, 'after Apply');
+  assert.match(js, /if \(await pyBulkApply\(ids, patch, stage, [^\n]+\)\) \{ PY_SEL\.clear\(\); render\(\); \}/, 'after Apply');
   assert.equal((js.match(/data-clr[^\n]*PY_SEL\.clear\(\)/g) || []).length, 1, 'removing a chip'); assert.match(js, /PY\.f\[PY\.view\] = \{\}; PY\.page = 0; PY\.sel = null; PY_SEL\.clear\(\);/, 'Clear filters');
   T.PY_SEL.clear();
 });
@@ -329,7 +331,7 @@ await t('fix: the bulk toast counts the rows the database changed', async () => 
   asRole({ admin: true, name: 'Test Staff One' });
   R('LOG = { upd: [], toast: [], confirm: [] }; CONFIRM_ANSWER = true; RLS_DROP = ["q2"]');
   assert.equal(await T.pyBulkApply(['q1', 'q2', 'q3'], { queue_status: 'instalment' }), true);
-  assert.deepEqual(JSON.parse(JSON.stringify(R('LOG').toast)), [['2 of 3 rows changed. 1 row was not changed: you may not have permission, or someone else changed it first. Check the list.', true]]);
+  assert.deepEqual(JSON.parse(JSON.stringify(R('LOG').toast)), [['<p role="alert" style="margin:0 0 10px">2 of 3 rows changed. 1 row was not changed: you may not have permission, or someone else changed it first. Check the list.</p>', true]]);
   R('LOG = { upd: [], toast: [], confirm: [] }; RLS_DROP = []');
   await T.pyBulkApply(['q1'], { queue_status: 'instalment' }); assert.deepEqual(JSON.parse(JSON.stringify(R('LOG').toast)), [['1 row changed', false]]);
   R('RLS_DROP = ["q1", "q2"]');
@@ -344,7 +346,7 @@ await t('fix: the bulk toast counts the rows the database changed', async () => 
 });
 await t('fix: the page load reads the Placement column and the minimum with the counts, not one after the other', () => {
   const js = read('pipeline/pl-payments.js');
-  assert.match(js, /const \[, min, cNew, cReady, cDone, cUnm, cVer, cCash, cAuto, cTr\] = await Promise\.all\(\[\n\s+psReady\(\)\.catch\(\(\) => false\),\n\s+pyMinLoad\(\),\n\s+payQueueCount\('new'\),/);
+  assert.match(js, /const \[, min, cNew, cReady, cDone, cUnm, cVer, cCash, cAuto, cTr\] = await Promise\.all\(\[\n\s+Promise\.all\(\[psReady\(\)\.catch\(\(\) => false\), payStatusReady\(\)\.catch\(\(\) => false\)\]\),[^\n]*\n\s+pyMinLoad\(\),\n\s+payQueueCount\('new'\),/);
   assert.ok(!/await psReady\(\)\.catch\(\(\) => false\);\s+\/\* PS\.plc/.test(js) && !/PY\.min = await pyMinLoad\(\)/.test(js));
   assert.match(js, /PY\.min = min;\n\s+PY\.cn = /);
 });
@@ -392,7 +394,7 @@ await t('the page source: plan rules that live in the route and the bind', () =>
   assert.match(js, /order=nex_payments\(paid_on\)\.desc\.nullslast/, 'Drafts and Processed: newest paid first'); assert.ok(!/order=nex_payments\(paid_on\)\.asc/.test(js), 'no list is oldest first');
   assert.match(js, /e\.target\.closest\('select,input,label,a,button'\)\) return; openQueueDrawer/, 'a list or tick box in a row does not open the drawer');
   assert.ok(!/Agreed fee/.test(js)); assert.match(js, /id="pdNote"/); assert.match(js, /Link to student/);
-  assert.match(html, /nex\.html\?v=302/);
+  assert.match(html, /nex\.html\?v=303/);
   ['.nx-pyfilt{', '.nx-pyfbtn{display:none}', '.nx-pyfbox:not(.is-open) .nx-pyfilt{display:none}', '.nx-pybulk{', '.nx-pymail{', '.nx-pymeth{', '.nx-table.nx-pytable td[data-l]::before'].forEach(k => assert.ok(css.includes(k), k));
   assert.equal(NET.length, 0, 'no network call was made');
 });

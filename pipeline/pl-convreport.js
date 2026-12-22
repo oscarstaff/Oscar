@@ -5,8 +5,8 @@
    Status table and pie: enrolments created in the range (enrolment date, else the day it was added), by stage now.
    Follow-ups: follow-ups marked done in the range, by step. Payments: payments dated in the range (not rejected). Class: see the note printed under the block. */
 const CR = { from: '', to: '' };
-const CR_ORDER = ['processed', 'placement', 'not_interested', 'hold', 'docs_completed', 'blended', 'incomplete_docs', 'issue', 'checklist_sent', 'certificate_issued'];
-const CR_COLORS = ['#2f6fed', '#e5484d', '#8b5e3c', '#f5a524', '#8e4ec6', '#12a594', '#d6409f', '#6e7787', '#30a46c', '#3a8eca', '#9aa3b2'];
+const CR_ORDER = ['processed', 'placement', 'not_interested', 'hold', 'docs_completed', 'blended', 'incomplete_docs', 'evershine', 'issue', 'checklist_sent', 'certificate_issued'];
+const CR_COLORS = ['#2f6fed', '#e5484d', '#8b5e3c', '#f5a524', '#8e4ec6', '#12a594', '#d6409f', '#8fae1b', '#6e7787', '#30a46c', '#3a8eca', '#9aa3b2'];
 function crOffset(d) {
   try {
     const p = new Intl.DateTimeFormat('en-US', { timeZone: TZ, timeZoneName: 'longOffset' }).formatToParts(new Date(d + 'T12:00:00Z')).find(x => x.type === 'timeZoneName');
@@ -110,7 +110,7 @@ function crHtml(d, from, to) {
   const extra = (REF.status.enrolment || []).map(o => o.key).filter(k => !known.includes(k) && d.byStage[k]);
   const keys = known.concat(extra);
   const rows = keys.map((k, i) => ({ label: statusLabel('enrolment', k), n: d.byStage[k] || 0, color: CR_COLORS[i % CR_COLORS.length] }));
-  const none = d.byStage[''] || 0; if (none) rows.push({ label: 'No stage set', n: none, color: CR_COLORS[10] });
+  const none = d.byStage[''] || 0; if (none) rows.push({ label: 'No status set', n: none, color: CR_COLORS[11] });
   const pct = n => d.total ? (Math.round(n / d.total * 1000) / 10) + '%' : '–';
   const statusTable = '<div class="nx-tablewrap"><table class="nx-table auto tight"><thead><tr><th>Status</th><th class="nx-num">Number</th><th class="nx-num">Share</th></tr></thead><tbody>' +
     rows.map(r => '<tr><td><span class="nx-swatch" style="background:' + r.color + '"></span>' + esc(r.label) + '</td><td class="nx-num">' + r.n + '</td><td class="nx-num">' + (r.n ? pct(r.n) : '–') + '</td></tr>').join('') +
