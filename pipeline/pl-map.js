@@ -32,6 +32,8 @@ function plLoadLeaflet() {
 function plProvider(notes) { const m = /Provider:\s*([^.]+)\./.exec(notes || ''); return m ? m[1].trim() : ''; }
 
 let PL_MAP = null;   /* the map currently on screen, so a redraw can throw the old one away */
+/* the page size changed (My view): the map measures its box again */
+function plMapResize() { if (PL_MAP) try { PL_MAP.invalidateSize(); } catch (e) { /* the map is no longer on the page */ } }
 
 /* Draw the facilities into host (an element already in the page). rows = nex_facilities rows. onEdit(row) opens the edit form. */
 async function plDrawFacilityMap(host, rows, onEdit) {

@@ -102,6 +102,8 @@ function siKeep(s, info, t0) {
 /* open Yatra. After a lock (the page was already running) the page starts over, so nothing from the last visit is left in memory. */
 function siDone(fresh) {
   ytLs.del('nx_yt_hint');
+  /* a real sign-in with no page in the address is a fresh opening, so this history entry forgets that it was drawn before (navMark): the person's start page may open (viewStart) */
+  if (fresh) try { if (!(location.hash || '').replace(/^#/, '')) history.replaceState(null, ''); } catch (e) {}
   try { if (window.OscarIdle && typeof OscarIdle.start === 'function') OscarIdle.start(fresh ? undefined : { keep: true }); } catch (e) {}   /* a new sign-in starts the idle clock (72 hours; the 12 hour cap above still ends a Yatra session first); the idle guard would not notice a sign-in after a long wait on this card */
   const g = document.getElementById('__gate'), card = g && g.querySelector('.gate-card');
   const watch = typeof MutationObserver !== 'undefined';

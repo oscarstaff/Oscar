@@ -39,6 +39,20 @@
     var bs = document.querySelectorAll('[data-look-toggle]'); for (var i = 0; i < bs.length; i++) bs[i].setAttribute('aria-pressed', on && !isGlass(root.getAttribute('data-theme') || DEFAULT) ? 'true' : 'false');
   }
   window.ylLook = { on: lookOn, apply: applyLook, fold: function (f) { try { localStorage.setItem(NAVKEY, f ? 'folded' : 'open'); } catch (e) {} applyLook(); } };
+  /* My view (pl-view.js): page size and row spacing, set here so the first paint is already right. These two keys are copies of the last person's choices on this
+     computer; the person's own set is in yl_view_<name> and is applied before the app shows. No choice = no attribute, so every look is as it was. */
+  var SIZEKEY = 'yl_size', ROWSKEY = 'yl_rows', SIZES = ['small', 'medium', 'large'];
+  function copyOf(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
+  function keep(k, v) { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) {} }
+  function setView(size, rows) {
+    if (SIZES.indexOf(size) > -1) root.setAttribute('data-size', size); else root.removeAttribute('data-size');
+    if (rows === 'compact') root.setAttribute('data-rows', 'compact'); else root.removeAttribute('data-rows');
+  }
+  window.ylView = {
+    mine: false,   /* true once pl-view.js has applied the signed-in person's own choices: the copies are then ignored here */
+    set: function (size, rows) { setView(size, rows); keep(SIZEKEY, root.getAttribute('data-size')); keep(ROWSKEY, root.getAttribute('data-rows')); }
+  };
+  setView(copyOf(SIZEKEY), copyOf(ROWSKEY));
   applyFx();
   apply(saved());
   applyLook();
@@ -73,5 +87,5 @@
     root.classList.add('yl-fade'); apply(mode);
     setTimeout(function () { root.classList.remove('yl-fade'); }, 520);
   });
-  window.addEventListener('storage', function (e) { if (e.key === KEY) { apply(saved()); applyLook(); } if (e.key === FXKEY) applyFx(); if (e.key === LOOKKEY || e.key === NAVKEY) applyLook(); }); /* other tab changed it */
+  window.addEventListener('storage', function (e) { if (e.key === KEY) { apply(saved()); applyLook(); } if (e.key === FXKEY) applyFx(); if (e.key === LOOKKEY || e.key === NAVKEY) applyLook(); if ((e.key === SIZEKEY || e.key === ROWSKEY) && !window.ylView.mine) setView(copyOf(SIZEKEY), copyOf(ROWSKEY)); }); /* other tab changed it */
 })();

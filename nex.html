@@ -6,9 +6,9 @@
 <meta name="theme-color" content="#ffffff">
 <meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-kuUDs3udYXfaO4Ajtg+/halg93Gsg4l7XiHVtr5UbXA=' 'sha256-G0TKLicYe8EYWtBUwnYDshQ1t1MEbOb89+QVZF4i7oE='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data: https://kokvtrlhdbxwtbcppzuo.supabase.co https://oscarstaff.github.io https://tile.openstreetmap.org; frame-src https://oscarstaff.github.io; connect-src 'self' https://kokvtrlhdbxwtbcppzuo.supabase.co wss://kokvtrlhdbxwtbcppzuo.supabase.co https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-kuUDs3udYXfaO4Ajtg+/halg93Gsg4l7XiHVtr5UbXA=' 'sha256-tj6ffltDQbCkFh25KF3j0ZraXb7/T85cIZfonZAi5KU='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data: https://kokvtrlhdbxwtbcppzuo.supabase.co https://oscarstaff.github.io https://tile.openstreetmap.org; frame-src https://oscarstaff.github.io; connect-src 'self' https://kokvtrlhdbxwtbcppzuo.supabase.co wss://kokvtrlhdbxwtbcppzuo.supabase.co https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>Yatra · Student management</title>
-<script src="pipeline/theme.js?v=7"></script>
+<script src="pipeline/theme.js?v=8"></script>
 <script src="oldsession.js?v=1"></script>
 <script src="idleguard.js?v=4"></script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%20512%20512%27%3E%3Cdefs%3E%3ClinearGradient%20id%3D%27a%27%20x1%3D%270%27%20y1%3D%270%27%20x2%3D%271%27%20y2%3D%271%27%3E%3Cstop%20offset%3D%270%27%20stop-color%3D%27%232F86FF%27%2F%3E%3Cstop%20offset%3D%271%27%20stop-color%3D%27%230A2A7A%27%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D%27512%27%20height%3D%27512%27%20rx%3D%27116%27%20fill%3D%27url%28%23a%29%27%2F%3E%3Crect%20x%3D%27112%27%20y%3D%27188%27%20width%3D%27288%27%20height%3D%27136%27%20fill%3D%27%23E6F1FF%27%2F%3E%3Crect%20x%3D%2776%27%20y%3D%27156%27%20width%3D%2748%27%20height%3D%27200%27%20rx%3D%2718%27%20fill%3D%27%23fff%27%2F%3E%3Crect%20x%3D%27388%27%20y%3D%27156%27%20width%3D%2748%27%20height%3D%27200%27%20rx%3D%2718%27%20fill%3D%27%23fff%27%2F%3E%3Cpath%20d%3D%27M206%20216l40%2040-40%2040%27%20fill%3D%27none%27%20stroke%3D%27%237CC4FF%27%20stroke-width%3D%2732%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%2F%3E%3Cpath%20d%3D%27M266%20216l40%2040-40%2040%27%20fill%3D%27none%27%20stroke%3D%27%231D6BF0%27%20stroke-width%3D%2732%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%2F%3E%3C%2Fsvg%3E">
@@ -2313,6 +2313,7 @@ html[data-theme^="pro"] .nx-bcard{transition:border-color .12s var(--nx-move),tr
    ===================================================================================================== */
 /* outside the New look: the sidebar-only parts are hidden and More stays a popup */
 #nav .nx-navhead,#nav .nx-navx,#nav .nx-navgrp,#nav .nx-navtour,.nx-navopen,.nx-qprops,.nx-tabico{display:none}
+#nav .nx-navhid,#nav .nx-navhidl,#nav .nx-navview{display:none}
 
 /* ---------- tokens ---------- */
 html[data-look="quiet"][data-theme^="pro"]{
@@ -2597,6 +2598,125 @@ html[data-look="quiet"][data-theme^="pro"][data-nav="folded"] #nav .nx-navtour{j
 @media (prefers-reduced-motion:reduce){html[data-look="quiet"][data-theme^="pro"] #app,html[data-look="quiet"][data-theme^="pro"] #nav.nx-nav,html[data-look="quiet"][data-theme^="pro"] #nav.nx-nav[data-ink=on]::after{transition:none}}
 @media print{html[data-look="quiet"][data-theme^="pro"] #app{padding-left:0}html[data-look="quiet"][data-theme^="pro"] #nav.nx-nav{display:none!important}html[data-look="quiet"][data-theme^="pro"] .nx-card:has(>.nx-hl)::before{display:none}}
 
+/* ---------- My view (pipeline/pl-view.js): page size, row spacing, own menu ----------
+   html[data-size] and html[data-rows] are set by theme.js only when the person chose something, so without a choice nothing below applies. */
+@media screen and (min-width:761px){
+  html[data-size="small"][data-size] body.nx{zoom:.7}html[data-size="medium"][data-size] body.nx{zoom:.85}html[data-size="large"][data-size] body.nx{zoom:1}
+  /* the older looks at a chosen size: boxes sized to the screen use the screen height in page pixels, as in the New look */
+  html[data-size] .nx-cl-form{max-height:calc(var(--q-vh,100vh) - 24px)}
+  html[data-size] .modal-b{max-height:min(calc(var(--q-vh,100vh) * .72),calc(var(--q-vh,100vh) - 150px))}
+  html[data-size] .nx-nexi{max-height:min(620px,calc(var(--q-vh,100vh) - 120px))}
+  html[data-size] .nx-idpop{max-height:min(260px,calc(var(--q-vh,100vh) * .45))}
+}
+@media screen{
+  html[data-rows="compact"]{--nx-row-h:38px}
+  html[data-rows="compact"][data-theme] .nx-table:not(.tight,.nx-reqs,.nx-calltable,.nx-trtable,.nx-pytable) td,html[data-rows="compact"][data-theme] #slBody .nx-table td{height:40px}
+  html[data-rows="compact"][data-look="quiet"][data-theme^="pro"] #slBody .nx-table td{height:40px;padding-top:4px;padding-bottom:4px}   /* the New look sizes these rows by padding */
+  html[data-rows="compact"][data-theme] #slBody .nx-skrow{height:40px}
+  html[data-rows="compact"][data-theme] #slBody .nx-table .nx-avatar{width:26px;height:26px;font-size:10.5px}
+  html[data-rows="compact"][data-theme] .nx-list li{padding-top:6px;padding-bottom:6px}
+}
+@media screen and (min-width:761px){
+  html[data-rows="compact"][data-theme] .nx-table.tight td{height:34px}
+  html[data-rows="compact"][data-theme] .nx-table.nx-calltable td,html[data-rows="compact"][data-theme] .nx-table.rd-table td{padding-top:4px;padding-bottom:4px}
+  /* these rows are as tall as their lines of text, so compact puts two short lines on one: the email and reference on Payments, the last line and its link on Self-Requests */
+  html[data-rows="compact"] .nx-pytable a.nx-paywho{display:block}
+  html[data-rows="compact"] .nx-pytable .nx-pymail{display:inline-block;margin-right:8px}html[data-rows="compact"] .nx-pytable .nx-pymail+.nx-refnote{display:inline-flex;min-width:0;margin-top:0}
+  html[data-rows="compact"] .nx-reqs :is(td:nth-child(2),.nx-sub){line-height:1.25}html[data-rows="compact"] .nx-reqs td:nth-child(2) .nx-sub+.nx-sub{display:inline-block;margin-right:8px}
+}
+@media screen and (min-width:1021px){
+  html[data-rows="compact"] #faBook .nx-table td{padding-top:2px;padding-bottom:2px}
+}
+/* beside the side menu a bigger page leaves less room: where the Leads and Students tables may not fit they scroll sideways instead of being cut off
+   (their heading row then no longer sticks to the top). Above these widths, and at Small, they always fit. */
+@media screen and (min-width:1280px) and (max-width:1330px){html[data-look="quiet"][data-theme^="pro"][data-size="medium"] #slBody .nx-tablewrap{overflow-x:auto}}
+@media screen and (min-width:1280px) and (max-width:1570px){html[data-look="quiet"][data-theme^="pro"][data-size="large"] #slBody .nx-tablewrap{overflow-x:auto}}
+/* the same page is too narrow for the email and reference on one line in Payments: they stay on two */
+@media screen and (min-width:761px) and (max-width:1540px){
+  html[data-rows="compact"][data-look="quiet"][data-theme^="pro"][data-size="large"] .nx-pytable a.nx-paywho{display:inline}
+  html[data-rows="compact"][data-look="quiet"][data-theme^="pro"][data-size="large"] .nx-pytable .nx-pymail{display:block;margin-right:0}
+  html[data-rows="compact"][data-look="quiet"][data-theme^="pro"][data-size="large"] .nx-pytable .nx-pymail+.nx-refnote{display:flex;min-width:140px}
+}
+/* Payments: the buttons at the end of a row stay in view while the rest of a wide table scrolls under them */
+@media screen and (min-width:761px){
+  html[data-look="quiet"][data-theme^="pro"]:is([data-size="medium"],[data-size="large"]) .nx-pytable:not(.nx-pyq) :is(th:last-child,td.nx-acts){position:sticky;right:0;z-index:1;box-shadow:-1px 0 0 var(--nx-line)}
+  html[data-look="quiet"][data-theme^="pro"]:is([data-size="medium"],[data-size="large"]) .nx-pytable:not(.nx-pyq) th:last-child{z-index:3}
+  html[data-look="quiet"][data-theme^="pro"]:is([data-size="medium"],[data-size="large"]) .nx-pytable td.nx-acts{background:var(--nx-surface)}
+  html[data-look="quiet"][data-theme^="pro"]:is([data-size="medium"],[data-size="large"]) .nx-pytable tr.nx-needs>td.nx-acts{background:color-mix(in srgb,var(--nx-warn) 6%,var(--nx-surface))}
+  html[data-look="quiet"][data-theme^="pro"]:is([data-size="medium"],[data-size="large"]) .nx-pytable tbody tr:hover>td.nx-acts{background:color-mix(in srgb,var(--nx-accent-fill) 4%,var(--nx-surface))}
+}
+/* the menu: Hidden pages and My view */
+html[data-look="quiet"][data-theme^="pro"] #nav :is(.nx-navhid,.nx-navview){display:flex;align-items:center;gap:10px;flex:none;height:40px;padding:0 9px;border:0;border-radius:9px;background:transparent;color:var(--nx-ink-3);font:inherit;font-size:14px;font-weight:500;text-align:left;white-space:nowrap;cursor:pointer;position:relative;z-index:1;transition:background-color .14s,color .14s}
+html[data-look="quiet"][data-theme^="pro"] #nav :is(.nx-navhid,.nx-navview):hover{background:color-mix(in srgb,var(--q-nav-on) 70%,transparent);color:var(--nx-ink)}
+html[data-look="quiet"][data-theme^="pro"] #nav :is(.nx-navhid,.nx-navview)>.nx-ico:first-child{box-sizing:content-box;width:17px;height:17px;padding:4.5px;border-radius:8px;border:1px dashed var(--nx-line-strong)}
+html[data-look="quiet"][data-theme^="pro"] #nav .nx-navhid{margin-top:14px}
+html[data-look="quiet"][data-theme^="pro"] #nav .nx-navhid>.nx-ico:last-child{width:14px;height:14px;margin-left:auto;transition:transform .16s var(--nx-move)}
+html[data-look="quiet"][data-theme^="pro"] #nav .nx-navhid .nx-navdot{margin-left:auto}html[data-look="quiet"][data-theme^="pro"] #nav .nx-navhid .nx-navdot+.nx-ico:last-child{margin-left:0}
+html[data-look="quiet"][data-theme^="pro"] #nav .nx-navhid[aria-expanded="true"]>.nx-ico:last-child{transform:rotate(180deg)}
+html[data-look="quiet"][data-theme^="pro"] #nav .nx-navhidl:not([hidden]){display:flex;flex-direction:column;gap:2px;flex:none}
+html[data-look="quiet"][data-theme^="pro"] #nav .nx-navview{margin-top:auto}html[data-look="quiet"][data-theme^="pro"] #nav .nx-navview+.nx-navtour{margin-top:0}
+@media (min-width:761px){
+  html[data-look="quiet"][data-theme^="pro"][data-nav="folded"] #nav :is(.nx-navhid,.nx-navview){justify-content:center;padding:0}
+  html[data-look="quiet"][data-theme^="pro"][data-nav="folded"] #nav .nx-navhid>.nx-ico:last-child{display:none}
+}
+#miscMenu{overflow-y:auto}
+.nx-menu .nx-menu-hid{display:flex;align-items:center;gap:10px;width:100%;height:38px;margin-top:4px;padding:0 12px;border:0;border-top:1px solid var(--nx-line);background:transparent;color:var(--nx-ink-2);font:inherit;font-weight:500;text-align:left;white-space:nowrap;cursor:pointer}
+.nx-menu .nx-menu-hid:hover,.nx-menu .nx-menu-hid:focus{background:var(--nx-hover);outline:0}
+.nx-menu .nx-menu-hid:focus-visible{background:var(--nx-accent-weak)}
+.nx-menu .nx-menu-hid:first-child{margin-top:0;border-top:0}
+.nx-menu .nx-menu-hid .nx-ico{width:16px;height:16px;color:var(--nx-ink-3)}
+.nx-menu .nx-menu-hid .nx-ico:last-child{width:14px;height:14px;margin-left:auto;transition:transform .16s var(--nx-out)}
+.nx-menu .nx-menu-hid[aria-expanded="true"] .nx-ico:last-child{transform:rotate(180deg)}
+@media (pointer:coarse){.nx-menu .nx-menu-hid{height:44px}}
+/* the button in the top bar */
+html[data-theme] .nx-theme .nx-viewbtn{display:inline-flex;align-items:center;gap:6px;width:auto;padding:0 9px 0 8px;font:inherit;font-size:12px;font-weight:500;line-height:1;white-space:nowrap}
+html[data-theme^="glass"] .nx-theme .nx-viewbtn{color:var(--nx-ink)}   /* it has words, so it needs more contrast on Glass than the icon buttons beside it */
+@media (max-width:1100px){html[data-theme] .nx-theme .nx-viewbtn{width:30px;padding:0;justify-content:center}.nx-viewbtn span{display:none}}   /* the icon only, so the search box keeps its room; the name stays for screen readers and as the tooltip */
+@media (max-width:1400px){html[data-theme^="pro"]:not([data-look="quiet"]) .nx-theme .nx-viewbtn{width:30px;padding:0;justify-content:center}html[data-theme^="pro"]:not([data-look="quiet"]) .nx-viewbtn span{display:none}}   /* the older Pro bar is full sooner */
+@media (max-width:480px){html[data-theme^="glass"] .nx-theme .nx-viewbtn{width:26px}}
+/* a bigger page beside the side menu leaves less room in the top bar */
+@media (min-width:761px) and (max-width:1240px){html[data-look="quiet"][data-theme^="pro"][data-size="medium"] .nx-theme .nx-viewbtn{width:30px;padding:0;justify-content:center}html[data-look="quiet"][data-theme^="pro"][data-size="medium"] .nx-viewbtn span{display:none}}
+@media (min-width:761px) and (max-width:1440px){html[data-look="quiet"][data-theme^="pro"][data-size="large"] .nx-theme .nx-viewbtn{width:30px;padding:0;justify-content:center}html[data-look="quiet"][data-theme^="pro"][data-size="large"] .nx-viewbtn span{display:none}}
+@media (min-width:761px) and (max-width:1060px){html[data-look="quiet"][data-theme^="pro"][data-size="medium"] .nx-theme button:is([data-theme-glass],[data-look-toggle]){width:30px;padding:0;justify-content:center}html[data-look="quiet"][data-theme^="pro"][data-size="medium"] .nx-theme button:is([data-theme-glass],[data-look-toggle])::after{display:none}}
+@media (min-width:761px) and (max-width:1240px){html[data-look="quiet"][data-theme^="pro"][data-size="large"] .nx-theme button:is([data-theme-glass],[data-look-toggle]){width:30px;padding:0;justify-content:center}html[data-look="quiet"][data-theme^="pro"][data-size="large"] .nx-theme button:is([data-theme-glass],[data-look-toggle])::after{display:none}}
+@media (min-width:761px) and (max-width:1000px){html[data-look="quiet"][data-theme^="pro"][data-size="large"] .nx-rf-t{display:none}}
+html:not([data-myview]) [data-view-open][data-view-open]{display:none!important}   /* pl-view.js did not load or could not start: no button that does nothing */
+@media (max-width:480px){html[data-theme] .nx-top .nx-theme button[data-look-toggle][data-look-toggle][data-look-toggle]{display:none}}   /* a small phone has room for one or the other: New look is inside My view there, and Refresh stays where it was */
+/* the panel */
+.vw-lead{margin:0}
+.modal-f .vw-reset{margin-right:auto}   /* well away from Done */
+.vw-sec{margin-top:18px}
+.vw-sec .nx-fhead{margin:0;padding-top:16px}
+.vw-sec>.nx-help{margin:4px 0 0}
+.vw-sec>.nx-help+*,.vw-sec>.nx-fhead+*:not(.nx-help){margin-top:10px}
+.vw-line{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.vw .nx-seg small{font-size:11.5px;color:var(--nx-ink-3)}
+.vw .nx-seg button:disabled{cursor:default;opacity:.6}
+.vw #vwStart{max-width:320px}
+.vw-grp{position:relative;margin-top:10px;border:1px solid var(--nx-line);border-radius:var(--nx-r);overflow:hidden}
+.vw-grph{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;background:var(--nx-sunken);border-bottom:1px solid var(--nx-line)}
+.vw-grph .nx-in{max-width:260px;font-weight:600}
+.vw-grp>.nx-ferr{margin:0;padding:6px 10px}
+.vw-row{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:42px;padding:3px 10px}
+.vw-row+.vw-row{border-top:1px solid var(--nx-line)}
+.vw-fixed{margin-top:10px;border:1px dashed var(--nx-line-strong);border-radius:var(--nx-r)}
+.vw-fixed .nx-muted{font-size:12px}
+.vw-nm{display:flex;align-items:center;gap:10px;min-width:0;font-weight:500}
+.vw-nm .nx-ico{color:var(--nx-ink-3)}
+.vw-row.is-off .vw-nm{color:var(--nx-ink-3)}
+.vw-ctl{display:flex;align-items:center;gap:6px;flex:none}
+.vw-ctl :is([data-mv="-1"],[data-gmv="-1"]) .nx-ico{transform:rotate(180deg)}
+.vw-ctl .nx-sel{width:170px}
+.vw-ctl .nx-check{height:auto}
+.vw-none{margin:0;padding:10px}
+.vw-add{display:flex;gap:8px;margin-top:10px}.vw-add .nx-in{max-width:260px}
+@media (max-width:760px){
+  .vw-row:not(.vw-fixed){flex-wrap:wrap;padding:8px 10px}
+  .vw #vwSize small{display:none}   /* one line on a small phone */
+  .vw-row .vw-ctl{flex:1 1 100%}.vw-grph .nx-in{min-width:0}.vw-ctl .nx-sel{flex:1 1 auto;width:auto;min-width:0}
+}
+@media (prefers-reduced-motion:reduce){html[data-look="quiet"][data-theme^="pro"] #nav .nx-navhid>.nx-ico:last-child,.nx-menu .nx-menu-hid .nx-ico:last-child{transition:none}}
+
 /* ---------- opening-hours lock (pipeline/pl-lock.js) ----------
    The lock screen sits over the frozen page: the page goes soft behind it and the card is the page's own card (surface, ink and button tokens),
    so it follows the theme. It is opaque, like the other lock screens, when blur is off (reduced transparency, Lite effects, no support).
@@ -2742,7 +2862,7 @@ html .hrs-adm .hrs-lk.is-armed,html[data-theme^="glass"] .hrs-adm .hrs-lk.is-arm
     <div class="nx-theme" role="group" aria-label="Appearance">
       <button type="button" data-theme-tone="light" aria-pressed="true" title="Light" aria-label="Light"><svg class="nx-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
       <button type="button" data-theme-tone="dark" aria-pressed="false" title="Dark" aria-label="Dark"><svg class="nx-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7z"/></svg></button>
-      <button type="button" data-theme-glass aria-pressed="false" title="Liquid Glass look" aria-label="Liquid Glass"><svg class="nx-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3s6 6.2 6 10.5A6 6 0 0 1 6 13.5C6 9.2 12 3 12 3z"/></svg></button><button type="button" data-look-toggle aria-pressed="false" title="New look: quieter colours and a side menu" aria-label="New look"><svg class="nx-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button><button type="button" data-fx-toggle aria-pressed="false" title="Lite effects: faster on older computers" aria-label="Lite effects"><svg class="nx-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></button>
+      <button type="button" data-theme-glass aria-pressed="false" title="Liquid Glass look" aria-label="Liquid Glass"><svg class="nx-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3s6 6.2 6 10.5A6 6 0 0 1 6 13.5C6 9.2 12 3 12 3z"/></svg></button><button type="button" data-look-toggle aria-pressed="false" title="New look: quieter colours and a side menu" aria-label="New look"><svg class="nx-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button><button type="button" data-fx-toggle aria-pressed="false" title="Lite effects: faster on older computers" aria-label="Lite effects"><svg class="nx-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></button><button type="button" id="viewBtn" class="nx-viewbtn" data-view-open aria-haspopup="dialog" title="My view: size, row spacing, menu and start page" aria-label="My view"><svg class="nx-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M4 12h5M13 12h7"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/><circle cx="11" cy="12" r="2"/></svg><span>My view</span></button>
     </div>
     <a class="nx-me" href="#/profile" title="Your profile"><span class="nx-lock"><i></i><span id="whoName">Signed in</span></span><span class="nx-avatar" id="whoAva" aria-hidden="true">·</span></a>
   </header>
@@ -2765,7 +2885,7 @@ html .hrs-adm .hrs-lk.is-armed,html[data-theme^="glass"] .hrs-adm .hrs-lk.is-arm
    The cache-busting number is this page's own ?v= (the Nexus Nodes card opens nex.html?v=N), so bumping that one number in index.html
    refreshes every file. */
 (function(){
-  var PL_FILES=['pl-core','pl-ui','pl-router','pl-students','pl-payments','pl-firstaid','pl-placement','pl-map','pl-batches','pl-readyq','pl-tasks','pl-admin','pl-staff','pl-quizzes','pl-profile','pl-teamreport','pl-faq','pl-convreport','pl-calls','pl-logbooks','pl-classes','pl-pip','pl-motion','pl-security','pl-signin','pl-lock','pl-live','pl-teamact','pl-start'];
+  var PL_FILES=['pl-core','pl-ui','pl-router','pl-students','pl-payments','pl-firstaid','pl-placement','pl-map','pl-batches','pl-readyq','pl-tasks','pl-admin','pl-staff','pl-quizzes','pl-profile','pl-teamreport','pl-faq','pl-convreport','pl-calls','pl-logbooks','pl-classes','pl-pip','pl-motion','pl-security','pl-signin','pl-lock','pl-view','pl-live','pl-teamact','pl-start'];
   var m=(location.search||'').match(/[?&]v=([^&]*)/), v=m?m[1]:'0';
   function broke(n){
     try{console.error('Yatra: could not load pipeline/'+n+'.js');}catch(e){}
@@ -2777,7 +2897,7 @@ html .hrs-adm .hrs-lk.is-armed,html[data-theme^="glass"] .hrs-adm .hrs-lk.is-arm
     var s=document.createElement('script');
     s.src='pipeline/'+n+'.js?v='+encodeURIComponent(v);
     s.async=false;   /* download together, run in this order */
-    s.onerror=function(){broke(n);};
+    s.onerror=function(){ if(n==='pl-view'){try{console.warn('Yatra: My view did not load. Everything else works.');}catch(e){} return;} broke(n); };   /* My view is an extra: Yatra runs without it */
     document.body.appendChild(s);
   });
 })();

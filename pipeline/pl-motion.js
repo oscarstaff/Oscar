@@ -182,6 +182,22 @@ function boxToggle(box, on, then) {
   a.finished.then(() => { if (box._nxAnim !== a) return; box._nxAnim = null; box.style.display = on ? '' : 'none'; box.style.overflow = ''; box.inert = false; a.cancel(); }, () => {});
 }
 
+/* The same height ease for a list that is hidden with the hidden attribute (Hidden pages in the menu). ease false: it is just set, and any ease under way stops there. */
+function hidToggle(el, on, ease) {
+  const run = el._nxAnim, set = () => { el.hidden = !on; el.style.display = ''; el.style.overflow = ''; el.inert = false; };
+  if (!ease) { if (run) { el._nxAnim = null; try { run.cancel(); } catch (e) {} } return set(); }
+  if (on && !run) el.style.display = 'none';
+  el.hidden = false; boxToggle(el, on);
+  const a = el._nxAnim; if (!a) return set();
+  a.finished.then(() => { if (!el._nxAnim) set(); }, () => {});
+}
+
+/* A change to the whole page (My view: Size) cross-fades (200ms, the same fade as Light and Dark). Reduced motion or no support: it just changes. */
+function pageFade(change) {
+  if (motionReduced() || !document.startViewTransition) return change();
+  const t = document.startViewTransition(change); t.ready.catch(() => {}); t.finished.catch(() => {});   /* a newer change ends this fade early: nothing to report */
+}
+
 /* Disabled buttons that just turned on ease up to full strength instead of popping. */
 function easeEnabled(btns) {
   (btns || []).forEach(b => { if (motionOk(b) && !b.disabled) { try { const sp = nxSpring(0.3); b.animate([{ opacity: 0.45 }, { opacity: 1 }], { duration: sp.duration, easing: sp.easing }); } catch (e) {} } });
@@ -249,4 +265,10 @@ function rowsFlip(rows, before) {
     if (Math.abs(d) < 2 || Math.abs(d) > 600) return;
     try { r.animate([{ transform: 'translateY(' + d + 'px)' }, { transform: 'none' }], { duration: 260, easing: NX_MOVE }); } catch (e) {}
   });
+}
+/* the positions rowsFlip() starts from, noted just before a redraw. A row still gliding counts from where it is on screen, so quick presses do not jump. */
+function rowsNote(rows) {
+  const at = {};
+  (rows || []).forEach(r => { let y = 0; try { const t = getComputedStyle(r).transform; if (t && t !== 'none') y = new DOMMatrixReadOnly(t).m42; } catch (e) {} at[r.dataset.rq] = r.offsetTop + y; });
+  return at;
 }
