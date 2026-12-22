@@ -13,12 +13,12 @@ const doc = { hidden: false, activeElement: null, addEventListener() {}, querySe
 const ctx = vm.createContext({
   console, document: doc, window: stub(), navigator: {}, sessionStorage: { getItem() { return null; }, setItem() {} }, localStorage: { getItem() { return null; }, setItem() {}, removeItem() {} },
   setTimeout, clearTimeout, setInterval() {}, route() {}, fetch: async () => { throw new Error('network is stubbed'); }, Element: { prototype: {} }, location: { hash: '' }, history: { state: null, replaceState() {} },
-  URLSearchParams, HRS: { locked: false }, BroadcastChannel: class { addEventListener() {} postMessage() {} close() {} }
+  URLSearchParams, AbortController, HRS: { locked: false }, BroadcastChannel: class { addEventListener() {} postMessage() {} close() {} }
 });
 ['pl-core', 'pl-ui', 'pl-payments', 'pl-students', 'pl-convreport', 'pl-teamact', 'pl-faq'].forEach(f => vm.runInContext(read('pipeline/' + f + '.js').replace(/^route\(/m, 'route('), ctx, { filename: f }));
 const R = s => vm.runInContext(s, ctx), J = x => JSON.parse(JSON.stringify(x));
 R(`
-  var LOG, ANSWER, YES = true, HTTP = null, REFLOADS = 0, READY = true;
+  var lvChanged, LOG, ANSWER, YES = true, HTTP = null, REFLOADS = 0, READY = true;
   function fresh() { LOG = { rpc: [], upd: [], toast: [], err: [], confirm: [], modal: [], render: 0 }; YES = true; HTTP = null; ANSWER = null; }
   fresh();
   const O = (key, label, active) => ({ key, label, active: active !== false });
@@ -42,7 +42,7 @@ R(`
   this.T = { ME, PY, PS, PST, PMT, PAYT, LOCK, PY_SEL };
 `);
 const T = ctx.T;
-let n = 0; const t = async (name, fn) => { R('fresh()'); R('mode(true); PY_ST.done = []; PY_ST.busy = {}; PY.panel = null; PY.reload = null'); doc.activeElement = null; T.PY.f = {}; T.PY.view = 'all'; T.PY.rows = []; Object.keys(ALL).forEach(k => delete ALL[k]); Object.keys(PAGE).forEach(k => delete PAGE[k]); T.PAYT.ok = true; as({ team: 'Processing' }); await fn(); n++; console.log('ok  ' + name); };
+let n = 0; const t = async (name, fn) => { R('fresh()'); R('mode(true); PY_ST.done = []; PY_ST.busy = {}; PY.panel = null; PY.reload = null; PY.later = 0; lvChanged = undefined'); doc.activeElement = null; T.PY.f = {}; T.PY.view = 'all'; T.PY.rows = []; Object.keys(ALL).forEach(k => delete ALL[k]); Object.keys(PAGE).forEach(k => delete PAGE[k]); T.PAYT.ok = true; as({ team: 'Processing' }); await fn(); n++; console.log('ok  ' + name); };
 const as = o => Object.assign(T.ME, { admin: false, hub: false, team: '', viewOnly: false, name: 'Test Person' }, o);
 const pay = (id, stage, o) => Object.assign({ id, amount: 250, paid_on: '2026-12-10', student_id: 's1', verify_status: 'confirmed', nex_students: { first_name: 'Test', last_name: 'Student' }, nex_enrolments: { id: 'e1', stage, placement_status: 'plc_interested' },
   nex_payment_queue: [{ id: 'q' + id, queue_status: null, processing_step: 'draft_made' }] }, o);
@@ -215,15 +215,43 @@ await t('two quick changes of one enrolment wait for each other; someone else\'s
   R("NOW = 'hold'"); const [d, e] = await Promise.all([R('pyStSet')([{ id: 'e1', from: 'incomplete_docs' }], 'evershine'), R('pyStSet')([{ id: 'e1', from: 'incomplete_docs' }], 'docs_completed')]); assert.ok(!d[0].ok && !e[0].ok, 'neither writes over the other person');
   R('api = api0; fresh()'); let k = 0; R("var K = 0; api = async (p, o) => { if (!K++) throw new Error('Offline'); return api0(p, o); }"); const x = await Promise.allSettled([R('pyStSet')([{ id: 'e1', from: 'hold' }], 'evershine'), R('pyStSet')([{ id: 'e1', from: 'hold' }], 'docs_completed')]); assert.deepEqual(x.map(y => y.status), ['rejected', 'fulfilled'], 'a failure does not hold up the next one'); R('api = api0');
 });
-await t('keys on a closed list: nothing is saved until Enter or leaving it; Escape puts it back; the mouse and an opened list save at once', async () => {
-  const pause = ms => new Promise(z => setTimeout(z, ms)), ev = k => ({ key: k, preventDefault() { this.p = 1; }, stopPropagation() {} }); PAGE['#pySay'] = {}; let saves = [];
-  const mk = () => { saves = []; const s = { dataset: { old: 'a' }, value: 'a' }; R('pyPick')(s, () => saves.push(s.value)); doc.activeElement = s; return s; }, press = (s, k, v) => { s.onkeydown(ev(k)); if (v) { s.value = v; s.onchange(); } };
-  let s = mk(); press(s, 'ArrowDown', 'b'); press(s, 'ArrowDown', 'c'); assert.deepEqual(saves, []); assert.equal(s.dataset.pend, '1'); assert.match(PAGE['#pySay'].textContent, /Press Enter to save, or Escape/); press(s, 'Enter'); assert.deepEqual(saves, ['c']); assert.ok(!s.dataset.pend);
-  s = mk(); press(s, 'c', 'c'); press(s, 'Escape'); assert.equal(s.value, 'a'); doc.activeElement = null; s.onblur(); await pause(5); assert.deepEqual(saves, []);
-  s = mk(); press(s, 'End', 'c'); s.onblur(); await pause(5); assert.deepEqual(saves, [], 'another window came to the front'); doc.activeElement = null; s.onblur(); await pause(5); assert.deepEqual(saves, ['c'], 'leaving saves');
-  s = mk(); press(s, 'ArrowDown', 'b'); press(s, 'ArrowUp', 'a'); assert.ok(!s.dataset.pend, 'back where it was: nothing waits');
-  s = mk(); s.onpointerdown(); s.value = 'b'; s.onchange(); assert.deepEqual(saves, ['b'], 'mouse'); s = mk(); press(s, ' '); s.value = 'b'; s.onchange(); assert.deepEqual(saves, ['b'], 'opened with Space'); s = mk(); press(s, 'ArrowDown'); await pause(60); s.value = 'b'; s.onchange(); assert.deepEqual(saves, ['b'], 'a Mac opens the list on an arrow key');
-  const js = read('pipeline/pl-payments.js'); assert.match(js, /pyPick\(s, \(\) => pyInlineSave\(s, load\)\)/); assert.match(js, /pyPick\(s, \(\) => pyStSave\(s, reload\)\)/); assert.match(read('nex.html'), /\.nx-sel\.sm\[data-pend\]/); assert.match(read('pipeline/pl-live.js'), /pyHolding\(\)\) return true/);
+await t('keys on a closed list open it; the choice is saved once, by the change; no showPicker: the browser does what it does', async () => {
+  let saves = [], shown = 0; const mk = o => { saves = []; shown = 0; const s = Object.assign({ dataset: { old: 'a' }, value: 'a', isOpen: false, matches() { return this.isOpen; }, showPicker() { shown++; this.isOpen = true; } }, o); R('pyPick')(s, () => saves.push(s.value)); return s; };
+  const press = (s, k, o) => { const e = Object.assign({ key: k, p: 0, preventDefault() { this.p = 1; } }, o); s.onkeydown(e); return e.p; };
+  for (const k of ['ArrowDown', 'ArrowUp', 'Home', 'End', 'PageUp', 'PageDown', 'e', ' ', 'Enter']) { const s = mk(); assert.equal(press(s, k), 1, k); assert.equal(shown, 1, k); assert.equal(press(s, 'ArrowDown'), 0, 'open: left alone'); assert.equal(shown, 1); assert.deepEqual(saves, []); }
+  for (const [k, o] of [['Tab'], ['Escape'], ['Shift'], ['a', { ctrlKey: true }], ['ArrowDown', { altKey: true }], ['a', { metaKey: true }]]) { const s = mk(); assert.equal(press(s, k, o), 0, k); assert.equal(shown, 0, k); }
+  let s = mk({ showPicker: undefined }); assert.equal(press(s, 'ArrowDown'), 0); s = mk({ showPicker() { throw new Error('no'); } }); assert.equal(press(s, 'ArrowDown'), 0);
+  s = mk({ matches() { throw new Error('no :open'); } }); press(s, 'ArrowDown'); assert.equal(press(s, 'ArrowDown'), 0); press(s, 'Escape'); assert.equal(press(s, 'ArrowDown'), 1, 'an older browser: open again after Escape');
+  s = mk(); s.value = 'c'; s.onchange(); await null; assert.deepEqual(saves, ['c']); s = mk(); s.onchange(); s.onblur(); await null; assert.deepEqual(saves, [], 'nothing chosen, or leaving: nothing saved');
+  s = mk({ isConnected: true }); s.value = 'c'; s.onchange(); s.isConnected = false; await null; assert.deepEqual(saves, [], 'taken away by a redraw while open: nothing saved');
+  const js = read('pipeline/pl-payments.js'); assert.match(js, /pyPick\(s, \(\) => pyInlineSave\(s, load\)\)/); assert.match(js, /pyPick\(s, \(\) => pyStSave\(s, reload\)\)/); assert.ok(!/data-pend|dataset\.pend/.test(js + read('nex.html')));
+});
+const inMain = o => Object.assign({ tagName: 'INPUT', type: 'search', disabled: false, dataset: {}, isConnected: true, closest: q => q === 'main.nx-main' ? {} : null }, o);
+await t('a redraw after a row save waits while the person is typing or in another list; the row itself is up to date', async () => {
+  R("var LV0 = 0; lvChanged = () => { LV0++; }; upd = async (t, m, p) => { LOG.upd.push([t, m, p]); return {}; }; sel = async () => [{ id: 'e1', stage: 'processed' }]");
+  const save = (k, v) => R('pyInlineSave')(fakeSel({ qe: 'qa', qf: k, old: k === 'queue_status' ? '' : 'draft_made' }, v), () => { loads++; }); let loads = 0;
+  for (const a of [inMain(), inMain({ tagName: 'TEXTAREA', type: '' }), inMain({ tagName: 'SELECT', type: 'select-one' })]) { R('fresh(); LV0 = 0'); const r = que('qa', 'e1', 'docs_completed'); T.PY.rows = [r]; doc.activeElement = a; await save('processing_step', 'processed'); await new Promise(z => setTimeout(z, 5));
+    assert.equal(R('LOG').render, 0, a.tagName); assert.equal(R('LV0'), 1); assert.equal(R('pyHolding()'), true); assert.equal(r.processing_step, 'processed'); assert.equal(r.nex_enrolments.stage, 'processed', 'the status Processed moved is shown'); }
+  doc.activeElement = null; assert.equal(R('pyHolding()'), false, 'the person has left: it may run'); doc.activeElement = inMain(); R('PY.later -= 60001'); assert.equal(R('pyHolding()'), false, 'a minute at most');
+  for (const a of [null, inMain({ type: 'checkbox' }), inMain({ closest: () => null })]) { R('fresh(); LV0 = 0'); T.PY.rows = [que('qa', 'e1', 'hold')]; doc.activeElement = a; await save('processing_step', 'draft_not_made'); assert.equal(R('LOG').render, 1); assert.equal(R('LV0'), 0); }
+  T.PY.view = 'drafts'; T.PY.f = { drafts: { tag: '__none', st: 'hold' } }; doc.activeElement = inMain(); await save('queue_status', 'not_found'); await R('pyStSave')(fakeSel({ st: 'e1', old: 'hold' }, 'evershine'), () => { loads++; }); assert.equal(loads, 0); doc.activeElement = null; await save('queue_status', 'less_payment'); assert.equal(loads, 1);
+});
+await t('the open panel: unsaved words hold the redraw; a tag or Application saved in its row is followed, a field changed there is kept', async () => {
+  R("var LV0 = 0; lvChanged = () => { LV0++; }; upd = async (t, m, p) => { LOG.upd.push([t, m, p]); return {}; }; sel = async () => []"); const r = que('qa', 'e1', 'hold'), d = panel(r); PAGE['#pdNote'].value = 'half a note';
+  const save = (k, old, v) => R('pyInlineSave')(fakeSel({ qe: 'qa', qf: k, old }, v), () => {}); await save('processing_step', 'draft_made', 'ready_to_process'); assert.equal(R('LOG').render, 0); assert.equal(R('LV0'), 1); assert.equal(d.hidden, false); assert.equal(PAGE['#pdNote'].value, 'half a note'); assert.equal(PAGE['#pdSt'].value, 'ready_to_process');
+  PAGE['#pdQs'].value = 'instalment'; await save('queue_status', '', 'not_found'); assert.equal(PAGE['#pdQs'].value, 'instalment'); await PAGE['#pdSave'].onclick(); assert.deepEqual(J(R('LOG').upd.pop()[2]), { queue_status: 'instalment', note: 'half a note', updated_by: 'Test Person' }, 'the step is not put back');
+});
+await t('Undo waits for a newer save that is still running, and never writes over it', async () => {
+  R("var api1 = api; api = async (p, o) => { if (o.body.p_stage === 'incomplete_docs') await new Promise(z => setTimeout(z, 30)); return api1(p, o); }"); T.PY.rows = [pay('1', 'evershine')]; R("PY_ST.done = [{ id: 'e1', stage: 'evershine', at: 1 }]");
+  const newer = R('pyStSet')([{ id: 'e1', from: 'evershine' }], 'incomplete_docs'); await assert.rejects(R('pyStUndo')('e1', 'docs_completed', 'evershine', () => {}), /It is now Incomplete docs\. It was changed again/); await newer; assert.deepEqual(J(R('LOG').rpc).map(x => x[1].p_stage), ['incomplete_docs'], 'only the newer choice was sent'); R('api = api1');
+});
+await t('no answer for 20 seconds: the request is stopped, the person is told it is not known, the list loads again, the next change works', async () => {
+  assert.equal(R('PY_ST_WAIT'), 20000); assert.match(read('pipeline/pl-core.js'), /signal: opt\.signal/); let loads = 0; const re = () => { loads++; };
+  R("var api1 = api, SIG = null, setT = setTimeout; setTimeout = (f, ms) => setT(f, ms === 20000 ? 20 : ms); api = async (p, o) => { LOG.rpc.push([p, o.body]); SIG = o.signal; return new Promise(() => {}); }"); T.PY.rows = [pay('1', 'docs_completed')];
+  const s = fakeSel({ st: 'e1', old: 'docs_completed' }, 'evershine'), a = R('pyStSave')(s, re), b = R('pyStSet')([{ id: 'e1', from: 'docs_completed' }], 'incomplete_docs').catch(e => e); await a; const e = await b;
+  assert.equal(R('SIG').aborted, true, 'really stopped'); assert.equal(R('LOG').err.length, 1); assert.match(R('LOG').err[0][0], /it is not known whether the status was saved/); assert.equal(R('LOG').err[0][1], 'Not known whether it saved'); assert.equal(loads, 1); assert.equal(s.disabled, false);
+  assert.match(e.message, /this one was not sent/); assert.equal(R('LOG').rpc.length, 1); assert.deepEqual(Object.keys(R('PY_ST').busy), []);
+  R('api = api1; setTimeout = setT; fresh()'); assert.equal((await R('pyStSet')([{ id: 'e1', from: 'docs_completed' }], 'incomplete_docs'))[0].ok, true);
 });
 await t('after a tag is saved by keyboard the focus is on that row\'s tag again', async () => {
   T.PY.rows = [pay('1', 'docs_completed')]; const s = Object.assign(fakeSel({ qe: 'q1', qf: 'queue_status', old: '' }, 'not_found'), { isConnected: true, focus() { this.f = 1; doc.activeElement = this; } }); doc.activeElement = s;

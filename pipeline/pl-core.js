@@ -530,7 +530,7 @@ async function api(path, opt) {
   if (typeof HRS !== 'undefined' && HRS.locked && !HRS_OPEN.test(path)) throw hrsRefusal();   /* the opening-hours lock screen is up (pl-lock.js): only its own few calls go through */
   if (ME.viewOnly && opt.method && !/^(GET|HEAD)$/.test(opt.method) && !VO_OPEN.test(path)) throw new Error(VIEW_ONLY_MSG);
   const doFetch = async () => fetch(SB + '/rest/v1/' + path, {
-    method: opt.method || 'GET',
+    method: opt.method || 'GET', signal: opt.signal,   /* signal: lets the caller stop the request */
     headers: Object.assign({ apikey: KEY, Authorization: 'Bearer ' + await bearer(), 'Content-Type': 'application/json' }, opt.headers || {}),
     body: opt.body == null ? undefined : JSON.stringify(opt.body)
   });

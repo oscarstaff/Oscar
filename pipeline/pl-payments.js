@@ -4,11 +4,11 @@
 /* =========================================================
    Payments and First Aid
    ========================================================= */
-const PY = { view: 'all', sub: 'new', q: '', page: 0, size: 50, sel: null, cn: { new: 0, ready: 0 }, tsub: 'waiting', f: {}, hq: null, min: null, open: false, noQ: false, noE: false, rows: [], tok: 0, panel: null, was: '', reload: null };
+const PY = { view: 'all', sub: 'new', q: '', page: 0, size: 50, sel: null, cn: { new: 0, ready: 0 }, tsub: 'waiting', f: {}, hq: null, min: null, open: false, noQ: false, noE: false, rows: [], tok: 0, panel: null, was: [], reload: null, later: 0 };
 /* sub = Drafts > New or Ready to Process. f = the filters of each tab (PY.f.drafts = { d, from, to, method, st, tag, step, plc, by, below }, see pyFilterQ).
    d = a quick date pick (today, week, month, old): its days are worked out from Sydney's today each time the list loads, so a saved link stays "Today". from/to = dates chosen.
    hq = the address query last read or written: a redraw of that same address keeps the page and the open row. min = the placement minimum for "Paid below".
-   open = the Filters panel is open on a phone. noQ, noE = the database could not join the queue, or the enrolment, to a payment, so the table lists leave those columns empty. rows = the rows on screen, tok = the newest load of the list, panel = the row in the side panel (was = its fields as they opened), reload = loads the list on screen again. */
+   open = the Filters panel is open on a phone. noQ, noE = the database could not join the queue, or the enrolment, to a payment, so the table lists leave those columns empty. rows = the rows on screen, tok = the newest load of the list, panel = the row in the side panel (was = its fields as they opened), reload = loads the list on screen again, later = when a redraw after a row save was put off (pyRedraw). */
 
 route(/^\/payments(?:\?(.*))?$/, async m => {
   const raw = m[1] || '';
@@ -417,7 +417,7 @@ function bindPayments() {
   if ($('#pyReview')) $('#pyReview').onclick = () => { PY.view = 'autoreview'; PY.page = 0; PY.sel = null; pyHashWrite(); render(); };
   let t = 0; $('#pyQ').addEventListener('input', e => { clearTimeout(t); t = setTimeout(() => { PY.q = e.target.value; PY.page = 0; PY_SEL.clear(); load(); }, 300); });
   if ($('#pyAdd')) $('#pyAdd').onclick = () => globalAddPayment();
-  PY.reload = load; PY.panel = null;   /* a redraw closes the side panel */
+  PY.reload = load; PY.panel = null; PY.later = 0;   /* a redraw closes the side panel */
   viewWait(load().then(() => { setTimeout(pmTickTransfers, 60); }));
 }
 
@@ -485,19 +485,26 @@ function pyStepCell(p) {
 }
 /* What the database last answered for each enrolment. A list that started reading before a save finished holds the old status, so the answers that came after it started are put over it (as DOC_DONE does for documents). */
 const PY_ST = { done: [], busy: {} };
+const PY_ST_WAIT = 20000;
 function pyStCatchUp(rows, readAt) { PY_ST.done.forEach(a => { if (a.at >= readAt) rows.forEach(r => { if (r.nex_enrolments && r.nex_enrolments.id === a.id) r.nex_enrolments.stage = a.stage; }); }); }
 /* save a status for one or more enrolments: [{ id, from }] in, one { id, ok, changed, stage, reason } each back. The stage is what the database ended on.
    Saves of the same enrolment wait for each other, in the order they were made: the next one starts from the answer of the one before, so a person's own quick second change is not taken for someone else's.
    carry: what the next save may start from. Nothing when someone else changed it: then the next one is refused too. */
 async function pyStSet(items, stage) {
   const before = items.map(x => PY_ST.busy[x.id] || null), carry = {}; let free;
+  const slow = msg => Object.assign(new Error(msg), { unknown: true, title: 'Not known whether it saved' });
   const turn = new Promise(res => { free = res; }); items.forEach(x => { PY_ST.busy[x.id] = turn; });   /* the place in the queue is taken at once */
   try {
-    const was = await Promise.all(before), send = items.map((x, i) => ({ id: x.id, from: was[i] && x.id in was[i] ? was[i][x.id] : x.from }));
+    const was = await Promise.all(before);
+    if (was.some(w => w && w.unknown)) { carry.unknown = true; throw new Error('The change before this one got no answer, so this one was not sent. Check the status first.'); }
+    const send = items.map((x, i) => ({ id: x.id, from: was[i] && x.id in was[i] ? was[i][x.id] : x.from }));
     send.forEach((x, i) => { if (was[i] && x.id in was[i]) carry[x.id] = x.from; });   /* if this one fails, the one before still stands */
-    let res;
-    try { res = await (await api('rpc/nex_pay_set_status', { method: 'POST', body: { p_items: send, p_stage: stage } })).json(); }
-    catch (e) { if (e && e.status === 404) { payStatusReset(); throw new Error('The status cannot be changed from Payments at the moment. Reload the page, or change it on the student page.'); } throw e; }
+    /* a request that gets no answer is stopped, so it cannot hold up the next change of these enrolments. It may still have reached the database: nobody can say, and the person is told so. */
+    let res, tm = 0, late = false; const stop = new AbortController();
+    const limit = new Promise((_, no) => { tm = setTimeout(() => { late = true; stop.abort(); no(new Error('late')); }, PY_ST_WAIT); });
+    try { res = await Promise.race([api('rpc/nex_pay_set_status', { method: 'POST', body: { p_items: send, p_stage: stage }, signal: stop.signal }).then(x => x.json()), limit]); }
+    catch (e) { if (late) { carry.unknown = true; throw slow('Yatra got no answer after ' + PY_ST_WAIT / 1000 + ' seconds, so it is not known whether the status was saved. The list is loading again: check the status before you change it.'); } if (e && e.status === 404) { payStatusReset(); throw new Error('The status cannot be changed from Payments at the moment. Reload the page, or change it on the student page.'); } throw e; }
+    finally { clearTimeout(tm); }
     const at = Date.now();
     res.forEach(r => {
       const x = send.find(y => y.id === r.id); if (r.stage === undefined || !x) return;
@@ -513,26 +520,53 @@ function pyStPaint(enrId, stage) {
   $$('#pyBody [data-ste]').forEach(td => {
     if (td.dataset.ste !== enrId) return;
     const r = PY.rows.find(x => x.id === td.dataset.rid); if (!r) return;
-    const s0 = $('select', td), wait = s0 && s0.dataset.pend ? s0.value : '', mine = td.contains(document.activeElement); td.innerHTML = pyStInner(r);
-    const s = $('select', td); if (s && wait && wait !== (s.dataset.old || '')) { s.value = wait; s.dataset.pend = '1'; }   /* a choice being made with the keys is not thrown away */
-    if (mine && s) s.focus({ preventScroll: true });
+    const s0 = $('select', td), at = document.activeElement;
+    if (s0 && s0 === at && !s0.disabled && pyStKeep(s0, pyStInner(r))) return;   /* the person is on this very list, perhaps with it open: it is brought up to date, not replaced */
+    const mine = td.contains(at); td.innerHTML = pyStInner(r);
+    const s = $('select', td); if (mine && s) s.focus({ preventScroll: true });
   });
-  const box = $('#pdStBox'), pr = PY.panel; if (box && pr && box.dataset.ste === enrId) box.innerHTML = pyStSel(pyPayOf(pr), pr.nex_enrolments, '', 'pdStg');
+  const box = $('#pdStBox'), pr = PY.panel; if (!box || !pr || box.dataset.ste !== enrId) return;
+  const o = $('#pdStg'), pick = o && !o.disabled && o.value !== (o.dataset.old || '') ? o.value : '';   /* picked in the panel and not saved yet: it stays picked */
+  box.innerHTML = pyStSel(pyPayOf(pr), pr.nex_enrolments, '', 'pdStg');
+  const n = pick ? $('#pdStg') : null; if (n && n !== o && Array.from(n.options || []).some(x => x.value === pick)) n.value = pick;
 }
+function pyStKeep(s, html) {
+  const t = document.createElement('div'); t.innerHTML = html; const n = $('select', t); if (!n || n.disabled) return false;
+  const keys = x => Array.from(x.options).map(o => o.value).join(); if (keys(n) !== keys(s)) s.innerHTML = n.innerHTML;
+  s.value = n.value; s.dataset.old = n.dataset.old; return true;
+}
+/* read one enrolment's status again and show it, when no save of it is running */
+async function pyStRead(id) {
+  try { const e = (await sel('nex_enrolments', 'select=id,stage&id=eq.' + id))[0]; if (!e || PY_ST.busy[id]) return; PY_ST.done.push({ id, stage: e.stage, at: Date.now() }); pyStPaint(id, e.stage); if ($('#pyBody')) pyStBind($('#pyBody'), PY.reload); } catch (e) {}
+}
+/* after a request with no answer: the list again, and the open panel's status */
+function pyStAgain(reload) { const id = PY.panel && PY.panel.nex_enrolments && PY.panel.nex_enrolments.id, go = PY.reload || reload; if (go && ($('#pyBody') || !PY.reload)) go(); if (id) pyStRead(id); }
 function pyStBind(root, reload) { $$('select[data-st]', root).forEach(s => { s.onclick = e => e.stopPropagation(); pyPick(s, () => pyStSave(s, reload)); }); }
 /* after a status changed: paint it, wire the new lists, and load the list again when it is filtered by status (the row may leave it, or come back to it) */
-function pyStShow(id, stage, reload) {
+function pyStShow(id, stage, reload, s) {
   pyStPaint(id, stage); const b = $('#pyBody'), again = PY.reload || reload; if (b) pyStBind(b, again);
-  if (pyOn(PY.view).indexOf('st') >= 0 && (b || !PY.reload)) again();
+  if (pyOn(PY.view).indexOf('st') >= 0 && (b || !PY.reload)) pyRedraw(s, again);
+}
+/* the person has moved on from s: something unsaved in the side panel, or the keyboard in a text box or another list of the page */
+function pyMovedOn(s) {
+  if (pyDirty()) return true;
+  const a = document.activeElement;
+  return !!(a && a !== s && !a.disabled && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && !/^(checkbox|radio|button|submit)$/.test(a.type || '') && a.closest && a.closest('main.nx-main'));
+}
+/* draw again after a row was saved. If the person has moved on, the redraw waits like a live refresh does (lvChanged, pyHolding); the saved row already shows the new value. null = it waits. */
+function pyRedraw(s, draw) {
+  if (typeof lvChanged !== 'function' || !pyMovedOn(s)) return draw();
+  PY.later = Date.now(); lvChanged(); return null;
 }
 const PY_ST_NO = 'The status was not changed';
 const pyStMoved = stage => 'Status saved. The application is already processed, so it moved on to ' + statusLabel('enrolment', stage) + '.';
 /* put a status back (Undo). It says Undone only when the old one is really there again; otherwise it throws what the status is now, and why. */
 async function pyStUndo(id, old, v, reload) {
   const no = (stage, why) => Object.assign(new Error((stage === undefined ? '' : 'It is now ' + (stage ? statusLabel('enrolment', stage) : 'not set') + '. ') + why), { title: 'The status was not put back' });
+  while (PY_ST.busy[id]) await PY_ST.busy[id];   /* a newer choice may still be on its way: its answer decides */
   const last = PY_ST.done.filter(a => a.id === id).pop();
   if (last && (last.stage || '') !== v) throw no(last.stage, 'It was changed again after the change you wanted to undo.');
-  let u; try { u = (await pyStSet([{ id, from: v }], old))[0] || {}; } catch (e) { throw no(undefined, e && e.message ? e.message : 'Try again.'); }
+  let u; try { u = (await pyStSet([{ id, from: v }], old))[0] || {}; } catch (e) { if (e && e.unknown) { pyStAgain(reload); throw e; } throw no(undefined, e && e.message ? e.message : 'Try again.'); }
   if (u.stage !== undefined) pyStShow(id, u.stage, reload);
   if (!u.ok) throw no(u.stage, u.reason || 'Try again.');
   if ((u.stage || '') !== old) throw no(u.stage, u.stage === 'processed' ? 'The application is already marked Processed, so ' + statusLabel('enrolment', old) + ' moves on to Processed by itself.' : 'Yatra moved it on by itself.');
@@ -543,46 +577,49 @@ async function pyStSave(s, reload) {
   if (!canEditPay()) { s.value = old; return showError(new Error(ME.viewOnly ? VIEW_ONLY_MSG : 'Only the Processing and Accounts teams can change the status from Payments.'), PY_ST_NO); }
   if (!v || v === old) { s.value = old; return; }
   const cell = s.closest && s.closest('td'), had = document.activeElement === s;
-  const put = stage => { pyStShow(id, stage, reload); const n = had && cell && cell.isConnected ? $('select', cell) : null; if (n && pyFocusFree()) n.focus({ preventScroll: true }); };   /* the lists are drawn again, so the keyboard goes back to where it was */
+  const put = stage => { pyStShow(id, stage, reload, s); const n = had && cell && cell.isConnected ? $('select', cell) : null; if (n && pyFocusFree()) n.focus({ preventScroll: true }); };   /* the lists are drawn again, so the keyboard goes back to where it was */
   s.disabled = true; s.setAttribute('aria-busy', 'true');
   try {
     const r = (await pyStSet([{ id, from: old || null }], v))[0] || {};
     if (!r.ok) { s.value = old; if (r.stage !== undefined) put(r.stage); return showError(new Error(r.reason || 'Try again.'), PY_ST_NO); }
     put(r.stage);
     toast(r.stage === v ? 'Status saved' : pyStMoved(r.stage), false, r.changed && r.stage === v && PAY_PICK.includes(old) ? () => pyStUndo(id, old, v, reload) : false);
-  } catch (e) { s.value = old; showError(new Error('That did not save, so it is back as it was. ' + (e && e.message ? e.message : 'Try again.')), PY_ST_NO); }
+  } catch (e) {
+    s.value = old; if (e && e.unknown) { showError(e, e.title); pyStAgain(reload); return; }
+    showError(new Error('That did not save, so it is back as it was. ' + (e && e.message ? e.message : 'Try again.')), PY_ST_NO);
+  }
   finally { s.disabled = false; s.removeAttribute('aria-busy'); }
 }
 /* nothing else has taken the keyboard */
 const pyFocusFree = () => { const a = document.activeElement; return !a || a === document.body || !a.isConnected || a.disabled; };
-/* a list in a row that saves when a choice is made. On a closed list the arrow keys, and typing a letter, step through the choices and the browser reports every step as a change, so those wait: Enter or
-   leaving the list saves, Escape puts the old choice back. A choice from the opened list, or with the mouse, saves at once. The step's own change comes straight after the key, hence the short timer. */
+/* A list in a row saves as soon as a choice is made. On a closed list the arrow keys and letters would step through the choices and the browser would report every step as a change, so those keys open the
+   list instead, and the choice made in it is saved once, as with the mouse. A browser that cannot open a list from code keeps its own behaviour. */
+const PY_OPEN_KEYS = /^(ArrowUp|ArrowDown|Home|End|PageUp|PageDown|Enter)$/;
 function pyPick(s, save) {
-  let step = false, tm = 0;
-  const key = on => { clearTimeout(tm); step = on; if (on) tm = setTimeout(() => { step = false; }, 40); };
-  const hold = on => { if (on) { s.dataset.pend = '1'; pySay('Not saved yet. Press Enter to save, or Escape to keep the old choice.'); } else delete s.dataset.pend; };
-  const go = () => { hold(false); if ((s.value || '') !== (s.dataset.old || '')) { undoFresh(); save(); } };
+  let open = false;   /* only for browsers without :open */
+  const isOpen = () => { try { return s.matches(':open'); } catch (e) { return open; } };
+  /* a redraw that takes away an open list makes the browser report the choice that was only pointed at: a moment later the list is gone from the page, and that is not a choice */
+  s.onchange = () => { open = false; Promise.resolve().then(() => { if (s.isConnected !== false && (s.value || '') !== (s.dataset.old || '')) save(); }); };
+  s.onblur = () => { open = false; }; s.onpointerdown = () => { open = !open; };
   s.onkeydown = e => {
-    if (e.key === 'Enter') { key(false); if (s.dataset.pend) { e.preventDefault(); go(); } return; }
-    if (e.key === 'Escape') { key(false); if (s.dataset.pend) { e.preventDefault(); e.stopPropagation(); s.value = s.dataset.old || ''; hold(false); pySay('The old choice is back.'); } return; }
-    key(!e.altKey && !e.ctrlKey && !e.metaKey && (/^(Arrow|Home|End|Page)/.test(e.key) || (e.key.length === 1 && e.key !== ' ')));
+    if (isOpen()) { if (/^(Enter|Escape|Tab)$/.test(e.key)) open = false; return; }
+    if (e.ctrlKey || e.altKey || e.metaKey || !(PY_OPEN_KEYS.test(e.key) || e.key.length === 1) || typeof s.showPicker !== 'function') return;
+    try { s.showPicker(); } catch (x) { return; }
+    open = true; e.preventDefault();
   };
-  s.onkeypress = e => { if (e.key && e.key.length === 1 && e.key !== ' ') key(true); };
-  s.onpointerdown = () => key(false);
-  s.onchange = () => { if (!step) return go(); if ((s.value || '') === (s.dataset.old || '')) hold(false); else hold(true); };
-  s.onblur = () => setTimeout(() => { if (s.dataset.pend && document.activeElement !== s) go(); }, 0);   /* a moment later, when the next control has the keyboard. When another window came to the front the list still has it, and still waits. */
 }
-/* said by a screen reader; the dashed edge of a waiting list (nex.html) is for the eye */
-function pySay(t) {
-  let el = $('#pySay'); if (!el) { el = document.createElement('div'); el.id = 'pySay'; el.className = 'nx-sr'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
-  el.textContent = t;
+const pyPanelNow = () => ['#pdQs', '#pdSt', '#pdNote'].map(i => ($(i) || {}).value || '');   /* the panel's own fields; PY.was = how they were when it opened */
+/* something in the open side panel is not saved yet */
+function pyDirty() {
+  const d = $('#pyDrawer'), sg = $('#pdStg'); if (!d || d.hidden || !PY.panel || !$('#pdNote')) return false;
+  return pyPanelNow().some((v, i) => v !== PY.was[i]) || !!(sg && sg.value !== (sg.dataset.old || ''));
 }
-const pyPanelNow = () => ['#pdQs', '#pdSt', '#pdNote'].map(i => ($(i) || {}).value || '').join('\n');   /* the panel's own fields; PY.was = how they were when it opened */
-/* something on Payments is not saved yet, so a live refresh waits (lvBusy, pl-live.js): a list stepped through with the keys, or a change in the open side panel */
-function pyHolding() {
-  if ($('#pyBody select[data-pend]')) return true;
-  const d = $('#pyDrawer'), r = PY.panel, n = $('#pdNote'), sg = $('#pdStg'); if (!d || d.hidden || !r || !n) return false;
-  return pyPanelNow() !== PY.was || !!(sg && sg.value !== (sg.dataset.old || ''));
+/* a live refresh waits (lvBusy, pl-live.js) for the panel, and one that was put off by pyRedraw also for where the keyboard is, a minute at most */
+const pyHolding = () => pyDirty() || (PY.later > 0 && Date.now() - PY.later < 60000 && pyMovedOn(null));
+/* a tag or Application saved in the row of the open panel: the panel follows, unless that field was changed there, so saving the panel does not put the old value back */
+function pyPanelSync(id, k, old, v) {
+  const r = PY.panel, i = k === 'queue_status' ? 0 : 1, f = $(i ? '#pdSt' : '#pdQs'); if (!r || r.id !== id) return;
+  r[k] = v; if (f && f.value === old) { f.value = v || ''; PY.was[i] = f.value; }
 }
 /* while Payments is open, ask every two minutes whether the status can be saved from here. When the answer changes the page is drawn again, as soon as nothing is being typed or ticked. */
 let PY_WATCH = 0;
@@ -637,23 +674,23 @@ async function pyInlineSave(s, reload) {
   if (!tag && !v) { s.value = old; return; }
   const id = s.dataset.qe, row = PY.rows.find(r => r.id === id || (r.nex_payment_queue || []).some(q => q.id === id)), at = row && row.nex_enrolments ? row.nex_enrolments.stage : null;
   if (v === 'processed' && !tag && pyStays(at) && !(await confirmBox('Mark the application as Processed?', pyStayAsk(at), 'Mark as Processed'))) { s.value = old; return; }
-  const had = document.activeElement === s, next = had ? null : document.activeElement; let drawn = null;
+  const had = document.activeElement === s; let drawn = null;
   s.disabled = true; s.setAttribute('aria-busy', 'true');
   try {
     await upd('nex_payment_queue', 'id=eq.' + id, tag ? { queue_status: v, updated_by: ME.name } : { processing_step: v, updated_by: ME.name });
     s.dataset.old = v || ''; if (tag) { s.className = 'nx-sel sm ' + pyTagCls(v); const o0 = s.options && s.options[0]; if (o0) o0.text = pyTagBlank(v); }
     if (row) { const q = row.id === id ? row : row.nex_payment_queue.find(x => x.id === id); q[k] = v; }
+    pyPanelSync(id, k, old, v);
     toast((tag ? payTagWord() : 'Application') + ' saved', false, pyTagNoUndo(tag, old) ? false : undefined);
-    if (!tag) drawn = render();   /* the row may move to another list, and the tab counts and the status can change */
-    else if (pyOn(PY.view).indexOf('tag') >= 0) drawn = reload();
+    if (!tag) drawn = pyRedraw(s, render);   /* the row may move to another list, and the tab counts and the status can change */
+    else if (pyOn(PY.view).indexOf('tag') >= 0) drawn = pyRedraw(s, PY.reload || reload);
+    if (!tag && drawn === null && row && row.nex_enrolments) pyStRead(row.nex_enrolments.id);   /* Processed can move the status: show that now */
   } catch (e) { s.value = old; showError(new Error('That did not save, so it is back as it was. ' + (e && e.message ? e.message : 'Try again.'))); }
   finally { s.disabled = false; s.removeAttribute('aria-busy'); }
-  /* the keyboard stays on this row's list, or on the list or tick box the person had moved on to when leaving this one saved it */
-  const nd = (next && next.dataset) || {}, want = had ? { qe: id, qf: k } : nd.qe ? { qe: nd.qe, qf: nd.qf } : nd.st && next.closest('td') ? { rid: next.closest('td').dataset.rid } : nd.pysel ? { box: nd.pysel } : null;
-  if (!want) return;
+  if (!had) return;
   if (drawn && drawn.then) await drawn.catch(() => {});
-  const back = had && s.isConnected && !drawn ? s : want.box ? $$('#pyBody [data-pysel]').find(x => x.dataset.pysel === want.box) : want.rid ? $$('#pyBody td[data-rid]').filter(x => x.dataset.rid === want.rid).map(x => $('select', x))[0] : $$('#pyBody select[data-qe]').find(x => x.dataset.qe === want.qe && x.dataset.qf === want.qf);
-  if (back && pyFocusFree() && !modalStack.length) back.focus({ preventScroll: true });
+  const back = s.isConnected && !drawn ? s : $$('#pyBody select[data-qe]').find(x => x.dataset.qe === id && x.dataset.qf === k);
+  if (back && pyFocusFree() && !modalStack.length) back.focus({ preventScroll: true });   /* the keyboard stays on this row's list */
 }
 /* No Undo when it would write a retired value (Issues, No docs, Evershine) back: the database would take that for an older tab picking it, and move the status. */
 const pyTagNoUndo = (tag, old) => !!tag && PST.ok && PAY_TAG_OLD.includes(old || '');
@@ -750,7 +787,7 @@ function pyBulkBind(body, rows) {
     if (!patch && !stage) return showError(new Error('Pick what to change first.'), 'Nothing to apply');
     go.disabled = true;
     try { if (await pyBulkApply(ids, patch, stage, rows.filter(r => ids.indexOf(r.id) >= 0))) { PY_SEL.clear(); render(); } }
-    catch (e) { showError(new Error('Nothing was changed. ' + (e && e.message ? e.message : 'Try again.'))); }
+    catch (e) { if (e && e.unknown) { showError(e, e.title); pyStAgain(); } else showError(new Error('Nothing was changed. ' + (e && e.message ? e.message : 'Try again.'))); }
     finally { go.disabled = false; }
   };
   sync();
@@ -783,13 +820,14 @@ function openQueueDrawer(r, reload) {
     try {
       if (want) {
         const x = (await pyStSet([{ id: e.id, from: sg.dataset.old || null }], want))[0] || {};
-        if (x.stage !== undefined) { pyStPaint(e.id, x.stage); pyStBind($('#pyBody'), reload); }
+        if (x.stage !== undefined) { sg.dataset.old = sg.value; pyStPaint(e.id, x.stage); pyStBind($('#pyBody'), reload); }
         if (!x.ok) return showError(new Error(x.reason || 'Try again.'), PY_ST_NO);
         saved = true;
       }
       if (some) await upd('nex_payment_queue', 'id=eq.' + r.id, Object.assign({}, patch, { updated_by: ME.name }));
       toast('Saved', false, pyTagNoUndo('queue_status' in patch, r.queue_status) ? false : undefined); d.hidden = true; PY.sel = null; PY.panel = null; render();
     } catch (err) {   /* the panel stays open with everything typed in it. A status that was saved shows as saved, so pressing Save again sends only the rest. */
+      if (err && err.unknown) { showError(err, err.title); pyStAgain(reload); return; }
       const why = err && err.message ? err.message : 'Try again.';
       showError(new Error(saved ? 'The status was saved. The rest was not, and is still here in the panel. ' + why : 'That did not save. ' + why), saved ? 'Not everything was saved' : 'Not saved');
     } finally { btn.disabled = false; }
