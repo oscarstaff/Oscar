@@ -460,7 +460,11 @@ async function bindLock() {
     if (!ME.hub) return showError(new Error('Only hub admins can change the lock.'));
     const chosen = $$('[data-lkteam]', box).filter(c => c.checked).map(c => c.dataset.lkteam), sv = $('#lkTeamsSave', box);
     sv.disabled = true; sv.textContent = 'Saving…';
-    try { await api('yatra_lock_config?id=eq.1', { method: 'PATCH', body: { only_teams: chosen.length ? chosen : null }, headers: { Prefer: 'return=minimal' } }); toast(chosen.length ? 'The lock applies to ' + chosen.join(', ') + ' only' : 'The lock applies to every team', false, false); } catch (e) { toast(e.message, true); }
+    try {
+      const rows = await api('yatra_lock_config?id=eq.1', { method: 'PATCH', body: { only_teams: chosen.length ? chosen : null }, headers: { Prefer: 'return=representation' } }).then(r => r.json());
+      if (!rows.length) throw new Error('Nothing was saved. Only hub admins can change the lock.');   /* the database skips the row without an error */
+      toast(chosen.length ? 'The lock applies to ' + chosen.join(', ') + ' only' : 'The lock applies to every team', false, false);
+    } catch (e) { showError(e); }
     again();
   };
   $('#lkAddPass', box).onclick = () => formModal('Add a one-day pass', [

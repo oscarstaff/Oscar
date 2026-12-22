@@ -1,3 +1,4 @@
+-- APPLIED on Sydney 22 Dec 2026.
 -- Only hub admins can switch the Yatra lock Off, Warn or On, or change its hours, rules and teams (Sanny, 22 Dec 2026). Before this, Yatra admins could too.
 -- Not changed: one-day passes and the overseas list (one person at a time) stay with Yatra admins and hub admins. The lock itself, its rules and its mode are not touched.
 -- One transaction, safe to run again.
