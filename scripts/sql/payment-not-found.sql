@@ -1,4 +1,4 @@
--- NOT APPLIED - needs Sanny's go-ahead. Run BEFORE the app change is merged. Safe to run again. Changes no rows.
+-- APPLIED 22 Dec 2026 with Sanny's go-ahead. Safe to run again. Changes no rows.
 -- WHAT IT DOES: "Money not found" on the Record payment form. A new payment that arrives marked rejected WITH a reason keeps that mark, so it never counts as paid.
 --   Until now the database replaced the mark: cash became confirmed, and anything a hub admin added was verified at once.
 -- Never for cash: cash that was handed over must reach the admins' Cash receipts, so a cash payment ignores the mark and is saved as it is today. The form refuses it first.
