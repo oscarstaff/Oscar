@@ -69,4 +69,13 @@ assert.match(router, /id="navFold"/);
 assert.match(router, /function tabIcons\(/);
 assert.match(router, /function tourStart\(/); assert.match(router, /yl_tour_done_/); assert.match(router, /id="navTour"/);
 assert.ok(!/html\[data-look="quiet"\]\[data-theme\^="pro"\]\[data-theme="pro-dark"\]/.test(html), 'dark tokens selector is well formed');
+
+// 8. My view: no choice leaves the New look's own 70% alone; saved copies are set before first paint; the menu ends with My view, then the tour
+assert.match(html, /html\[data-look="quiet"\]\[data-theme\^="pro"\] body\{zoom:\.7\}/);
+r = run({}); assert.equal(r.attrs['data-size'], undefined); assert.equal(r.attrs['data-rows'], undefined);
+r = run({ yl_size: 'large', yl_rows: 'compact' }); assert.equal(r.attrs['data-size'], 'large'); assert.equal(r.attrs['data-rows'], 'compact');
+r.click(); assert.equal(r.attrs['data-size'], 'large');   // the size stays when the look changes
+r = run({ yl_size: '<x>', yl_rows: 'tiny' }); assert.equal(r.attrs['data-size'], undefined); assert.equal(r.attrs['data-rows'], undefined);
+assert.ok(router.indexOf('id="navView"') > 0 && router.indexOf('id="navView"') < router.indexOf('id="navTour"'));
+assert.match(html, /#nav \.nx-navhid,#nav \.nx-navhidl,#nav \.nx-navview\{display:none\}/);
 console.log('test-quietlook: all passed');

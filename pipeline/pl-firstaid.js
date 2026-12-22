@@ -227,7 +227,7 @@ function faMenuBind() {
   const b = $('#faMore'), m = $('#faMenu'); if (!b || !m) return;
   const items = () => $$('[role="menuitem"]', m);
   /* keep the menu on screen: it hangs from the right of the button, so on a phone it can run off the left edge; shift it back in (measured from the button, not the menu, so the pop-in animation cannot skew it) */
-  const fit = () => { m.style.right = ''; const w = b.parentElement.getBoundingClientRect(), mw = m.offsetWidth, vw = document.documentElement.clientWidth; let sh = 0; if (w.right - mw < 8) sh = (w.right - mw) - 8; if (w.right + sh > vw - 8) sh -= (w.right + sh) - (vw - 8); if (sh) m.style.right = sh + 'px'; };
+  const fit = () => { m.style.right = ''; const z = bodyZoom(), r0 = b.parentElement.getBoundingClientRect(), w = { right: r0.right / z }, mw = m.offsetWidth, vw = document.documentElement.clientWidth / z; let sh = 0; if (w.right - mw < 8) sh = (w.right - mw) - 8; if (w.right + sh > vw - 8) sh -= (w.right + sh) - (vw - 8); if (sh) m.style.right = sh + 'px'; };
   const close = back => { if (m.hidden) return; m.hidden = true; b.setAttribute('aria-expanded', 'false'); if (back) b.focus(); };
   const open = last => { m.hidden = false; b.setAttribute('aria-expanded', 'true'); fit(); const it = items(); if (it.length) it[last ? it.length - 1 : 0].focus({ preventScroll: true }); };
   b.onclick = () => { if (m.hidden) open(); else close(true); };

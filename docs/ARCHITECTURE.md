@@ -44,11 +44,24 @@ In load order.
 | `pl-security` | Two-step login check, the code card (`stepUpCode`) and the Admin security card |
 | `pl-signin` | Yatra's own sign-in page (name, password, authenticator code or set-up) and Sign Out |
 | `pl-lock` | Opening-hours lock: the lock screen overlay, the checks that decide it (`lockCheck`, `lockPaint`, `lockStart`, `lockMsgFor`), all its wording (`HRS_TEXT`), and the Admin card (`lockCard`, `bindLock`) |
+| `pl-view` | My view: each person's own page size, row spacing, menu and start page (see "My view" below) |
 | `pl-live` | Live updates (listens to `nex_live_ping`) |
 | `pl-teamact` | The Overview card "What the team has been up to": recent activity of your team's people (admins: everyone or one team), from `rpc/nex_team_activity` (`scripts/sql/team-activity.sql`, applied 21 Dec 2026). Hides itself if the function is missing |
 | `pl-start` | Starts the app once every route is registered. Always last |
 
-`theme.js` is separate (colours and theme).
+`theme.js` is separate (colours and theme, and the first-paint size and row spacing).
+
+### My view (22 Dec 2026, no SQL)
+
+Opened from **My view** in the top bar (every look, phones too) and at the foot of the New look side menu. Saved in the browser only.
+
+- **Storage:** `yl_view_<name>` = `{ v, size, rows, start, menu: { groups: [{ id, name, items }], hidden } }`, holding only what was changed (nothing saved = the standard view, nothing written). `yl_size` and `yl_rows` are copies `theme.js` reads in `<head>` so the first paint is right; `boot()` then applies the signed-in person's own (`viewBoot()`) before `#app` shows. Theme, look and the collapsed menu (`yl_theme`, `yl_look`, `yl_nav`) stay per browser, as before.
+- **Size:** `html[data-size]` = small 70%, medium 85%, large 100% through the body zoom, over 760px only. No attribute = the look's own size (New look 70%, older looks 100%). Code that places things by screen position divides by `bodyZoom()`. A size change scales `SCROLLY` and the current scroll, fires `resize` and calls `plMapResize()`. At Medium up to 1310px and Large up to 1540px the Leads and Students tables scroll sideways beside the side menu, so their heading row does not stick there.
+- **Rows:** `html[data-rows="compact"]`; no attribute = comfortable. Tables drawn as cards on a phone are left alone.
+- **Menu:** `navBuild()` (pl-router.js) draws from `viewMenu()`. The pages and their standard groups come from `NAV` and `MISC`, so a page added there appears by itself. `viewLayout()` cleans what was saved: unknown, damaged and repeated entries go, missing pages return to their own group (or the first). Overview is first and Admin last, always outside the saved menu. Older looks: the first group is the top bar, the rest are under More.
+- **It is presentation only.** Hiding or showing a page changes no access: every route keeps its own check.
+- **Start page:** `viewStart()` runs once in `boot()`, only when the address has no page and this history entry was never drawn (`history.state.nxi`), so links, refreshes and Back are untouched.
+- Test: `scripts/test-myview.mjs`.
 
 Training (quizzes) and Documents no longer exist in Nexus (`index.html`, `nexus-*.js`). They live only in Yatra (`pl-quizzes`, `pl-profile`). Old Nexus links to them land on Home. Staff need Yatra access to take quizzes.
 
