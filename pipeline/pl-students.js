@@ -281,30 +281,36 @@ function fuControlsHtml() {
     sort: '<select class="nx-sel sm" id="slSort" aria-label="Sort leads">' + selectOpts(sorts, SL.sort) + '</select>'
   };
 }
-/* The toolbar after the search box. Students and Search keep their two dropdowns. Leads show only the things used all day (sort, and the
-   follow-up buttons below); stage, qualification, unfinished and follow-up status fold under "More filters", which shows how many are on. */
-const SL_MORE = ['stage', 'qual', 'year', 'unf', 'fu', 'from', 'to'];
+/* The toolbar after the search box: what is used all day (on Leads the sort, and the follow-up buttons below), then the Filters button (fpBtn, pl-ui.js). */
 /* the enrolment years to filter by: this year back to 2025, when the first checklist was kept */
 const slYears = () => { const y = new Date().getFullYear(), o = []; for (let i = y; i >= 2025; i--) o.push({ id: String(i), label: String(i) }); return o; };
-const slMoreN = () => SL_MORE.filter(k => SL[k]).length;
 function slFilterBar(kind) {
   const stage = '<select class="nx-sel sm" id="slStage">' + selectOpts(stageFilterOpts(kind), SL.stage, 'Any status') + '</select>';
   const qual = '<select class="nx-sel sm" id="slQual">' + selectOpts(REF.quals.filter(q => q.active), SL.qual, 'Any qualification') + '</select>';
   const yr = '<select class="nx-sel sm" id="slYear" aria-label="Enrolment year">' + selectOpts(slYears(), SL.year, 'Any year') + '</select>';
-  if (kind !== 'lead') return stage + qual + yr + '<button class="nx-btn quiet sm" id="slClear">Clear</button></div>';
-  const f = fuControlsHtml(), fld = (l, h) => '<label class="nx-fld"><span>' + l + '</span>' + h + '</label>';
+  const fld = (l, h) => '<label class="nx-fld"><span>' + l + '</span>' + h + '</label>', lead = kind === 'lead', f = lead ? fuControlsHtml() : null;
   const unf = '<select class="nx-sel sm" id="slUnf" aria-label="Unfinished leads"><option value=""' + (SL.unf ? '' : ' selected') + '>All leads</option><option value="mine"' + (SL.unf === 'mine' ? ' selected' : '') + '>Unfinished, flagged to me</option><option value="all"' + (SL.unf === 'all' ? ' selected' : '') + '>Unfinished, anyone</option></select>';
-  return f.sort + '<button type="button" class="nx-btn sm" id="slMore" aria-expanded="' + !!SL.more + '" aria-controls="slPanel">' + ico('sliders') + '<span id="slMoreL">More filters' + (slMoreN() ? ' (' + slMoreN() + ')' : '') + '</span></button><button class="nx-btn quiet sm" id="slClear">Clear</button></div>' +
-    '<div class="nx-filtergrid" id="slPanel"' + (SL.more ? '' : ' hidden') + '>' + fld('Status', stage) + fld('Qualification', qual) + fld('Year', yr) + fld('Unfinished leads', unf) + fld('Follow-up status', f.fu) + fld('First contact on, from', '<input class="nx-in sm" type="date" id="slFrom" value="' + esc(SL.from) + '">') + fld('First contact on, to', '<input class="nx-in sm" type="date" id="slTo" value="' + esc(SL.to) + '">') + '</div>' +
-    '<div class="nx-toolbar" id="slChips" role="group" aria-label="Follow-ups due" style="padding-top:0;border-top:0"></div>';
+  const fields = fld('Status', stage) + fld('Qualification', qual) + fld(lead ? 'Year' : 'Enrolment year', yr) + (lead ? fld('Unfinished leads', unf) + '<div class="full">' + fld('Follow-up status', f.fu) + '</div>' + fld('First contact, from', '<input class="nx-in sm" type="date" id="slFrom" value="' + esc(SL.from) + '">') + fld('First contact, to', '<input class="nx-in sm" type="date" id="slTo" value="' + esc(SL.to) + '">') : '');
+  return (lead ? f.sort : '') + fpBtn('slMore', 'slPanel', slOn(kind).length) + '</div>' + fpBox('slPanel', fields) + (lead ? '<div class="nx-toolbar" id="slChips" role="group" aria-label="Follow-ups due" style="padding-top:0;border-top:0"></div>' : '') +
+    '<div class="nx-toolbar nx-pychips" id="slOn" role="group" aria-label="Filters on"></div>';
+}
+/* the filters that are on, as [key, words]. A follow-up step that has its own button above the list (due, 1st, 2nd, 3rd) is not said twice. */
+function slOn(kind) {
+  const lead = kind === 'lead', out = [], add = (k, t) => { if (SL[k]) out.push([k, t]); };
+  add('stage', 'Status: ' + statusLabel('enrolment', SL.stage)); add('qual', 'Qualification: ' + (qualShort(SL.qual) || 'one course')); add('year', 'Year: ' + SL.year);
+  if (!lead) return out;
+  add('unf', SL.unf === 'mine' ? 'Unfinished, flagged to me' : 'Unfinished, anyone');
+  if (!['due', '1', '2', '3'].includes(SL.fu)) add('fu', ({ upcoming: 'Follow-up coming up', complete: 'Follow-ups finished', none: 'No follow-ups set' })[SL.fu] || 'Follow-up status');
+  add('from', 'First contact from ' + fmtDate(SL.from)); add('to', 'First contact up to ' + fmtDate(SL.to));
+  return out;
 }
 /* on the Leads list although they have paid $200 or more: they came back for another course */
 const returnPill = () => ' <span class="nx-pill accent" title="Paid $200 or more before, and back for another course. They are on Students too.">Returning</span>';
-const SL = { q: '', stage: '', qual: '', year: '', unf: '', fu: '', from: '', to: '', sort: 'newest', kind: 'student', view: 'all', page: 0, size: 50, more: false };
+const SL = { q: '', stage: '', qual: '', year: '', unf: '', fu: '', from: '', to: '', sort: 'newest', kind: 'student', view: 'all', page: 0, size: 50 };
 route(/^\/(students|leads|search)(?:\?(.*))?$/, async m => {
   const mode = m[1], qs = new URLSearchParams(m[2] || '');
   const kind = mode === 'leads' ? 'lead' : mode === 'students' ? 'student' : 'all';
-  if (SL.kind !== kind) { SL.kind = kind; SL.page = 0; SL.view = 'all'; SL.q = SL.stage = SL.qual = SL.year = SL.unf = SL.fu = SL.from = SL.to = ''; SL.sort = 'newest'; SL.more = false; }
+  if (SL.kind !== kind) { SL.kind = kind; SL.page = 0; SL.view = 'all'; SL.q = SL.stage = SL.qual = SL.year = SL.unf = SL.fu = SL.from = SL.to = ''; SL.sort = 'newest'; }
   if (kind === 'lead') { if (qs.get('view') === 'follow') SL.view = 'follow'; else if (![...qs.keys()].length) SL.view = 'all'; }   /* a plain #/leads opens All leads, not the tab left open last time */
   if (qs.get('fu') && kind === 'lead') { SL.fu = qs.get('fu'); SL.view = 'all'; SL.page = 0; if (SL.sort === 'newest') SL.sort = 'due'; }
   if (qs.get('unf')) { SL.unf = qs.get('unf'); SL.page = 0; }
@@ -316,8 +322,7 @@ route(/^\/(students|leads|search)(?:\?(.*))?$/, async m => {
     const syncView = () => {
       if (!FE.ready && (SL.view === 'new' || SL.view === 'back')) SL.view = 'all';
       $$('#slSeg button').forEach(b => { b.setAttribute('aria-pressed', String(b.dataset.v === SL.view)); if (b.dataset.v === 'new' || b.dataset.v === 'back') b.hidden = !FE.ready; });
-      $$('#slQ,#slSort,#slMore,#slChips,#slClear').forEach(x => { x.hidden = SL.view === 'follow'; });
-      const pn = $('#slPanel'); if (pn) pn.hidden = SL.view === 'follow' || !SL.more;
+      $$('#slQ,#slSort,#slMore,#slChips,#slOn').forEach(x => { x.hidden = SL.view === 'follow'; });
     };
     /* the follow-up status tags with a count each; pressing one filters the list to it */
     const drawChips = (n) => {
@@ -332,17 +337,21 @@ route(/^\/(students|leads|search)(?:\?(.*))?$/, async m => {
       if (view === SL.view) drawChips(n);   /* they moved to another tab meanwhile: its own counts are on the way */
     };
     const refreshN = async () => { const n = await leadsFollowupCount(); const c = $('#slFuN'); if (c && n != null) { c.textContent = n; c.hidden = !n; } };
-    const syncMore = () => {   /* leads only: the More filters label and when Clear shows */
-      if (kind !== 'lead') return;
-      const n = slMoreN(), l = $('#slMoreL'), c = $('#slClear');
-      if (l) l.textContent = 'More filters' + (n ? ' (' + n + ')' : '');
-      if (c && SL.view !== 'follow') c.hidden = !(n || SL.q || SL.sort !== 'newest');
+    const CTL = { stage: '#slStage', qual: '#slQual', year: '#slYear', unf: '#slUnf', fu: '#slFu', from: '#slFrom', to: '#slTo' };
+    const clearAll = () => { Object.keys(CTL).forEach(k => { SL[k] = ''; const el = $(CTL[k]); if (el) el.value = ''; }); SL.page = 0; load(); };
+    const syncMore = () => {   /* the count on the Filters button and the chips of what is on */
+      const on = slOn(kind), l = $('#slMore span'), c = $('#slOn'); if (l) l.textContent = fpLabel(on.length); if (!c) return;
+      c.innerHTML = fpChips(on);
+      $$('[data-clr]', c).forEach(b => b.onclick = () => { const k = b.dataset.clr, el = $(CTL[k]); SL[k] = ''; if (el) el.value = ''; SL.page = 0; load(); ($('.nx-chip', c) || $('#slMore')).focus({ preventScroll: true }); });
+      const x = $('[data-fpclear]', c); if (x) x.onclick = () => { clearAll(); $('#slMore').focus({ preventScroll: true }); };
     };
+    fpBind('slPanel', clearAll);
     const load = async () => {
       holdBody(body);
       try {
         if (kind === 'lead' && SL.view === 'follow') { syncView(); await leadsFollowupLoad(body, $('#slFoot'), () => { load(); }); refreshN(); return; }
-        if (kind === 'lead') { syncView(); syncMore(); }
+        if (kind === 'lead') syncView();
+        syncMore();
         await Promise.all([SL.q ? ctReady() : 0, kind === 'lead' ? feReady() : 0]);
         if (kind === 'lead') syncView();   /* the New leads and Returning students buttons show once the check above has answered */
         const q = safeQ(SL.q); const digits = cleanPhone(q); const today = sydToday();
@@ -415,8 +424,6 @@ route(/^\/(students|leads|search)(?:\?(.*))?$/, async m => {
     const un = $('#slUnf'); if (un) un.onchange = e => { SL.unf = e.target.value; SL.page = 0; load(); };
     $$('#slSeg button').forEach(b => b.onclick = () => { SL.view = b.dataset.v; SL.page = 0; load(); if (SL.view !== 'follow') refreshChips(); });
     [['#slFu', 'fu'], ['#slSort', 'sort']].forEach(([id, key]) => { const el = $(id); if (el) el.onchange = e => { SL[key] = e.target.value; SL.page = 0; if (key === 'fu' && SL.fu && SL.sort === 'newest') { SL.sort = 'due'; $('#slSort').value = 'due'; } load(); }; });
-    $('#slClear').onclick = () => { SL.q = SL.stage = SL.qual = SL.year = SL.unf = SL.fu = SL.from = SL.to = ''; SL.sort = 'newest'; SL.page = 0; $('#slQ').value = ''; $('#slStage').value = ''; $('#slQual').value = ''; $('#slYear').value = ''; ['#slUnf', '#slFu', '#slFrom', '#slTo'].forEach(id => { const el = $(id); if (el) el.value = ''; }); const so = $('#slSort'); if (so) so.value = 'newest'; load(); };
-    const sm = $('#slMore'); if (sm) sm.onclick = () => { SL.more = !SL.more; $('#slPanel').hidden = !SL.more; sm.setAttribute('aria-expanded', String(!!SL.more)); };
     const nb = $('#slNew'); if (nb) nb.onclick = () => newStudent();
     viewWait(load());
     refreshChips();

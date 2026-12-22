@@ -4,7 +4,7 @@
 /* =========================================================
    Payments and First Aid
    ========================================================= */
-const PY = { view: 'all', sub: 'new', q: '', page: 0, size: 50, sel: null, cn: { new: 0, ready: 0 }, tsub: 'waiting', f: {}, hq: null, min: null, open: false, noQ: false, noE: false, rows: [], tok: 0, panel: null, was: [], reload: null, later: 0 };
+const PY = { view: 'all', sub: 'new', q: '', page: 0, size: 50, sel: null, cn: { new: 0, ready: 0 }, tsub: 'waiting', f: {}, hq: null, min: null, noQ: false, noE: false, rows: [], tok: 0, panel: null, was: [], reload: null, later: 0 };
 /* sub = Drafts > New or Ready to Process. f = the filters of each tab (PY.f.drafts = { d, from, to, method, st, tag, step, plc, by, below }, see pyFilterQ).
    d = a quick date pick (today, week, month, old): its days are worked out from Sydney's today each time the list loads, so a saved link stays "Today". from/to = dates chosen.
    hq = the address query last read or written: a redraw of that same address keeps the page and the open row. min = the placement minimum for "Paid below".
@@ -44,8 +44,8 @@ route(/^\/payments(?:\?(.*))?$/, async m => {
   return pageHead('cash', 'Payments', 'Payment queue', '<button class="nx-btn primary" id="pyAdd" data-w>' + ico('plus') + 'Record payment</button>') + banner +
     '<div class="nx-split"><div class="nx-card"><div class="nx-toolbar" style="border-top:0"><div class="nx-seg" id="pySeg">' + seg.map(([k, l, n]) => '<button data-v="' + k + '" aria-pressed="' + (PY.view === k) + '">' + l + (n != null ? ' <span class="nx-count">' + n + '</span>' : '') + '</button>').join('') + '</div></div>' +
     '<div class="nx-toolbar nx-pysub" id="pySubRow">' + pySubHtml() + '<input class="nx-in sm" id="pyQ" style="min-width:220px" placeholder="Search name or reference" aria-label="Search name or reference" value="' + esc(PY.q) + '"' + (PY.view === 'transfers' ? ' hidden' : '') + '>' +
-    '<button type="button" class="nx-btn sm nx-pyfbtn" id="pyFiltBtn" aria-expanded="' + PY.open + '" aria-controls="pyFbox"' + (pyKeys(PY.view).length ? '' : ' hidden') + '>' + ico('sliders') + '<span id="pyFiltL">' + pyFiltLabel() + '</span></button></div>' +
-    '<div class="nx-pyfbox' + (PY.open ? ' is-open' : '') + '" id="pyFbox">' + pyFilterHtml(PY.view) + '</div>' +
+    fpBtn('pyFiltBtn', 'pyFpop', pyChips(PY.view).length, !pyKeys(PY.view).length) + '</div>' +
+    '<div id="pyFbox">' + pyFilterHtml(PY.view) + '</div>' +
     '<div id="pyBody"></div><div class="nx-foot" id="pyFoot"><span></span></div></div><div class="nx-drawer" id="pyDrawer" hidden></div></div>';
 });
 
@@ -85,7 +85,6 @@ function pyKeys(view) {
 }
 const pyF = view => PY.f[view] || (PY.f[view] = {});
 const pyOn = view => pyKeys(view).filter(k => (PY.f[view] || {})[k]);
-const pyFiltLabel = () => 'Filters' + (pyOn(PY.view).length ? ' (' + pyOn(PY.view).length + ')' : '');
 const pyMinPaid = () => PY.min != null && PY.min >= 0 ? PY.min : 500;
 const pyMinLoad = () => (typeof btMin === 'function' ? btMin() : Promise.resolve(500)).then(v => v != null && v >= 0 ? v : 500, () => 500);   /* the placement minimum (pl-batches.js), $500 if it cannot be read */
 const pyStepOpts = view => opts('processing', true).filter(o => view !== 'drafts' || o.key === 'draft_not_made' || o.key === 'draft_made');
@@ -221,7 +220,7 @@ function pyChips(view) {
 }
 function pyChipsHtml(view) {
   const c = pyChips(view); if (!c.length) return '';
-  return c.map(([ks, t]) => '<button type="button" class="nx-chip" data-clr="' + ks.join(',') + '" aria-label="' + esc('Remove the filter ' + t) + '">' + esc(t) + ' <span aria-hidden="true">×</span></button>').join('') + '<button type="button" class="nx-btn quiet sm" id="pyClr">Clear filters</button>';
+  return fpChips(c.map(([ks, t]) => [ks.join(','), t])).replace('data-fpclear', 'id="pyClr"');
 }
 /* the filter bar for one tab. Only the filters that make sense there are shown. On a phone it folds behind the Filters button (the chips stay in view). */
 function pyFilterHtml(view) {
@@ -239,11 +238,10 @@ function pyFilterHtml(view) {
   if (has('st')) out.push(fld('Status', '<select class="nx-sel sm" data-pf="st">' + opt('', f.st || '', 'Any status') + opt('__none', f.st || '', 'Not set') + selectOpts(stageFilterOpts('student'), f.st || '') + '</select>'));
   if (has('tag')) out.push(fld(payTagWord(), '<select class="nx-sel sm" data-pf="tag">' + opt('', f.tag || '', PST.ok ? 'Any tag' : 'Any status') + opt('__none', f.tag || '', 'Not set') + selectOpts(payTagOpts(f.tag === '__none' ? '' : f.tag), f.tag || '') + '</select>'));
   if (has('step')) out.push(fld('Application', '<select class="nx-sel sm" data-pf="step">' + selectOpts(pyStepOpts(view), f.step || '', 'Any step') + '</select>'));
-  else if (view === 'drafts' && PY.sub === 'ready') out.push(fld('Application', '<select class="nx-sel sm" disabled title="Everything on this list is Ready to process"><option>' + esc(statusLabel('processing', 'ready_to_process')) + '</option></select>'));   /* keeps its place, so the list does not move between New and Ready to Process */
   if (has('plc')) out.push(fld('Placement', '<select class="nx-sel sm" data-pf="plc">' + selectOpts(PY_PLC.map(([id, label]) => ({ id, label })), f.plc || '', 'Any placement') + '</select>'));
   if (has('by')) out.push(fld('Recorded by', '<select class="nx-sel sm" data-pf="by">' + opt('', f.by || '', 'Anyone') + PY_BY.map(([k, l]) => opt(k, f.by || '', l)).join('') + ((REF.staff || []).length ? '<optgroup label="Staff">' + selectOpts(REF.staff, f.by || '') + '</optgroup>' : '') + '</select>'));
-  if (has('below')) out.push('<label class="nx-check nx-pyfck"><input type="checkbox" data-pf="below"' + (f.below ? ' checked' : '') + ' aria-label="Paid under ' + money(pyMinPaid()) + ' in total"> <span title="The student has paid under ' + money(pyMinPaid()) + ' in total">Under ' + money(pyMinPaid()) + '</span></label>');
-  return '<div class="nx-toolbar nx-pyfilt" role="group" aria-label="Filters">' + out.join('') + '</div><div class="nx-toolbar nx-pychips" id="pyChips" role="group" aria-label="Filters on">' + pyChipsHtml(view) + '</div>';
+  if (has('below')) out.push('<label class="nx-check nx-pyfck"><input type="checkbox" data-pf="below"' + (f.below ? ' checked' : '') + '> <span>Has paid under ' + money(pyMinPaid()) + ' in total</span></label>');
+  return fpBox('pyFpop', out.join('')) + '<div class="nx-toolbar nx-pychips" id="pyChips" role="group" aria-label="Filters on">' + pyChipsHtml(view) + '</div>';
 }
 
 /* A payment on an enrolment that already has earlier payments is an instalment, so it goes to the queue as one rather than as a problem. */
@@ -379,7 +377,7 @@ function bindPayments() {
   const fset = (k, v) => { const f = pyF(PY.view); if (v) f[k] = v; else delete f[k]; };
   const fsync = () => {   /* the chips, the Filters count and the quick dates follow the filters; the controls themselves are not drawn again, so typing a date is not cut short */
     const c = $('#pyChips'); if (c) { c.innerHTML = pyChipsHtml(PY.view); chipBind(); }
-    const l = $('#pyFiltL'); if (l) l.textContent = pyFiltLabel();
+    const l = $('#pyFiltBtn span'); if (l) l.textContent = fpLabel(pyChips(PY.view).length);
     const qk = $('#pyQuick'), f = pyF(PY.view), r = pyRange(f);
     if (qk) { const k = pyQuickOf(f); if (k === 'custom' && !$('option[value="custom"]', qk)) qk.insertAdjacentHTML('beforeend', '<option value="custom">Dates chosen</option>'); qk.value = k; }
     const fr = $('#pyFrom'), tt = $('#pyTo'); if (fr && fr.value !== r.from) fr.value = r.from; if (tt && tt.value !== r.to) tt.value = r.to;
@@ -389,21 +387,21 @@ function bindPayments() {
     const box = $('#pyFbox'); if (!box) return;
     box.innerHTML = pyFilterHtml(PY.view); fbind();
     const fb = $('#pyFiltBtn'); if (fb) fb.hidden = !pyKeys(PY.view).length;
-    const l = $('#pyFiltL'); if (l) l.textContent = pyFiltLabel();
-    if (focusKey) { const el = $(focusKey, box) || $('#pyClr', box) || $('select,input', box); if (el) el.focus({ preventScroll: true }); }
+    const l = $('#pyFiltBtn span'); if (l) l.textContent = fpLabel(pyChips(PY.view).length);
+    if (focusKey) { const el = FP.open === 'pyFpop' ? $('select,input', box) : $(focusKey, box) || $('#pyClr', box) || fb; if (el) el.focus({ preventScroll: true }); }
   };
   const chipBind = () => {
     $$('#pyChips [data-clr]').forEach((b, i) => b.onclick = () => { b.dataset.clr.split(',').forEach(k => fset(k, '')); PY.page = 0; PY.sel = null; PY_SEL.clear(); $('#pyDrawer').hidden = true; fdraw('#pyChips [data-clr]'); pyHashWrite(); load(); });
-    const c = $('#pyClr'); if (c) c.onclick = () => { PY.f[PY.view] = {}; PY.page = 0; PY.sel = null; PY_SEL.clear(); $('#pyDrawer').hidden = true; fdraw('select'); pyHashWrite(); load(); };
+    const c = $('#pyClr'); if (c) c.onclick = clearAll;
   };
+  const clearAll = () => { PY.f[PY.view] = {}; PY.page = 0; PY.sel = null; PY_SEL.clear(); $('#pyDrawer').hidden = true; fdraw('#pyClr'); pyHashWrite(); load(); };
   const fbind = () => {
     const box = $('#pyFbox'); if (!box) return;
     $$('[data-pf]', box).forEach(el => el.onchange = () => { fset(el.dataset.pf, el.type === 'checkbox' ? (el.checked ? '1' : '') : el.value); fchanged(); });
     const qk = $('#pyQuick'); if (qk) qk.onchange = () => { if (qk.value === 'custom') return; pyDateSet(pyF(PY.view), 'd', qk.value); fchanged(); };
     [['from', '#pyFrom'], ['to', '#pyTo']].forEach(([k, id]) => { const el = $(id, box); if (el) el.onchange = () => { const v = /^\d{4}-\d{2}-\d{2}$/.test(el.value) ? el.value : ''; if (!pyDateSet(pyF(PY.view), k, v)) return; fchanged(); }; });
-    chipBind();
+    chipBind(); fpBind('pyFpop', clearAll);
   };
-  const fb = $('#pyFiltBtn'); if (fb) fb.onclick = () => { PY.open = !PY.open; fb.setAttribute('aria-expanded', String(PY.open)); $('#pyFbox').classList.toggle('is-open', PY.open); };
   fbind();
   const subRow = () => {   /* New and Ready to Process are there only while Drafts is open */
     const cur = $('#pySub');

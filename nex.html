@@ -232,8 +232,7 @@
 .nx-reqs .nx-sub{white-space:nowrap;text-wrap:nowrap}
 .nx-leads{min-width:0}   /* the leads table has fewer columns, so it fits without the 1040px floor and the Book class button stays in view */
 #slBody .nx-c-qual .nx-sub{font-size:12px;margin-top:2px;white-space:nowrap;text-wrap:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:190px}   /* text-wrap:pretty on .nx-sub further down would otherwise switch wrapping back on */
-.nx-filtergrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px 12px;padding:4px 16px 14px}
-.nx-filtergrid[hidden],.nx-btn[hidden],.nx-sel[hidden]{display:none}
+.nx-btn[hidden],.nx-sel[hidden]{display:none}
 .nx-fld{display:flex;flex-direction:column;gap:4px;min-width:0}.nx-fld span{font-size:12px;font-weight:600;color:var(--nx-ink-2)}
 .nx-fld .nx-in,.nx-fld .nx-sel{width:100%}
 .nx-fu-hist{padding:4px 0 6px}
@@ -628,22 +627,30 @@ html[data-theme^="pro"] .rd-legend,html[data-theme^="pro"] .rd-sum{padding-left:
 }
 .nx-pytable .nx-chk{width:34px;text-align:center}
 .nx-pytable .nx-chk input:disabled{cursor:not-allowed}
-/* Payments filters: one wrapping row of labelled lists, the chips of what is on under it, and on a phone the row folds behind the Filters button */
-.nx-pyfilt{border-top:0;padding-top:4px;align-items:flex-end;gap:8px 6px}
+/* the Filters box (fpBox, pl-ui.js): a small box over the page with two columns of labelled lists, and the chips of what is on under the toolbar */
+.nx-fpop{position:fixed;inset:auto;z-index:8400;box-sizing:border-box;width:min(480px,calc(100vw - 16px));margin:0;padding:0;overflow:auto;border:1px solid var(--nx-line-strong);border-radius:12px;background:var(--nx-surface);color:var(--nx-ink);box-shadow:var(--nx-shadow-pop)}
+.nx-fpop:not(.is-on){display:none}
+.nx-fpop-g{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 12px;padding:16px}
+.nx-fpop-g :is(.nx-in,.nx-sel){width:100%;min-width:0;max-width:none;height:36px}
+.nx-fpop-g .full,.nx-fpop-g :is(.nx-pyfl:has(#pyQuick),.nx-pyfck){grid-column:1/-1}
+.nx-fpop-g :is(.nx-pyfl,.nx-fld){display:flex;flex-direction:column;gap:5px;min-width:0}.nx-fpop-g :is(.nx-pyfl,.nx-fld)>span{font-size:12.5px;font-weight:500;color:var(--nx-ink-2)}
+.nx-fpop-f{position:sticky;bottom:0;display:flex;justify-content:space-between;gap:8px;padding:12px 16px;border-top:1px solid var(--nx-line);background:var(--nx-surface)}
+.nx-fpbtn[aria-expanded="true"]{background:var(--nx-hover)}
+@media (prefers-reduced-motion:no-preference){.nx-fpop.is-on{animation:nxFpIn .14s var(--nx-ease)}@keyframes nxFpIn{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}}
+@media (max-width:760px),(pointer:coarse){.nx-fpop-g :is(.nx-in,.nx-sel),.nx-fpop-f .nx-btn{height:44px}}
+@media print{.nx-fpop{display:none!important}}
+html[data-theme="glass"] .nx-fpop,html[data-theme="glass"] .nx-fpop-f{background:#f6f8fd}html[data-theme="glass-dark"] .nx-fpop,html[data-theme="glass-dark"] .nx-fpop-f{background:#141b29}   /* glass surfaces are see-through: over a busy list this box has to be solid */
 .nx-pyfl{display:flex;flex-direction:column;gap:3px;min-width:0}.nx-pyfl>span,.nx-pybk>span{font-size:12px;font-weight:600;color:var(--nx-ink-2)}
 .nx-pyfl .nx-in.sm{min-width:130px}
 .nx-pyfck{height:auto;min-height:30px}
 .nx-pychips{border-top:0;padding-top:0;gap:6px}.nx-pychips:empty{display:none}
-.nx-pyfbtn{display:none}
 .nx-pybulk{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px 12px;padding:10px 16px;border-bottom:1px solid var(--nx-line);background:var(--nx-accent-weak)}
 .nx-pybulk[hidden]{display:none}
 .nx-pybulk>b{align-self:center;font-size:13px}
 .nx-pybk{display:flex;flex-direction:column;gap:3px}
 @media (max-width:760px){
-  .nx-pyfbtn{display:inline-flex}
-  .nx-pyfbox:not(.is-open) .nx-pyfilt{display:none}
-  .nx-pyfilt .nx-pyfl,.nx-pybk{flex:1 1 140px}
-  .nx-pyfilt .nx-sel,.nx-pyfilt .nx-in,.nx-pybulk .nx-sel,.nx-pybulk .nx-btn,.nx-pychips .nx-chip,.nx-pyqe{width:100%;min-height:44px}
+  .nx-pybk{flex:1 1 140px}
+  .nx-pybulk .nx-sel,.nx-pybulk .nx-btn,.nx-pychips .nx-chip,.nx-pyqe{width:100%;min-height:44px}
   .nx-pytable .nx-sel.sm.nx-pyqe{width:100%;min-width:0;max-width:none}
   .nx-pyamt{flex-direction:row;flex-wrap:wrap;align-items:center;gap:4px 10px}.nx-pyamt2{flex:1 1 0;justify-content:space-between;min-height:0}.nx-pyamt2 .nx-pytag{margin-left:auto}
   .nx-pytable .nx-sel.sm.nx-pytag{height:44px;max-width:100%;font-size:16px}
@@ -2695,16 +2702,7 @@ html[data-look="quiet"][data-theme^="pro"] :is(.nx-toolbar,.nx-cltools) :is(.nx-
 html[data-look="quiet"][data-theme^="pro"] :is(.nx-toolbar,.nx-table) :is(.nx-in,.nx-sel):hover:not(:focus):not(:disabled):not(.nx-pytag){border-color:var(--nx-field-line)}
 }
 /* a filter that is on is tinted, so it is found at a glance */
-html[data-look="quiet"][data-theme^="pro"] .nx-toolbar .nx-sel:has(option[value=""]):not(:has(option[value=""]:checked)):not(:focus):not(:disabled){background-color:var(--nx-accent-weak);border-color:var(--nx-accent-line);color:var(--nx-accent);font-weight:550}
-@media screen and (min-width:761px){
-  /* Payments filters: each list already says what it is ("Any method"), so its label is for screen readers; From, To and Recorded by ("Anyone") keep theirs, on the same line */
-  html[data-look="quiet"][data-theme^="pro"] .nx-pyfl:not(:has(input,[data-pf="by"]))>span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-  html[data-look="quiet"][data-theme^="pro"] .nx-pyfl{position:relative}
-  html[data-look="quiet"][data-theme^="pro"] .nx-pyfl:has(input,[data-pf="by"]){flex-direction:row;align-items:center;gap:7px}html[data-look="quiet"][data-theme^="pro"] .nx-pyfl:has(input,[data-pf="by"])>span{white-space:nowrap;font-weight:500;color:var(--nx-ink-3)}
-  html[data-look="quiet"][data-theme^="pro"] .nx-pyfilt{align-items:center;padding-top:2px;padding-bottom:14px;gap:8px}
-  html[data-look="quiet"][data-theme^="pro"] .nx-pyfilt .nx-sel.sm[data-pf="plc"]{width:142px}html[data-look="quiet"][data-theme^="pro"] .nx-pyfilt .nx-sel.sm[data-pf="by"]{width:104px}html[data-look="quiet"][data-theme^="pro"] .nx-pyfilt .nx-sel.sm:disabled{width:150px}html[data-look="quiet"][data-theme^="pro"] .nx-pyfilt .nx-sel.sm{width:124px}   /* one width for all, so they fit on one line on a laptop; a long choice is cut short here and written out whole on its chip below */
-}
-
+html[data-look="quiet"][data-theme^="pro"] :is(.nx-toolbar,.nx-fpop) .nx-sel:has(option[value=""]):not(:has(option[value=""]:checked)):not(:focus):not(:disabled){background-color:var(--nx-accent-weak);border-color:var(--nx-accent-line);color:var(--nx-accent);font-weight:550}
 /* the "still being tested" line: there, but not the loudest thing on every page */
 html[data-look="quiet"][data-theme^="pro"] .nx-beta{gap:9px;padding:5px 16px;font-size:13px;background:color-mix(in srgb,var(--q-amber) 9%,var(--nx-surface));color:var(--nx-ink-2);border-bottom:1px solid var(--nx-line)}
 html[data-look="quiet"][data-theme^="pro"] .nx-beta-tag{padding:1px 8px;font-size:11.5px;font-weight:650;letter-spacing:.05em;background:color-mix(in srgb,var(--q-amber) 84%,var(--nx-ink));color:var(--nx-surface)}

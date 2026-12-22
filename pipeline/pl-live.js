@@ -40,6 +40,7 @@ function lvWants(tbl) {
 }
 /* true when refreshing now could get in the person's way */
 function lvBusy() {
+  if (typeof FP !== 'undefined' && FP.open && document.getElementById(FP.open)) return true;   /* someone is choosing filters */
   if (typeof modalStack !== 'undefined' && modalStack.length) return true;                    /* a dialog is open */
   if (document.body.classList.contains('nx-busy')) return true;                              /* a page is already loading */
   const now = Date.now();

@@ -37,20 +37,26 @@ route(/^\/tasks$/, async () => {
     '<div class="nx-card"><div class="nx-toolbar" style="border-top:0">' +
     '<div class="nx-seg" id="tkShow" role="group" aria-label="Show"><button type="button" data-v="open" aria-pressed="' + (TK.show === 'open') + '">Open</button><button type="button" data-v="done" aria-pressed="' + (TK.show === 'done') + '">Done</button></div>' +
     '<select class="nx-sel sm" id="tkWho" aria-label="Assigned to"><option value="me"' + (TK.who === 'me' ? ' selected' : '') + '>Assigned to me</option><option value="all"' + (TK.who === 'all' ? ' selected' : '') + '>Everyone</option><option value="none"' + (TK.who === 'none' ? ' selected' : '') + '>Unassigned</option>' + staff.filter(n => n !== ME.name).map(n => '<option value="n:' + esc(n) + '"' + (TK.who === 'n:' + n ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '</select>' +
-    '<select class="nx-sel sm" id="tkPri" aria-label="Priority">' + selectOpts(TK_PRI, TK.pri, 'Any priority') + '</select>' +
-    '<select class="nx-sel sm" id="tkKind" aria-label="Type"><option value=""' + (TK.kind ? '' : ' selected') + '>Internal and student</option><option value="internal"' + (TK.kind === 'internal' ? ' selected' : '') + '>Internal only</option><option value="student"' + (TK.kind === 'student' ? ' selected' : '') + '>About a student or lead</option></select>' +
     '<input class="nx-in sm" id="tkQ" style="min-width:200px" placeholder="Search tasks" aria-label="Search tasks" value="' + esc(TK.q) + '">' +
     '<select class="nx-sel sm" id="tkSort" aria-label="Sort by"><option value="due">Sort: due date</option><option value="priority">Sort: priority</option><option value="newest">Sort: newest</option></select>' +
-    '<button class="nx-btn quiet sm" id="tkClear">Clear</button></div>' +
+    fpBtn('tkFilt', 'tkFpop', tkOn().length) + '</div>' +
+    fpBox('tkFpop', '<label class="nx-fld"><span>Priority</span>' + '<select class="nx-sel sm" id="tkPri" aria-label="Priority">' + selectOpts(TK_PRI, TK.pri, 'Any priority') + '</select>' + '</label><label class="nx-fld"><span>Type</span>' + '<select class="nx-sel sm" id="tkKind" aria-label="Type"><option value=""' + (TK.kind ? '' : ' selected') + '>Internal and student</option><option value="internal"' + (TK.kind === 'internal' ? ' selected' : '') + '>Internal only</option><option value="student"' + (TK.kind === 'student' ? ' selected' : '') + '>About a student or lead</option></select>' + '</label>') +
+    '<div class="nx-toolbar nx-pychips" id="tkOn" role="group" aria-label="Filters on"></div>' +
     '<div id="tkSum" class="nx-toolbar" style="padding-top:0;border-top:0"></div><div id="tkBody"></div><div class="nx-foot" id="tkFoot"><span></span></div></div>';
 });
 /* the old Follow-ups address now opens the Task Manager */
 route(/^\/followups$/, async () => { setTimeout(() => go('#/tasks'), 0); return null; });
 
+/* the filters that are on, as [key, words] */
+const tkOn = () => [].concat(TK.pri ? [['pri', 'Priority: ' + ((TK_PRI.find(x => x.id === TK.pri) || {}).label || TK.pri)]] : [], TK.kind ? [['kind', TK.kind === 'internal' ? 'Internal only' : 'About a student or lead']] : []);
 function bindTasks() {
   const body = $('#tkBody'); let all = [];
   $('#tkSort').value = TK.sort;
+  const off = ks => { ks.forEach(k => { TK[k] = ''; $(k === 'pri' ? '#tkPri' : '#tkKind').value = ''; }); apply(); };
   const apply = () => {
+    const on = tkOn(), oc = $('#tkOn'); $('#tkFilt span').textContent = fpLabel(on.length); oc.innerHTML = fpChips(on);
+    $$('[data-clr]', oc).forEach(b => b.onclick = () => { off([b.dataset.clr]); ($('.nx-chip', oc) || $('#tkFilt')).focus({ preventScroll: true }); });
+    const ox = $('[data-fpclear]', oc); if (ox) ox.onclick = () => { off(['pri', 'kind']); $('#tkFilt').focus({ preventScroll: true }); };
     const today = sydToday(), q = (TK.q || '').toLowerCase();
     let rows = all.filter(t => {
       if (TK.who === 'me' && t.assigned_to !== ME.name) return false;
@@ -73,7 +79,7 @@ function bindTasks() {
       '<td>' + (t.status === 'done' ? esc(fmtDate(t.done_at)) + '<div class="nx-muted" style="font-size:12px">' + esc(t.done_by || '') + '</div>' : tkDueHtml(t, today)) + '</td>' +
       '<td>' + (t.assigned_to ? esc(t.assigned_to) : '<span class="nx-muted">Unassigned</span>') + '</td>' +
       '<td><div class="nx-btnrow">' + (t.status === 'todo' ? '<button class="nx-btn sm" data-st="in_progress" data-id="' + t.id + '">Start</button>' : '') + (t.status !== 'done' ? '<button class="nx-btn sm" data-st="done" data-id="' + t.id + '">Done</button>' : '<button class="nx-btn sm" data-st="todo" data-id="' + t.id + '">Reopen</button>') + '<button class="nx-btn sm quiet" data-ed="' + t.id + '">Edit</button></div></td></tr>').join('') + '</tbody></table></div>'
-      : empty(TK.show === 'done' ? 'Nothing completed yet' : 'No open tasks', all.length ? 'Nothing matches these filters. Press Clear to see everything.' : 'Press New task to add one.', all.length ? '' : '<button class="nx-btn primary" id="tkAdd2">' + ico('plus') + 'New task</button>');
+      : empty(TK.show === 'done' ? 'Nothing completed yet' : 'No open tasks', all.length ? 'Nothing matches. Try Everyone, or clear the search and the filters.' : 'Press New task to add one.', all.length ? '' : '<button class="nx-btn primary" id="tkAdd2">' + ico('plus') + 'New task</button>');
     $('#tkFoot').innerHTML = '<span>' + rows.length + (rows.length === 1 ? ' task' : ' tasks') + (all.length >= 500 ? ' (showing the first 500)' : '') + '</span>';
     $$('[data-st]', body).forEach(b => b.onclick = async () => {
       b.disabled = true;
@@ -97,7 +103,7 @@ function bindTasks() {
   on('#tkKind', e => { TK.kind = e.target.value; apply(); });
   on('#tkSort', e => { TK.sort = e.target.value; apply(); });
   let t = 0; $('#tkQ').addEventListener('input', e => { clearTimeout(t); t = setTimeout(() => { TK.q = e.target.value.trim(); apply(); }, 200); });
-  $('#tkClear').onclick = () => { TK.who = 'me'; TK.pri = TK.kind = TK.q = ''; TK.sort = 'due'; $('#tkWho').value = 'me'; $('#tkPri').value = ''; $('#tkKind').value = ''; $('#tkQ').value = ''; $('#tkSort').value = 'due'; apply(); };
+  fpBind('tkFpop', () => off(['pri', 'kind']));
   $('#tkAdd').onclick = () => taskForm(null, load);
   viewWait(load());
 }

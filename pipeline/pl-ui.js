@@ -29,6 +29,43 @@ function qualShort(id) {
 }
 function agentName(id) { const a = REF.agents.find(x => x.id === id); return a ? a.name : ''; }
 
+/* ---------- the Filters box ----------
+   One pattern for every list: a Filters button opens a small box over the page (the list under it does not move), and the filters that are on stay in view as chips.
+   fpBtn: the button. fpBox: the box. fpBind: ties the two, after every draw. A change is used straight away, so Done only closes. The box closes on Done, Escape or a press outside.
+   It is a popover, so a card that clips what sticks out of it cannot cut it off; an older browser without popovers still gets it, placed the same way. */
+const FP = { open: '' };
+function fpBtn(id, box, n, hidden) { return '<button type="button" class="nx-btn sm nx-fpbtn" id="' + id + '" aria-haspopup="dialog" aria-expanded="false" aria-controls="' + box + '"' + (hidden ? ' hidden' : '') + '>' + ico('sliders') + '<span>' + fpLabel(n) + '</span></button>'; }
+function fpLabel(n) { return 'Filters' + (n ? ' (' + n + ')' : ''); }
+function fpBox(id, fields) { return '<div class="nx-fpop" id="' + id + '" popover="manual" role="dialog" aria-label="Filters"><div class="nx-fpop-g">' + fields + '</div><div class="nx-fpop-f"><button type="button" class="nx-btn quiet sm" data-fpclear>Clear filters</button><button type="button" class="nx-btn primary sm" data-fpdone>Done</button></div></div>'; }
+/* the filters that are on: [[what a press takes off, words], ...] */
+function fpChips(list) { return list.length ? list.map(([k, t]) => '<button type="button" class="nx-chip" data-clr="' + esc(k) + '" aria-label="' + esc('Remove the filter ' + t) + '">' + esc(t) + ' <span aria-hidden="true">×</span></button>').join('') + '<button type="button" class="nx-btn quiet sm" data-fpclear>Clear filters</button>' : ''; }
+function fpPlace() {
+  const p = FP.open && document.getElementById(FP.open), b = p && document.querySelector('[aria-controls="' + FP.open + '"]'); if (!p || !b) return;
+  const z = bodyZoom(), r = b.getBoundingClientRect(), vw = innerWidth / z, vh = innerHeight / z, w = p.offsetWidth;   /* screen sizes divided by the page zoom (New look 70%) */
+  const top = Math.min(r.bottom / z + 6, Math.max(8, vh - Math.min(p.scrollHeight + 2, vh - 16) - 8));
+  p.style.left = Math.max(8, Math.min(r.left / z, vw - w - 8)) + 'px'; p.style.top = top + 'px'; p.style.maxHeight = (vh - top - 8) + 'px';
+}
+function fpShow(id, on, focus) {
+  const p = document.getElementById(id), b = document.querySelector('[aria-controls="' + id + '"]');
+  FP.open = on && p ? id : '';
+  if (p) { p.classList.toggle('is-on', !!on); try { if (on && !p.matches(':popover-open')) p.showPopover(); else if (!on && p.matches(':popover-open')) p.hidePopover(); } catch (e) {} }
+  if (b) b.setAttribute('aria-expanded', String(!!on));
+  if (on) { fpPlace(); const f = focus && p && p.querySelector('select,input'); if (f) f.focus({ preventScroll: true }); }
+  else if (focus && b) b.focus({ preventScroll: true });
+}
+function fpBind(id, onClear) {
+  const p = document.getElementById(id), b = document.querySelector('[aria-controls="' + id + '"]'); if (!b) return;
+  b.onclick = () => fpShow(id, FP.open !== id, true);
+  if (p) { p.querySelector('[data-fpdone]').onclick = () => fpShow(id, false, true); p.querySelector('[data-fpclear]').onclick = onClear; }
+  if (FP.open === id) fpShow(id, !!p && !b.hidden);   /* drawn again while open: it stays open */
+}
+document.addEventListener('pointerdown', e => { if (FP.open && !(e.target.closest && e.target.closest('.nx-fpop,[aria-controls="' + FP.open + '"]'))) fpShow(FP.open, false); }, true);
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && FP.open && !modalStack.length) { e.preventDefault(); e.stopPropagation(); fpShow(FP.open, false, true); } }, true);
+document.addEventListener('focusin', e => { if (FP.open && e.target !== document.body && !e.target.closest('.nx-fpop,[aria-controls="' + FP.open + '"]')) fpShow(FP.open, false); });
+window.addEventListener('hashchange', () => { if (FP.open && !document.getElementById(FP.open)) FP.open = ''; });
+window.addEventListener('resize', fpPlace);
+document.addEventListener('scroll', e => { if (FP.open && !(e.target.closest && e.target.closest('.nx-fpop'))) fpPlace(); }, true);
+
 /* ---------- status pill ---------- */
 const TONE = {
   enrolment: { docs_completed: 'info', processed: 'accent', placement: 'accent', certificate_issued: 'ok', hold: 'warn', issue: 'bad', not_interested: '', incomplete_docs: 'warn', evershine: 'info', blended: 'info' },
