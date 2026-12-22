@@ -272,7 +272,7 @@ await t('Evershine students stay in the placement batch picker and in Ready', ()
 });
 await t('the SQL files: headers, one transaction, and the carve-out is one status, one enrolment, one transaction', () => {
   const f = k => read('scripts/sql/shared-status-' + k + '.sql'), one = f('1-logic'), body = one.replace(/^\s*--.*$/gm, '');
-  ['0-read-only', '1-logic', '2-retire', 'rollback'].forEach(k => assert.match(f(k), /^-- NOT APPLIED\. Needs Sanny's go-ahead/, k)); assert.ok(!/\b(insert into|update public|delete from|create |alter |drop )/i.test(f('0-read-only').replace(/^--.*$/gm, '')), 'step 0 only reads');
+  ['0-read-only', '1-logic', '2-retire', 'rollback'].forEach(k => assert.match(f(k), /^-- (NOT APPLIED\. Needs Sanny's go-ahead|APPLIED on Sydney)/, k)); assert.ok(!/\b(insert into|update public|delete from|create |alter |drop )/i.test(f('0-read-only').replace(/^--.*$/gm, '')), 'step 0 only reads');
   ['1-logic', '2-retire', 'rollback'].forEach(k => { assert.match(f(k), /\nbegin;\nset local lock_timeout/); assert.match(f(k), /\ncommit;/); });
   assert.match(body, /new\.stage = 'incomplete_docs' and tg_op = 'UPDATE' and coalesce\(current_setting\('nex\.pay_set_status', true\), ''\) = txid_current\(\)::text \|\| ':' \|\| new\.id::text/);
   assert.equal((body.match(/set_config\('nex\.pay_set_status', '', true\)/g) || []).length, 3, 'off after the save and on both kinds of error'); assert.match(body, /revoke all on function public\.nex_pay_set_status\(jsonb, text\) from public, anon, service_role/);

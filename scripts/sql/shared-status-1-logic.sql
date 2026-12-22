@@ -1,4 +1,4 @@
--- NOT APPLIED. Needs Sanny's go-ahead. One transaction, safe to run twice. It replaces functions that every payment and enrolment save uses, so run it after closing (19:30 to 8:00 Sydney).
+-- APPLIED on Sydney 22 Dec 2026, 9:45 pm. One transaction, safe to run twice. It replaces functions that every payment and enrolment save uses, so run it after closing (19:30 to 8:00 Sydney).
 -- ONE SHARED STATUS (Dec 2026): nex_enrolments.stage is the only status. The student page and every Payments list show it. nex_payment_queue.queue_status keeps only the payment tags.
 -- RELEASE ORDER:
 --   1. THE PAGE FIRST (v303). Until this file is in, it shows the status as a plain word and keeps the old queue list, so nobody loses anything.
