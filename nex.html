@@ -1964,7 +1964,7 @@ input.nx-in:disabled,input.nx-in:disabled:not(:focus),.nx-in[readonly],.nx-in[re
 .yl-fade,.yl-fade *,.yl-fade *::before,.yl-fade *::after{transition:background-color .2s ease-out,border-color .2s ease-out,color .2s ease-out,box-shadow .2s ease-out,fill .2s ease-out,stroke .2s ease-out!important}
 @media (prefers-reduced-motion:reduce){::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important}}
 /* people lists: columns keep a readable width instead of squeezing the name; the table scrolls sideways before text wraps letter by letter */
-#slBody .nx-table th:first-child,#slBody .nx-table td:first-child{min-width:210px}
+#slBody .nx-c-name{min-width:210px}
 #slBody .nx-who>div{min-width:0}
 #slBody .nx-who span:not(.nx-avatar):not(.nx-pill){overflow-wrap:break-word;word-break:normal}
 #slBody .nx-c-phone,#slBody .nx-c-date{white-space:nowrap}
@@ -1975,7 +1975,8 @@ input.nx-in:disabled,input.nx-in:disabled:not(:focus),.nx-in[readonly],.nx-in[re
 #slBody .nx-c-class .nx-sub{font-size:12px;margin-top:2px;white-space:nowrap}
 #slBody .nx-clamp{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 @media (max-width:1240px){#slBody .nx-c-agent{display:none}}
-@media (max-width:1160px){#slBody .nx-c-date{display:none}}
+#slBody .nx-leads .nx-c-qual{min-width:148px}
+#slBody .nx-c-date{width:1%;font-variant-numeric:tabular-nums}   /* the enrolled date stands first and takes only the room it needs */
 #slBody .nx-table th,#slBody .nx-table td{padding-left:10px;padding-right:10px}
 /* ===== Apple-style finishing touches ===== */
 .nx ::selection{background:color-mix(in srgb,var(--nx-accent) 28%,transparent)}
@@ -2698,6 +2699,7 @@ html[data-look="quiet"][data-theme^="pro"] .nx-ccard .nx-creason{border-color:tr
   html[data-look="quiet"][data-theme^="pro"]:not([data-size="small"]) .nx-table.nx-pytable :is(th,td){padding-left:8px;padding-right:8px}
   html[data-look="quiet"][data-theme^="pro"]:not([data-size="small"]) .nx-table.nx-pytable :is(th,td):first-child{padding-left:16px}
   html[data-look="quiet"][data-theme^="pro"]:not([data-size="small"]) .nx-pytable .nx-sel.sm.nx-pyqe:not([data-st]){min-width:138px}
+  html[data-look="quiet"][data-theme^="pro"]:not([data-size="small"]) #slBody .nx-leads :is(th,td):not(:first-child,:last-child){padding-left:8px;padding-right:8px}
 }
 /* the menu: Hidden pages and My view */
 html[data-look="quiet"][data-theme^="pro"] #nav :is(.nx-navhid,.nx-navview){display:flex;align-items:center;gap:10px;flex:none;height:40px;padding:0 9px;border:0;border-radius:9px;background:transparent;color:var(--nx-ink-3);font:inherit;font-size:14px;font-weight:500;text-align:left;white-space:nowrap;cursor:pointer;position:relative;z-index:1;transition:background-color .14s,color .14s}
