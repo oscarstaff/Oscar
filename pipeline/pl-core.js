@@ -210,23 +210,22 @@ function payReady() {
 const $ = (s, r) => (r || document).querySelector(s);
 const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
 function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
-/* Print a report page (team report, conversion report). Prints in the light Pro look whatever theme is on screen, because dark and glass
-   put pale text on a dark page and the PDF came out blank or washed out. The screen look is put back when the print dialog closes. */
+/* Print a report page (team report, conversion report). Prints in the light Pro look whatever is on screen, because dark
+   puts pale text on a dark page and the PDF came out blank or washed out. The screen look is put back when the print dialog closes. */
 let NX_PRINTING = false;
 function nxPrintReport() {
   if (NX_PRINTING) return; NX_PRINTING = true;
-  const root = document.documentElement, theme = root.getAttribute('data-theme'), fx = root.getAttribute('data-fx');
+  const root = document.documentElement, theme = root.getAttribute('data-theme');
   let back = false;
   const restore = () => {
     if (back) return; back = true; NX_PRINTING = false;
     document.body.classList.remove('nx-print-report');
     if (theme == null) root.removeAttribute('data-theme'); else root.setAttribute('data-theme', theme);
-    if (fx == null) root.removeAttribute('data-fx'); else root.setAttribute('data-fx', fx);
     window.removeEventListener('afterprint', restore);
   };
   window.addEventListener('afterprint', restore);
   document.body.classList.add('nx-print-report');
-  root.setAttribute('data-theme', 'pro'); root.setAttribute('data-fx', 'lite');
+  root.setAttribute('data-theme', 'pro');
   setTimeout(() => { try { window.print(); } catch (e) { restore(); } }, 60);
 }
 /* sv-SE, never en-CA: some Safari versions write en-CA dates as 12/22/2026, and Placement (and anything that adds days to a date) then stopped loading. */
@@ -285,7 +284,7 @@ function cleanPhone(v) {
   return d;
 }
 function fmtPhone(p) { p = String(p || ''); return /^04\d{8}$/.test(p) ? p.replace(/(\d{4})(\d{3})(\d{3})/, '$1 $2 $3') : p; }
-/* The page zoom set on <body> (the New look shows the app at 70% on laptops). getBoundingClientRect gives sizes on screen; divide by this
+/* The page zoom set on <body> (the New look shows the app at 85% on laptops). getBoundingClientRect gives sizes on screen; divide by this
    to get the CSS pixels used inside the page for heights, tops and lefts. 1 when there is no zoom. */
 function bodyZoom() { try { return parseFloat(getComputedStyle(document.body).zoom) || 1; } catch (e) { return 1; } }
 function ico(name) {
@@ -711,7 +710,7 @@ function psReady() {
   const probe = (set, ...qs) => Promise.all(qs).then(() => { set(); return true; }, e => { if (!e || e.status !== 400) throw e; return false; });   /* a 400 = the column is not there; anything else is asked again at once */
   return (PS.p = Promise.all([
     probe(() => { PS.plc = true; }, sel('nex_enrolments', 'select=placement_status&limit=1')),
-    probe(() => { PS.ready = true; }, sel('nex_enrolments', 'select=has_first_aid&limit=1'), sel('nex_students', 'select=course_type&limit=1'))
+    probe(() => { PS.ready = true; }, sel('nex_enrolments', 'select=id,has_first_aid&limit=1'), sel('nex_students', 'select=id,course_type&limit=1'))
   ]).then(() => PS.ready, () => { PS.p = null; return PS.ready; }));
 }
 /* Placement status: four values, fixed in code (the words are not read from the Admin list). The stored keys are the old ones, so no data was rewritten:

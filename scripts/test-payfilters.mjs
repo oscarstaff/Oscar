@@ -154,7 +154,7 @@ await t('the chips: what is on, removable, with a quick pick as one chip', () =>
   const wk = T.pyQuick('week', D); assert.match(html, new RegExp('id="pyFrom" value="' + wk.from + '"')); assert.match(html, new RegExp('id="pyTo" value="' + wk.to + '"'), 'the pick shows its days');
   setF('all', T.pyQuick('week', D)); assert.deepEqual([...T.pyChips('all').map(x => x[1])], ['Paid from ' + R('fmtDate')(wk.from), 'Paid up to ' + R('fmtDate')(wk.to)], 'dates chosen show as dates');
   setF('all', { from: '2026-12-02' }); assert.equal(T.pyChips('all')[0][1].indexOf('Paid from '), 0);
-  setF('drafts', {}); assert.ok(!/Clear filters/.test(T.pyFilterHtml('drafts')), 'no chips and no Clear when nothing is on');
+  setF('drafts', {}); assert.match(T.pyFilterHtml('drafts'), /id="pyChips"[^>]*><\/div>$/, 'no chips and no Clear beside the list when nothing is on');
   assert.ok(!/data-pf="step"/.test((setF('processed', {}), T.pyFilterHtml('processed'))), 'no step list on Processed');
   assert.ok(!/data-pf="agent"|<span>Agent<\/span>/.test(T.pyFilterHtml('all')), 'no Agent filter (Agent stays as a payment method)');
   assert.equal(T.pyFilterHtml('transfers'), '');
@@ -351,7 +351,7 @@ await t('fix: the page load reads the Placement column and the minimum with the 
   assert.match(js, /PY\.min = min;\n\s+PY\.cn = /);
 });
 await t('fix: phone cards hide an empty labelled cell (no bare label)', () => {
-  const css = read('nex.html'), m = css.indexOf('@media (max-width:760px){\n  .nx-pyfbtn{display:inline-flex}'), r = css.indexOf('.nx-table.nx-pytable td[data-l]:empty{display:none}');
+  const css = read('nex.html'), m = css.indexOf('@media (max-width:760px){\n  .nx-pybk{flex'), r = css.indexOf('.nx-table.nx-pytable td[data-l]:empty{display:none}');
   assert.ok(m > 0 && r > m && r < css.indexOf('\n}', m), 'inside the phone block only: a desktop table keeps its columns');
 });
 await t('fix: the spoken count sits outside the hidden bar; a step from the address must be one the tab offers', () => {
@@ -394,8 +394,8 @@ await t('the page source: plan rules that live in the route and the bind', () =>
   assert.match(js, /order=nex_payments\(paid_on\)\.desc\.nullslast/, 'Drafts and Processed: newest paid first'); assert.ok(!/order=nex_payments\(paid_on\)\.asc/.test(js), 'no list is oldest first');
   assert.match(js, /e\.target\.closest\('select,input,label,a,button'\)\) return; openQueueDrawer/, 'a list or tick box in a row does not open the drawer');
   assert.ok(!/Agreed fee/.test(js)); assert.match(js, /id="pdNote"/); assert.match(js, /Link to student/);
-  assert.match(html, /nex\.html\?v=305/);
-  ['.nx-pyfilt{', '.nx-pyfbtn{display:none}', '.nx-pyfbox:not(.is-open) .nx-pyfilt{display:none}', '.nx-pybulk{', '.nx-pymail{', '.nx-pymeth{', '.nx-table.nx-pytable td[data-l]::before'].forEach(k => assert.ok(css.includes(k), k));
+  assert.match(html, /nex\.html\?v=306/);
+  ['.nx-fpop{', '.nx-fpop:not(.is-on){display:none}', '.nx-pybulk{', '.nx-pymail{', '.nx-pymeth{', '.nx-table.nx-pytable td[data-l]::before'].forEach(k => assert.ok(css.includes(k), k));
   assert.equal(NET.length, 0, 'no network call was made');
 });
 console.log('\n' + n + ' tests passed');

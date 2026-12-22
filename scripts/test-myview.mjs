@@ -45,7 +45,7 @@ function page(o = {}) {   // o.noView: pl-view.js did not load; o.after: code ru
   const root = { getAttribute: k => (k in att ? att[k] : null), setAttribute: (k, v) => { att[k] = String(v); }, removeAttribute: k => { delete att[k]; }, hasAttribute: k => k in att, classList: { add() {}, remove() {} } };
   const document = { documentElement: root, body, get activeElement() { return doc.activeElement; }, createElement: t => new El(t), querySelector: s => doc.querySelector(s), querySelectorAll: s => doc.querySelectorAll(s), getElementById: i => doc.querySelector('#' + i), addEventListener: (t, f) => { (S.doc[t] = S.doc[t] || []).push(f); } }; S.doc = {}; S.win = win; S.att = att;
   const localStorage = { getItem: k => { if (o.dead) throw new Error('SecurityError'); return k in store ? store[k] : null; }, setItem: (k, v) => { if (o.dead || o.full) throw new Error('QuotaExceededError'); store[k] = String(v); }, removeItem: k => { if (o.dead) throw new Error('SecurityError'); delete store[k]; } };
-  const zoom = () => ({ small: 0.7, medium: 0.85, large: 1 })[att['data-size']] || (att['data-look'] === 'quiet' ? 0.7 : 1);
+  const zoom = () => ({ small: 0.7, medium: 0.85, large: 1 })[att['data-size']] || (att['data-look'] === 'quiet' ? 0.85 : 1);
   const ctx = { console: { ...console, warn() {} }, document, localStorage, navigator: {}, Date, JSON, Math, setTimeout, location: { hash: o.hash || '' }, matchMedia: () => ({ matches: true }), innerWidth: 1366, innerHeight: 800, scrollY: 700, scrollTo: (x, y) => S.scrolled.push(y), dispatchEvent: e => { S.resized = (S.resized || 0) + 1; }, Event: class {},
     addEventListener: (t, f) => { (win[t] = win[t] || []).push(f); }, history: { state: o.state || null, replaceState: (s, t, u) => { S.went.push(u); ctx.location.hash = u; } },
     ME: { name: o.name || 'Test Staff', admin: !!o.admin }, $: (s, r) => (r || document).querySelector(s), $$: (s, r) => [...(r || document).querySelectorAll(s)], esc: s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'), ico: n => '<svg class="nx-ico" data-i="' + n + '"></svg>',
@@ -144,7 +144,7 @@ await T('11. ten menu edits: one More menu, one set of page listeners, and the b
   for (let i = 0; i < 3; i++) p.r('viewBoot()'); assert.equal(count(), before);
 });
 await T('12. a new size scales the remembered places and the current one, and the map measures again', () => {
-  const p = page(); p.r('SCROLLY["/leads"] = 140'); p.r('viewSet("size", "large")'); assert.ok(Math.abs(p.r('SCROLLY["/leads"]') - 200) < 1e-9); assert.ok(Math.abs(p.scrolled[0] - 1000) < 1e-9); assert.equal(p.map, 1); assert.equal(p.resized, 1); p.r('viewSet("rows", "compact")'); assert.equal(p.map, 1);
+  const p = page(); p.r('SCROLLY["/leads"] = 140'); p.r('viewSet("size", "large")'); assert.ok(Math.abs(p.r('SCROLLY["/leads"]') - 140 / 0.85) < 1e-9); assert.ok(Math.abs(p.scrolled[0] - 700 / 0.85) < 1e-9); assert.equal(p.map, 1); assert.equal(p.resized, 1); p.r('viewSet("rows", "compact")'); assert.equal(p.map, 1);
 });
 await T('13. My view broken or missing: the standard menu, "not hidden", and nothing stops', async () => {
   const std = page({ admin: true }), saved = groups([{ id: 'main', name: 'Mine', items: ['/calls'] }], ['/payments', '/leads']), boomIn = n => n + ' = function () { throw new Error("broken"); };';
@@ -172,7 +172,7 @@ await T('16. the listeners the panel adds to the page are taken off again when i
 });
 await T('17. room: the top bar button is an icon to 1100px, the tables scroll up to 1570 (Large) and 1330 (Medium), and the payment buttons stay in view', () => {
   const h = read('nex.html'); assert.match(h, /@media \(max-width:1100px\)\{html\[data-theme\] \.nx-theme \.nx-viewbtn\{width:30px/); assert.match(h, /id="viewBtn"[^>]*aria-label="My view"/);
-  assert.match(h, /max-width:1330px\)\{[^\n]*data-size="medium"\] #slBody/); assert.match(h, /max-width:1570px\)\{[^\n]*data-size="large"\] #slBody/); assert.match(h, /td\.nx-acts\)\{position:sticky;right:0/);
+  assert.match(h, /max-width:1330px\)\{[^\n]*:not\(\[data-size="small"\],\[data-size="large"\]\) #slBody/); assert.match(h, /max-width:1570px\)\{[^\n]*data-size="large"\] #slBody/); assert.match(h, /td\.nx-acts\)\{position:sticky;right:0/);
 });
 await T('theme.js: first paint from the copies, and other tabs follow until the person is known', () => {
   const p = page({ noBoot: true, store: { yl_size: 'medium', yl_rows: 'compact' } }); assert.equal(p.att['data-size'], 'medium'); assert.equal(p.att['data-rows'], 'compact');

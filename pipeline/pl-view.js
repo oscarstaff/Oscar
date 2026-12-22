@@ -175,7 +175,7 @@ function viewPanel() {
     title: 'My view', wide: true, noFocus: true,
     body: '<div class="vw"><p class="nx-muted vw-lead">Changes show straight away and are saved for you on this device only.</p><div class="nx-err" id="vwBlocked" role="alert" hidden></div>' +
       sec('Appearance', '', '<div class="vw-line"><div class="nx-seg" role="group" aria-label="Light or dark"><button type="button" data-theme-tone="light">Light</button><button type="button" data-theme-tone="dark">Dark</button></div>' +
-        '<button type="button" class="nx-chip" data-look-toggle>New look</button><button type="button" class="nx-chip" data-theme-glass>Liquid Glass</button><button type="button" class="nx-chip" data-fx-toggle>Lite effects</button></div>') +
+        '<button type="button" class="nx-chip" data-look-toggle>New look</button></div>') +
       sec('Size', '<span id="vwSizeH"></span>', seg('vwSize', 'Size', VW_SIZES)) +
       sec('Row spacing', 'How tall the rows are in tables and lists.', seg('vwRows', 'Row spacing', [['', 'Comfortable'], ['compact', 'Compact']])) +
       sec('Start page', 'The page you see first when you open Yatra.', '<select class="nx-sel" id="vwStart" aria-label="Start page"></select>') +
@@ -197,10 +197,10 @@ function viewPanel() {
   /* the second press of a double-click lands on the dialog that has just opened: it must not close it or change anything */
   ['mousedown', 'click'].forEach(n => el.addEventListener(n, e => { const t = Date.now() - at; if (e.detail && t < 700 && (e.detail > 1 || e.target === el || (e.pointerType === 'touch' && t < 300))) { e.stopPropagation(); e.stopImmediatePropagation(); e.preventDefault(); } }, true));
   function press() {   /* the parts that follow the look and the size */
-    const th = root.getAttribute('data-theme') || 'pro', glass = /^glass/.test(th), quiet = !glass && root.getAttribute('data-look') === 'quiet', on = (b, v) => { if (b.getAttribute('aria-pressed') !== String(v)) b.setAttribute('aria-pressed', String(v)); };
+    const th = root.getAttribute('data-theme') || 'pro', quiet = root.getAttribute('data-look') === 'quiet', on = (b, v) => { if (b.getAttribute('aria-pressed') !== String(v)) b.setAttribute('aria-pressed', String(v)); };
     $$('[data-theme-tone]', el).forEach(b => on(b, (b.dataset.themeTone === 'dark') === /-dark$/.test(th)));
-    on(q('[data-look-toggle]'), quiet); on(q('[data-theme-glass]'), glass); on(q('[data-fx-toggle]'), root.getAttribute('data-fx') === 'lite');
-    const size = VW.d.size || (quiet ? 'small' : 'large'), phone = window.innerWidth <= 760;
+    on(q('[data-look-toggle]'), quiet);
+    const size = VW.d.size || (quiet ? 'medium' : 'large'), phone = window.innerWidth <= 760;
     $$('#vwSize button', el).forEach(b => { on(b, phone ? b.dataset.v === 'large' : b.dataset.v === size); b.disabled = phone; });
     $$('#vwRows button', el).forEach(b => on(b, b.dataset.v === (VW.d.rows || '')));
     q('#vwSizeH').textContent = phone ? 'You can change this on a computer. Phones stay at 100%.' : 'How big everything looks on this computer.'; q('#vwOld').hidden = quiet;
@@ -230,7 +230,7 @@ function viewPanel() {
   const outside = () => { press(); if (typing() || held) later = true; else redraw(); };
   VW.panel = { el, paint, outside };
   document.addEventListener('pointerdown', down, true); ['pointerup', 'pointercancel'].forEach(n => document.addEventListener(n, up, true)); el.addEventListener('focusout', settle);
-  mo = new MutationObserver(press); mo.observe(root, { attributes: true, attributeFilter: ['data-theme', 'data-look', 'data-fx', 'data-nav'] });
+  mo = new MutationObserver(press); mo.observe(root, { attributes: true, attributeFilter: ['data-theme', 'data-look', 'data-nav'] });
   window.addEventListener('resize', press);
   q('.vw').addEventListener('click', e => {
     const b = e.target.closest('button'), row = e.target.closest('[data-p]'); if (!b || b.disabled) return;

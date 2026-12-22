@@ -34,7 +34,7 @@ route(/^\/$/, async () => {
     bk.forEach(b => counts[b.session_id] = (counts[b.session_id] || 0) + 1);
   }
   const forTeams = (...t) => ME.admin || !String(ME.team || '').trim() || teamIs(...t);   /* Needs attention shows each person only what their team works on; admins (and anyone with no team set) see everything */
-  const att = (href, n, label, sub, tone) => '<a class="nx-att' + (n ? '' : ' zero') + '" href="' + href + '"><span class="nx-big n ' + (n ? tone : '') + '">' + (n ? n : ico('check')) + '</span><span class="t"><b>' + label + '</b><small>' + (n ? sub : 'All clear') + '</small></span>' + ico('next') + '</a>';
+  const att = (href, n, label, sub, tone) => '<a class="nx-att' + (n ? '' : ' zero') + '" href="' + href + '"><span class="nx-big n ' + (n ? tone : '') + '">' + (n ? Number(n).toLocaleString('en-AU') : ico('check')) + '</span><span class="t"><b>' + label + '</b><small>' + (n ? sub : 'All clear') + '</small></span>' + ico('next') + '</a>';
   const first = (ME.name || '').split(' ')[0] || 'Overview';
   let tipsGone = false; try { tipsGone = localStorage.getItem('nex_tips_v1') === '1'; } catch (e) {}
   const tips = tipsGone ? '' : '<div class="nx-card nx-tips"><div class="nx-card-h"><h3>Finding your way around</h3><button class="nx-btn quiet sm" id="tipsHide">Hide this</button></div><ul class="nx-tiplist"><li><b>Search from anywhere.</b> Type a name, email or phone number in the bar at the top.</li><li><b>Everything about a person is on their page.</b> Enrolments, payments, bookings, placement and follow-ups, with a history of every change.</li><li><b>Book First Aid seats from First Aid.</b> Pick the day, press a free seat, and the flags show what is still outstanding.</li><li><b>Leads become students at $200.</b> New people start under Leads and move to Students once their payments reach $200.</li></ul></div>';
@@ -56,7 +56,7 @@ route(/^\/$/, async () => {
     (forTeams('Placement') ? att('#/placement', nReady, 'Ready to place', 'placement documents all received', 'accent').replace('<a class="nx-att', '<a id="attReady" class="nx-att') : '') +
     (forTeams('Enrolment', 'Processing', 'Accounts') ? att('#/students', nOpenEnr, 'Open enrolments', 'not yet issued or closed', 'accent') : '') + '</div></div></div>' +
     '<div class="nx-stack"><div class="nx-card"><div class="nx-card-h"><h3>Upcoming classes</h3><a href="#/firstaid">All classes</a></div>' +
-    (sessions.length ? '<ul class="nx-list">' + sessions.map(s => { const d = fmtDay(s.class_date); const n = counts[s.id] || 0; return '<li><a href="#/firstaid/' + s.id + '"><b>' + d.wd + ' ' + d.dm + '</b><small>' + (s.kind === 'renewal' ? 'Renewal / signature' : 'First Aid & CPR') + (s.trainer ? ' · ' + esc(s.trainer) : '') + '</small></a><span class="nx-pill ' + (n >= s.seats ? 'bad' : n >= s.seats - 5 ? 'warn' : 'accent') + '">' + n + ' / ' + s.seats + '</span></li>'; }).join('') + '</ul>' : empty('No classes scheduled', 'Add the next class day in First Aid.')) + '</div>' + teamActCard() + '</div>' +   /* team activity (pl-teamact.js): loads after the page is up */
+    (sessions.length ? '<ul class="nx-list">' + sessions.map(s => { const d = fmtDay(s.class_date); const n = counts[s.id] || 0; const kind = s.kind === 'renewal' ? 'Renewal / signature' : 'First Aid & CPR', tod = s.class_date === today; return '<li><span class="nx-qday' + (tod ? ' is-today' : '') + '" aria-hidden="true"><small>' + (tod ? 'Today' : d.wd) + '</small>' + d.dm + '</span><a href="#/firstaid/' + s.id + '"><b><span class="nx-qdt">' + d.wd + ' ' + d.dm + '</span><span class="nx-qkind" aria-hidden="true">' + kind + '</span></b><small><span class="nx-qdup">' + kind + (s.trainer ? ' · ' : '') + '</span>' + (s.trainer ? esc(s.trainer) : '') + '</small></a><span class="nx-qfill" aria-hidden="true"><i class="' + (n >= s.seats ? 'bad' : n >= s.seats - 5 ? 'warn' : '') + '" style="width:' + (s.seats ? Math.min(100, Math.round(n / s.seats * 100)) : 0) + '%"></i></span><span class="nx-pill ' + (n >= s.seats ? 'bad' : n >= s.seats - 5 ? 'warn' : 'accent') + '">' + n + ' / ' + s.seats + '</span></li>'; }).join('') + '</ul>' : empty('No classes scheduled', 'Add the next class day in First Aid.')) + '</div>' + teamActCard() + '</div>' +   /* team activity (pl-teamact.js): loads after the page is up */
     '</div>';
 });
 
@@ -281,34 +281,41 @@ function fuControlsHtml() {
     sort: '<select class="nx-sel sm" id="slSort" aria-label="Sort leads">' + selectOpts(sorts, SL.sort) + '</select>'
   };
 }
-/* The toolbar after the search box. Students and Search keep their two dropdowns. Leads show only the things used all day (sort, and the
-   follow-up buttons below); stage, qualification, unfinished and follow-up status fold under "More filters", which shows how many are on. */
-const SL_MORE = ['stage', 'qual', 'year', 'unf', 'fu', 'from', 'to'];
+/* The toolbar after the search box: what is used all day (on Leads the sort, and the follow-up buttons below), then the Filters button (fpBtn, pl-ui.js). */
 /* the enrolment years to filter by: this year back to 2025, when the first checklist was kept */
 const slYears = () => { const y = new Date().getFullYear(), o = []; for (let i = y; i >= 2025; i--) o.push({ id: String(i), label: String(i) }); return o; };
-const slMoreN = () => SL_MORE.filter(k => SL[k]).length;
 function slFilterBar(kind) {
   const stage = '<select class="nx-sel sm" id="slStage">' + selectOpts(stageFilterOpts(kind), SL.stage, 'Any status') + '</select>';
   const qual = '<select class="nx-sel sm" id="slQual">' + selectOpts(REF.quals.filter(q => q.active), SL.qual, 'Any qualification') + '</select>';
   const yr = '<select class="nx-sel sm" id="slYear" aria-label="Enrolment year">' + selectOpts(slYears(), SL.year, 'Any year') + '</select>';
-  if (kind !== 'lead') return stage + qual + yr + '<button class="nx-btn quiet sm" id="slClear">Clear</button></div>';
-  const f = fuControlsHtml(), fld = (l, h) => '<label class="nx-fld"><span>' + l + '</span>' + h + '</label>';
+  const fld = (l, h) => '<label class="nx-fld"><span>' + l + '</span>' + h + '</label>', lead = kind === 'lead', f = lead ? fuControlsHtml() : null;
   const unf = '<select class="nx-sel sm" id="slUnf" aria-label="Unfinished leads"><option value=""' + (SL.unf ? '' : ' selected') + '>All leads</option><option value="mine"' + (SL.unf === 'mine' ? ' selected' : '') + '>Unfinished, flagged to me</option><option value="all"' + (SL.unf === 'all' ? ' selected' : '') + '>Unfinished, anyone</option></select>';
-  return f.sort + '<button type="button" class="nx-btn sm" id="slMore" aria-expanded="' + !!SL.more + '" aria-controls="slPanel">' + ico('sliders') + '<span id="slMoreL">More filters' + (slMoreN() ? ' (' + slMoreN() + ')' : '') + '</span></button><button class="nx-btn quiet sm" id="slClear">Clear</button></div>' +
-    '<div class="nx-filtergrid" id="slPanel"' + (SL.more ? '' : ' hidden') + '>' + fld('Status', stage) + fld('Qualification', qual) + fld('Year', yr) + fld('Unfinished leads', unf) + fld('Follow-up status', f.fu) + fld('First contact on, from', '<input class="nx-in sm" type="date" id="slFrom" value="' + esc(SL.from) + '">') + fld('First contact on, to', '<input class="nx-in sm" type="date" id="slTo" value="' + esc(SL.to) + '">') + '</div>' +
-    '<div class="nx-toolbar" id="slChips" role="group" aria-label="Follow-ups due" style="padding-top:0;border-top:0"></div>';
+  const fields = fld('Status', stage) + fld('Qualification', qual) + fld(lead ? 'Year' : 'Enrolment year', yr) + (lead ? fld('Unfinished leads', unf) + '<div class="full">' + fld('Follow-up status', f.fu) + '</div>' + fld('First contact, from', '<input class="nx-in sm" type="date" id="slFrom" value="' + esc(SL.from) + '">') + fld('First contact, to', '<input class="nx-in sm" type="date" id="slTo" value="' + esc(SL.to) + '">') : '');
+  return (lead ? f.sort : '') + fpBtn('slMore', 'slPanel', slOn(kind).length) + '</div>' + fpBox('slPanel', fields) + (lead ? '<div class="nx-toolbar" id="slChips" role="group" aria-label="Follow-ups due" style="padding-top:0;border-top:0"></div>' : '') +
+    '<div class="nx-toolbar nx-pychips" id="slOn" role="group" aria-label="Filters on"></div>';
+}
+/* the filters that are on, as [key, words]. A follow-up step that has its own button above the list (due, 1st, 2nd, 3rd) is not said twice. */
+function slOn(kind) {
+  const lead = kind === 'lead', out = [], add = (k, t) => { if (SL[k]) out.push([k, t]); };
+  add('stage', 'Status: ' + statusLabel('enrolment', SL.stage)); add('qual', 'Qualification: ' + (qualShort(SL.qual) || 'one course')); add('year', 'Year: ' + SL.year);
+  if (!lead) return out;
+  add('unf', SL.unf === 'mine' ? 'Unfinished, flagged to me' : 'Unfinished, anyone');
+  if (!['due', '1', '2', '3'].includes(SL.fu)) add('fu', ({ upcoming: 'Follow-up coming up', complete: 'Follow-ups finished', none: 'No follow-ups set' })[SL.fu] || 'Follow-up status');
+  add('from', 'First contact from ' + fmtDate(SL.from)); add('to', 'First contact up to ' + fmtDate(SL.to));
+  return out;
 }
 /* on the Leads list although they have paid $200 or more: they came back for another course */
 const returnPill = () => ' <span class="nx-pill accent" title="Paid $200 or more before, and back for another course. They are on Students too.">Returning</span>';
-const SL = { q: '', stage: '', qual: '', year: '', unf: '', fu: '', from: '', to: '', sort: 'newest', kind: 'student', view: 'all', page: 0, size: 50, more: false };
+const SL = { q: '', stage: '', qual: '', year: '', unf: '', fu: '', from: '', to: '', sort: 'newest', kind: 'student', view: 'all', page: 0, size: 50 };
 route(/^\/(students|leads|search)(?:\?(.*))?$/, async m => {
   const mode = m[1], qs = new URLSearchParams(m[2] || '');
   const kind = mode === 'leads' ? 'lead' : mode === 'students' ? 'student' : 'all';
-  if (SL.kind !== kind) { SL.kind = kind; SL.page = 0; SL.view = 'all'; SL.q = SL.stage = SL.qual = SL.year = SL.unf = SL.fu = SL.from = SL.to = ''; SL.sort = 'newest'; SL.more = false; }
-  if (kind === 'lead') { if (qs.get('view') === 'follow') SL.view = 'follow'; else if (![...qs.keys()].length) SL.view = 'all'; }   /* a plain #/leads opens All leads, not the tab left open last time */
-  if (qs.get('fu') && kind === 'lead') { SL.fu = qs.get('fu'); SL.view = 'all'; SL.page = 0; if (SL.sort === 'newest') SL.sort = 'due'; }
-  if (qs.get('unf')) { SL.unf = qs.get('unf'); SL.page = 0; }
-  if (qs.has('q')) { SL.q = qs.get('q'); SL.page = 0; }
+  if (SL.kind !== kind) { SL.kind = kind; SL.page = 0; SL.view = 'all'; SL.q = SL.stage = SL.qual = SL.year = SL.unf = SL.fu = SL.from = SL.to = ''; SL.sort = 'newest'; }
+  const redraw = typeof lastRouteH !== 'undefined' && lastRouteH === m[0];   /* the page they are already on, drawn again (a live refresh): the tab and filters they have now stay. The address counts only on arrival, or a filter they took off would come back. */
+  if (kind === 'lead' && !redraw) { if (qs.get('view') === 'follow') SL.view = 'follow'; else if (![...qs.keys()].length) SL.view = 'all'; }   /* a plain #/leads opens All leads, not the tab left open last time */
+  if (qs.get('fu') && kind === 'lead' && !redraw) { SL.fu = qs.get('fu'); SL.view = 'all'; SL.page = 0; if (SL.sort === 'newest') SL.sort = 'due'; }
+  if (qs.get('unf') && !redraw) { SL.unf = qs.get('unf'); SL.page = 0; }
+  if (qs.has('q') && !redraw) { SL.q = qs.get('q'); SL.page = 0; }
   const openNew = qs.get('new') === '1';
   const noun = kind === 'lead' ? 'leads' : kind === 'student' ? 'students' : 'people';
   afterRender(() => {
@@ -316,8 +323,7 @@ route(/^\/(students|leads|search)(?:\?(.*))?$/, async m => {
     const syncView = () => {
       if (!FE.ready && (SL.view === 'new' || SL.view === 'back')) SL.view = 'all';
       $$('#slSeg button').forEach(b => { b.setAttribute('aria-pressed', String(b.dataset.v === SL.view)); if (b.dataset.v === 'new' || b.dataset.v === 'back') b.hidden = !FE.ready; });
-      $$('#slQ,#slSort,#slMore,#slChips,#slClear').forEach(x => { x.hidden = SL.view === 'follow'; });
-      const pn = $('#slPanel'); if (pn) pn.hidden = SL.view === 'follow' || !SL.more;
+      $$('#slQ,#slSort,#slMore,#slChips,#slOn').forEach(x => { x.hidden = SL.view === 'follow'; });
     };
     /* the follow-up status tags with a count each; pressing one filters the list to it */
     const drawChips = (n) => {
@@ -332,17 +338,21 @@ route(/^\/(students|leads|search)(?:\?(.*))?$/, async m => {
       if (view === SL.view) drawChips(n);   /* they moved to another tab meanwhile: its own counts are on the way */
     };
     const refreshN = async () => { const n = await leadsFollowupCount(); const c = $('#slFuN'); if (c && n != null) { c.textContent = n; c.hidden = !n; } };
-    const syncMore = () => {   /* leads only: the More filters label and when Clear shows */
-      if (kind !== 'lead') return;
-      const n = slMoreN(), l = $('#slMoreL'), c = $('#slClear');
-      if (l) l.textContent = 'More filters' + (n ? ' (' + n + ')' : '');
-      if (c && SL.view !== 'follow') c.hidden = !(n || SL.q || SL.sort !== 'newest');
+    const CTL = { stage: '#slStage', qual: '#slQual', year: '#slYear', unf: '#slUnf', fu: '#slFu', from: '#slFrom', to: '#slTo' };
+    const clearAll = () => { Object.keys(CTL).forEach(k => { SL[k] = ''; const el = $(CTL[k]); if (el) el.value = ''; }); SL.page = 0; load(); };
+    const syncMore = () => {   /* the count on the Filters button and the chips of what is on */
+      const on = slOn(kind), l = $('#slMore span'), c = $('#slOn'); if (l) l.textContent = fpLabel(on.length); if (!c) return;
+      c.innerHTML = fpChips(on);
+      $$('[data-clr]', c).forEach(b => b.onclick = () => { const k = b.dataset.clr, el = $(CTL[k]); SL[k] = ''; if (el) el.value = ''; SL.page = 0; load(); ($('.nx-chip', c) || $('#slMore')).focus({ preventScroll: true }); });
+      const x = $('[data-fpclear]', c); if (x) x.onclick = () => { clearAll(); $('#slMore').focus({ preventScroll: true }); };
     };
+    fpBind('slPanel', clearAll);
     const load = async () => {
       holdBody(body);
       try {
         if (kind === 'lead' && SL.view === 'follow') { syncView(); await leadsFollowupLoad(body, $('#slFoot'), () => { load(); }); refreshN(); return; }
-        if (kind === 'lead') { syncView(); syncMore(); }
+        if (kind === 'lead') syncView();
+        syncMore();
         await Promise.all([SL.q ? ctReady() : 0, kind === 'lead' ? feReady() : 0]);
         if (kind === 'lead') syncView();   /* the New leads and Returning students buttons show once the check above has answered */
         const q = safeQ(SL.q); const digits = cleanPhone(q); const today = sydToday();
@@ -376,19 +386,19 @@ route(/^\/(students|leads|search)(?:\?(.*))?$/, async m => {
         ]) : [[]];
         const paid = {}; pays.forEach(p => { if (payConfirmed(p)) paid[p.student_id] = (paid[p.student_id] || 0) + Number(p.amount); });
         const filtered = SL.q || SL.stage || SL.qual || SL.year || SL.fu || (kind === 'lead' && (SL.from || SL.to || SL.unf));
-        body.innerHTML = rows.length ? '<div class="nx-tablewrap"><table class="nx-table' + (kind === 'lead' ? ' nx-leads' : '') + '"><thead><tr><th>' + (kind === 'lead' ? 'Lead' : kind === 'student' ? 'Student' : 'Name') + '</th>' + (kind === 'lead' ? '' : '<th class="nx-c-phone">Phone</th>') + '<th class="nx-c-qual">Qualification</th><th class="nx-c-stage">Status</th><th class="nx-c-class">Class</th><th class="nx-c-fee">Paid and fee</th>' + (kind === 'lead' ? '<th class="nx-c-fu">Follow-up</th>' : '') + (kind === 'lead' ? '<th></th>' : '<th class="nx-c-date">Enrolled</th><th class="nx-c-agent">Agent</th>') + '</tr></thead><tbody>' +
+        body.innerHTML = rows.length ? '<div class="nx-tablewrap"><table class="nx-table' + (kind === 'lead' ? ' nx-leads' : '') + '"><thead><tr><th class="nx-c-date">Enrolled</th><th class="nx-c-name">' + (kind === 'lead' ? 'Lead' : kind === 'student' ? 'Student' : 'Name') + '</th>' + (kind === 'lead' ? '' : '<th class="nx-c-phone">Phone</th>') + '<th class="nx-c-qual">Qualification</th><th class="nx-c-stage">Status</th><th class="nx-c-class">Class</th><th class="nx-c-fee">Paid and fee</th>' + (kind === 'lead' ? '<th class="nx-c-fu">Follow-up</th>' : '') + (kind === 'lead' ? '<th></th>' : '<th class="nx-c-agent">Agent</th>') + '</tr></thead><tbody>' +
           rows.map(s => {
             const en = (s.nex_enrolments || []).slice().sort((a, b) => String(b.enrolled_on || '').localeCompare(String(a.enrolled_on || '')))[0] || {};
             const fee = (s.nex_enrolments || []).reduce((t, e) => t + Number(e.fee || 0), 0), pd = paid[s.id] || 0;
             const pct = fee ? Math.min(100, Math.round(pd / fee * 100)) : 0;
             const idx = PATH.indexOf(en.stage), isStu = kindOf(s.nex_student_paid) === 'student';
-            return '<tr class="nx-tr" data-id="' + s.id + '"><td><div class="nx-who"><span class="nx-avatar">' + esc(initials(fullName(s))) + '</span><div><b>' + esc(fullName(s)) + (twinN[s.id] ? ' <span class="nx-pill warn" title="' + twinN[s.id] + ' other ' + (twinN[s.id] === 1 ? 'person' : 'people') + ' in Yatra with the same or a similar name (same letters, any order). Open the profile to compare; it is not always the same person.">Same name' + (twinN[s.id] > 1 ? ' ×' + (twinN[s.id] + 1) : '') + '</span>' : '') + (s.needs_details ? ' <span class="nx-pill warn" title="Started from a call; details still needed. Flagged to ' + esc(s.flagged_to || 'the logger') + '">Unfinished' + (s.flagged_to ? ' · ' + esc(s.flagged_to) : '') + '</span>' : '') + (kind === 'lead' && isStu ? returnPill() : '') + (kind === 'all' ? ' <span class="nx-pill ' + (isStu ? 'accent' : 'info') + '">' + (isStu ? 'Student' : 'Lead') + '</span>' : '') + '</b><span>' + esc(kind === 'lead' ? [s.email || 'No email', fmtPhone(s.phone)].filter(Boolean).join(' · ') : (s.email || 'No email')) + (s.nex_enrolments && s.nex_enrolments.length > 1 ? ' · ' + s.nex_enrolments.length + ' enrolments' : '') + '</span></div></div></td>' +
-              (kind === 'lead' ? '' : '<td class="nx-num nx-c-phone">' + esc(fmtPhone(s.phone)) + '</td>') + '<td class="nx-c-qual"><span class="nx-clamp">' + esc(qualShort(en.qualification_id) || '–') + '</span>' + (kind === 'lead' ? (t => t ? '<div class="nx-sub" title="' + esc(t) + '">' + esc(t) + '</div>' : '')([en.enrolled_on ? 'Enrolled ' + fmtDate(en.enrolled_on) : '', agentName(s.agent_id), s.referred_by ? 'Referred by ' + s.referred_by : ''].filter(Boolean).join(' · ')) : '') + '</td>' +
+            return '<tr class="nx-tr" data-id="' + s.id + '"><td class="nx-c-date">' + esc(fmtDate(en.enrolled_on) || '–') + '</td><td class="nx-c-name"><div class="nx-who"><span class="nx-avatar">' + esc(initials(fullName(s))) + '</span><div><b>' + esc(fullName(s)) + (twinN[s.id] ? ' <span class="nx-pill warn" title="' + twinN[s.id] + ' other ' + (twinN[s.id] === 1 ? 'person' : 'people') + ' in Yatra with the same or a similar name (same letters, any order). Open the profile to compare; it is not always the same person.">Same name' + (twinN[s.id] > 1 ? ' ×' + (twinN[s.id] + 1) : '') + '</span>' : '') + (s.needs_details ? ' <span class="nx-pill warn" title="Started from a call; details still needed. Flagged to ' + esc(s.flagged_to || 'the logger') + '">Unfinished' + (s.flagged_to ? ' · ' + esc(s.flagged_to) : '') + '</span>' : '') + (kind === 'lead' && isStu ? returnPill() : '') + (kind === 'all' ? ' <span class="nx-pill ' + (isStu ? 'accent' : 'info') + '">' + (isStu ? 'Student' : 'Lead') + '</span>' : '') + '</b><span>' + esc(kind === 'lead' ? [s.email || 'No email', fmtPhone(s.phone)].filter(Boolean).join(' · ') : (s.email || 'No email')) + (s.nex_enrolments && s.nex_enrolments.length > 1 ? ' · ' + s.nex_enrolments.length + ' enrolments' : '') + '</span></div></div></td>' +
+              (kind === 'lead' ? '' : '<td class="nx-num nx-c-phone">' + esc(fmtPhone(s.phone)) + '</td>') + '<td class="nx-c-qual"><span class="nx-clamp">' + esc(qualShort(en.qualification_id) || '–') + '</span>' + (kind === 'lead' ? (t => t ? '<div class="nx-sub" title="' + esc(t) + '">' + esc(t) + '</div>' : '')([agentName(s.agent_id), s.referred_by ? 'Referred by ' + s.referred_by : ''].filter(Boolean).join(' · ')) : '') + '</td>' +
               '<td class="nx-c-stage">' + (en.stage ? '<div class="nx-stagecell">' + pill('enrolment', en.stage) + '<div class="nx-mini">' + PATH.map((p, i) => '<i class="' + (idx >= 0 && i <= idx ? 'on' : '') + '"></i>').join('') + '</div></div>' : '<span class="nx-muted">–</span>') + '</td>' +
               '<td class="nx-c-class">' + bkListCell(bkBy[s.id], today) + '</td>' +
               '<td class="nx-c-fee">' + (fee || pd ? '<div class="nx-meter"><div class="nx-meter-bar"><i class="' + (pd < fee ? 'warn' : '') + '" style="width:' + pct + '%"></i></div><small>' + money(pd) + ' of ' + money(fee) + '</small></div>' : '<span class="nx-muted">–</span>') + '</td>' +
               (kind === 'lead' ? '<td class="nx-c-fu">' + fuCellHtml(s.nex_lead_followup, today) + '</td>' : '') +
-              (kind === 'lead' ? '' : '<td class="nx-c-date">' + esc(fmtDate(en.enrolled_on) || '–') + '</td><td class="nx-c-agent">' + esc(agentName(s.agent_id) || '–') + '</td>') + (kind === 'lead' ? '<td><button class="nx-btn sm" data-bk="' + s.id + '">Book class</button></td>' : '') + '</tr>';
+              (kind === 'lead' ? '' : '<td class="nx-c-agent">' + esc(agentName(s.agent_id) || '–') + '</td>') + (kind === 'lead' ? '<td><button class="nx-btn sm" data-bk="' + s.id + '">Book class</button></td>' : '') + '</tr>';
           }).join('') + '</tbody></table></div>' :
           empty('No ' + noun + ' found', filtered ? 'Try a different search or clear the filters.' : kind === 'lead' && SL.view === 'back' ? 'Nobody who has paid before is back for another course right now.' : kind === 'lead' && SL.view === 'new' ? 'There is nobody who has paid less than $200.' : kind === 'lead' ? 'Everyone in Yatra has paid $200 or more, and nobody is back for another course.' : kind === 'student' ? 'Nobody has paid $200 yet. New people start as leads.' : 'Nobody is in Yatra yet.', kind === 'lead' && !filtered ? '<a class="nx-btn primary" href="#/leads?new=1">' + ico('plus') + 'New lead</a>' : '');
         const from = total ? SL.page * SL.size + 1 : 0, to = SL.page * SL.size + rows.length;
@@ -415,15 +425,13 @@ route(/^\/(students|leads|search)(?:\?(.*))?$/, async m => {
     const un = $('#slUnf'); if (un) un.onchange = e => { SL.unf = e.target.value; SL.page = 0; load(); };
     $$('#slSeg button').forEach(b => b.onclick = () => { SL.view = b.dataset.v; SL.page = 0; load(); if (SL.view !== 'follow') refreshChips(); });
     [['#slFu', 'fu'], ['#slSort', 'sort']].forEach(([id, key]) => { const el = $(id); if (el) el.onchange = e => { SL[key] = e.target.value; SL.page = 0; if (key === 'fu' && SL.fu && SL.sort === 'newest') { SL.sort = 'due'; $('#slSort').value = 'due'; } load(); }; });
-    $('#slClear').onclick = () => { SL.q = SL.stage = SL.qual = SL.year = SL.unf = SL.fu = SL.from = SL.to = ''; SL.sort = 'newest'; SL.page = 0; $('#slQ').value = ''; $('#slStage').value = ''; $('#slQual').value = ''; $('#slYear').value = ''; ['#slUnf', '#slFu', '#slFrom', '#slTo'].forEach(id => { const el = $(id); if (el) el.value = ''; }); const so = $('#slSort'); if (so) so.value = 'newest'; load(); };
-    const sm = $('#slMore'); if (sm) sm.onclick = () => { SL.more = !SL.more; $('#slPanel').hidden = !SL.more; sm.setAttribute('aria-expanded', String(!!SL.more)); };
     const nb = $('#slNew'); if (nb) nb.onclick = () => newStudent();
     viewWait(load());
     refreshChips();
     if (openNew) { history.replaceState(null, '', '#/leads'); newStudent(); }
   });
   const head = kind === 'lead' ? pageHead('user', 'Paid less than $200 so far, or back for another course', 'Leads', '<button class="nx-btn primary" id="slNew" data-w>' + ico('plus') + 'New lead</button>')
-    : kind === 'student' ? pageHead('user', 'Paid $200 or more', 'Students', '')
+    : kind === 'student' ? pageHead('cap', 'Paid $200 or more', 'Students', '')
     : pageHead('search', 'Leads and students', 'Search', '');
   return head +
     '<div class="nx-card"><div class="nx-toolbar" style="border-top:0">' + (kind === 'lead' ? '<div class="nx-seg" id="slSeg" role="group" aria-label="Show"><button type="button" data-v="all" aria-pressed="' + (SL.view === 'all') + '">All leads</button><button type="button" data-v="new" hidden aria-pressed="' + (SL.view === 'new') + '">New leads</button><button type="button" data-v="back" hidden aria-pressed="' + (SL.view === 'back') + '">Returning students</button><button type="button" data-v="follow" aria-pressed="' + (SL.view === 'follow') + '">No Show <span class="nx-count" id="slFuN" hidden></span></button></div>' : '') + '<input class="nx-in sm" style="min-width:280px" id="slQ" placeholder="Search ' + (kind === 'all' ? 'name, email or phone' : noun + ' by name, email or phone') + '" value="' + esc(SL.q) + '">' + slFilterBar(kind) +
@@ -838,7 +846,7 @@ route(/^\/students\/([0-9a-f-]{36})$/, async m => {
   afterRender(() => { bindStudent(ctx); setNav(isStudent ? '!/students' : '!/leads'); });
   const fact = (k, v) => '<div><dt>' + k + '</dt><dd>' + (v || '<span class="nx-muted">–</span>') + '</dd></div>';
   /* New look: the same facts again, in a property panel at the top of the side column, with an icon per label. Only the New look shows it
-     (and hides the facts row in the header card), so the Pro and Liquid Glass record pages are unchanged. */
+     (and hides the facts row in the header card), so the older record page is unchanged. */
   const QF_ICO = { 'Email': 'mail', 'Second email': 'mail', 'Phone': 'phone', 'Agent': 'users', 'Referred by': 'link', 'Paid and fee': 'cash', 'Added': 'calendar', 'First contact': 'clock', 'Stage': 'flag' };
   const qfact = (k, v) => '<div><dt>' + ico(QF_ICO[k] || 'info') + '<span>' + k + '</span></dt><dd>' + (v || '<span class="nx-muted">–</span>') + '</dd></div>';
   const qprops = '<div class="nx-card nx-qprops"><div class="nx-card-h"><h3>' + (isStudent ? 'Student' : 'Lead') + ' details</h3></div><dl class="nx-qfacts">' +

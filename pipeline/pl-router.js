@@ -191,7 +191,7 @@ function navSideInit(nav) {
   }
 }
 /* Icons on the page tabs (record tabs and the segmented tab rows on Payments, Placement, the lists and Class). They carry class nx-tabico,
-   which only the New look shows, so the Pro and Liquid Glass looks are unchanged. Runs after every paint; a tab that already has one is left alone. */
+   which only the New look shows, so the older look is unchanged. Runs after every paint; a tab that already has one is left alone. */
 const TAB_ICO = {
   details: 'lines', money: 'cash', placement: 'pin', activity: 'pulse',
   all: 'list', drafts: 'edit', processed: 'check', verify: 'shield', cash: 'receipt', unmatched: 'question', transfers: 'refresh', autoreview: 'eye',
@@ -209,7 +209,7 @@ function tabIcons(v) {
    Only the New look uses the colour (--av); other looks ignore it. Also catches tab rows drawn after the first paint. */
 const AV_C = ['indigo', 'blue', 'violet', 'green', 'red', 'amber', 'teal', 'pink', 'slate'];
 function avColour(root) {
-  (root || document).querySelectorAll('.nx-avatar:not([data-av])').forEach(a => {
+  (root || document).querySelectorAll('.nx-avatar:not([data-av]),.nx-cava:not([data-av])').forEach(a => {
     const t = (a.textContent || '').trim(); let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) >>> 0;
     a.dataset.av = AV_C[h % AV_C.length]; a.style.setProperty('--av', 'var(--q-' + a.dataset.av + ')');
   });
@@ -217,7 +217,8 @@ function avColour(root) {
 (function () {
   let q = false;
   const run = () => { q = false; const v = document.getElementById('view'); if (v) { avColour(v); tabIcons(v); } };
-  const start = () => { const v = document.getElementById('view'); if (!v || v.dataset.avw) return; v.dataset.avw = '1'; new MutationObserver(() => { if (!q) { q = true; requestAnimationFrame(run); } }).observe(v, { childList: true, subtree: true }); run(); };
+  /* watches what holds #view, not #view itself: every page change puts a new #view in its place, and a watch on the old one sees nothing after the first page */
+  const start = () => { const v = (document.getElementById('view') || {}).parentNode; if (!v || v.dataset.avw) return; v.dataset.avw = '1'; new MutationObserver(() => { if (!q) { q = true; requestAnimationFrame(run); } }).observe(v, { childList: true, subtree: true }); run(); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
 /* ---------- New look tour (20 Dec 2026) ----------
@@ -302,7 +303,7 @@ function tourEnd() {
   document.removeEventListener('keydown', TOUR_ST.keys, true); window.removeEventListener('resize', tourPlace); window.removeEventListener('scroll', tourPlace, true);
   el.classList.remove('on'); setTimeout(() => el.remove(), motionReduced() ? 0 : 220);
 }
-/* The screen's height in the page's own pixels (--q-vh). With the page zoom (My view > Size; 70% by itself in the New look), 100vh inside the page is smaller than the screen,
+/* The screen's height in the page's own pixels (--q-vh). With the page zoom (My view > Size; 85% by itself in the New look), 100vh inside the page is smaller than the screen,
    so boxes that should fill the screen (the New call form, dialogs, Nexi) use this instead. Kept up to date on resize. */
 (function () {
   const set = () => { try { document.documentElement.style.setProperty('--q-vh', Math.round(innerHeight / bodyZoom()) + 'px'); } catch (e) {} };
@@ -439,7 +440,7 @@ async function renderNow() {
 }
 function afterRender(fn) { afters.push(fn); }
 function pageHead(icon, eyebrow, title, actions) {
-  return '<div class="nx-card nx-pagehead"><div class="nx-objico">' + ico(icon) + '</div><div><div class="nx-eyebrow">' + esc(eyebrow) + '</div><h1 class="nx-title">' + esc(title) + '</h1></div><div class="nx-grow"></div><div class="nx-btnrow">' + (actions || '') + '</div></div>';
+  return '<div class="nx-card nx-pagehead"><div class="nx-objico" data-i="' + esc(icon) + '">' + ico(icon) + '</div><div><div class="nx-eyebrow">' + esc(eyebrow) + '</div><h1 class="nx-title">' + esc(title) + '</h1></div><div class="nx-grow"></div><div class="nx-btnrow">' + (actions || '') + '</div></div>';
 }
 function empty(t, s, act) { return '<div class="nx-empty"><b>' + esc(t) + '</b>' + esc(s || '') + (act ? '<div class="nx-empty-act">' + act + '</div>' : '') + '</div>'; }
 

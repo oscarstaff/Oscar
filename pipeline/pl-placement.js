@@ -289,8 +289,11 @@ async function psChunks(ids, fn) {
    Nothing is cut off: the people are read with selAll (every page, newest first), already limited by the database to those who have paid the minimum, whose
    enrolment is live and not at an ended stage, and (Sydney) whose Placement status is Yes. "Already emailed" and "attended" are then looked up for every one of them.
    It returns [] until the SQL has been run. Any failure throws (the Overview shows "Could not load" with Try again), so a failed check never lists someone twice. */
+/* The list is kept off (23 Dec 2026). First Aid held and Course type are on, but this list would start with every past student who was never emailed from Yatra, thousands of them, with one button
+   to email them all and a very slow Overview. Turn it on only once it has a start date. The hint on one student's own record is not affected. */
+const PS_LIST = false;
 async function psMailLoad() {   /* everyone can see the list; only the Placement team and admins can send (locked below) */
-  if (!(await psReady()) || !PS.plc) return [];
+  if (!PS_LIST || !(await psReady()) || !PS.plc) return [];
   const [min, two] = await Promise.all([btMin(), ctReady()]);
   const S = 'id,first_name,last_name,email,outside_sydney,course_type' + (two ? ',email2' : ''), E = 'id,stage,placement_status,has_first_aid,deleted_at';
   const live = 'nex_enrolments.deleted_at=is.null&nex_enrolments.or=(stage.is.null,stage.not.in.(' + PP_ENDED + '))';   /* the ended stages are left out by the database, a missing stage is not an ended one */
