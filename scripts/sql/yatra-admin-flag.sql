@@ -52,6 +52,11 @@ begin
     return new;
   end if;
 
+  -- A name decides whose permissions a row gives, so only a hub admin may change it. (Added and applied on Sydney 22 Dec 2026.)
+  if new.name is distinct from old.name and coalesce(auth.role(), '') <> '' and not public.is_current_user_hub_admin() then
+    raise exception 'not authorized to change a staff name';
+  end if;
+
   -- UPDATE: only block when an admin flag actually CHANGES.
   if ( new.is_hub_admin    is distinct from old.is_hub_admin
        or new.is_shift_admin is distinct from old.is_shift_admin
