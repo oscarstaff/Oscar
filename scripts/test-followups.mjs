@@ -35,7 +35,7 @@ vm.runInContext([
   line(src, 'const FU_NTH'), between(src, 'const FU_SORT = {', '/* the status tag for one lead').replace(/^const /gm, 'var '), lift(src, 'fuFilter'), line(src, 'const leadWho'), lift(src, 'leadFuCount'),
   line(src, 'const FU_AUTO'), line(src, 'const fuLead'), lift(src, 'fuCourseTag'), line(src, 'const fuReturning'), line(src, 'const FU_STAGE_OFF'), lift(src, 'fuPaidStop'), line(src, 'const fuStopped'), lift(src, 'fuStartable'), line(src, 'const fuCanStart'),
   lift(src, 'fuNextSlot'), line(src, 'const fuEnrOpts'), lift(src, 'startFollowups'), lift(src, 'fuDocsDone'), line(src, 'const fuMin'), lift(src, 'fuPayDue'), lift(src, 'fuDueAt'), lift(src, 'addFollowup'), lift(src, 'sideCards'),
-  line(src, 'const returnPill')
+  line(src, 'const returnPill'), lift(rep, 'crReturning')
 ].join('\n'), ctx);
 const R = n => vm.runInContext(n, ctx), plain = v => JSON.parse(JSON.stringify(v));
 const fu = o => Object.assign({ id: 'f' + (o.cycle || 1) + o.step, kind: 'lead_cycle', cycle: 1, note: o.step + 'th follow-up', due_at: '2026-12-24T09:00:00+11:00', done_at: null, enrolment_id: null }, o);
@@ -269,5 +269,14 @@ if (mod.stripTypeScriptTypes) await T('the email function: a follow-up of someon
   [s, j] = await send({}, null); assert.equal(s, 200); assert.equal(j.ticked, true); assert.ok(calls.some(c => c[0] === 'GET' && c[1].endsWith('&order=cycle.desc&limit=1'))); assert.ok(calls.find(c => c[0] === 'PATCH')[1].endsWith('&step=eq.2&done_at=is.null&id=eq.' + F), 'only the newest set');
 });
 else console.log('--  skipped: running the email function needs Node 22.13 or later');
+await T('Conversion report, returning students: an earlier course and $200 paid before; not a new person, an unpaid lead, or two courses added together', () => {
+  const E2 = (id, s, q, on) => ({ id, student_id: s, qualification_id: q, enrolled_on: on, created_at: '2026-12-10T00:00:00Z' }), P2 = (s, e, amount, on) => ({ student_id: s, enrolment_id: e, amount, paid_on: on, verify_status: 'confirmed' });
+  const inR = [E2('a2', 'a', 'fa', '2026-12-10'), E2('b2', 'b', 'c3', '2026-12-10'), E2('c1', 'c', 'c3', '2026-12-10'), E2('d2', 'd', 'fa', '2026-12-10'), E2('e1', 'e', 'c3', '2026-12-10'), E2('e2', 'e', 'fa', '2026-12-10'), E2('g2', 'g', 'fa', null)];
+  const all = inR.concat([E2('a1', 'a', 'c3', '2026-01-05'), E2('b1', 'b', 'fa', '2026-01-05'), E2('d1', 'd', 'c3', '2026-01-05'), E2('g1', 'g', 'c3', '2026-01-05')]);
+  const pays = [P2('a', 'a1', 1300, '2026-01-06'), P2('a', 'a2', 125, '2026-12-11'), P2('b', 'b1', 200, '2026-01-06'), P2('b', null, 199, '2026-12-10'), P2('c', 'c1', 1300, '2026-12-01'), P2('d', 'd1', 199.99, '2026-01-06'), P2('e', 'e1', 1300, '2026-12-10'), P2('g', null, 1300, '2026-01-06')];
+  assert.deepEqual(plain(R('crReturning')(inR, all, pays)), { n: 3, paid: 1, open: 2, courses: [{ id: 'fa', n: 2 }, { id: 'c3', n: 1 }] });
+  pays.push(P2('b', 'b2', 1, '2026-12-12')); assert.equal(R('crReturning')(inR, all, pays).paid, 2, 'the $200 for a Cert III is reached');
+  assert.deepEqual(plain(R('crReturning')([], [], [])), { n: 0, paid: 0, open: 0, courses: [] });
+});
 await T('the page version moved on', () => { assert.ok(Number(/nex\.html\?v=(\d+)/.exec(fs.readFileSync('index.html', 'utf8'))[1]) >= 289); });
 console.log('\ntest-followups: all ' + n + ' tests passed');

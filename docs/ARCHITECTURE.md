@@ -117,6 +117,8 @@ SQL: `scripts/sql/followup-per-enrolment.sql` (parts A to E), `followup-per-enro
 - **Payment follow-ups** (note `Nth follow-up: Payment`) are not closed by a class or by the paid stop. They close when confirmed payments less refunds reach the placement minimum (`nex_fu_pay_done`), the same rule `fuPayDue` offers them by.
 - **Leads list:** `nex_student_paid.on_leads` (generated: under $200, or `relead`). `relead` is true while a step is open on an enrolment that is still to be chased (`nex_enrol_stopped` is false), kept by `nex_lead_fu_refresh`, which also runs when a stage, course or booking changes. The row shows the first open step of the newest set that is still to be chased; staff can only read `nex_lead_followup`. Someone with $200 or more on Leads shows a **Returning** pill and is on Students too.
 - Steps closed by the database carry `done_by` `Nex (new enrolment date)`, `Nex (class booked)` or `Nex (enrolment removed)`. They are one line in the history (`FU_AUTO`) and are left out of the Conversion report.
+- The Leads tabs New leads and Returning students (`leadWho`) split the list at $200 paid; they show only once `on_leads` exists.
+- Conversion report, Returning students (`crReturning`): an enrolment added in the dates by someone with an earlier enrolment and $200 or more confirmed before that day. Paid for the new course uses `fuPaidStop`.
 - The follow-up email takes `followup_id`, so sending ticks off that step and not the same step of another course.
 - Tests: `scripts/test-followups.mjs` (app and edge function), `scripts/scratch-pg/run-followup-enrolment.sh` (the SQL on a throwaway Postgres 16).
 
