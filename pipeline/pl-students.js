@@ -674,6 +674,11 @@ function newLeadModal(f, save) {
 function nlGroup(qid) { const q = qid ? (REF.quals || []).find(x => x.id === qid) : defaultQual(); return q ? q.doc_group || '' : ''; }
 /* the care work answer on New lead: true / false, or null for Not asked yet, for a form without the question, or for a course with no care work documents */
 function nlCareWork(m, qid) { return m && m.cw && careWorkDocs(nlGroup(qid)).length ? cwVal(m.cw) : null; }
+/* queue the enrolment email for a person just added, or added again, and give the words for the message after saving. The lead is already saved, so a problem here is only told. */
+async function queueWelcomeNote(id, email) {
+  if (!email) return ' No email address, so the enrolment email was not sent.';
+  try { await api('rpc/nex_queue_welcome', { method: 'POST', body: { p_student: id } }); return ' The enrolment email is queued to send.'; } catch (e) { return ' The enrolment email could not be queued: ' + e.message; }
+}
 function newStudentForm() {
   const base = studentFields(), by = k => base.find(x => x.k === k);
   const f = [by('first_name'), by('last_name'), by('phone'), by('email'), by('email2'), by('phone2'), by('agent_id'), by('referred_by')].filter(Boolean).concat([
@@ -716,7 +721,8 @@ function newStudentForm() {
         if (stu.course_type && !cur.course_type) { patch.course_type = stu.course_type; saved.push('Course type'); }   /* a Course type already on their record is kept */
         if (Object.keys(patch).length) await upd('nex_students', 'id=eq.' + existing.id, patch);
       }
-      toast(done ? done + (saved.length ? ' Saved ' + saved.join(', ') + '.' : '') : saved.length ? 'Added to ' + fullName(existing) + ': saved ' + saved.join(', ') + '.' : 'Opened ' + fullName(existing)); go('#/students/' + existing.id); return;
+      const mailNote = send_welcome ? await queueWelcomeNote(existing.id, existing.email) : '';   /* someone already in Yatra: it goes to the address on their record */
+      toast((done ? done + (saved.length ? ' Saved ' + saved.join(', ') + '.' : '') : saved.length ? 'Added to ' + fullName(existing) + ': saved ' + saved.join(', ') + '.' : 'Opened ' + fullName(existing)) + mailNote); go('#/students/' + existing.id); return;
     }
     if (!stu.first_name) { const e = $('#f_first_name', m.el); if (e) { e.setAttribute('aria-invalid', 'true'); try { e.focus(); } catch (x) {} } throw new Error('First name is required.'); }
     tidyStudent(stu); checkEmail2(stu, m);
@@ -735,11 +741,7 @@ function newStudentForm() {
     /* a brand-new lead with no qualification chosen gets the AIN course (and its standard fee), so the enrolment is never empty. Someone already in Yatra is not given one: that branch is above. */
     const dq = !qualification_id ? defaultQual() : null, qid = qualification_id || (dq && dq.id) || null, efee = (fee == null && dq && dq.default_fee != null) ? Number(dq.default_fee) : fee;
     if (qid || efee != null || stage || psAny) await ins('nex_enrolments', Object.assign({ student_id: s.id, qualification_id: qid, fee: efee, stage, enrolled_on: enrolled_on || sydToday(), year: new Date().getFullYear(), created_by: ME.name }, psx), true);
-    let mailNote = '';
-    if (send_welcome) {
-      if (!stu.email) mailNote = ' No email address, so the enrolment email was not sent.';
-      else { try { await api('rpc/nex_queue_welcome', { method: 'POST', body: { p_student: s.id } }); mailNote = ' The enrolment email is queued to send.'; } catch (e) { mailNote = ' The enrolment email could not be queued: ' + e.message; } }
-    }
+    const mailNote = send_welcome ? await queueWelcomeNote(s.id, stu.email) : '';
     toast('Lead added' + (dq ? ' with the ' + dq.name + '. Change it on the enrolment if it is a different course.' : '.') + mailNote);
     go('#/students/' + s.id);
     if (fuErr) setTimeout(() => showError(fuErr), 350);
@@ -1080,18 +1082,17 @@ function tabDetails(c) {
     (c.s.source_note ? section('Source note', '<div style="padding:16px">' + esc(c.s.source_note) + '</div>') : '');
 }
 /* the enrolment email (steps and documents list, from the support mailbox): sent when staff tick the box on the New lead form, or press the button here */
-/* PAUSED for students only: every student from the Jan-Sep import already had their enrolment email, so the button is greyed out on a student's page. Leads can be sent (or sent again) with the button. Set to false to turn it back on for students too. */
-const WELCOME_PAUSED = true;
+/* the enrolment email: leads and students alike (it was held for students until 22 Dec 2026, because the imported ones had already had theirs). Nothing is sent by itself. */
 function welcomeSection(c) {
-  const w = c.welcome, s = c.s, paused = WELCOME_PAUSED && c.isStudent, mine = canWelcomeMail();
+  const w = c.welcome, s = c.s, mine = canWelcomeMail();
   const when = w && w.sent_at ? fmtDT(w.sent_at) : '';
   const state = !w ? (s.email ? '<span class="nx-pill">Not sent</span> <span class="nx-muted">' + (mine ? 'It is not sent by itself. Tick "Send the enrolment email now" when adding a lead, or use the button.' : 'It has not been sent.') + '</span>' : '<span class="nx-muted">Add an email address to this person to send it.</span>')
     : w.status === 'sent' ? '<span class="nx-pill ok">Sent</span> <span class="nx-muted">' + esc(when) + ' to ' + esc(w.to_email) + ' from support' + (w.created_by ? ' · queued by ' + esc(w.created_by) : '') + '</span>'
     : w.status === 'failed' ? '<span class="nx-pill bad">Not sent</span> <span class="nx-muted">' + esc(w.last_error || 'It could not be sent.') + '</span>'
     : '<span class="nx-pill warn">Sending</span> <span class="nx-muted">To ' + esc((!s.deleted_at && s.email) || w.to_email) + '. It goes out within a few minutes.' + (w.last_error ? ' ' + esc(w.last_error) : '') + '</span>';
-  /* the role decides locked or not; the state (no email, already queued, paused) decides shown and disabled, exactly as before */
+  /* the role decides locked or not; the state (no email, already queued) decides shown */
   const can = s.email && !(w && (w.status === 'pending' || w.status === 'sending'));
-  return section('Enrolment email', '<div style="padding:16px">' + state + '</div>' + (can ? '<div style="padding:0 16px 16px"><button class="nx-btn sm' + lockCls(mine || paused) + '" data-a="welcomeSend"' + (paused ? ' disabled style="opacity:.45;cursor:not-allowed" title="Paused: the existing students were already emailed"' : lockIf(mine, LOCK.welcome)) + '>' + lockIco(mine || paused, 'mail') + (w && w.status === 'sent' ? 'Send again' : 'Send enrolment email') + '</button>' + (paused ? ' <span class="nx-muted">Paused for students. Existing students were already emailed.</span>' : '') + '</div>' : ''));
+  return section('Enrolment email', '<div style="padding:16px">' + state + '</div>' + (can ? '<div style="padding:0 16px 16px"><button class="nx-btn sm' + lockCls(mine) + '" data-a="welcomeSend"' + lockIf(mine, LOCK.welcome) + '>' + lockIco(mine, 'mail') + (w && w.status === 'sent' ? 'Send again' : 'Send enrolment email') + '</button></div>' : ''));
 }
 /* the placement checklist email (documents needed before placement, from the placement mailbox). Only the Placement team (and admins) can send it or send it again.
    It is sent to the email on the student's record. If it was sent from the Placement box on the Overview, that shows here too. */
@@ -1310,7 +1311,6 @@ async function studentAction(a, ds, c) {
   }
   if (a === 'welcomeSend') {
     if (!canWelcomeMail()) return toast('Only the Enrolment team can send the enrolment email.', true);
-    if (WELCOME_PAUSED && c.isStudent) return toast('Enrolment emails are paused for students. Existing students were already emailed.', true);
     if (c.welcome && c.welcome.status === 'sent' && !(await confirmBox('Send again', 'They were already sent the enrolment email. Send it to ' + s.email + ' again?', 'Send again'))) return;
     await api('rpc/nex_queue_welcome', { method: 'POST', body: { p_student: s.id } }); toast('Enrolment email is on its way'); return render();
   }

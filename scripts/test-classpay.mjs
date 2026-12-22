@@ -22,4 +22,11 @@ await T('no enrolment at all: the form says so and it is saved on the student', 
 await T('the courses cannot be read: an error, no form, and the button works again', async () => { fail = true; const b = {}; await pay(b); assert.deepEqual(L.err, ['no connection']); assert.equal(L.forms.length, 0); assert.equal(b.disabled, false); });
 await T('a double click opens one form', async () => { rows = [{ id: 'e2', qualification_id: 'fa' }]; const b = {}; await Promise.all([pay(b), pay(b)]); assert.equal(L.forms.length, 1); });
 await T('the student record form is unchanged, and the class page has no other way to add a payment', () => { ctx.paymentForm({ student: { first_name: 'A', last_name: 'B' }, enrolment: { id: 'z' } }); assert.equal(L.forms[0].extra, ''); assert.equal((fa.match(/paymentForm\(/g) || []).length, 1); assert.ok(fa.includes('bookingPay(x, b, () => payDone(x))')); });
+await T('the enrolment email is no longer held for students, and the New lead tick works for someone already in Yatra too', async () => {
+  assert.ok(!/WELCOME_PAUSED|Paused for students/.test(st)); const sec = lift(st, 'welcomeSection'); assert.ok(!/isStudent|disabled/.test(sec)); assert.ok(sec.includes('lockIf(mine, LOCK.welcome)'), 'still only for the Enrolment team');
+  assert.ok(st.includes('send_welcome ? await queueWelcomeNote(existing.id, existing.email)') && st.includes('send_welcome ? await queueWelcomeNote(s.id, stu.email)'));
+  const calls = []; ctx.api = async (p, o) => { calls.push([p, o.body.p_student]); if (fail) throw new Error('closed'); }; vm.runInContext(lift(st, 'queueWelcomeNote'), ctx);
+  assert.match(await ctx.queueWelcomeNote('s1', 'a@example.test'), /queued to send/); assert.deepEqual(calls, [['rpc/nex_queue_welcome', 's1']]);
+  assert.match(await ctx.queueWelcomeNote('s1', null), /No email address/); assert.equal(calls.length, 1); fail = true; assert.match(await ctx.queueWelcomeNote('s1', 'a@example.test'), /could not be queued: closed/);
+});
 console.log('\ntest-classpay: all ' + n + ' tests passed');
