@@ -80,7 +80,7 @@ function toast(msg, bad, undo) {
   if (undo) {
     /* a toast can carry an Undo: it stays a little longer, and the button puts the change back */
     const b = document.createElement('button'); b.type = 'button'; b.className = 'toast-undo'; b.textContent = 'Undo';
-    b.onclick = async () => { b.disabled = true; try { await undo(); close(); toast('Undone'); } catch (e) { close(); showError(e.message || 'Could not undo that'); } };
+    b.onclick = async () => { b.disabled = true; try { await undo(); close(); toast('Undone'); } catch (e) { close(); showError(e.message || 'Could not undo that', e.title); } };
     el.appendChild(b);
   }
   $('#toasts').appendChild(el); setTimeout(close, life - 200); setTimeout(() => el.remove(), life);

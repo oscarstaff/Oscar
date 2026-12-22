@@ -296,7 +296,7 @@ await t('fix: a redraw keeps the ticks (a live refresh), drops rows no longer on
   T.PY_SEL.clear(); T.PY_SEL.add('q1'); T.PY_SEL.add('x9'); T.pySelPrune([rowOf('q1'), rowOf('q2')]); assert.deepEqual([...T.PY_SEL], ['q1'], 'pySelPrune keeps the editable rows on the page');
   T.pySelPrune([]); assert.equal(T.PY_SEL.size, 0);
   T.PY_SEL.add('q1'); T.pyHashRead('view=drafts&tag=instalment'); assert.equal(T.PY_SEL.size, 0, 'a new address clears them');
-  const js = read('pipeline/pl-payments.js'), load = js.slice(js.indexOf('const load = async () => {'), js.indexOf('const mine = ++seq'));
+  const js = read('pipeline/pl-payments.js'), load = js.slice(js.indexOf('const load = async () => {'), js.indexOf('mine = ++seq'));
   assert.ok(!/^\s*PY_SEL\.clear\(\);/m.test(load), 'the load itself does not clear them');
   assert.match(load, /if \(!pyQueueView\(PY\.view\)\) PY_SEL\.clear\(\);/, 'only on a list with no tick boxes');
   assert.match(js, /const fchanged = \(\) => \{ PY\.page = 0; PY\.sel = null; PY_SEL\.clear\(\);/);

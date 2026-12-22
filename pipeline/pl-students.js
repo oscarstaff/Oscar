@@ -1630,6 +1630,7 @@ function enrolmentForm(s, e, isStudent) {
   let warned = false;
   const em = formModal(e.id ? 'Edit enrolment' : 'New enrolment', f, async (v, m) => {
     if (e.id && (v.enrolled_on || '') === (e.enrolled_on || '')) delete v.enrolled_on;   /* only sent when staff changed it */
+    if (e.id && (v.stage || '') === (e.stage || '')) delete v.stage;   /* same: a form left open must not put an old status over the one Payments set meanwhile */
     if (!!v.other_college === !!e.other_college) delete v.other_college;   /* only sent when it changed */
     if ('class_needed' in v && (v.class_needed || 'full') === (e.class_needed || 'full')) delete v.class_needed;   /* same: only sent when it changed (a locked field is never in v) */
     if ('placement_status' in v && plcSame(e, v.placement_status)) delete v.placement_status;   /* same: only sent when it changed, so a stale form never undoes a newer value (a locked field is never in v) */

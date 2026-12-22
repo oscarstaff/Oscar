@@ -131,23 +131,24 @@ async function payTransferCount() {
 /* ---------- one shared status (Dec 2026, scripts/sql/shared-status-1-logic.sql) ----------
    nex_enrolments.stage is the only status. Payments may set four of them (PAY_PICK) through nex_pay_set_status, for Processing, Accounts and admins, and only from a blank, one of the four or Processed.
    nex_payment_queue.queue_status now holds only a payment tag (Not Found, Insufficient Payment, Instalment). PAY_TAG_OLD are the values that used to say what the status says: still readable, no longer offered.
-   Until the SQL is in, PST.ok is false: the status is a plain word and the old queue list works as before. Same pattern as payMovesReady(): a "not there" answer is asked again after 5 minutes. */
+   Until the SQL is in, PST.ok is false: the status is a plain word and the old queue list works as before. The answer, yes or no, is kept for two minutes
+   only (PST_AGE) and pyStWatch asks again while Payments is open, so a page opened before the SQL picks the list up by itself, and one still open after a rollback drops it. */
+const PST_AGE = 2 * 60000;
 const PST = { ok: false, p: null, at: 0 };
 const PAY_PICK = ['checklist_sent', 'incomplete_docs', 'docs_completed', 'evershine'];
 const PAY_STAYS = ['checklist_sent', 'incomplete_docs'];   /* an application marked Processed here keeps its status until the documents are completed */
 const PAY_TAG_OLD = ['no_docs', 'issues', 'evershine', 'others'];
 function payStatusReady() {
-  if (PST.ok) return Promise.resolve(true);
-  if (PST.p && Date.now() - PST.at < 5 * 60000) return PST.p;
+  if (PST.p && Date.now() - PST.at < PST_AGE) return PST.p;
   PST.at = Date.now();
   UNDO.mute++;   /* a check, not an action: it must not stop an Undo that is on screen */
   const ask = api('rpc/nex_pay_status_ready');   /* a plain read (the function is stable), so it never counts as a save */
   UNDO.mute--;
-  return (PST.p = ask.then(r => r.json()).then(async v => {
-    if (v === true && !payPickOpts().some(o => o.key === 'evershine')) await loadRef(true);   /* the option was added after this page read its lists */
-    PST.ok = v === true && payPickOpts().some(o => o.key === 'evershine');
-    return PST.ok;
-  }, e => { if (!e || (e.status !== 404 && e.status !== 400)) { PST.p = null; throw e; } return false; }));
+  const has = () => payPickOpts().some(o => o.key === 'evershine');
+  return (PST.p = ask.then(r => r.json()).then(v => v === true, e => { if (e && (e.status === 404 || e.status === 400)) return false; throw e; }).then(async on => {
+    if (on !== has()) await loadRef(true);   /* the lists were read before the SQL went in, or before it was taken out */
+    return (PST.ok = on && has());
+  }).catch(e => { PST.p = null; throw e; }));   /* could not ask: the last answer stands, and it is asked again at once */
 }
 function payStatusReset() { PST.ok = false; PST.p = null; PST.at = 0; }
 const payPickOpts = () => PAY_PICK.map(k => opts('enrolment', true).find(o => o.key === k)).filter(Boolean);

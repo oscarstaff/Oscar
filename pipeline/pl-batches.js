@@ -437,7 +437,7 @@ async function batchAddStudent(batch, card, places, done) {
     $$('[data-add]', box).forEach(b => b.onclick = async () => { const r = rows.find(x => x.enrolment_id === b.dataset.add); b.disabled = true; if (await assign(r.enrolment_id, fullName(r), r)) { rows = rows.filter(x => x !== r); draw(); } else b.disabled = false; });
   };
   try {
-    rows = await sel('nex_placement_ready', 'select=*&has_placement=eq.false&stage=in.(docs_completed,processed,placement)&limit=1000');
+    rows = await sel('nex_placement_ready', 'select=*&has_placement=eq.false&stage=in.(docs_completed,processed,placement,evershine)&limit=1000');
     const rank = r => { const due = r.docs_complete_on ? btAddDays(r.docs_complete_on, BT_WAIT_DAYS) : null; return due && due <= today ? 0 : (due ? 1 : 2); };
     rows.sort((a, b) => rank(a) - rank(b) || b.calls - a.calls || String(a.docs_complete_on || '9').localeCompare(String(b.docs_complete_on || '9')) || fullName(a).localeCompare(fullName(b)));
     draw();

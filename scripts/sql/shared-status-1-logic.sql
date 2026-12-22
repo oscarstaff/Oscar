@@ -1,6 +1,10 @@
--- NOT APPLIED. Needs Sanny's go-ahead. One transaction, safe to run twice. Run it OUTSIDE opening hours (19:30 to 8:00 Sydney): it replaces functions that every payment and enrolment save uses.
+-- NOT APPLIED. Needs Sanny's go-ahead. One transaction, safe to run twice. It replaces functions that every payment and enrolment save uses, so run it after closing (19:30 to 8:00 Sydney).
 -- ONE SHARED STATUS (Dec 2026): nex_enrolments.stage is the only status. The student page and every Payments list show it. nex_payment_queue.queue_status keeps only the payment tags.
--- Run shared-status-0-read-only.sql first. The page (v303) and this file can go live in either order: until this is in, the page shows the status as a plain word and keeps the old queue list.
+-- RELEASE ORDER:
+--   1. THE PAGE FIRST (v303). Until this file is in, it shows the status as a plain word and keeps the old queue list, so nobody loses anything.
+--   2. THIS FILE, after closing the same evening. Open pages notice within a few minutes and offer the list by themselves. (Not the other way round: an older page would not know the new rules or the new words.)
+--   3. shared-status-2-retire.sql, a day or two later.
+--   Before step 2 a PERSON goes through the lists in shared-status-0-read-only.sql. This file corrects none of them.
 -- NO student row is changed by running this. Documents never change the status.
 --
 -- WHAT IT DOES
@@ -26,15 +30,19 @@ set local lock_timeout = '5s';
 
 -- ---------- stop here if the live project is not what this was written from ----------
 do $$
-declare r record; c text;
+declare r record; c text; body text; again boolean := to_regclass('public.zz_shared_status_fn_bak') is not null;
 begin
   if to_regclass('public.nex_student_paid') is null or to_regprocedure('public.nex_open()') is null or to_regprocedure('public.nex_team_ok(text[])') is null or to_regprocedure('public.nex_view_only()') is null then
     raise exception 'A table or function this needs is missing. Nothing was changed.';
   end if;
-  for r in select * from (values ('nex_enrol_stage_rules', '8b48e08c82305d1b8e97204d61a42907'), ('nex_plc_of', '7915ba61def170f87a9a0cc654abd195'),
-                                 ('nex_queue_app_processed', 'f1804df06b03e348c301a3e5e1a77f97'), ('nex_queue_stage_sync', 'a58e45064ecfb80154a80165f75b5e43')) x(fn, body) loop
-    if to_regclass('public.zz_shared_status_fn_bak') is not null then exit; end if;   -- a second run: the first one already checked and kept the originals
-    if not exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = r.fn and md5(p.prosrc) = r.body) then
+  -- first run: only the body this was written from. A second run (the backup is there): that one, or the one this file writes. Anything else is somebody's later change, and stops here.
+  for r in select * from (values
+    ('nex_enrol_stage_rules', '8b48e08c82305d1b8e97204d61a42907', '95b317be4aca5a1bcfd4b1c4bbf6bdad'),
+    ('nex_plc_of', '7915ba61def170f87a9a0cc654abd195', 'c93fad808cb070e40d25f7ad514a1a75'),
+    ('nex_queue_app_processed', 'f1804df06b03e348c301a3e5e1a77f97', '255e821ed5e00cb0617c028a9a2e4176'),
+    ('nex_queue_stage_sync', 'a58e45064ecfb80154a80165f75b5e43', '4f3ccb3e2ef07c9ce18d514858f6303c')) x(fn, was, own) loop
+    select md5(p.prosrc) into body from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = r.fn;
+    if body is null or not (body = r.was or (again and body = r.own)) then
       raise exception '% has changed since this file was written. Read the live body again first. Nothing was changed.', r.fn;
     end if;
   end loop;
@@ -125,13 +133,19 @@ begin
   if p_items is null or jsonb_typeof(p_items) <> 'array' then raise exception 'Nothing was picked to change.' using errcode = '22023'; end if;
   if jsonb_array_length(p_items) > 200 then raise exception 'Change up to 200 at a time.' using errcode = '22023'; end if;
 
-  for it in select distinct on (x ->> 'id') x ->> 'id' as id, x ->> 'from' as was from jsonb_array_elements(p_items) x order by x ->> 'id' loop   -- always in the same order, so two people's bulk changes cannot block each other
+  -- Two people's bulk changes must not block each other for good. Every enrolment is locked first, always in id order, before anything is changed. Then they are changed student by student,
+  -- because each change also refreshes that student's lead summary: two lists with different enrolments of the same students would otherwise meet there.
+  perform 1 from public.nex_enrolments n
+    where n.id in (select (x ->> 'id')::uuid from jsonb_array_elements(p_items) x where x ->> 'id' ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$')
+    order by n.id for update;
+  for it in select i.id, i.was from (select distinct on (lower(x ->> 'id')) lower(x ->> 'id') as id, x ->> 'from' as was from jsonb_array_elements(p_items) x order by lower(x ->> 'id')) i
+             left join public.nex_enrolments n on n.id::text = i.id order by n.student_id, n.id, i.id loop
     why := null; did := false; fin := null;
     begin
       if it.id is null or it.id !~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' then
         why := 'That enrolment is not there any more.';
       else
-        select n.id, n.student_id, n.stage, n.deleted_at into e from public.nex_enrolments n where n.id = it.id::uuid for update;
+        select n.id, n.student_id, n.stage, n.deleted_at into e from public.nex_enrolments n where n.id = it.id::uuid;   -- locked above
         if not found then
           why := 'That enrolment is not there any more.';
         else
@@ -241,6 +255,8 @@ declare cur text; sid uuid; paid numeric; want text;
 begin
   if new.enrolment_id is null then return new; end if;
   if tg_op = 'UPDATE' and new.queue_status is not distinct from old.queue_status then return new; end if;
+  -- anyone with Yatra access may ADD a queue row (a payment they record joins the queue), and nex_pay_guard only watches changes. So a signed-in person outside Processing and Accounts moves nothing by adding one.
+  if tg_op = 'INSERT' and coalesce(auth.role(), '') = 'authenticated' and not coalesce(public.nex_team_ok(array['Processing', 'Accounts']), false) then return new; end if;
   want := case new.queue_status when 'issues' then 'incomplete_docs' when 'no_docs' then 'checklist_sent' when 'evershine' then 'evershine' end;
   if want is null then return new; end if;
   if coalesce(current_setting('nex.pay_move', true), '') = txid_current()::text then return new; end if;   -- a payment move or its undo puts an old value back: nobody picked it

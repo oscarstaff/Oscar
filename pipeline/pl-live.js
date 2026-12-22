@@ -45,6 +45,7 @@ function lvBusy() {
   const now = Date.now();
   if (now - LV.touched < 1500) return true;                                                  /* just clicked or pressed something */
   if (typeof PY_SEL !== 'undefined' && PY_SEL.size > 0 && document.querySelector('#pyBody input[data-pysel]:checked')) return true;   /* Payments rows are ticked for a bulk change */
+  if (typeof pyHolding === 'function' && pyHolding()) return true;                            /* Payments: a choice made with the arrow keys, or something typed in the side panel, is not saved yet */
   const a = document.activeElement;
   if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.closest && a.closest('main.nx-main') && now - LV.keyed < 8000) return true;   /* typing in the page */
   return false;

@@ -1,4 +1,4 @@
--- NOT APPLIED. Needs Sanny's go-ahead. One transaction, safe to run twice. Run it a day or two AFTER shared-status-1-logic.sql is in and the page (v303) is live, outside opening hours.
+-- NOT APPLIED. Needs Sanny's go-ahead. One transaction, safe to run twice. The last of three: the page (v303) first, then shared-status-1-logic.sql after closing the same evening, then this a day or two later, after closing.
 -- ONE SHARED STATUS, step 2: No docs, Issues, Evershine and Others are no longer offered as a payment tag. Rows that still hold one keep it and stay readable. No student or payment row is changed.
 -- VERIFY (read only): select key, label, active from public.nex_status_options where context = 'payment_queue' order by position;   -- the four are not active; Not Found, Insufficient Payment and Instalment are
 -- UNDO: update public.nex_status_options o set active = b.active from public.zz_shared_status_opt_bak b where b.context = 'payment_queue' and o.context = b.context and o.key = b.key;

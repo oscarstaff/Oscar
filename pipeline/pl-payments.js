@@ -4,11 +4,11 @@
 /* =========================================================
    Payments and First Aid
    ========================================================= */
-const PY = { view: 'all', sub: 'new', q: '', page: 0, size: 50, sel: null, cn: { new: 0, ready: 0 }, tsub: 'waiting', f: {}, hq: null, min: null, open: false, noQ: false, noE: false, rows: [] };
+const PY = { view: 'all', sub: 'new', q: '', page: 0, size: 50, sel: null, cn: { new: 0, ready: 0 }, tsub: 'waiting', f: {}, hq: null, min: null, open: false, noQ: false, noE: false, rows: [], tok: 0, panel: null, was: '', reload: null };
 /* sub = Drafts > New or Ready to Process. f = the filters of each tab (PY.f.drafts = { d, from, to, method, st, tag, step, plc, by, below }, see pyFilterQ).
    d = a quick date pick (today, week, month, old): its days are worked out from Sydney's today each time the list loads, so a saved link stays "Today". from/to = dates chosen.
    hq = the address query last read or written: a redraw of that same address keeps the page and the open row. min = the placement minimum for "Paid below".
-   open = the Filters panel is open on a phone. noQ, noE = the database could not join the queue, or the enrolment, to a payment, so the table lists leave those columns empty. rows = the rows on screen. */
+   open = the Filters panel is open on a phone. noQ, noE = the database could not join the queue, or the enrolment, to a payment, so the table lists leave those columns empty. rows = the rows on screen, tok = the newest load of the list, panel = the row in the side panel (was = its fields as they opened), reload = loads the list on screen again. */
 
 route(/^\/payments(?:\?(.*))?$/, async m => {
   const raw = m[1] || '';
@@ -79,7 +79,7 @@ const PY_SEL = new Set();   /* Drafts and Processed rows ticked for the bulk cha
 const pyQueueView = v => v === 'drafts' || v === 'processed';
 /* the filters this tab shows. Drafts > Ready to Process holds one processing step, so it has no step filter; Placement waits for the column (PS.plc). */
 function pyKeys(view) {
-  return (PY_FKEYS[view] || []).filter(k => !(k === 'step' && view === 'drafts' && PY.sub === 'ready') && !(k === 'plc' && !(typeof PS !== 'undefined' && PS.plc)));
+  return (PY_FKEYS[view] || []).filter(k => !(k === 'step' && view === 'drafts' && PY.sub === 'ready') && !(k === 'plc' && !(typeof PS !== 'undefined' && PS.plc)) && !(k === 'st' && PY.noE && !pyQueueView(view)));   /* the status cannot be filtered on where the enrolment could not be joined */
 }
 const pyF = view => PY.f[view] || (PY.f[view] = {});
 const pyOn = view => pyKeys(view).filter(k => (PY.f[view] || {})[k]);
@@ -282,14 +282,14 @@ async function pySearchFilter(q, view) {
 }
 
 function bindPayments() {
-  pyMenuInit();
+  pyMenuInit(); pyStWatch();
   pyHashWrite();
   const body = $('#pyBody'); let rowsCache = [], seq = 0;
   const load = async () => {
     $$('body > .nx-rowmenu-l').forEach(x => x.remove());   /* a list left open in <body> by a redraw */
     holdBody(body);
     if (!pyQueueView(PY.view)) PY_SEL.clear();   /* tick boxes are on Drafts and Processed only; there a redraw keeps them (pyBulkBind drops the rows no longer on the page) */
-    const mine = ++seq;   /* a slow answer to an older search must not overwrite a newer one */
+    const tok = ++PY.tok, readAt = Date.now(), mine = ++seq;   /* a slow answer to an older search must not overwrite a newer one */
     try {
       const q = safeQ(PY.q); let rows, total, capNote = false;
       const from = PY.page * PY.size, to = from + PY.size - 1, filtered = !!(q || pyOn(PY.view).length);
@@ -311,12 +311,16 @@ function bindPayments() {
         if (q) { const s = await pySearchFilter(q, PY.view); capNote = s.capped; query += s.filter; }
         try { ({ rows, total } = await selPage('nex_payments', query, from, to)); }
         catch (e) {   /* the queue (or the enrolment) could not be joined to the payment: show the list without those columns rather than nothing */
-          if (e && (e.status === 400 || e.status === 300) && !PY.noE && !pyHas(fq, 'nex_enrolments.') && /relationship/i.test(e.message || '') && /nex_enrolments/.test(e.message)) { PY.noE = true; ({ rows, total } = await selPage('nex_payments', pyTableSelect(fq) + query.slice(sel0.length), from, to)); } else
+          if (e && (e.status === 400 || e.status === 300) && !PY.noE && /relationship/i.test(e.message || '') && /nex_enrolments/.test(e.message)) {
+            PY.noE = true; const fq2 = pyFilterQ(PY.view, false);   /* a Status filter goes with the column: the bar, the chips and the address lose it too */
+            if (fq2 !== fq) { delete pyF(PY.view).st; fdraw(); pyHashWrite(); }
+            ({ rows, total } = await selPage('nex_payments', pyTableSelect(fq2) + query.slice(sel0.length).replace(fq, () => fq2), from, to));
+          } else
           if (e && e.status === 400 && !PY.noQ && !pyHas(fq, 'qf.') && /relationship|nex_payment_queue/i.test(e.message || '')) { PY.noQ = true; ({ rows, total } = await selPage('nex_payments', pyTableSelect(fq) + query.slice(sel0.length), from, to)); }
           else throw e;
         }
         if (mine !== seq) return;
-        rowsCache = PY.rows = rows;
+        rowsCache = rows; pyStCatchUp(rows, readAt); if (tok === PY.tok) PY.rows = rows;
         const evs = PAYM.ok && rows.length ? await pmNewest(rows.map(r => r.id)).catch(() => ({})) : {};   /* the newest history entry of each payment: it decides Restore and Move back */
         if (PAYT.ok && rows.length) await pmPendingOf(rows.map(r => r.id)).catch(() => ({}));   /* a payment waiting for a transfer check shows that instead of its buttons */
         if (mine !== seq) return;
@@ -342,7 +346,7 @@ function bindPayments() {
         if (mine !== seq) return;
         const gsz = {};
         if (PY.view === 'drafts' && PY.sub === 'new') { rows = pyGroup(rows); rows.forEach(r => { if (r.enrolment_id) gsz[r.enrolment_id] = (gsz[r.enrolment_id] || 0) + 1; }); }   /* payments of one enrolment sit together: they are processed together */
-        rowsCache = PY.rows = rows;
+        rowsCache = rows; pyStCatchUp(rows, readAt); if (tok === PY.tok) PY.rows = rows;
         /* the tick boxes and the bulk bar, for the people who can change the queue. Someone who cannot sees the boxes greyed, with the reason. */
         const chk = rows.some(r => ['edit', 'locked'].indexOf(pyInlineState(r.nex_payments, [r])) >= 0), bulk = chk && canEditPay();
         pySelPrune(bulk ? rows : []);
@@ -352,7 +356,7 @@ function bindPayments() {
         $$('.nx-tr', body).forEach(tr => tr.onclick = e => { if (e.target.closest && e.target.closest('select,input,label,a,button')) return; openQueueDrawer(rowsCache.find(x => x.id === tr.dataset.id), load); });
         if (bulk) pyBulkBind(body, rowsCache);
       }
-      $$('select[data-qe]', body).forEach(s => { s.onclick = e => e.stopPropagation(); s.onchange = () => pyInlineSave(s, load); });
+      $$('select[data-qe]', body).forEach(s => { s.onclick = e => e.stopPropagation(); pyPick(s, () => pyInlineSave(s, load)); });
       pyStBind(body, load);
       const fromN = total ? from + 1 : 0, toN = from + rows.length;
       $('#pyFoot').innerHTML = '<span>' + (total != null ? (total ? fromN + '–' + toN + ' of ' + total.toLocaleString('en-AU') : '') : rows.length + ' shown') + (capNote ? ' · Many people match. Type more of the name to narrow it down.' : '') + '</span><span class="nx-btnrow"><button class="nx-btn sm" id="pyPrev"' + (PY.page ? '' : ' disabled') + '>Previous</button><button class="nx-btn sm" id="pyNext"' + (total != null && toN >= total ? ' disabled' : '') + '>Next</button></span>';
@@ -413,6 +417,7 @@ function bindPayments() {
   if ($('#pyReview')) $('#pyReview').onclick = () => { PY.view = 'autoreview'; PY.page = 0; PY.sel = null; pyHashWrite(); render(); };
   let t = 0; $('#pyQ').addEventListener('input', e => { clearTimeout(t); t = setTimeout(() => { PY.q = e.target.value; PY.page = 0; PY_SEL.clear(); load(); }, 300); });
   if ($('#pyAdd')) $('#pyAdd').onclick = () => globalAddPayment();
+  PY.reload = load; PY.panel = null;   /* a redraw closes the side panel */
   viewWait(load().then(() => { setTimeout(pmTickTransfers, 60); }));
 }
 
@@ -478,46 +483,114 @@ function pyStepCell(p) {
   const qr = p.nex_payment_queue, st = pyInlineState(p, qr);
   return '<td data-l="Application">' + (!Array.isArray(qr) ? pyNa('–') : st === 'none' ? pyNa('Not in queue') : st === 'many' ? pyNa(qr.length + ' rows', 'This payment has ' + qr.length + ' queue rows. Open the student to see them.') : pyQSel(qr[0], 'processing_step', st, pyStuName(p))) + '</td>';
 }
-/* save a status for one or more enrolments: [{ id, from }] in, one { id, ok, changed, stage, reason } each back. The stage is what the database ended on. */
+/* What the database last answered for each enrolment. A list that started reading before a save finished holds the old status, so the answers that came after it started are put over it (as DOC_DONE does for documents). */
+const PY_ST = { done: [], busy: {} };
+function pyStCatchUp(rows, readAt) { PY_ST.done.forEach(a => { if (a.at >= readAt) rows.forEach(r => { if (r.nex_enrolments && r.nex_enrolments.id === a.id) r.nex_enrolments.stage = a.stage; }); }); }
+/* save a status for one or more enrolments: [{ id, from }] in, one { id, ok, changed, stage, reason } each back. The stage is what the database ended on.
+   Saves of the same enrolment wait for each other, in the order they were made: the next one starts from the answer of the one before, so a person's own quick second change is not taken for someone else's.
+   carry: what the next save may start from. Nothing when someone else changed it: then the next one is refused too. */
 async function pyStSet(items, stage) {
-  try { return await (await api('rpc/nex_pay_set_status', { method: 'POST', body: { p_items: items, p_stage: stage } })).json(); }
-  catch (e) { if (e && e.status === 404) { payStatusReset(); throw new Error('The status cannot be changed from Payments at the moment. Reload the page, or change it on the student page.'); } throw e; }
+  const before = items.map(x => PY_ST.busy[x.id] || null), carry = {}; let free;
+  const turn = new Promise(res => { free = res; }); items.forEach(x => { PY_ST.busy[x.id] = turn; });   /* the place in the queue is taken at once */
+  try {
+    const was = await Promise.all(before), send = items.map((x, i) => ({ id: x.id, from: was[i] && x.id in was[i] ? was[i][x.id] : x.from }));
+    send.forEach((x, i) => { if (was[i] && x.id in was[i]) carry[x.id] = x.from; });   /* if this one fails, the one before still stands */
+    let res;
+    try { res = await (await api('rpc/nex_pay_set_status', { method: 'POST', body: { p_items: send, p_stage: stage } })).json(); }
+    catch (e) { if (e && e.status === 404) { payStatusReset(); throw new Error('The status cannot be changed from Payments at the moment. Reload the page, or change it on the student page.'); } throw e; }
+    const at = Date.now();
+    res.forEach(r => {
+      const x = send.find(y => y.id === r.id); if (r.stage === undefined || !x) return;
+      if (r.ok || (r.stage || null) === (x.from || null)) carry[r.id] = r.stage || null; else delete carry[r.id];
+      PY_ST.done.push({ id: r.id, stage: r.stage, at }); if (PY_ST.done.length > 400) PY_ST.done.shift();
+    });
+    return res;
+  } finally { items.forEach(x => { if (PY_ST.busy[x.id] === turn) delete PY_ST.busy[x.id]; }); free(carry); }
 }
 /* every row of that enrolment on screen, and the open panel, show the new status */
 function pyStPaint(enrId, stage) {
-  PY.rows.forEach(r => { if (r.nex_enrolments && r.nex_enrolments.id === enrId) r.nex_enrolments.stage = stage; });
+  PY.rows.concat(PY.panel || []).forEach(r => { if (r.nex_enrolments && r.nex_enrolments.id === enrId) r.nex_enrolments.stage = stage; });
   $$('#pyBody [data-ste]').forEach(td => {
     if (td.dataset.ste !== enrId) return;
     const r = PY.rows.find(x => x.id === td.dataset.rid); if (!r) return;
-    const mine = td.contains(document.activeElement); td.innerHTML = pyStInner(r);
-    const s = $('select', td); if (mine && s) s.focus({ preventScroll: true });
+    const s0 = $('select', td), wait = s0 && s0.dataset.pend ? s0.value : '', mine = td.contains(document.activeElement); td.innerHTML = pyStInner(r);
+    const s = $('select', td); if (s && wait && wait !== (s.dataset.old || '')) { s.value = wait; s.dataset.pend = '1'; }   /* a choice being made with the keys is not thrown away */
+    if (mine && s) s.focus({ preventScroll: true });
   });
-  const box = $('#pdStBox'); if (box && box.dataset.ste === enrId) { const r = PY.rows.find(x => x.id === PY.sel); if (r) box.innerHTML = pyStSel(pyPayOf(r), r.nex_enrolments, '', 'pdStg'); }
+  const box = $('#pdStBox'), pr = PY.panel; if (box && pr && box.dataset.ste === enrId) box.innerHTML = pyStSel(pyPayOf(pr), pr.nex_enrolments, '', 'pdStg');
 }
-function pyStBind(root, reload) { $$('select[data-st]', root).forEach(s => { s.onclick = e => e.stopPropagation(); s.onchange = () => pyStSave(s, reload); }); }
+function pyStBind(root, reload) { $$('select[data-st]', root).forEach(s => { s.onclick = e => e.stopPropagation(); pyPick(s, () => pyStSave(s, reload)); }); }
+/* after a status changed: paint it, wire the new lists, and load the list again when it is filtered by status (the row may leave it, or come back to it) */
+function pyStShow(id, stage, reload) {
+  pyStPaint(id, stage); const b = $('#pyBody'), again = PY.reload || reload; if (b) pyStBind(b, again);
+  if (pyOn(PY.view).indexOf('st') >= 0 && (b || !PY.reload)) again();
+}
 const PY_ST_NO = 'The status was not changed';
 const pyStMoved = stage => 'Status saved. The application is already processed, so it moved on to ' + statusLabel('enrolment', stage) + '.';
+/* put a status back (Undo). It says Undone only when the old one is really there again; otherwise it throws what the status is now, and why. */
+async function pyStUndo(id, old, v, reload) {
+  const no = (stage, why) => Object.assign(new Error((stage === undefined ? '' : 'It is now ' + (stage ? statusLabel('enrolment', stage) : 'not set') + '. ') + why), { title: 'The status was not put back' });
+  const last = PY_ST.done.filter(a => a.id === id).pop();
+  if (last && (last.stage || '') !== v) throw no(last.stage, 'It was changed again after the change you wanted to undo.');
+  let u; try { u = (await pyStSet([{ id, from: v }], old))[0] || {}; } catch (e) { throw no(undefined, e && e.message ? e.message : 'Try again.'); }
+  if (u.stage !== undefined) pyStShow(id, u.stage, reload);
+  if (!u.ok) throw no(u.stage, u.reason || 'Try again.');
+  if ((u.stage || '') !== old) throw no(u.stage, u.stage === 'processed' ? 'The application is already marked Processed, so ' + statusLabel('enrolment', old) + ' moves on to Processed by itself.' : 'Yatra moved it on by itself.');
+}
 /* change one enrolment's status from a row. Undo puts the old one back the same way (only when Payments may set it). */
 async function pyStSave(s, reload) {
   const id = s.dataset.st, old = s.dataset.old || '', v = s.value;
   if (!canEditPay()) { s.value = old; return showError(new Error(ME.viewOnly ? VIEW_ONLY_MSG : 'Only the Processing and Accounts teams can change the status from Payments.'), PY_ST_NO); }
   if (!v || v === old) { s.value = old; return; }
   const cell = s.closest && s.closest('td'), had = document.activeElement === s;
-  const put = stage => { pyStPaint(id, stage); pyStBind($('#pyBody') || document, reload); const n = had && cell && cell.isConnected ? $('select', cell) : null; if (n) n.focus({ preventScroll: true }); };   /* the lists are drawn again, so the keyboard goes back to where it was */
+  const put = stage => { pyStShow(id, stage, reload); const n = had && cell && cell.isConnected ? $('select', cell) : null; if (n && pyFocusFree()) n.focus({ preventScroll: true }); };   /* the lists are drawn again, so the keyboard goes back to where it was */
   s.disabled = true; s.setAttribute('aria-busy', 'true');
   try {
     const r = (await pyStSet([{ id, from: old || null }], v))[0] || {};
     if (!r.ok) { s.value = old; if (r.stage !== undefined) put(r.stage); return showError(new Error(r.reason || 'Try again.'), PY_ST_NO); }
     put(r.stage);
-    const back = r.changed && r.stage === v && PAY_PICK.includes(old) ? async () => {
-      const u = (await pyStSet([{ id, from: v }], old))[0] || {}; if (u.stage !== undefined) put(u.stage);
-      if (!u.ok) throw new Error('The status was not put back. ' + (u.reason || ''));
-    } : false;
-    toast(r.stage === v ? 'Status saved' : pyStMoved(r.stage), false, back);
-    if (pyOn(PY.view).indexOf('st') >= 0) reload();
+    toast(r.stage === v ? 'Status saved' : pyStMoved(r.stage), false, r.changed && r.stage === v && PAY_PICK.includes(old) ? () => pyStUndo(id, old, v, reload) : false);
   } catch (e) { s.value = old; showError(new Error('That did not save, so it is back as it was. ' + (e && e.message ? e.message : 'Try again.')), PY_ST_NO); }
   finally { s.disabled = false; s.removeAttribute('aria-busy'); }
 }
+/* nothing else has taken the keyboard */
+const pyFocusFree = () => { const a = document.activeElement; return !a || a === document.body || !a.isConnected || a.disabled; };
+/* a list in a row that saves when a choice is made. On a closed list the arrow keys, and typing a letter, step through the choices and the browser reports every step as a change, so those wait: Enter or
+   leaving the list saves, Escape puts the old choice back. A choice from the opened list, or with the mouse, saves at once. The step's own change comes straight after the key, hence the short timer. */
+function pyPick(s, save) {
+  let step = false, tm = 0;
+  const key = on => { clearTimeout(tm); step = on; if (on) tm = setTimeout(() => { step = false; }, 40); };
+  const hold = on => { if (on) { s.dataset.pend = '1'; pySay('Not saved yet. Press Enter to save, or Escape to keep the old choice.'); } else delete s.dataset.pend; };
+  const go = () => { hold(false); if ((s.value || '') !== (s.dataset.old || '')) { undoFresh(); save(); } };
+  s.onkeydown = e => {
+    if (e.key === 'Enter') { key(false); if (s.dataset.pend) { e.preventDefault(); go(); } return; }
+    if (e.key === 'Escape') { key(false); if (s.dataset.pend) { e.preventDefault(); e.stopPropagation(); s.value = s.dataset.old || ''; hold(false); pySay('The old choice is back.'); } return; }
+    key(!e.altKey && !e.ctrlKey && !e.metaKey && (/^(Arrow|Home|End|Page)/.test(e.key) || (e.key.length === 1 && e.key !== ' ')));
+  };
+  s.onkeypress = e => { if (e.key && e.key.length === 1 && e.key !== ' ') key(true); };
+  s.onpointerdown = () => key(false);
+  s.onchange = () => { if (!step) return go(); if ((s.value || '') === (s.dataset.old || '')) hold(false); else hold(true); };
+  s.onblur = () => setTimeout(() => { if (s.dataset.pend && document.activeElement !== s) go(); }, 0);   /* a moment later, when the next control has the keyboard. When another window came to the front the list still has it, and still waits. */
+}
+/* said by a screen reader; the dashed edge of a waiting list (nex.html) is for the eye */
+function pySay(t) {
+  let el = $('#pySay'); if (!el) { el = document.createElement('div'); el.id = 'pySay'; el.className = 'nx-sr'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
+  el.textContent = t;
+}
+const pyPanelNow = () => ['#pdQs', '#pdSt', '#pdNote'].map(i => ($(i) || {}).value || '').join('\n');   /* the panel's own fields; PY.was = how they were when it opened */
+/* something on Payments is not saved yet, so a live refresh waits (lvBusy, pl-live.js): a list stepped through with the keys, or a change in the open side panel */
+function pyHolding() {
+  if ($('#pyBody select[data-pend]')) return true;
+  const d = $('#pyDrawer'), r = PY.panel, n = $('#pdNote'), sg = $('#pdStg'); if (!d || d.hidden || !r || !n) return false;
+  return pyPanelNow() !== PY.was || !!(sg && sg.value !== (sg.dataset.old || ''));
+}
+/* while Payments is open, ask every two minutes whether the status can be saved from here. When the answer changes the page is drawn again, as soon as nothing is being typed or ticked. */
+let PY_WATCH = 0;
+function pyStWatch() {
+  if (PY_WATCH) return;
+  PY_WATCH = setInterval(() => { if (!document.hidden && $('#pyBody') && !(typeof HRS !== 'undefined' && HRS.locked)) pyStAsk(); }, PST_AGE) || 1;
+}
+async function pyStAsk() { const was = PST.ok; try { await payStatusReady(); } catch (e) { return; } if (PST.ok !== was && typeof lvChanged === 'function') lvChanged(); }
 /* marking the application Processed while the documents are not done: allowed, after a warning, and the status stays */
 const pyStays = stage => PST.ok && PAY_STAYS.includes(stage || '');
 const pyStayAsk = stage => 'Documents are still missing, so the status stays at ' + statusLabel('enrolment', stage) + '. It changes to Processed by itself once it is ' + statusLabel('enrolment', 'docs_completed') + '.';
@@ -564,16 +637,23 @@ async function pyInlineSave(s, reload) {
   if (!tag && !v) { s.value = old; return; }
   const id = s.dataset.qe, row = PY.rows.find(r => r.id === id || (r.nex_payment_queue || []).some(q => q.id === id)), at = row && row.nex_enrolments ? row.nex_enrolments.stage : null;
   if (v === 'processed' && !tag && pyStays(at) && !(await confirmBox('Mark the application as Processed?', pyStayAsk(at), 'Mark as Processed'))) { s.value = old; return; }
+  const had = document.activeElement === s, next = had ? null : document.activeElement; let drawn = null;
   s.disabled = true; s.setAttribute('aria-busy', 'true');
   try {
     await upd('nex_payment_queue', 'id=eq.' + id, tag ? { queue_status: v, updated_by: ME.name } : { processing_step: v, updated_by: ME.name });
     s.dataset.old = v || ''; if (tag) { s.className = 'nx-sel sm ' + pyTagCls(v); const o0 = s.options && s.options[0]; if (o0) o0.text = pyTagBlank(v); }
     if (row) { const q = row.id === id ? row : row.nex_payment_queue.find(x => x.id === id); q[k] = v; }
     toast((tag ? payTagWord() : 'Application') + ' saved', false, pyTagNoUndo(tag, old) ? false : undefined);
-    if (!tag) render();   /* the row may move to another list, and the tab counts and the status can change */
-    else if (pyOn(PY.view).indexOf('tag') >= 0) reload();
+    if (!tag) drawn = render();   /* the row may move to another list, and the tab counts and the status can change */
+    else if (pyOn(PY.view).indexOf('tag') >= 0) drawn = reload();
   } catch (e) { s.value = old; showError(new Error('That did not save, so it is back as it was. ' + (e && e.message ? e.message : 'Try again.'))); }
   finally { s.disabled = false; s.removeAttribute('aria-busy'); }
+  /* the keyboard stays on this row's list, or on the list or tick box the person had moved on to when leaving this one saved it */
+  const nd = (next && next.dataset) || {}, want = had ? { qe: id, qf: k } : nd.qe ? { qe: nd.qe, qf: nd.qf } : nd.st && next.closest('td') ? { rid: next.closest('td').dataset.rid } : nd.pysel ? { box: nd.pysel } : null;
+  if (!want) return;
+  if (drawn && drawn.then) await drawn.catch(() => {});
+  const back = had && s.isConnected && !drawn ? s : want.box ? $$('#pyBody [data-pysel]').find(x => x.dataset.pysel === want.box) : want.rid ? $$('#pyBody td[data-rid]').filter(x => x.dataset.rid === want.rid).map(x => $('select', x))[0] : $$('#pyBody select[data-qe]').find(x => x.dataset.qe === want.qe && x.dataset.qf === want.qf);
+  if (back && pyFocusFree() && !modalStack.length) back.focus({ preventScroll: true });
 }
 /* No Undo when it would write a retired value (Issues, No docs, Evershine) back: the database would take that for an older tab picking it, and move the status. */
 const pyTagNoUndo = (tag, old) => !!tag && PST.ok && PAY_TAG_OLD.includes(old || '');
@@ -613,14 +693,18 @@ async function pyBulkApply(ids, patch, stage, rows) {
     const stay = pyBulkItems(rows).items.filter(x => pyStays(stage || x.from)).length;
     if ((ids.length > 1 || stay) && !(await confirmBox(ids.length > 1 ? 'Mark ' + ids.length + ' rows as Processed?' : 'Mark the application as Processed?', (ids.length > 1 ? pyBulkAsk(ids.length) : '') + (stay ? (ids.length > 1 ? ' ' : '') + pyBulkStay(stay) : ''), 'Mark as Processed'))) return false;
   }
-  let nSt = 0, skipped = [];
+  let nSt = 0, skipped = [], left = 0;
   if (stage) {
     const b = pyBulkItems(rows), res = b.items.length ? await pyStSet(b.items, stage) : [];
     nSt = res.filter(r => r.ok).length;
-    skipped = b.unlinked.concat(res.filter(r => !r.ok).map(r => [b.names[r.id] || 'Unknown', r.reason || 'It did not save. Try again.']));
+    skipped = b.unlinked.concat(b.items.filter(x => !(res.find(r => r.id === x.id) || {}).ok).map(x => [b.names[x.id], (res.find(r => r.id === x.id) || {}).reason || 'It did not save. Try again.']));
+    if (patch) {   /* what was asked for goes together: a payment whose status was refused keeps its application and tag too */
+      const yes = new Set(res.filter(r => r.ok).map(r => r.id)), n0 = ids.length;
+      ids = rows.filter(r => ids.indexOf(r.id) >= 0 && r.nex_enrolments && yes.has(r.nex_enrolments.id)).map(r => r.id); left = n0 - ids.length;
+    }
   }
   let said = stage && nSt ? 'Status saved for ' + nSt + (nSt === 1 ? ' enrolment' : ' enrolments') : '', bad = '';
-  if (patch) {
+  if (patch && ids.length) {
     try {
       const done = await updAll('nex_payment_queue', 'id=in.' + inList(ids), Object.assign({}, patch, { updated_by: ME.name }));
       const n = Array.isArray(done) ? done.length : 0;   /* the rows the database changed: RLS can let fewer through than were ticked */
@@ -628,14 +712,14 @@ async function pyBulkApply(ids, patch, stage, rows) {
     } catch (e) { if (!nSt) throw e; bad = 'The status was saved, but the application and tag were not. ' + (e && e.message ? e.message : 'Try again.'); }
   }
   if (said) toast(said, false, patch && 'queue_status' in patch && rows.some(r => pyTagNoUndo(true, r.queue_status)) ? false : undefined);
-  if (skipped.length || bad) pySkipped(skipped, bad);
+  if (skipped.length || bad) pySkipped(skipped, bad, left > 0);
   return true;
 }
 const pyBulkStay = n => (n === 1 ? '1 enrolment still has documents missing, so its status stays as it is. It changes' : n + ' enrolments still have documents missing, so their status stays as it is. It changes') + ' to Processed by itself once it is ' + statusLabel('enrolment', 'docs_completed') + '.';
 /* what a bulk change left out, by name, with the reason */
-function pySkipped(list, bad) {
+function pySkipped(list, bad, whole) {
   return openModal({ title: list.length ? list.length + (list.length === 1 ? ' status was not changed' : ' statuses were not changed') : 'Not everything was changed', noFocus: true,
-    body: (bad ? '<p role="alert" style="margin:0 0 10px">' + esc(bad) + '</p>' : '') + (list.length ? '<ul class="nx-list nx-pyskip">' + list.map(([n, why]) => '<li><span><b>' + esc(n) + '</b><small>' + esc(why) + '</small></span></li>').join('') + '</ul>' : ''),
+    body: (whole ? '<p style="margin:0 0 10px">Their application and payment tag were left as they were too.</p>' : '') + (bad ? '<p role="alert" style="margin:0 0 10px">' + esc(bad) + '</p>' : '') + (list.length ? '<ul class="nx-list nx-pyskip">' + list.map(([n, why]) => '<li><span><b>' + esc(n) + '</b><small>' + esc(why) + '</small></span></li>').join('') + '</ul>' : ''),
     buttons: [{ label: 'OK', primary: true, close: true }] });
 }
 function pyBulkSaid(n, asked) {
@@ -674,7 +758,7 @@ function pyBulkBind(body, rows) {
 
 function openQueueDrawer(r, reload) {
   if (!r) return;
-  PY.sel = r.id; $$('#pyBody .nx-tr').forEach(tr => tr.classList.toggle('sel', tr.dataset.id === r.id));
+  PY.sel = r.id; PY.panel = r; $$('#pyBody .nx-tr').forEach(tr => tr.classList.toggle('sel', tr.dataset.id === r.id));
   const p = r.nex_payments || {}, e = r.nex_enrolments || {}, s = e.nex_students || null;
   const d = $('#pyDrawer'); d.hidden = false;
   d.innerHTML = '<div class="nx-card"><div class="nx-card-h"><h3>' + esc(s ? fullName(s) : (p.payer_name || 'Payment')) + '</h3><button class="nx-btn quiet icon" id="pdX" aria-label="Close">' + ico('x') + '</button></div><div class="nx-card-b" style="display:flex;flex-direction:column;gap:14px">' +
@@ -685,8 +769,9 @@ function openQueueDrawer(r, reload) {
     '<div><label class="nx-lbl" for="pdSt">Application</label><select class="nx-sel" id="pdSt">' + selectOpts(opts('processing', true), r.processing_step) + '</select></div>' +
     '<div><label class="nx-lbl" for="pdNote">Note</label><textarea class="nx-ta" id="pdNote">' + esc(r.note || '') + '</textarea></div>' +
     '<div class="nx-btnrow">' + '<button class="nx-btn primary' + lockCls(canPay()) + '" id="pdSave"' + lockIf(canPay(), LOCK.pay) + '>' + lockIco(canPay()) + 'Save</button>' + (s ? '<a class="nx-btn" href="#/students/' + s.id + '">Open student</a>' : '<button class="nx-btn' + lockCls(canPay()) + '" id="pdLink"' + lockIf(canPay(), LOCK.pay) + '>' + lockIco(canPay()) + 'Link to student</button>') + '</div>' + (canPay() ? '' : '<div class="nx-help nx-lockhelp">' + lockSvg() + 'Only the Processing and Accounts teams can change payments.</div>') + '<div class="nx-err" id="pdErr"></div></div></div>';
+  PY.was = pyPanelNow();
   if (!canPay()) $$('#pdStg, #pdQs, #pdSt, #pdAs, #pdNote', d).forEach(x => { x.disabled = true; });
-  $('#pdX').onclick = () => { d.hidden = true; PY.sel = null; $$('#pyBody .nx-tr').forEach(tr => tr.classList.remove('sel')); };
+  $('#pdX').onclick = () => { d.hidden = true; PY.sel = null; PY.panel = null; $$('#pyBody .nx-tr').forEach(tr => tr.classList.remove('sel')); };
   if ($('#pdSave')) $('#pdSave').onclick = async () => {
     if (!canPay()) return;
     const sg = $('#pdStg'), want = sg && !sg.disabled && sg.value && sg.value !== (sg.dataset.old || '') ? sg.value : '', patch = {};
@@ -698,13 +783,16 @@ function openQueueDrawer(r, reload) {
     try {
       if (want) {
         const x = (await pyStSet([{ id: e.id, from: sg.dataset.old || null }], want))[0] || {};
-        if (!x.ok) { if (x.stage !== undefined) { pyStPaint(e.id, x.stage); pyStBind($('#pyBody'), reload); } showError(new Error(x.reason || 'Try again.'), PY_ST_NO); return; }
+        if (x.stage !== undefined) { pyStPaint(e.id, x.stage); pyStBind($('#pyBody'), reload); }
+        if (!x.ok) return showError(new Error(x.reason || 'Try again.'), PY_ST_NO);
         saved = true;
       }
-      if (some) await upd('nex_payment_queue', 'id=eq.' + r.id, Object.assign(patch, { updated_by: ME.name }));
-      toast('Saved', false, pyTagNoUndo('queue_status' in patch, r.queue_status) ? false : undefined); d.hidden = true; PY.sel = null; render();
-    } catch (err) { if (saved) render(); showError(new Error((saved ? 'The status was saved, but the rest was not. ' : 'That did not save. ') + (err && err.message ? err.message : 'Try again.'))); }
-    finally { btn.disabled = false; }
+      if (some) await upd('nex_payment_queue', 'id=eq.' + r.id, Object.assign({}, patch, { updated_by: ME.name }));
+      toast('Saved', false, pyTagNoUndo('queue_status' in patch, r.queue_status) ? false : undefined); d.hidden = true; PY.sel = null; PY.panel = null; render();
+    } catch (err) {   /* the panel stays open with everything typed in it. A status that was saved shows as saved, so pressing Save again sends only the rest. */
+      const why = err && err.message ? err.message : 'Try again.';
+      showError(new Error(saved ? 'The status was saved. The rest was not, and is still here in the panel. ' + why : 'That did not save. ' + why), saved ? 'Not everything was saved' : 'Not saved');
+    } finally { btn.disabled = false; }
   };
   const lk = $('#pdLink'); if (lk) lk.onclick = () => linkPayment(p, r);
 }

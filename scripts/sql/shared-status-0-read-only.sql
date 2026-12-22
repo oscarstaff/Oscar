@@ -1,5 +1,6 @@
 -- NOT APPLIED. Needs Sanny's go-ahead. READ ONLY: it changes nothing and can be run at any time in the SQL editor.
--- ONE SHARED STATUS, step 0: where the payment queue and the enrolment disagree today. Nothing is corrected by the other files: staff go through these lists by hand.
+-- ONE SHARED STATUS, list 0: where the payment queue and the enrolment disagree today. FOR A PERSON TO CHECK, before step 1: someone from Processing or Enrolment opens each student and sets the right status.
+-- No other file corrects these rows. Release order: the page (v303) first, then shared-status-1-logic.sql after closing the same evening, then shared-status-2-retire.sql a day or two later.
 -- The answers are live student data. Never copy them, or their counts, into this repo (it is public).
 
 -- 1. The queue says Issues, but the enrolment is not at Incomplete docs

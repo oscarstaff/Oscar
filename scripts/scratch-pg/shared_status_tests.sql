@@ -30,7 +30,7 @@ create table public.nex_class_sessions (id uuid primary key, kind text);
 create table public.nex_class_bookings (id uuid primary key default gen_random_uuid(), session_id uuid, student_id uuid, enrolment_id uuid, status text default 'booked', placement_plan text, created_at timestamptz default now());
 create table public.nex_placement_doc_mail (booking_id uuid, status text);
 create table public.refreshed (id bigserial, sid uuid);
-create function public.nex_lead_fu_refresh(p uuid) returns void language sql security definer as $$ insert into public.refreshed (sid) values (p) $$;
+create function public.nex_lead_fu_refresh(p uuid) returns void language sql security definer as $$ insert into public.refreshed (sid) values (p); update public.nex_student_paid set paid_total = paid_total where student_id = p $$;   -- as live, it writes one row per student
 create function public.nex_enrol_paid_stop(uuid) returns boolean language sql as $$ select false $$;
 create function public.nex_enrol_booked(uuid) returns boolean language sql as $$ select false $$;
 create function public.nex_fu_is_payment(text) returns boolean language sql as $$ select false $$;
@@ -189,14 +189,63 @@ update nex_payment_queue set queue_status = null where enrolment_id = e(56); sel
 update nex_payment_queue set queue_status = 'issues', processing_step = 'draft_made' where enrolment_id = e(57); select ok('  saving the same value again does nothing', st(57), 'docs_completed');
 update nex_payment_queue set queue_status = 'issues', processing_step = 'processed' where enrolment_id = e(58); select ok('  Issues and Processed in one save: Incomplete docs stays', st(58), 'incomplete_docs');
 select mk(60, 'docs_completed'); begin; select set_config('nex.pay_move', txid_current()::text, true); update nex_payment_queue set queue_status = 'issues' where enrolment_id = e(60); commit; select ok('  a payment move putting an old value back does nothing', st(60), 'docs_completed');
+reset role; select who(0); select mk(61, 'docs_completed'), mk(62, 'docs_completed'), mk(63, 'docs_completed'); set role authenticated;
+select who(3); insert into nex_payment_queue (enrolment_id, queue_status) values (e(61), 'issues'), (e(61), 'no_docs'), (e(61), 'evershine');
+select ok('  a queue row ADDED by the Enrolment team moves nothing', st(61), 'docs_completed');
+select who(1); insert into nex_payment_queue (enrolment_id, queue_status) values (e(62), 'issues'); select ok('  added by Processing it does', st(62), 'incomplete_docs');
+reset role; select who(0); insert into nex_payment_queue (enrolment_id, queue_status) values (e(63), 'issues'); select ok('  and from the SQL editor, as before', st(63), 'incomplete_docs');
+set role service_role; select set_config('t.role', 'service_role', false); insert into nex_payment_queue (enrolment_id, queue_status) values (e(63), 'evershine'); reset role; select ok('  and from the service role', st(63), 'evershine');
+set role authenticated; select who(1);
 select ok('the tag is still for Processing and Accounts only', (who(3)::text || err('update nex_payment_queue set queue_status = ''not_found'' where enrolment_id = e(55)')), 'Only the Processing and Accounts teams can change payments');
 -- ---------- placement plan No (rule 10) ----------
 reset role; insert into nex_class_sessions values (e(1), 'full'); select mk(70, 'docs_completed'), mk(71, 'docs_completed'), mk(72, 'docs_completed'); set role authenticated;
 insert into nex_class_bookings (session_id, student_id, enrolment_id, placement_plan) values (e(1), '10000000-0000-0000-0000-000000000070', e(70), 'no'), (e(1), '10000000-0000-0000-0000-000000000071', e(71), 'yes'), (e(1), '10000000-0000-0000-0000-000000000072', e(72), 'done');
 select ok('a booking with plan no, yes, done', (select string_agg(placement_status, ' ' order by enrolment_id) from nex_payment_queue where enrolment_id in (e(70), e(71), e(72))), 'confirmed_no_plc plc_interested plc_done');
 select ok('  No still switches the placement documents off', nex_plc_off_enrol(e(70))::text, 'true');
+-- ---------- two bulk changes at once, from two real sessions ----------
+reset role; select who(0); create extension dblink;
+create function public.bulk2(a int[], b int[], want text) returns text language plpgsql as $$
+declare k text; out text := ''; q text; r text; l int[];
+begin
+  foreach k in array array['a', 'b'] loop
+    l := case k when 'a' then a else b end;
+    perform dblink_connect(k, current_setting('t.conn')); perform dblink_exec(k, 'set role authenticated');
+    perform * from dblink(k, 'select who(1)::text') x(t text);
+    select format('select string_agg(coalesce(r ->> ''reason'', ''ok''), '','') from jsonb_array_elements(nex_pay_set_status(%L::jsonb, %L)) r', (select jsonb_agg(jsonb_build_object('id', public.e(n), 'from', public.st(n))) from unnest(l) n), want) into q;
+    perform dblink_send_query(k, q);
+  end loop;
+  foreach k in array array['a', 'b'] loop
+    select t into r from dblink_get_result(k) x(t text); perform * from dblink_get_result(k) x(t text); out := out || r || ' '; perform dblink_disconnect(k);
+  end loop;
+  return btrim(out);
+end $$;
+-- slow enough that the two always overlap
+create or replace function public.nex_lead_fu_refresh(p uuid) returns void language plpgsql security definer as $$ begin update public.nex_student_paid set paid_total = paid_total where student_id = p; perform pg_sleep(0.15); end $$;
+select mk(80, 'checklist_sent'), mk(81, 'checklist_sent'), mk(82, 'checklist_sent'), mk(83, 'checklist_sent');
+-- 80 and 83 are one student's two enrolments, 81 and 82 another's
+update nex_enrolments set student_id = '10000000-0000-0000-0000-000000000080' where id = e(83); update nex_payments set student_id = '10000000-0000-0000-0000-000000000080' where enrolment_id = e(83);
+update nex_enrolments set student_id = '10000000-0000-0000-0000-000000000081' where id = e(82); update nex_payments set student_id = '10000000-0000-0000-0000-000000000081' where enrolment_id = e(82);
+select set_config('t.conn', 'host=' || :'sock' || ' port=5557 dbname=postgres user=postgres', false);
+select ok('two bulk changes, the same enrolments in opposite order: no deadlock', bulk2(array[80, 81, 82, 83], array[83, 82, 81, 80], 'evershine'), 'ok,ok,ok,ok ok,ok,ok,ok');
+select ok('  different enrolments of the same students', bulk2(array[80, 81], array[82, 83], 'docs_completed'), 'ok,ok ok,ok');
+select ok('  one list inside the other', bulk2(array[80, 81, 82], array[82], 'incomplete_docs'), 'ok,ok,ok ok');
+select ok('  and all of them changed', st(80) || ' ' || st(81) || ' ' || st(82) || ' ' || st(83), 'incomplete_docs incomplete_docs incomplete_docs docs_completed');
+-- ---------- a later change by someone else is never written over ----------
+select prosrc as own from pg_proc where proname = 'nex_queue_stage_sync' \gset
+create or replace function public.nex_queue_stage_sync() returns trigger language plpgsql security definer set search_path to 'public', 'pg_temp' as $f$ begin return new; end $f$;
+\set ON_ERROR_STOP 0
+\i :logic
+rollback;
+\i :undo
+rollback;
+\set ON_ERROR_STOP 1
+select ok('running step 1 again, or the undo, stops when a function was changed after step 1', (select prosrc from pg_proc where proname = 'nex_queue_stage_sync') || (to_regclass('public.zz_shared_status_fn_bak') is not null), ' begin return new; end true');
+select format('create or replace function public.nex_queue_stage_sync() returns trigger language plpgsql security definer set search_path to %L, %L as %L', 'public', 'pg_temp', :'own') \gexec
+\i :logic
+select ok('  with this file''s own bodies it runs again', md5((select prosrc from pg_proc where proname = 'nex_queue_stage_sync')), md5(:'own'));
 -- ---------- retire, then undo ----------
-reset role; select who(0);
+create or replace function public.nex_lead_fu_refresh(p uuid) returns void language sql security definer as $$ insert into public.refreshed (sid) values (p); update public.nex_student_paid set paid_total = paid_total where student_id = p $$;
+drop extension dblink; drop function public.bulk2(int[], int[], text);
 \i :retire
 \i :retire
 select ok('retired: only the tags are offered', (select string_agg(key, ',' order by position) from nex_status_options where context = 'payment_queue' and active), 'instalment,not_found,less_payment');
