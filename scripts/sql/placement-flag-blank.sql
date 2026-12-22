@@ -1,4 +1,4 @@
--- NOT APPLIED. Needs Sanny's go-ahead. One transaction, safe to run again. Page and database can go live in either order.
+-- APPLIED on Sydney 22 Dec 2026, 10:30 pm. One transaction, safe to run again. Page and database can go live in either order.
 -- A CLASS BOOKING WITH NO PLACEMENT FLAG CHANGES NOTHING (Sanny, 22 Dec 2026). Before this, a blank flag was read as Yes, so booking a class turned a student who said No (or Done) back to Yes.
 --   nex_plc_sync_booking     the flag not set, or cleared: nothing changes. Yes, No and Done work as before, and now also reach a student who has not paid yet (there was no payment queue row to carry it).
 --   nex_plc_on_queue_insert  a new payment's row takes the enrolment's own Placement status. Only when that is blank does it use the newest booking's flag, and a blank flag gives nothing.
