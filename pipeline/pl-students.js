@@ -203,7 +203,7 @@ function courseFlag(c) {
 /* The lead follow-up cycle is for chasing documents, so it closes when the enrolment reaches Docs completed. Payment chasing after that is done by filtering the Leads list by stage.
    The lead follow-up cycle: a 1st, 2nd and 3rd follow-up, 2, 4 and 6 days after the enrolment date. Each cycle belongs to ONE ENROLMENT (nex_followups.enrolment_id); the database starts it when an
    enrolment dated in the last 7 days is added (nex_enrolment_new_cycle), and staff can start one by hand (nex_start_lead_cycle).
-   nex_lead_followup holds one row per lead: the open step that is due first, when it is due, and how many steps of that cycle are still open.
+   nex_lead_followup holds one row per lead: the first open step of the newest cycle that is still to be chased, when it is due, and how many steps of that cycle are still open.
    It is kept up to date by a trigger on nex_followups, so the Leads list can filter and sort on it. */
 const FU_NTH = n => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10 > 3 ? 0 : n % 10]);   /* 1st, 2nd, 3rd, 4th ... after the 3rd the staff pick each next date */
 const FU_EMBED = 'nex_lead_followup(step,due_at,due_day,assigned_to,open_count,total_count)';
@@ -507,6 +507,14 @@ function sameContactBox(m, d, edit) {
   b.setAttribute('role', 'alert');
   b.innerHTML = '<b>' + (edit ? 'Not saved.' : 'Not added.') + '</b> ' + d.map(x => '<a href="#/students/' + x.id + '">' + esc(fullName(x)) + '</a>').join(', ') + (d.length > 1 ? ' are' : ' is') + ' already in Yatra with this same email and phone. ' + (edit ? 'Two records for one person split their payments and follow-ups, so open them instead, or keep this person\'s own email or phone.' : 'Pick them in the box at the top, or open them, and add the new course there.');
 }
+/* New lead, a course they already have that cannot be restarted (nex_return_lead said no): why, and a link to the student. Nothing was saved. */
+const RETURN_NO = { paid: 'It has been paid for, so it does not need follow-ups.', class_booked: 'A class is already booked or attended for it.', docs_completed: 'Their documents for it are already complete.', removed: 'That enrolment has just been removed. Refresh the page and try again.' };
+function returnNoBox(m, s, reason, stage) {
+  let b = $('.nx-returnbox', m.el); if (!b) { b = document.createElement('div'); b.className = 'nx-err nx-returnbox'; b.style.marginBottom = '12px'; $('.modal-b', m.el).prepend(b); }
+  b.setAttribute('role', 'alert');
+  b.innerHTML = '<b>Nothing was changed.</b> ' + esc(fullName(s)) + ' already has this course and it cannot be restarted. ' + esc(RETURN_NO[reason] || 'It is already at the stage ' + (statusLabel('enrolment', stage) || stage || 'after enrolment') + '.') + ' <a href="#/students/' + s.id + '">Open ' + esc(fullName(s)) + '</a>, or choose another course.';
+  try { b.scrollIntoView({ block: 'nearest' }); } catch (x) {}
+}
 /* the yellow "this looks like someone already in Yatra" box inside a form; the person presses Save again if it really is someone new */
 function dupeBox(m, d, again) {
   let b = $('.nx-warnbox', m.el); if (!b) { b = document.createElement('div'); b.className = 'nx-warnbox'; b.style.marginBottom = '12px'; $('.modal-b', m.el).prepend(b); }
@@ -539,7 +547,7 @@ function editContact(s) {
     } }] });
 }
 /* the readiness probe is asked again first, so a one-off failure of the first probe does not hide the Placement status field */
-async function newStudent() { await Promise.all([psReady(), cwReady()]); return newStudentForm(); }
+async function newStudent() { await Promise.all([psReady(), cwReady(), feReady()]); return newStudentForm(); }
 /* Right after a lead is added without a qualification: ask which one. Without it the enrolment is only called "Enrolment" and has no document list.
    Cancel means "choose later". The fee follows the qualification's standard fee unless the enrolment already has one. */
 function qualPrompt(s) {
@@ -618,15 +626,27 @@ function newLeadModal(f, save) {
   if (cwBox) { cwBox.onclick = e => { const b = e.target.closest('[data-cw]'); if (!b) return; m.cw = b.dataset.cw; cwPaint(); }; if (q) q.addEventListener('change', cwPaint); cwPaint(); }
   /* someone already in Yatra was picked (or unpicked): the course has to be chosen, and the new enrolment is dated today. Unpicking puts the form back as it was. */
   const on = $('#f_enrolled_on', m.el), blank0 = q && q.options[0] ? q.options[0].textContent : '', lbl = q && $('label[for="f_qualification_id"]', m.el), lbl0 = lbl ? lbl.textContent : '';
-  m.nlExist = ex => {
-    if (!!m.nlExisting === !!ex) return;
-    m.nlExisting = !!ex; clearErr(m);   /* "Choose the course" must not stay up for someone it no longer applies to */
+  /* the course picked is one they already have: that enrolment is restarted, not doubled, and the form says so before saving */
+  let mine = [], ask = 0;
+  const same = document.createElement('div'); same.className = 'nx-help'; same.id = 'nlSame'; same.setAttribute('aria-live', 'polite'); same.hidden = true; if (q) q.insertAdjacentElement('afterend', same);
+  const samePaint = () => {
+    const box = $('.nx-returnbox', m.el); if (box) box.remove();   /* the refusal was about another person or course */
+    const e = q && q.value ? mine.find(x => x.qualification_id === q.value) : null;
+    same.hidden = !e; same.textContent = e ? 'They already have this course. That enrolment will be restarted from today with new follow-ups. Its fee, placement status and class needed stay as they are.' : '';
+  };
+  if (q) q.addEventListener('change', samePaint);
+  m.nlExist = s => {
+    const ex = !!s, my = ++ask;
+    mine = []; samePaint();
+    if (ex && FE.ready) sel('nex_enrolments', 'select=id,qualification_id&student_id=eq.' + s.id + '&deleted_at=is.null').then(r => { if (my === ask) { mine = r; samePaint(); } }).catch(() => {});   /* only the note: saving asks again */
+    if (!!m.nlExisting === ex) return;
+    m.nlExisting = ex; clearErr(m);   /* "Choose the course" must not stay up for someone it no longer applies to */
     if (q && q.options[0]) q.options[0].textContent = ex ? 'Choose the course' : blank0;
     if (lbl) lbl.textContent = ex ? lbl0 + ' *' : lbl0;
     if (q) { if (ex) q.setAttribute('aria-required', 'true'); else { q.removeAttribute('aria-required'); q.removeAttribute('aria-invalid'); } }
     if (on) {
-      const h = $('.nx-help:not(.nx-lockhelp)', on.parentElement); if (h) h.hidden = !!ex;   /* the usual help is about a date they can change */
-      if (ex) { on.dataset.typed = on.value; on.value = sydToday(); on.disabled = true; on.insertAdjacentHTML('afterend', '<div class="nx-help nx-lockhelp" id="nlOnLk">' + ico('calendar') + 'A new enrolment for someone already in Yatra starts today.</div>'); on.setAttribute('aria-describedby', 'nlOnLk'); }
+      const h = $('.nx-help:not(.nx-lockhelp)', on.parentElement); if (h) h.hidden = ex;   /* the usual help is about a date they can change */
+      if (ex) { on.dataset.typed = on.value; on.value = sydToday(); on.disabled = true; on.insertAdjacentHTML('afterend', '<div class="nx-help nx-lockhelp" id="nlOnLk">' + ico('calendar') + 'For someone already in Yatra the enrolment starts today.</div>'); on.setAttribute('aria-describedby', 'nlOnLk'); }
       else { on.value = on.dataset.typed || sydToday(); delete on.dataset.typed; on.disabled = false; on.removeAttribute('aria-describedby'); const n = $('#nlOnLk', m.el); if (n) n.remove(); }
     }
     cwPaint();
@@ -675,10 +695,15 @@ function newStudentForm() {
     const psAny = !!((psx.placement_status && psx.placement_status !== 'plc_interested') || psx.has_first_aid || psx.class_needed || psx.care_work != null);
     if (stu.course_type == null) delete stu.course_type;
     if (existing) {
-      /* they are already in Yatra: always a new enrolment, for the course staff picked, dated today. The database starts its follow-ups and puts them at the top of Leads (nex_enrolment_new_cycle). */
+      /* they are already in Yatra: a new enrolment for the course staff picked, dated today, or the one they already have in that course, restarted (a person has one live enrolment per course). The database starts its follow-ups and puts them at the top of Leads (nex_enrolment_new_cycle). */
       if (!qualification_id) throw fieldError('#f_qualification_id', 'Choose the course they are enrolling in.');
-      const today = sydToday(), saved = ['a new enrolment'];
-      await ins('nex_enrolments', Object.assign({ student_id: existing.id, qualification_id, fee, stage, enrolled_on: today, year: Number(today.slice(0, 4)), created_by: ME.name }, psx), true);
+      const today = sydToday(), have = FE.ready ? (await sel('nex_enrolments', 'select=id,stage&student_id=eq.' + existing.id + '&qualification_id=eq.' + qualification_id + '&deleted_at=is.null&limit=1'))[0] : null, saved = [];
+      let done = '';
+      if (have) {   /* its fee, placement status and class needed are not touched */
+        const r = await (await api('rpc/nex_return_lead', { method: 'POST', body: { p_enrolment: have.id } })).json();
+        if (!r || !r.ok) { returnNoBox(m, existing, r && r.reason, have.stage); return false; }
+        done = r.reason === 'already' ? fullName(existing) + ' was already started on this course today, so nothing new was made.' : 'Restarted the enrolment ' + fullName(existing) + ' already had. ' + (r.reason === 'same_day' ? 'The follow-ups are on the other course added today.' : 'New follow-ups have started.');
+      } else { saved.push('a new enrolment'); await ins('nex_enrolments', Object.assign({ student_id: existing.id, qualification_id, fee, stage, enrolled_on: today, year: Number(today.slice(0, 4)), created_by: ME.name }, psx), true); }
       const pf = []; if (stu.outside_sydney) pf.push('outside_sydney'); if (stu.course_type) pf.push('course_type');
       if (pf.length) {
         const cur = (await sel('nex_students', 'select=outside_sydney' + (PS.ready ? ',course_type' : '') + '&id=eq.' + existing.id))[0] || {}, patch = {};
@@ -686,7 +711,7 @@ function newStudentForm() {
         if (stu.course_type && !cur.course_type) { patch.course_type = stu.course_type; saved.push('Course type'); }   /* a Course type already on their record is kept */
         if (Object.keys(patch).length) await upd('nex_students', 'id=eq.' + existing.id, patch);
       }
-      toast(saved.length ? 'Added to ' + fullName(existing) + ': saved ' + saved.join(', ') + '.' : 'Opened ' + fullName(existing)); go('#/students/' + existing.id); return;
+      toast(done ? done + (saved.length ? ' Saved ' + saved.join(', ') + '.' : '') : saved.length ? 'Added to ' + fullName(existing) + ': saved ' + saved.join(', ') + '.' : 'Opened ' + fullName(existing)); go('#/students/' + existing.id); return;
     }
     if (!stu.first_name) { const e = $('#f_first_name', m.el); if (e) { e.setAttribute('aria-invalid', 'true'); try { e.focus(); } catch (x) {} } throw new Error('First name is required.'); }
     tidyStudent(stu); checkEmail2(stu, m);
@@ -699,6 +724,9 @@ function newStudentForm() {
     /* the first contact date is the day the lead is added. The follow-ups (1st, 2nd, 3rd, due 2, 4 and 6 days after the enquiry date) are started by the database when the enrolment below is saved,
        for whoever added it. An enquiry date more than 7 days old starts none: staff can press Start follow-ups on the record. */
     const s = await ins('nex_students', Object.assign(stu, { created_by: ME.name, first_contact_on: sydToday() }));
+    /* before followup-per-enrolment.sql has run the database starts nothing for a new lead, so it is asked to here, from today, as before */
+    let fuErr = null;
+    if (!FE.ready) { try { await api('rpc/nex_start_lead_cycle', { method: 'POST', body: { p_student: s.id, p_first: sydToday(), p_assignee: ME.name } }); } catch (e) { fuErr = new Error('The lead was added, but the follow-ups could not be started: ' + e.message + ' Press Start follow-ups on their record.'); } }
     /* a brand-new lead with no qualification chosen gets the AIN course (and its standard fee), so the enrolment is never empty. Someone already in Yatra is not given one: that branch is above. */
     const dq = !qualification_id ? defaultQual() : null, qid = qualification_id || (dq && dq.id) || null, efee = (fee == null && dq && dq.default_fee != null) ? Number(dq.default_fee) : fee;
     if (qid || efee != null || stage || psAny) await ins('nex_enrolments', Object.assign({ student_id: s.id, qualification_id: qid, fee: efee, stage, enrolled_on: enrolled_on || sydToday(), year: new Date().getFullYear(), created_by: ME.name }, psx), true);
@@ -709,13 +737,14 @@ function newStudentForm() {
     }
     toast('Lead added' + (dq ? ' with the ' + dq.name + '. Change it on the enrolment if it is a different course.' : '.') + mailNote);
     go('#/students/' + s.id);
-    if (!qid) setTimeout(() => qualPrompt(s), 350);   /* no qualification at all (the AIN course is missing from the list): ask for it straight away */
+    if (fuErr) setTimeout(() => showError(fuErr), 350);
+    else if (!qid) setTimeout(() => qualPrompt(s), 350);   /* no qualification at all (the AIN course is missing from the list): ask for it straight away */
   };
   /* first name is checked in save() so that picking an existing person does not need it */
   f.find(x => x.k === 'first_name').required = false; f.find(x => x.k === 'first_name').label = 'First name *';
   const m = newLeadModal(f, save);
   standardFee(m, 'f_qualification_id', 'f_fee');
-  lk = identityLookup(m, { ids: { phone: 'f_phone', email: 'f_email', first: 'f_first_name', last: 'f_last_name' }, onChange: s => { if (m.nlSync) m.nlSync(); if (m.nlExist) m.nlExist(!!s); const b = $('.modal-f .nx-btn.primary', m.el); if (b) b.textContent = s ? 'Add to ' + fullName(s) : 'Add lead'; } });
+  lk = identityLookup(m, { ids: { phone: 'f_phone', email: 'f_email', first: 'f_first_name', last: 'f_last_name' }, onChange: s => { if (m.nlSync) m.nlSync(); if (m.nlExist) m.nlExist(s); const b = $('.modal-f .nx-btn.primary', m.el); if (b) b.textContent = s ? 'Add to ' + fullName(s) : 'Add lead'; } });
   return m;
 }
 
@@ -825,18 +854,21 @@ function fuCourseTag(c, f) {
   const e = c.enr.find(x => x.id === f.enrolment_id);
   return e ? '<b>' + esc(qualShort(e.qualification_id) || 'No course yet') + '</b> · ' : '';
 }
-/* paid $200 or more, but a follow-up is still open on one of their live enrolments: back for another course */
-const fuReturning = c => FE.ready && fuLead(c).some(f => !f.done_at && c.enr.some(e => e.id === f.enrolment_id && !fuPaidStop(c, e)));
-/* the live enrolments that never had follow-ups and are still to be chased. The database has the last word (paid enough, class booked). */
-const FU_STAGE_OFF = ['hold', 'not_interested', 'docs_completed', 'processed', 'placement', 'certificate_issued', 'blended', 'issue'];
+/* paid $200 or more, but a follow-up is still open on an enrolment that is still to be chased: back for another course */
+const fuReturning = c => FE.ready && fuLead(c).some(f => !f.done_at && c.enr.some(e => e.id === f.enrolment_id && !fuStopped(c, e)));
+/* the stages that are not chased. KEEP IN STEP: the same list is in nex_enrol_stopped (scripts/sql/followup-per-enrolment.sql); scripts/test-followups.mjs checks it */
+const FU_STAGE_OFF = ['hold', 'not_interested', 'docs_completed', 'processed', 'incomplete_docs', 'placement', 'certificate_issued', 'blended', 'issue'];
 /* paid enough on this enrolment to stop its follow-ups: $200 for Cert III, Cert IV and AIN (or no course yet), any confirmed payment for the rest. The same rule as nex_enrol_paid_stop. */
 function fuPaidStop(c, e) {
   const q = REF.quals.find(x => x.id === e.qualification_id), paid = sumPaid(c.pays.filter(p => p.enrolment_id === e.id));
   return !e.qualification_id || (q && /^(AIN|CERT3|CERT4)-/.test(q.code || '')) ? paid >= STUDENT_MIN : paid > 0;
 }
+/* no longer to be chased, the same rule as nex_enrol_stopped. The database has the last word: it also counts payments and bookings with no enrolment. */
+const fuStopped = (c, e) => FU_STAGE_OFF.includes(e.stage || '') || fuPaidStop(c, e) || c.books.some(b => b.enrolment_id === e.id && ['booked', 'attended'].includes(b.status));
+/* the live enrolments that never had follow-ups and are still to be chased */
 function fuStartable(c) {
   const lc = fuLead(c);
-  return c.enr.filter(e => !FU_STAGE_OFF.includes(e.stage || '') && !lc.some(f => f.enrolment_id === e.id) && !fuPaidStop(c, e) && !c.books.some(b => b.enrolment_id === e.id && ['booked', 'attended'].includes(b.status)));
+  return c.enr.filter(e => !fuStopped(c, e) && !lc.some(f => f.enrolment_id === e.id));
 }
 const fuCanStart = c => FE.ready && c.enr.length ? fuStartable(c).length > 0 : !c.isStudent && !fuLead(c).length;
 function sideCards(c) {
@@ -1399,7 +1431,7 @@ function enrolmentForm(s, e, isStudent) {
   e = e || {};
   const f = [{ k: 'qualification_id', label: 'Qualification', type: 'select', options: REF.quals.filter(q => q.active || q.id === e.qualification_id), value: e.qualification_id, blank: 'Not set' },
     { k: 'year', label: 'Year', type: 'number', value: e.year || new Date().getFullYear() }, { k: 'stage', label: 'Stage', type: 'select', options: stageOpts(isStudent, e.stage), value: e.stage, blank: 'Not set' },
-    { k: 'fee', label: 'Agreed fee ($)', type: 'number', value: e.fee }, { k: 'enrolled_on', label: 'Enrolled on', type: 'date', value: e.enrolled_on || sydToday() },
+    { k: 'fee', label: 'Agreed fee ($)', type: 'number', value: e.fee }, { k: 'enrolled_on', label: 'Enrolled on', type: 'date', value: e.enrolled_on || (e.id ? '' : sydToday()), help: e.id ? '' : 'A date in the last 7 days starts follow-ups.' },   /* an enrolment with no date shows none: saving the form must not date it today */
     { k: 'agent_id', label: 'Agent', type: 'select', options: REF.agents.filter(a => a.active), value: e.agent_id, blank: 'Self / no agent' },
     { k: 'owner', label: 'Looked after by', type: 'select', options: REF.staff, value: e.owner, blank: 'Nobody yet' }, { k: 'fee_note', label: 'Fee note', value: e.fee_note },
     { k: 'other_college', label: 'Doing the course at a different college (no form needed)', type: 'check', value: !!e.other_college, full: true },
@@ -1408,6 +1440,7 @@ function enrolmentForm(s, e, isStudent) {
     { k: 'notes', label: 'Notes', type: 'textarea', value: e.notes, full: true }];
   let warned = false;
   const em = formModal(e.id ? 'Edit enrolment' : 'New enrolment', f, async (v, m) => {
+    if (e.id && (v.enrolled_on || '') === (e.enrolled_on || '')) delete v.enrolled_on;   /* only sent when staff changed it */
     if (!!v.other_college === !!e.other_college) delete v.other_college;   /* only sent when it changed */
     if ('class_needed' in v && (v.class_needed || 'full') === (e.class_needed || 'full')) delete v.class_needed;   /* same: only sent when it changed (a locked field is never in v) */
     if ('placement_status' in v && plcSame(e, v.placement_status)) delete v.placement_status;   /* same: only sent when it changed, so a stale form never undoes a newer value (a locked field is never in v) */

@@ -1,8 +1,12 @@
 -- ROLLBACK of followup-per-enrolment.sql. NOT APPLIED. Run between 19:30 and 8:00 Sydney time. One transaction.
 -- ORDER: put the old app back FIRST (the new one reads lead_on and on_leads), then run this. The edge function can stay: followup_id is optional.
--- WHAT IT DOES: removes the two new triggers, puts the six functions back word for word as they were on 22 Dec 2026, puts enrolment_id on the lead follow-ups back to what it was, refreshes the Leads
---   summary, then drops the new columns and helpers. Follow-ups made or finished since the change are kept. The backup table is never copied over newer work.
--- AFTER IT: a person with open steps on two enrolments shows only the newest set on the Leads list, as the old functions count only that one. Drop the zz_fpe_* tables by hand once nobody needs them.
+-- WHAT IT DOES: removes the three new triggers, puts the six functions back word for word as they were on 22 Dec 2026, refreshes the Leads summary, keeps a copy of relead_at, then drops the new columns
+--   and helpers. Follow-ups made or finished since the change are kept, and so is the enrolment each one belongs to (the old functions ignore it). The backup table is never copied over newer work.
+--   nex_lead_followup stays read-only for staff: only the database ever wrote to it.
+-- AFTER IT: a person with open steps on two enrolments shows only the newest set on the Leads list, as the old functions count only that one.
+--   If the change is put on again later, relead_at can be filled from the copy:
+--   update public.nex_students s set relead_at = b.relead_at from public.zz_fpe_relead_bak b where b.id = s.id and s.relead_at is null;
+--   Two weeks after this ran, if nobody needs them: drop table public.zz_fpe_relead_bak, public.zz_fpe_followups_bak, public.zz_fpe_lead_followup_bak;
 begin;
 set local lock_timeout = '10s';
 set local statement_timeout = '15min';
@@ -14,8 +18,11 @@ end $$;
 
 drop trigger if exists t_fu_class_booked on public.nex_class_bookings;
 drop trigger if exists t_fu_enrolment_removed on public.nex_enrolments;
+drop trigger if exists t_fu_enrolment_changed on public.nex_enrolments;
 drop function if exists public.nex_fu_on_booking();
 drop function if exists public.nex_fu_on_enrol_removed();
+drop function if exists public.nex_fu_on_enrol_changed();
+drop function if exists public.nex_return_lead(uuid);
 
 create or replace function public.nex_enrolment_new_cycle()
 returns trigger language plpgsql security definer set search_path to 'public', 'pg_temp'
@@ -141,24 +148,35 @@ revoke all on function public.nex_start_lead_cycle(uuid, date, text), public.nex
 grant execute on function public.nex_start_lead_cycle(uuid, date, text), public.nex_done_followup(uuid, date) to authenticated, service_role;
 grant execute on function public.nex_enrolment_new_cycle(), public.nex_lead_fu_refresh(uuid), public.nex_close_cycle_on_docs(), public.nex_recalc_paid(uuid) to service_role;
 
--- the link goes back to what it was (blank, unless the backup says otherwise)
-update public.nex_followups f set enrolment_id = b.enrolment_id
-  from (select x.id, k.enrolment_id from public.nex_followups x left join public.zz_fpe_followups_bak k on k.id = x.id where x.kind = 'lead_cycle') b
- where b.id = f.id and f.enrolment_id is distinct from b.enrolment_id;
 do $$ declare s uuid; begin
   for s in select distinct student_id from public.nex_followups where kind = 'lead_cycle' and student_id is not null loop perform public.nex_lead_fu_refresh(s); end loop;
 end $$;
 
+drop function if exists public.nex_fu_start(uuid, boolean);
+drop function if exists public.nex_fu_recheck(uuid);
+drop function if exists public.nex_fu_pay_done(uuid);
+drop function if exists public.nex_fu_is_payment(text);
 drop function if exists public.nex_enrol_lead_open(uuid);
 drop function if exists public.nex_enrol_stopped(uuid);
 drop function if exists public.nex_enrol_paid_stop(uuid);
+drop function if exists public.nex_enrol_booked(uuid);
 drop function if exists public.nex_row_enrolment(uuid, date);
 drop function if exists public.nex_course_main(uuid);
 drop index if exists public.nex_followups_enrolment_idx;
+-- keep who came back and when, before the column goes
+create table if not exists public.zz_fpe_relead_bak (id uuid primary key, relead_at timestamptz);
+alter table public.zz_fpe_relead_bak enable row level security;
+revoke all on public.zz_fpe_relead_bak from public, anon, authenticated;
+do $$ begin
+  if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'nex_students' and column_name = 'relead_at') then
+    insert into public.zz_fpe_relead_bak (id, relead_at) select id, relead_at from public.nex_students where relead_at is not null on conflict (id) do update set relead_at = excluded.relead_at;
+  end if;
+end $$;
 alter table public.nex_student_paid drop column if exists on_leads;
 alter table public.nex_student_paid drop column if exists relead;
 alter table public.nex_students drop column if exists lead_on;
 alter table public.nex_students drop column if exists relead_at;
 notify pgrst, 'reload schema';
 commit;
--- VERIFY (read only): select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname in ('nex_enrol_lead_open','nex_enrol_stopped','nex_enrol_paid_stop','nex_row_enrolment','nex_course_main','nex_fu_on_booking','nex_fu_on_enrol_removed');   -- 0
+-- VERIFY (read only): select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname in ('nex_enrol_lead_open','nex_enrol_stopped','nex_enrol_paid_stop','nex_row_enrolment','nex_course_main','nex_enrol_booked',
+--   'nex_fu_is_payment','nex_fu_pay_done','nex_fu_recheck','nex_fu_start','nex_return_lead','nex_fu_on_booking','nex_fu_on_enrol_removed','nex_fu_on_enrol_changed');   -- 0

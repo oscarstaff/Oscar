@@ -48,6 +48,10 @@ def day(n): return "((now() at time zone 'Australia/Sydney')::date + (%d))" % n
 def student(contact=0, made=0): return su("insert into nex_students (first_name, first_contact_on, created_at) values ('Test', %s, now() + interval '%d days') returning id" % (day(contact), made))
 def enrol(s, q="null", on=0, stage="'checklist_sent'", runner=None): return (runner or st)("insert into nex_enrolments (student_id, qualification_id, stage, enrolled_on) values ('%s', %s, %s, %s) returning id" % (s, q, stage, day(on) if on is not None else "null"))
 def pay(s, amount, e=None, on=0, status="confirmed"): return su("insert into nex_payments (student_id, enrolment_id, amount, paid_on, verify_status) values ('%s', %s, %s, %s, '%s') returning id" % (s, "'%s'" % e if e else "null", amount, day(on) if on is not None else "null", status))
+def pfu(s, e, step=4, cycle=1): return su("insert into nex_followups (student_id, enrolment_id, kind, step, cycle, note, due_at) values ('%s', %s, 'lead_cycle', %d, %d, '%dth follow-up: Payment - balance', now()) returning id" % (s, "'%s'" % e if e else "null", step, cycle, step))
+def stage(e, g): st("update nex_enrolments set stage = '%s' where id = '%s'" % (g, e))
+def ret(e): return st("select (r->>'ok') || ' ' || (r->>'reason') from (select nex_return_lead('%s') r) x" % e)
+def redate(e, n): st("update nex_enrolments set enrolled_on = %s where id = '%s'" % (day(n), e))
 def book(s, e=None, status="booked", made=0): return st("insert into nex_class_bookings (student_id, enrolment_id, status, created_at) values ('%s', %s, '%s', now() + interval '%d days') returning id" % (s, "'%s'" % e if e else "null", status, made))
 def old_set(s, on, cycle=1, done=0, e=None):
     """a set of 3 steps as the old functions made it, counted from day `on`, with the first `done` steps finished by staff"""
@@ -65,7 +69,7 @@ def summary(s): return su("select coalesce((select coalesce(step::text, '-') || 
 
 FUNCS = ["nex_enrolment_new_cycle", "nex_start_lead_cycle", "nex_done_followup", "nex_lead_fu_refresh", "nex_close_cycle_on_docs", "nex_recalc_paid"]
 def snapshot(): return su("select p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ') ' || p.prosecdef || ' ' || coalesce(p.proconfig::text, '') || ' ' || (select string_agg(a::text, ',' order by a::text) from unnest(p.proacl) a) || ' ' || md5(p.prosrc) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in (%s) order by 1" % ",".join("'%s'" % f for f in FUNCS + ["nex_lead_open"]))
-def acl(): return su("select string_agg(p.proname || ':' || r, ' ' order by p.proname, r) from pg_proc p cross join unnest(array['anon','authenticated','service_role']) r where p.pronamespace = 'public'::regnamespace and p.proname like 'nex\\_%' and p.proname not in ('nex_open','nex_ordinal') and r <> 'service_role' and has_function_privilege(r, p.oid, 'execute')")
+def acl(): return su("select string_agg(p.proname || ':' || r, ' ' order by p.proname, r) from pg_proc p cross join unnest(array['anon','authenticated','service_role']) r where p.pronamespace = 'public'::regnamespace and p.proname like 'nex\\_%' and p.proname not in ('nex_open','nex_ordinal','nex_can_act','nex_placement_min_paid','nex_enrolment_no_repeat') and r <> 'service_role' and has_function_privilege(r, p.oid, 'execute')")
 
 
 # ---------- today's functions, taken from the files that hold them ----------
@@ -96,6 +100,7 @@ b5 = student(-30, -30); b5a = past(b5, C3, -30); old_set(b5, -30); pay(b5, 150, 
 b6 = student(-30, -30); b6a = past(b6, FA, -30); old_set(b6, -30); pay(b6, 50, None, -30)
 b7 = student(-30, -30); b7a = past(b7, C3, -30); su("update nex_enrolments set deleted_at = now() where id = '%s'" % b7a); old_set(b7, -30)
 b8 = student(-30, -30); b8a = past(b8, C3, -30); b8b = past(b8, C4, -29); old_set(b8, -29, 1, 0, b8a)
+b9 = student(-30, -30); b9a = past(b9, C3, -30, "'docs_completed'"); old_set(b9, -30, 1, 3); pay(b9, 250, b9a, -30); pfu(b9, None)
 n_before = su("select count(*) from nex_followups"); su("truncate stub_student_updates")
 
 # ---------- run the change, twice ----------
@@ -120,18 +125,19 @@ ok("backfill closes nothing (step F does that)", (steps(b5a), steps(b6a)), ("1.1
 
 # F. preview, then the commented-out update
 prev = runfile("followup-per-enrolment-2-close-stopped.sql")
-ok("step F as shipped only previews", (len(prev.splitlines()), b5a in prev, b6a in prev, steps(b5a)), (2, True, True, "1.1o 1.2o 1.3o"))
+ok("E. step F as shipped only previews, one line per step, with its note and who made it", (len(prev.splitlines()), b5a in prev, b6a in prev, "|x|Old Staff|" in prev, steps(b5a)), (6, True, True, True, "1.1o 1.2o 1.3o"))
+ok("E. a payment follow-up is not in the preview", (b9a in prev, "Payment" in prev), (False, False))
 step2 = "\n".join(l[3:] for l in read("followup-per-enrolment-2-close-stopped.sql").split("-- STEP 2. CLOSE THEM")[1].splitlines()[1:])
 su(step2)
 ok("step F closes them with the right reason", (steps(b5a), by(b5a), steps(b6a), by(b6a)), ("1.1x 1.2x 1.3x", "Nex (class booked)", "1.1x 1.2x 1.3x", "Nex (now a student)"))
-ok("step F leaves the others open", steps(b4b), "1.1o 1.2o 1.3o")
+ok("step F leaves the others open, and the payment follow-up", (steps(b4b), steps(b9a)), ("1.1o 1.2o 1.3o", "1.1x 1.2x 1.3x 1.4o"))
 
 # ---------- grants and settings ----------
-want = " ".join("%s:authenticated" % f for f in ["nex_done_followup", "nex_enrol_lead_open", "nex_lead_open", "nex_start_lead_cycle"])
-ok("staff can call only these four; signed-out visitors none", acl(), want)
-ok("the grants of the functions that were there are unchanged", want.replace("nex_enrol_lead_open:authenticated ", ""), before_acl)
+want = " ".join("%s:authenticated" % f for f in ["nex_done_followup", "nex_enrol_lead_open", "nex_lead_open", "nex_return_lead", "nex_start_lead_cycle"])
+ok("staff can call only these five; signed-out visitors none", acl(), want)
+ok("the grants of the functions that were there are unchanged", want.replace("nex_enrol_lead_open:authenticated ", "").replace("nex_return_lead:authenticated ", ""), before_acl)
 ok("service_role can call every one", su("select count(*) from pg_proc p where p.pronamespace='public'::regnamespace and p.proname like 'nex\\_%' and not has_function_privilege('service_role', p.oid, 'execute')"), "0")
-ok("start and done stay security invoker, everything else definer", su("select string_agg(proname, ' ' order by proname) from pg_proc where pronamespace='public'::regnamespace and proname like 'nex\\_%' and not prosecdef and proname <> 'nex_ordinal'"), "nex_done_followup nex_start_lead_cycle")
+ok("start and done stay security invoker, everything else definer", su("select string_agg(proname, ' ' order by proname) from pg_proc where pronamespace='public'::regnamespace and proname like 'nex\\_%' and not prosecdef and proname not in ('nex_ordinal','nex_fu_is_payment')"), "nex_done_followup nex_start_lead_cycle")
 ok("every function has a fixed search_path", su("select count(*) from pg_proc where pronamespace='public'::regnamespace and proname like 'nex\\_%' and proname <> 'nex_ordinal' and proconfig is null"), "0")
 ok("one nex_start_lead_cycle only (no overload)", su("select count(*) from pg_proc where proname='nex_start_lead_cycle'"), "1")
 for t in ("zz_fpe_followups_bak", "zz_fpe_lead_followup_bak"):
@@ -181,7 +187,7 @@ s = student(0); a = enrol(s); b = enrol(s, C3)
 ok("4. no course yet, then a main one: it moves", (steps(a), steps(b)), ("", "1.1o 1.2o 1.3o"))
 s = student(0); a = enrol(s, FA, -1); b = enrol(s, C3, 0)
 ok("4. different days: a set each", (steps(a), steps(b)), ("1.1o 1.2o 1.3o", "2.1o 2.2o 2.3o"))
-ok("the list row shows the earliest due step", (summary(s), su("select due_day - %s from nex_lead_followup where student_id='%s'" % (day(0), s))), ("1/3/3", "1"))
+ok("F. the list row shows the newest set, not the one due first", (summary(s), su("select due_day - %s from nex_lead_followup where student_id='%s'" % (day(0), s))), ("1/3/3", "2"))
 st("update nex_enrolments set enrolled_on = %s where id='%s'" % (day(0), a))
 ok("4. a date moved onto the main course's day leaves one open set", (steps(a), steps(b)), ("1.1x 1.2x 1.3x", "2.1o 2.2o 2.3o"))
 s = student(0); a = enrol(s, FA, 0); b = enrol(s, C3, -1); st("update nex_enrolments set enrolled_on = %s where id='%s'" % (day(0), b))
@@ -200,7 +206,7 @@ ok("5. $900 on an old course does not stop the new one, and they are back on Lea
 p = pay(s, 250, a); ok("5. more money on the old course changes nothing", (steps(b), flags(s)), ("1.1o 1.2o 1.3o", "1150 true true"))
 su("update nex_payments set enrolment_id='%s' where id='%s'" % (b, p))
 ok("5. that payment moved to the new enrolment stops it, and they leave Leads", (steps(b), flags(s)), ("1.1x 1.2x 1.3x", "1150 false false"))
-s = student(-90, -90); a = past(s, C3, -90); pay(s, 500, None, -80); b = enrol(s, C3)
+s = student(-90, -90); a = past(s, C3, -90); pay(s, 500, None, -80); b = enrol(s, C4)
 ok("an old payment with no enrolment does not stop a new course", steps(b), "1.1o 1.2o 1.3o")
 pay(s, 200, None, 0); ok("a payment today with no enrolment counts for the newest", steps(b), "1.1x 1.2x 1.3x")
 s = student(-90, -90); a = past(s, C3, -90); pay(s, 500, None, None); b = enrol(s, FA)
@@ -248,6 +254,100 @@ s = student(0); a = enrol(s, C3); b = enrol(s, FA); pay(s, 5, b); rm(a); ok("rem
 s = student(-90, -90); a = past(s, C3, -90); pay(s, 900, a, -80); b = enrol(s, FA); x = flags(s); rm(b); ok("removed: a returning student leaves Leads", (x, flags(s)), ("900 true true", "900 false false"))
 su("delete from nex_students where id='%s'" % s); ok("deleting a person still works", su("select count(*) from nex_followups where student_id='%s'" % s), "0")
 
+# ---------- A. the same course again ----------
+RE = "1.1x 1.2x 1.3x 2.1o 2.2o 2.3o"; ONE = "1.1o 1.2o 1.3o"
+s = student(-90, -90); e = past(s, C3, -90); old_set(s, -90, 1, 1, e)
+g, _, err = run("insert into nex_enrolments (student_id, qualification_id, enrolled_on) values ('%s', %s, %s)" % (s, C3, day(0)), staff=True)
+ok("A. a second enrolment in the same course is refused by the database", (g, "already has an enrolment" in err), (False, True))
+ok("A. returning restarts the one they have", (ret(e), steps(e), by(e), due(e), back(s)), ("true restarted", RE, "Nex (new enrolment date),Old Staff", "2", True))
+ok("A. enrolled today, first contact kept, for whoever did it", su("select (e.enrolled_on - %s) || ' ' || (s.first_contact_on - %s) || ' ' || (select string_agg(distinct assigned_to, ',') from nex_followups where enrolment_id = e.id and done_at is null) from nex_enrolments e join nex_students s on s.id = e.student_id where e.id = '%s'" % (day(0), day(0), e)), "0 -90 Test Staff")
+at = lambda s: su("select relead_at from nex_students where id='%s'" % s)
+x = at(s); ok("A. again the same day: nothing more happens", (ret(e), steps(e), at(s) == x), ("true already", RE, True))
+for g in ("hold", "not_interested"):
+    s = student(-90, -90); e = past(s, FA, -90, "'%s'" % g)
+    ok("A. from %s, no steps before: back to checklist_sent with a set" % g, (ret(e), su("select stage from nex_enrolments where id='%s'" % e), steps(e)), ("true restarted", "checklist_sent", ONE))
+s = student(-90, -90); e = past(s, C3, -90, "null"); ok("A. at no stage: stays at no stage, a set starts", (ret(e), su("select stage is null from nex_enrolments where id='%s'" % e), steps(e)), ("true restarted", "t", ONE))
+s = student(0); e = enrol(s, C3); stage(e, "hold"); ok("A. put on hold and returned the same day: still one set", (ret(e), steps(e)), ("true restarted", ONE))
+s = student(-90, -90); e = past(s, C3, -90); old_set(s, -90, 1, 0, e); ok("A. an untouched old set closes and a fresh one starts", (ret(e), steps(e)), ("true restarted", RE))
+s = student(0); e = enrol(s, C3, 1); ok("A. a set counted from tomorrow is replaced by one from today", (ret(e), steps(e), due(e)), ("true restarted", RE, "2"))
+row = lambda e: su("select e::text from nex_enrolments e where id='%s'" % e)
+for g in ("docs_completed", "processed", "incomplete_docs", "placement", "certificate_issued", "blended", "issue"):
+    s = student(-90, -90); e = past(s, C3, -90, "'%s'" % g); x = row(e)
+    ok("A. refused at %s, nothing changed" % g, (ret(e), row(e) == x, steps(e), back(s)), ("false " + (g if g == "docs_completed" else "stage"), True, "", False))
+s = student(-90, -90); e = past(s, C3, -90, "'hold'"); pay(s, 200, e); x = row(e); ok("A. refused when paid, nothing changed", (ret(e), row(e) == x), ("false paid", True))
+s = student(-90, -90); e = past(s, C3, -90); pay(s, 199, e); ok("A. $199 on a Cert III is not paid", ret(e), "true restarted")
+s = student(-90, -90); e = past(s, FA, -90); pay(s, 50, None, -80); ok("A. an old unlinked payment on it still counts", ret(e), "false paid")
+s = student(-90, -90); e = past(s, C3, -90); book(s, e); ok("A. refused when a class is booked", ret(e), "false class_booked")
+s = student(-90, -90); e = past(s, C3, -90); su("update nex_enrolments set deleted_at = now() where id='%s'" % e); ok("A. refused when removed", ret(e), "false removed")
+s = student(-90, -90); a = past(s, C3, -90); pay(s, 900, a, -80); b = past(s, FA, -60, "'not_interested'"); ret(b); ok("A. a student who paid for another course is back on Leads", flags(s), "900 true true")
+s = student(-90, -90); a = past(s, FA, -90); b = enrol(s, C3); ok("A. the main course was added today: it keeps the one set", (ret(a), steps(a), steps(b)), ("true same_day", "", ONE))
+s = student(-90, -90); a = past(s, C3, -90); b = enrol(s, FA); ok("A. the main course returned after another was added today: it takes the set", (ret(a), steps(a), steps(b)), ("true restarted", ONE, ""))
+s = student(-90, -90); e = past(s, C3, -90, "'hold'")
+def refused(): g, _, err = run("select nex_return_lead('%s')" % e, staff=True); return g, err, steps(e), back(s)
+su("insert into config values ('stage_rule', 'on')"); g, err, x, y = refused(); ok("A. the stage rule can refuse it, and then nothing is saved", (g, "stage rule says no" in err, x, y), (False, True, "", False)); su("delete from config where k = 'stage_rule'")
+su("update config set v = 'on' where k = 'view_only'"); g, err, x, y = refused(); ok("A. refused in view-only", (g, "view-only" in err, x), (False, True, "")); su("update config set v = 'off' where k = 'view_only'")
+su("update config set v = 'closed' where k = 'lock'"); g, err, x, y = refused(); ok("A. refused when Yatra is closed", (g, "Yatra is closed" in err, x), (False, True, "")); su("update config set v = 'open' where k = 'lock'")
+ok("A. signed out, or signed in without Yatra access: refused", (run("select nex_return_lead('%s')" % e, role="anon")[0], run("select nex_return_lead('%s')" % e, role="authenticated")[0], steps(e)), (False, False, ""))
+
+# ---------- B. date edits ----------
+old = lambda s, q, on: su("set session_replication_role = replica; insert into nex_enrolments (student_id, qualification_id, stage, enrolled_on, created_at) values ('%s', %s, 'checklist_sent', %s, now() - interval '300 days') returning id" % (s, q, day(on) if on is not None else "null"))
+s = student(-300, -300); e = past(s, C3, -300); redate(e, 0); ok("B. a date edit on an enrolment with no set starts nothing", (steps(e), back(s)), ("", False))
+s = student(-300, -300); e = enrol(s, C3, None); redate(e, 0); ok("B. nor does filling in a missing date", steps(e), "")
+s = student(-90, -90); e = past(s, C3, -90); old_set(s, -90, 1, 1, e); redate(e, 0); ok("B. one with its own set still restarts", steps(e), RE)
+s = student(-300, -300); e = old(s, C3, None); pay(s, 1500, None, -290); redate(e, 0); ok("B. re-dating keeps its older unlinked payment", (su("select nex_enrol_paid_stop('%s')" % e), start(s, e)), ("t", "0"))
+s = student(-300, -300); e = old(s, FA, 0); book(s, None, "attended", -290); ok("B. and its older unlinked class", su("select nex_enrol_booked('%s')" % e), "t")
+s = student(-300, -300); e = old(s, FA, 0); a = past(s, C3, -100); pay(s, 30, None, 0); ok("B. a new unlinked payment counts for the one enrolled last", (su("select nex_enrol_paid_stop('%s')" % e)), "t")
+
+# ---------- C. stages and the Leads list ----------
+for g in ("hold", "not_interested", "docs_completed", "processed", "incomplete_docs", "placement", "certificate_issued", "blended", "issue"):
+    s = student(-90, -90); a = past(s, C3, -90); pay(s, 900, a, -80); b = enrol(s, FA); x = flags(s); stage(b, g)
+    ok("C. a returning student moved to %s leaves Leads; only documents completed closes steps" % g, (x, flags(s), steps(b)), ("900 true true", "900 false false", "1.1x 1.2x 1.3x" if g == "docs_completed" else ONE))
+stage(b, "checklist_sent"); ok("C. moved back: on Leads again", flags(s), "900 true true")
+s = student(-90, -90); ok("C. added at a finished stage: no set", steps(enrol(s, FA, 0, "'certificate_issued'")), "")
+
+# ---------- D. adoption and a changed course ----------
+call = lambda s: st("select stub_call_lead('%s')" % s)
+s = student(0); call(s); book(s); e = enrol(s, FA); ok("D. a class was booked before the course was added: the adopted steps close", (steps(e), by(e)), ("1.1x 1.2x 1.3x", "Nex (class booked)"))
+s = student(0); call(s); pay(s, 50); e = enrol(s, FA); ok("D. $50 was paid before First Aid was added: they close", (steps(e), by(e)), ("1.1x 1.2x 1.3x", "Nex (now a student)"))
+s = student(0); call(s); pay(s, 50); e = enrol(s, C3); ok("D. $50 before a Cert III: they stay", steps(e), ONE)
+st("update nex_enrolments set qualification_id = %s where id='%s'" % (FA, e)); ok("D. the course changes to one that any payment stops: they close", (steps(e), by(e)), ("1.1x 1.2x 1.3x", "Nex (now a student)"))
+
+# ---------- E. payment follow-ups ----------
+s = student(-30, -30); e = past(s, C3, -30, "'docs_completed'"); pay(s, 100, e); pfu(s, e, 1); pay(s, 150, e); ok("E. $250 paid: the payment follow-up stays", steps(e), "1.1o")
+book(s, e); ok("E. a class booking leaves it", steps(e), "1.1o")
+pay(s, 249, e); x = steps(e); su("insert into nex_refunds (enrolment_id, amount) values ('%s', 100)" % e); pay(s, 100, e); ok("E. $499, then $599 less a $100 refund: still there", (x, steps(e)), ("1.1o", "1.1o"))
+pay(s, 1, e); ok("E. at the placement minimum it closes", (steps(e), by(e)), ("1.1x", "Nex (now a student)"))
+s = student(0); e = enrol(s, FA); pfu(s, e); pay(s, 20, e); ok("E. the ordinary steps beside it do close", steps(e), "1.1x 1.2x 1.3x 1.4o")
+s = student(-30, -30); pfu(s, None, 1); pay(s, 300); ok("E. on no enrolment: the same minimum, not $200", loose(s) - int(su("select count(done_at) from nex_followups where student_id='%s'" % s)), 1)
+
+# ---------- F. what the Leads row shows ----------
+s = student(-90, -90); a = past(s, C3, -90); old_set(s, -90, 1, 2, a); b = enrol(s, FA); ok("F. a returning lead shows the new set's 1st step; the old one stays open", (summary(s), steps(a)), ("1/3/3", "1.1x 1.2x 1.3o"))
+stage(b, "hold"); ok("F. the new one on hold: the older set that is still chased shows", summary(s), "3/1/3")
+stage(a, "hold"); ok("F. both on hold: the newest", summary(s), "1/3/3")
+
+# ---------- G. a same-day course on hold or not interested ----------
+for g in ("hold", "not_interested"):
+    s = student(0); a = enrol(s, C3); stage(a, g); b = enrol(s, FA); ok("G. Cert III %s, First Aid added: it takes the untouched set" % g, (steps(a), steps(b)), ("", ONE))
+s = student(0); a = enrol(s, C3); st("select nex_done_followup('%s')" % f(1, a)); stage(a, "not_interested"); b = enrol(s, FA); ok("G. a worked set stays; the new course gets its own", (steps(a), steps(b)), ("1.1x 1.2o 1.3o", "2.1o 2.2o 2.3o"))
+s = student(0); a = enrol(s, C3, 0, "'not_interested'"); b = enrol(s, FA); ok("G. no set there: a new one starts", steps(b), ONE)
+s = student(0); a = enrol(s, C3); pay(s, 200, a); b = enrol(s, FA); ok("G. a paid main course the same day still counts as the one set", steps(b), "")
+
+# ---------- I. three arguments ----------
+s = student(-90, -90); a = past(s, C3, -90); b = past(s, FA, -80); ok("I. two courses, no steps: on the newest", (call(s), steps(a), steps(b), loose(s)), ("3", "", ONE, 0))
+s = student(-90, -90); a = past(s, C3, -90); b = past(s, FA, -80); su("insert into nex_followups (student_id, enrolment_id, kind, step, cycle, due_at) values ('%s','%s','lead_cycle',1,1,now())" % (s, a)); call(s); ok("I. the newest set is on the older course: filled in there", (steps(a), steps(b), loose(s)), (ONE, "", 0))
+s = student(-90, -90); a = past(s, C3, -90); b = past(s, FA, -80); old_set(s, -90); ok("I. a set on nobody is linked, not doubled", (call(s), steps(b), loose(s)), ("0", ONE, 0))
+s = student(-90, -90); a = past(s, C3, -90); old_set(s, -90, 1, 1, a); rm(a); ok("I. only a removed course: nothing", (call(s), steps(a), loose(s)), ("0", "1.1x 1.2x 1.3x", 0))
+b = past(s, FA, -80); ok("I. with a live one beside it: a set of its own", (call(s), steps(b)), ("3", "2.1o 2.2o 2.3o"))
+
+# ---------- J. a booking that names someone else's enrolment ----------
+s = student(0); e = enrol(s, C3); book(student(0), e); ok("J. it closes nothing", steps(e), ONE)
+
+# ---------- K. the Leads summary is read only ----------
+can = lambda r: su("select coalesce(string_agg(p, ','), '') from unnest(array['select','insert','update','delete','truncate','references','trigger']) p where has_table_privilege('%s', 'nex_lead_followup', p)" % r)
+ok("K. staff can only read it; signed-out visitors nothing", (can("authenticated"), can("anon")), ("select", ""))
+st("select nex_done_followup('%s')" % f(1, e)); ok("K. the database still keeps it when staff work", summary(s), "2/2/3")
+su("delete from nex_enrolments where student_id='%s'" % s); ok("a permanent delete takes the steps with it", su("select count(*) from nex_followups where student_id='%s'" % s), "0")
+
 # ---------- lock closed ----------
 s = student(0); e = enrol(s, C3); s0 = student(-9, -9); su("update config set v='closed' where k='lock'")
 ok("closed: staff cannot add an enrolment", run("insert into nex_enrolments (student_id, enrolled_on) values ('%s', %s)" % (s, day(0)), staff=True)[0], False)
@@ -256,7 +356,8 @@ jwt = "select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000
 x = su(jwt + "insert into nex_enrolments (student_id, qualification_id, enrolled_on) values ('%s', %s, %s) returning id" % (s0, C3, day(0))); ok("closed: a write made for a locked-out person starts no set and does not fail", steps(x), "")
 su(jwt + "insert into nex_class_bookings (student_id, enrolment_id, status) values ('%s','%s','booked')" % (s, e)); ok("closed: nor does a booking", steps(e), "1.1o 1.2o 1.3o")
 x = enrol(student(0), C3, runner=su); ok("closed: the database's own jobs still work", steps(x), "1.1o 1.2o 1.3o")
-su("update config set v='open' where k='lock'"); ok("open again", st("select nex_enrol_lead_open('%s')" % enrol(student(0), C3)), "t")
+su("update config set v='open' where k='lock'"); su("select nex_lead_fu_refresh('%s')" % s)   # the booking above could not refresh it
+ok("open again", st("select nex_enrol_lead_open('%s')" % enrol(student(0), C3)), "t")
 
 # ---------- two people saving at once ----------
 def together(sqls):
@@ -268,22 +369,27 @@ def together(sqls):
 ins = lambda s, q, on=0: "insert into nex_enrolments (student_id, qualification_id, stage, enrolled_on) values ('%s', %s, 'checklist_sent', %s)" % (s, q, day(on))
 sets = lambda s: su("select string_agg(x, ' ' order by x) from (select q.code || ':' || f.cycle || ':' || count(*) as x from nex_followups f join nex_enrolments e on e.id=f.enrolment_id join nex_qualifications q on q.id=e.qualification_id where f.student_id='%s' and f.done_at is null group by q.code, f.cycle) y" % s)
 s = student(0); r = together([ins(s, FA), ins(s, C3)]); ok("two same-day courses saved at once: one set, on the main", ([c for c, _ in r], sets(s)), ([0, 0], "CERT3-IS:1:3"))
-s = student(0); r = together([ins(s, C3), ins(s, C3)]); ok("the same course saved twice at once: one set", ([c for c, _ in r], sets(s)), ([0, 0], "CERT3-IS:1:3"))
+s = student(0); r = together([ins(s, C3), ins(s, C3)]); ok("the same course saved twice at once: the second is refused, one set", (sum(c == 0 for c, _ in r), sets(s)), (1, "CERT3-IS:1:3"))
 s = student(0); r = together([ins(s, FA, -1), ins(s, C3)]); ok("different days at once: a set each, no number clash", ([c for c, _ in r], sets(s)), ([0, 0], "CERT3-IS:2:3 FA-CPR:1:3"))
 s = student(-20, -20); e = past(s, C3, -20); r = together(["select nex_start_lead_cycle('%s', %s, null, '%s')" % (s, day(0), e)] * 2); ok("Start pressed by two people at once: one set", ([c for c, _ in r], sets(s)), ([0, 0], "CERT3-IS:1:3"))
+s = student(-90, -90); e = past(s, C3, -90, "'hold'"); r = together(["select nex_return_lead('%s')" % e] * 2); ok("A. returned by two people at once: one set", ([c for c, _ in r], sets(s)), ([0, 0], "CERT3-IS:1:3"))
 ok("verify 4: no enrolment has two open sets", su("select count(*) from (select enrolment_id from nex_followups where kind='lead_cycle' and done_at is null and enrolment_id is not null group by 1 having count(distinct cycle) > 1) x"), "0")
-ok("relead is right for everyone", su("select count(*) from nex_student_paid p where relead is distinct from exists (select 1 from nex_enrolments e join nex_followups f on f.enrolment_id=e.id and f.done_at is null where e.student_id=p.student_id and e.deleted_at is null and not nex_enrol_paid_stop(e.id))"), "0")
+ok("relead is right for everyone", su("select count(*) from nex_student_paid p where relead is distinct from exists (select 1 from nex_enrolments e join nex_followups f on f.enrolment_id=e.id and f.done_at is null where e.student_id=p.student_id and e.deleted_at is null and not nex_enrol_stopped(e.id))"), "0")
 
 # ---------- the preflight stop, then the rollback ----------
 su("drop trigger t_paid_payment on nex_payments; create trigger t_paid_payment after insert or update of amount, verify_status or delete on nex_payments for each row execute function nex_paid_after_payment()")
 r = subprocess.run(PSQL + ["-f", os.path.join(DIR, "followup-per-enrolment.sql")], capture_output=True, text=True); ok("it refuses to run if a moved payment would be missed", (r.returncode != 0, "moves to another enrolment" in r.stderr), (True, True))
 su("drop trigger t_paid_payment on nex_payments; create trigger t_paid_payment after insert or update or delete on nex_payments for each row execute function nex_paid_after_payment()")
 n, done = su("select count(*) from nex_followups"), su("select count(*) from nex_followups where done_at is not null")
+links, releads = su("select md5(string_agg(id || coalesce(enrolment_id::text, ''), '' order by id)) from nex_followups"), su("select md5(string_agg(id || relead_at::text, '' order by id)) from nex_students where relead_at is not null")
 runfile("followup-per-enrolment-rollback.sql")
 ok("rollback: functions, settings and grants are exactly as before", (snapshot(), acl()), (before_fn, before_acl))
 ok("rollback: no step is lost or reopened", (su("select count(*) from nex_followups"), su("select count(*) from nex_followups where done_at is not null")), (n, done))
-ok("rollback: the link is blank again, or what it was before", (su("select count(*) from nex_followups where enrolment_id is not null"), steps(b8a)), ("3", "1.1o 1.2o 1.3o"))
-ok("rollback: columns, triggers and helpers are gone", su("select (select count(*) from information_schema.columns where column_name in ('relead_at','lead_on','relead','on_leads')) + (select count(*) from pg_trigger where tgname in ('t_fu_class_booked','t_fu_enrolment_removed')) + (select count(*) from pg_proc where proname in ('nex_course_main','nex_row_enrolment','nex_enrol_paid_stop','nex_enrol_stopped','nex_enrol_lead_open','nex_fu_on_booking','nex_fu_on_enrol_removed'))"), "0")
+ok("L. rollback: every step keeps its enrolment", su("select md5(string_agg(id || coalesce(enrolment_id::text, ''), '' order by id)) from nex_followups"), links)
+ok("L. rollback: relead_at is copied first, and nobody signed in can read the copy", (su("select md5(string_agg(id || relead_at::text, '' order by id)) from zz_fpe_relead_bak"), run("select count(*) from zz_fpe_relead_bak", staff=True)[0]), (releads, False))
+ok("rollback: columns, triggers and helpers are gone", su("select (select count(*) from information_schema.columns where table_name not like 'zz%' and column_name in ('relead_at','lead_on','relead','on_leads')) + (select count(*) from pg_trigger where tgname in ('t_fu_class_booked','t_fu_enrolment_removed','t_fu_enrolment_changed')) + (select count(*) from pg_proc where proname in ('nex_course_main','nex_row_enrolment','nex_enrol_paid_stop','nex_enrol_stopped','nex_enrol_lead_open','nex_fu_on_booking','nex_fu_on_enrol_removed','nex_fu_on_enrol_changed','nex_return_lead','nex_fu_start','nex_fu_recheck','nex_fu_pay_done','nex_fu_is_payment','nex_enrol_booked'))"), "0")
 s = student(0); ok("rollback: adding a lead works as before", st("select stub_call_lead('%s')" % s), "3"); enrol(s, C3); pay(s, 200); ok("rollback: $200 stops it as before", su("select count(*) from nex_followups where student_id='%s' and done_at is null" % s), "0")
-runfile("followup-per-enrolment.sql"); ok("it can be put on again after a rollback", su("select count(*) from nex_followups f where kind='lead_cycle' and enrolment_id is null and exists (select 1 from nex_enrolments e where e.student_id=f.student_id and e.deleted_at is null)"), "0")
+n2 = student(-40, -40); n2a = past(n2, C3, -90); n2b = past(n2, FA, -10); old_set(n2, -90, 1, 0, n2a); old_set(n2, -10, 2)
+runfile("followup-per-enrolment.sql"); ok("put on again: a set made in between goes to its own course, not the older one", (steps(n2a), steps(n2b)), ("1.1o 1.2o 1.3o", "2.1o 2.2o 2.3o"))
+ok("it can be put on again after a rollback", su("select count(*) from nex_followups f where kind='lead_cycle' and enrolment_id is null and exists (select 1 from nex_enrolments e where e.student_id=f.student_id and e.deleted_at is null)"), "0")
 print("\nfollowup-per-enrolment: all %d checks passed" % passed)
