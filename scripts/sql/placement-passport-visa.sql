@@ -1,4 +1,4 @@
--- NOT APPLIED. Needs Sanny's go-ahead. One transaction, safe to run again. Run it before v302 goes live.
+-- APPLIED on Sydney 22 Dec 2026. One transaction, safe to run again. Run it before v302 goes live.
 -- Passport and Visa copy are collected by Enrolment, not by Placement (Sanny, 22 Dec 2026).
 --   They leave the placement document list, so they no longer hold up a placement or its 3-week wait. The database rule, the ready list and the batch check all read
 --   active placement documents only, so nothing else changes. Yatra shows the two from the enrolment checklist, to look at only.
