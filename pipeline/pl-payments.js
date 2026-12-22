@@ -315,8 +315,8 @@ function bindPayments() {
         const drafts = PY.view === 'drafts';   /* Drafts: confirmed payments only, so the payment is embedded as !inner and filtered */
         const noVoid = PAYM.col && !drafts;   /* Processed leaves out voided payments (the Drafts filter already needs a confirmed payment) */
         const fq = pyFilterQ(PY.view, true);
-        /* Drafts: oldest paid first, as the sheet was worked. Processed: newest paid first. */
-        let query = pyQueueSelect(fq, drafts, noVoid, plcCol) + (drafts ? '&order=nex_payments(paid_on).asc.nullslast,created_at.asc,id.asc' : '&order=nex_payments(paid_on).desc.nullslast,created_at.desc,id.asc');
+        /* newest paid first on every tab */
+        let query = pyQueueSelect(fq, drafts, noVoid, plcCol) + '&order=nex_payments(paid_on).desc.nullslast,created_at.desc,id.asc';
         if (drafts) query += '&' + payQueueFilter(PY.sub);
         else query += '&processing_step=eq.processed' + (noVoid ? '&nex_payments.voided_at=is.null' : '');
         query += fq;
