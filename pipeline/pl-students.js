@@ -128,6 +128,8 @@ function diffHtml(a, c) {
   return rows.join('');
 }
 function feedItem(a, c) {
+  if (a.table_name === 'nex_enrolment_docs' && a.action === 'DELETE') { const o = a.old_row || {};
+    return '<li><span class="dot warn">' + ico('x') + '</span><div><b>' + esc(a.changed_by || 'System (automatic)') + '</b> unticked the document <b>' + esc(lookupDocName(o.doc_type_id)) + '</b>' + (o.received_on ? ' (it was received on ' + esc(fmtDate(o.received_on)) + ')' : '') + '<time>' + fmtDT(a.changed_at) + '</time></div></li>'; }
   const what = AUD_NAMES[a.table_name] || String(a.table_name).replace(/^nex_/, '').replace(/_/g, ' ');
   const verb = a.action === 'INSERT' ? 'Added' : a.action === 'DELETE' ? 'Deleted' : 'Updated';
   return '<li><span class="dot ' + (a.action === 'DELETE' ? 'warn' : a.action === 'INSERT' ? '' : 'info') + '">' + ico(a.action === 'INSERT' ? 'plus' : a.action === 'DELETE' ? 'x' : 'edit') + '</span><div><b>' + esc(a.changed_by || 'System (automatic)') + '</b> ' + verb.toLowerCase() + (/^[aeiou]/i.test(what) ? ' an ' : ' a ') + esc(what) + diffHtml(a, c) + '<time>' + fmtDT(a.changed_at) + '</time></div></li>';
@@ -779,7 +781,7 @@ route(/^\/students\/([0-9a-f-]{36})$/, async m => {
   /* the sensitive details come through a function that logs who looked (admins see this) and stops bulk opening */
   const limited = !!(det && det.limited), d = (det && det.details) || {};
   const eids = enr.map(e => e.id);
-  const [queue, refunds, reqs, plcs, hist, aud0, docs, delB, welcome, notes, twins, plcMail, plcLog, confMail, formLog, pevents, pnewest, ppending, psInfo, formRows, minPaid] = await Promise.all([
+  const [queue, refunds, reqs, plcs, hist, aud0, docs, delB, welcome, notes, twins, plcMail, plcLog, confMail, formLog, pevents, pnewest, ppending, psInfo, formRows, minPaid, delD] = await Promise.all([
     eids.length ? sel('nex_payment_queue', 'select=*&enrolment_id=in.' + inList(eids)) : [],
     eids.length ? sel('nex_refunds', 'select=*&enrolment_id=in.' + inList(eids) + '&order=refunded_on.desc') : [],
     eids.length ? sel('nex_placement_requests', 'select=*,nex_facilities(name)&enrolment_id=in.' + inList(eids) + '&order=created_at.desc') : [],
@@ -800,9 +802,10 @@ route(/^\/students\/([0-9a-f-]{36})$/, async m => {
     PAYT.ok && pays.length ? pmPendingOf(pays.map(x => x.id)).catch(() => ({})) : {},   /* payments waiting for a transfer check: they show that instead of their buttons (pmButtons reads PMT.byPay) */
     psRecordLoad(id).catch(() => null),   /* paid and minimum, for the placement email hint (Placement team and admins only; null until the SQL has been run) */
     sel('nex_enrolment_form_rows', 'select=log_id&student_id=eq.' + id + '&limit=1').catch(() => []),   /* has the enrolment form been recorded? Only people with FormCraft access can see this, and they are the only ones shown the button */   /* the course the student picked on the Google enrolment form (the column is made by scripts/sql/forms-slip-in-yatra.sql) */
-    (typeof btMin === 'function' ? btMin() : Promise.resolve(500)).catch(() => 500)   /* the placement minimum: a follow-up is about payment only while the student has paid less than this */
+    (typeof btMin === 'function' ? btMin() : Promise.resolve(500)).catch(() => 500),   /* the placement minimum: a follow-up is about payment only while the student has paid less than this */
+    eids.length ? sel('nex_audit', 'select=*&table_name=eq.nex_enrolment_docs&action=eq.DELETE&old_row->>enrolment_id=in.' + inList(eids) + '&order=changed_at.desc&limit=40').catch(() => []) : []   /* unticked documents, so the Activity tab says who unticked what */
   ]);
-  const aud = aud0.concat(delB).sort((a, b) => String(b.changed_at).localeCompare(String(a.changed_at)));
+  const aud = aud0.concat(delB, delD).sort((a, b) => String(b.changed_at).localeCompare(String(a.changed_at)));
   const main = enr[0] || {};
   const idx = PATH.indexOf(main.stage);
   const totalFee = enr.reduce((t, e) => t + Number(e.fee || 0), 0);
@@ -1052,11 +1055,14 @@ function bindStudent(c) {
   };
 }
 
-/* The question before a document is unticked: which document, whose tick, and what goes with it. True = go ahead. */
+const lookupDocName = id => { const t = (REF.docTypes || []).find(x => x.id === id); return t ? t.name : 'a document'; };
+/* The question before a document is unticked: which document, whose tick, and what goes with it. True = go ahead.
+   A course document also counts for the placement document of the same name (placementDocState), so the question says when both go. */
 function askUntickDoc(c, enrId, docId) {
-  const d = c.docs.find(x => x.enrolment_id === enrId && x.doc_type_id === docId) || {}, t = (REF.docTypes || []).find(x => x.id === docId) || {};
-  return confirmBox('Untick this document?', '"' + (t.name || 'This document') + '" will go back to Missing' +
-    (d.received_on ? '. It was marked received on ' + fmtDate(d.received_on) + (d.created_by ? ' by ' + d.created_by : '') : '') +
+  const d = c.docs.find(x => x.enrolment_id === enrId && x.doc_type_id === docId) || {}, e = c.enr.find(x => x.id === enrId), st = e && placementDocState(c, e);
+  const both = !!(st && !st.off && st.rows.some(r => r.other && r.t.id !== docId && r.t.name.trim().toLowerCase() === lookupDocName(docId).trim().toLowerCase()));
+  return confirmBox('Untick this document?', '"' + lookupDocName(docId) + '" will no longer be marked as received' + (both ? ', here and in the placement documents' : '') +
+    (d.received_on ? '. It was ticked for ' + fmtDate(d.received_on) + (d.created_by ? ' by ' + d.created_by : '') : '') +
     '. If it is ticked again, the received date will be that day.', 'Yes, untick it');
 }
 function field(k, v) { return '<div class="nx-field"><dt>' + k + '</dt><dd>' + (v || '<span class="nx-muted">–</span>') + '</dd></div>'; }
