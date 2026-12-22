@@ -307,7 +307,7 @@ begin
   if not coalesce(public.yatra_lock_ok(), false) then raise exception 'Yatra is closed.' using errcode = '42501'; end if;
   if not coalesce(public.nex_open(), false) then raise exception 'Not allowed' using errcode = '42501'; end if;
   if not coalesce(public.nex_can_act(), false) then raise exception 'Yatra is view-only right now, so nothing was changed.' using errcode = '42501'; end if;
-  select student_id into sid from public.nex_enrolments where id = p_enrolment;
+  select student_id into sid from public.nex_enrolments where id = p_enrolment for update;   -- the row first, then the person's lock: the same order as a direct edit, so the two cannot deadlock
   if sid is null then raise exception 'Enrolment not found'; end if;
   perform pg_advisory_xact_lock(hashtextextended('nex_fu:' || sid::text, 0));
   select * into e from public.nex_enrolments where id = p_enrolment for update;
