@@ -32,7 +32,7 @@ const ctx = { console, Array, Set, Map, String, Number, Math, Date, Object, Prom
 vm.createContext(ctx);
 vm.runInContext([
   line(core, 'const STUDENT_MIN'), line(core, 'const payConfirmed'), line(core, 'const sumPaid'), line(core, 'const FE ='), lift(core, 'feReady'), line(core, 'const kindQ'), lift(core, 'kindOf'), lift(core, 'countKind'),
-  line(src, 'const FU_NTH'), between(src, 'const FU_SORT = {', '/* the status tag for one lead').replace(/^const /gm, 'var '), lift(src, 'fuFilter'), lift(src, 'leadFuCount'),
+  line(src, 'const FU_NTH'), between(src, 'const FU_SORT = {', '/* the status tag for one lead').replace(/^const /gm, 'var '), lift(src, 'fuFilter'), line(src, 'const leadWho'), lift(src, 'leadFuCount'),
   line(src, 'const FU_AUTO'), line(src, 'const fuLead'), lift(src, 'fuCourseTag'), line(src, 'const fuReturning'), line(src, 'const FU_STAGE_OFF'), lift(src, 'fuPaidStop'), line(src, 'const fuStopped'), lift(src, 'fuStartable'), line(src, 'const fuCanStart'),
   lift(src, 'fuNextSlot'), line(src, 'const fuEnrOpts'), lift(src, 'startFollowups'), lift(src, 'fuDocsDone'), line(src, 'const fuMin'), lift(src, 'fuPayDue'), lift(src, 'fuDueAt'), lift(src, 'addFollowup'), lift(src, 'sideCards'),
   line(src, 'const returnPill')
@@ -61,7 +61,9 @@ await T('the Leads count uses on_leads; Students stays paid $200 or more; before
   assert.equal(await R('countKind')('lead'), 7); assert.ok(LOG.api[0][0].endsWith('&deleted_at=is.null&nex_student_paid.on_leads=is.true'), LOG.api[0][0]);
   await R('countKind')('student'); assert.ok(LOG.api[1][0].endsWith('&nex_student_paid.paid_total=gte.200'));
   await R('leadFuCount')('due'); assert.ok(LOG.api[2][0].includes('&nex_student_paid.on_leads=is.true&nex_lead_followup.open_count=gt.0'));
+  R('FE').ready = true; assert.equal(R('leadWho')('new'), '&nex_student_paid.paid_total=lt.200'); assert.equal(R('leadWho')('back'), '&nex_student_paid.paid_total=gte.200'); assert.equal(R('leadWho')('all'), '');
   R('FE').ready = false; X.selFail = 400; await R('countKind')('lead'); assert.ok(LOG.api[3][0].endsWith('&nex_student_paid.paid_total=lt.200'));
+  assert.equal(R('leadWho')('back'), '', 'before the SQL the two extra tabs do nothing');
 });
 await T('newest first: lead_on, then who came back last, then the newest row, so someone added again today is above today\'s other leads', () => {
   const o = R('fuOrder'); assert.equal(o('newest'), 'lead_on.desc.nullslast,relead_at.desc.nullslast,created_at.desc'); assert.equal(o('nonsense'), o('newest'));
@@ -76,7 +78,7 @@ await T('the Leads list is wired to both, waits for the answer first, and shows 
   const load = between(src, 'const load = async () => {', "} catch (e) { body.innerHTML = empty('Could not load '");
   assert.ok(load.indexOf('feReady()') > 0 && load.indexOf('feReady()') < load.indexOf('fuOrder(SL.sort)')); assert.ok(load.includes("if (kind !== 'all') query += kindQ(kind);"));
   assert.ok(load.includes("(kind === 'lead' && isStu ? returnPill() : '')")); assert.match(R('returnPill')(), />Returning<\/span>$/);
-  assert.ok(!/paid_total=lt\./.test(src), 'no other place decides who is a lead');
+  assert.equal((src.match(/paid_total=lt\./g) || []).length, 1, 'only leadWho (the New leads tab) adds a test of its own'); assert.ok(load.includes('query += leadWho(SL.view)'));
 });
 
 /* the New lead form */
