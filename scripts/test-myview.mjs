@@ -49,7 +49,7 @@ function page(o = {}) {
   const ctx = { console, document, localStorage, navigator: {}, Date, JSON, Math, setTimeout, location: { hash: o.hash || '' }, matchMedia: () => ({ matches: true }), innerWidth: 1366, innerHeight: 800, scrollY: 700, scrollTo: (x, y) => S.scrolled.push(y), dispatchEvent: e => { S.resized = (S.resized || 0) + 1; }, Event: class {},
     addEventListener: (t, f) => { (win[t] = win[t] || []).push(f); }, history: { state: o.state || null, replaceState: (s, t, u) => { S.went.push(u); ctx.location.hash = u; } },
     ME: { name: o.name || 'Test Staff', admin: !!o.admin }, $: (s, r) => (r || document).querySelector(s), $$: (s, r) => [...(r || document).querySelectorAll(s)], esc: s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'), ico: n => '<svg class="nx-ico" data-i="' + n + '"></svg>',
-    bodyZoom: zoom, plMapResize: () => { S.map = (S.map || 0) + 1; }, navDrawer() {}, navSideInit() {}, tourStart() {}, isRecord: () => false, canDecideTransfer: () => true, payTransferReady: async () => true, payTransferCount: async () => { S.asked++; return S.count; } };
+    bodyZoom: zoom, plMapResize: () => { S.map = (S.map || 0) + 1; }, hidToggle: (l, on) => { l.hidden = !on; }, pageFade: f => f(), navDrawer() {}, navSideInit() {}, tourStart() {}, isRecord: () => false, canDecideTransfer: () => true, payTransferReady: async () => true, payTransferCount: async () => { S.asked++; return S.count; } };
   ctx.window = ctx; ctx.globalThis = ctx; vm.createContext(ctx); if (o.old) store.yl_look = 'pro';
   vm.runInContext(read('pipeline/theme.js'), ctx); vm.runInContext(CODE, ctx);
   S.r = x => vm.runInContext(x, ctx); S.j = x => JSON.parse(S.r('JSON.stringify(' + x + ')')); S.nav = doc.querySelector('#nav'); S.q = s => doc.querySelector(s); S.qa = s => doc.querySelectorAll(s);
@@ -105,6 +105,18 @@ await T('6. groups: names 1 to 24 characters, unique, escaped; six at most; remo
   p.r('viewRemove("g2")'); assert.equal(p.j('viewLayout()').groups[0].items.pop(), '/leads'); p.r('viewRemove("main")'); assert.equal(p.j('viewLayout()').groups[0].id, 'main');
   p.r('viewRemove("work")'); assert.ok(p.j('viewLayout()').groups[0].items.includes('/calls')); p.r('viewRename("main", "Mine")'); assert.equal(p.qa('#nav .nx-navgrp')[0].textContent, 'Mine');
   const many = page({ store: groups(Array.from({ length: 9 }, (_, i) => ({ id: 'g' + i, name: 'G' + i, items: [] }))) }); assert.equal(many.j('viewLayout()').groups.length, 6);
+});
+await T('6b. groups move up and down: whatever is first is the top bar, the first cannot be removed, and the ends stay put', () => {
+  const p = page({ admin: true }), ids = () => p.j('viewLayout()').groups.map(g => g.id), top = () => p.j('viewMenu()').top;
+  p.r('viewGroupMove("main", -1)'); p.r('viewGroupMove("staff", 1)'); p.r('viewGroupMove("nope", 1)'); assert.equal(p.saved(), null);
+  p.r('viewGroupMove("work", -1)'); assert.deepEqual(ids(), ['work', 'main', 'reports', 'staff']); assert.deepEqual(p.links().slice(0, 5), ['/', '/calls', '/documents', '/logbooks', '/leads']); assert.equal(p.links().pop(), '/admin');
+  assert.equal(top().name, 'Work'); assert.equal(top().head, true); assert.deepEqual(p.qa('#nav .nx-navgrp').map(x => x.textContent), ['Work', 'Main', 'Reports', 'Staff']); assert.ok(!p.q('#nav a[data-k="/calls"]').classList.contains('nx-navx')); assert.ok(p.q('#nav a[data-k="/leads"]').classList.contains('nx-navx'));
+  p.q('#navMisc').fire('click'); assert.ok(p.qa('#miscMenu a').some(a => a.textContent === 'Leads')); assert.ok(!p.qa('#miscMenu a').some(a => a.textContent === 'Calls'));
+  const again = page({ store: p.store, admin: true }); assert.deepEqual(again.j('viewLayout()').groups.map(g => g.id), ids(), 'kept after a reload');
+  const d = new El('div'); d.innerHTML = p.r('viewMenuHtml()'); const b = (g, v) => d.querySelector('[data-g="' + g + '"]').querySelector('[data-gmv="' + v + '"]');
+  assert.ok(b('work', -1).hasAttribute('disabled') && !b('work', 1).hasAttribute('disabled') && b('staff', 1).hasAttribute('disabled')); assert.equal(b('main', -1).getAttribute('aria-label'), 'Move group Main up'); assert.equal(d.querySelectorAll('[data-rm]').length, 3); assert.equal(d.querySelector('[data-g="work"]').querySelector('[data-rm]'), null);
+  p.r('viewRemove("work")'); assert.equal(ids()[0], 'work'); p.r('viewRemove("main")'); assert.deepEqual(ids(), ['work', 'reports', 'staff']); assert.ok(p.j('viewLayout()').groups[0].items.includes('/leads'));
+  const q = page(); q.r('viewGroupMove("staff", -1)'); q.r('viewGroupMove("staff", 1)'); assert.equal(q.saved(), null, 'back to the standard order: nothing kept');
 });
 await T('7. two people on one computer each get their own view, before the app shows', () => {
   const store = {}; const a = page({ store, name: 'Maya Sample' }); a.r('viewSet("size", "large")'); a.r('viewSet("rows", "compact")'); a.r('viewShow("/quizzes", false)'); assert.equal(store.yl_size, 'large'); assert.equal(store.yl_rows, 'compact');

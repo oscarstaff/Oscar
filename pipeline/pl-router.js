@@ -91,7 +91,7 @@ function navBuild() {
     '<button type="button" class="nx-navtour" id="navTour" title="Take the tour">' + ico('help') + lbl('Take the tour') + '</button>';
   navSideInit(nav);
   const tb = $('#navTour', nav); if (tb) tb.onclick = () => { navDrawer(false); tourStart(); };
-  const hb = $('#navHid', nav); if (hb) hb.onclick = () => navHidShow(!NAV_HIDOPEN);
+  const hb = $('#navHid', nav); if (hb) hb.onclick = () => navHidShow(!NAV_HIDOPEN, true);
   miscInit();
   nav.dataset.built = '1';
   if (NAV_CUR !== null) { navPaint(NAV_CUR); if (viewHidden(NAV_CUR)) NAV_HIDOPEN = true; }
@@ -99,9 +99,9 @@ function navBuild() {
   NAVT.at = 0; navDotPaint();   /* the last known answer goes on the new buttons now; the next page change asks again */
 }
 /* the closed "Hidden pages (n)" list at the foot of the side menu */
-function navHidShow(on) {
+function navHidShow(on, ease) {   /* ease: the person pressed it, so it opens and closes with a height ease; a page change just sets it */
   const b = $('#navHid'), l = $('#navHidList'); NAV_HIDOPEN = !!on && !!b; if (!b || !l) return;
-  l.hidden = !on; b.setAttribute('aria-expanded', String(!!on));
+  hidToggle(l, !!on, ease); b.setAttribute('aria-expanded', String(!!on));
 }
 function navPaint(cur) {
   const nav = $('#nav'); if (!nav) return;
@@ -296,7 +296,7 @@ function miscClose(refocus) {
   const m = $('#miscMenu'), b = $('#navMisc'); if (!m || m.hidden) return;
   m.hidden = true; if (b) { b.setAttribute('aria-expanded', 'false'); if (refocus) b.focus(); }
 }
-function miscItems() { return $$('a,button', $('#miscMenu')).filter(x => !x.closest('[hidden]')); }
+function miscItems() { return $$('a,button', $('#miscMenu')).filter(x => !x.closest('[hidden]') && !(x.parentElement || {}).inert); }
 function miscOpen(focusLast) {
   const b = $('#navMisc'), m = $('#miscMenu'); if (!b || !m) return;
   const cur = baseOf(location.hash.replace(/^#/, '') || '/'), M = viewMenu(), hidOn = viewHidden(cur);
@@ -330,7 +330,7 @@ function miscInit() {
   });
   m.addEventListener('click', e => {
     if (e.target.closest('a')) return miscClose();
-    const h = e.target.closest('.nx-menu-hid'); if (h) { const l = $('.nx-menu-hidl', m), on = l.hidden; l.hidden = !on; h.setAttribute('aria-expanded', String(on)); }
+    const h = e.target.closest('.nx-menu-hid'); if (h) { const on = h.getAttribute('aria-expanded') !== 'true'; hidToggle($('.nx-menu-hidl', m), on, true); h.setAttribute('aria-expanded', String(on)); }
   });
   document.addEventListener('pointerdown', e => { const nb = $('#navMisc'); if (!m.hidden && !m.contains(e.target) && !(nb && nb.contains(e.target))) miscClose(); });
   window.addEventListener('resize', () => miscClose());

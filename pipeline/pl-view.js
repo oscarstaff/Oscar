@@ -114,7 +114,7 @@ function viewEdit(fn) {
   const L = viewLayout(); fn(L); VW.d.menu = L; if (viewIsStd()) delete VW.d.menu;
   viewSave(); navBuild();
 }
-function viewSet(k, v) { if (v) VW.d[k] = v; else delete VW.d[k]; viewSave(); viewApply(); }
+function viewSet(k, v) { if (v) VW.d[k] = v; else delete VW.d[k]; viewSave(); if (k === 'size') pageFade(viewApply); else viewApply(); }
 /* a new name for a group: the clean name, or an error to show under the box */
 function viewNameCheck(v, L, id) {
   const name = viewName(v), n = Array.from(name).length;
@@ -135,15 +135,16 @@ function viewRemove(id) { viewEdit(L => { const i = L.groups.findIndex(g => g.id
 function viewMove(k, by) { viewEdit(L => { const it = L.groups.find(g => g.items.includes(k)).items, i = it.indexOf(k), j = i + by; if (j < 0 || j >= it.length) return; it.splice(i, 1); it.splice(j, 0, k); }); }
 function viewRegroup(k, id) { viewEdit(L => { const to = L.groups.find(g => g.id === id); if (!to) return; L.groups.forEach(g => { g.items = g.items.filter(x => x !== k); }); to.items.push(k); }); }
 function viewShow(k, on) { viewEdit(L => { L.hidden = L.hidden.filter(x => x !== k); if (!on) L.hidden.push(k); }); }
-function viewReset() { VW.d = {}; viewSave(); viewApply(); navBuild(); }
+function viewGroupMove(id, by) { viewEdit(L => { const i = L.groups.findIndex(g => g.id === id), j = i + by; if (i < 0 || j < 0 || j >= L.groups.length) return; const g = L.groups.splice(i, 1)[0]; L.groups.splice(j, 0, g); }); }
+function viewReset() { const size = VW.d.size; VW.d = {}; viewSave(); if (size) pageFade(viewApply); else viewApply(); navBuild(); }
 
 function viewMenuHtml() {
   const L = viewLayout(), by = {}; viewPages().forEach(p => { by[p.k] = p; });
-  const btn = (k, d, off) => '<button type="button" class="nx-btn icon quiet sm" data-mv="' + d + '"' + (off ? ' disabled' : '') + ' aria-label="Move ' + esc(by[k].label) + (d < 0 ? ' up' : ' down') + '" title="' + (d < 0 ? 'Up' : 'Down') + '">' + ico('chev') + '</button>';
+  const btn = (at, name, d, off) => '<button type="button" class="nx-btn icon quiet sm" ' + at + '="' + d + '"' + (off ? ' disabled' : '') + ' aria-label="Move ' + esc(name) + (d < 0 ? ' up' : ' down') + '" title="' + (d < 0 ? 'Up' : 'Down') + '">' + ico('chev') + '</button>';
   const fixed = (i, t, s) => '<div class="vw-row vw-fixed"><span class="vw-nm">' + ico(i) + '<span>' + t + '</span></span><span class="nx-muted">' + s + '</span></div>';
-  return fixed('home', 'Overview', 'Always first') + L.groups.map((g, gi) => '<div class="vw-grp" data-g="' + g.id + '"><div class="vw-grph"><input class="nx-in" id="vwg_' + g.id + '" value="' + esc(g.name) + '" maxlength="' + VW_NAME + '" aria-label="Group name" autocomplete="off">' +
-    (gi ? '<button type="button" class="nx-btn sm quiet" data-rm aria-label="Remove group ' + esc(g.name) + '">Remove</button>' : '<span class="nx-muted">First group</span>') + '</div>' +
-    (g.items.length ? g.items.map((k, i) => '<div class="vw-row' + (L.hidden.includes(k) ? ' is-off' : '') + '" data-p="' + k + '"><span class="vw-nm">' + ico(by[k].ico) + '<span>' + esc(by[k].label) + '</span></span><span class="vw-ctl">' + btn(k, -1, !i) + btn(k, 1, i === g.items.length - 1) +
+  return fixed('home', 'Overview', 'Always first') + L.groups.map((g, gi) => '<div class="vw-grp" data-g="' + g.id + '" data-rq="' + g.id + '"><div class="vw-grph"><input class="nx-in" id="vwg_' + g.id + '" value="' + esc(g.name) + '" maxlength="' + VW_NAME + '" aria-label="Group name" autocomplete="off">' +
+    '<span class="vw-ctl">' + (gi ? '<button type="button" class="nx-btn sm quiet" data-rm aria-label="Remove group ' + esc(g.name) + '">Remove</button>' : '') + btn('data-gmv', 'group ' + g.name, -1, !gi) + btn('data-gmv', 'group ' + g.name, 1, gi === L.groups.length - 1) + '</span></div>' +
+    (g.items.length ? g.items.map((k, i) => '<div class="vw-row' + (L.hidden.includes(k) ? ' is-off' : '') + '" data-p="' + k + '" data-rq="' + g.id + k + '"><span class="vw-nm">' + ico(by[k].ico) + '<span>' + esc(by[k].label) + '</span></span><span class="vw-ctl">' + btn('data-mv', by[k].label, -1, !i) + btn('data-mv', by[k].label, 1, i === g.items.length - 1) +
       '<select class="nx-sel sm" data-grp aria-label="Group for ' + esc(by[k].label) + '">' + L.groups.map(x => '<option value="' + x.id + '"' + (x === g ? ' selected' : '') + '>' + esc(x.name) + '</option>').join('') + '</select>' +
       '<label class="nx-check"><input type="checkbox" data-show' + (L.hidden.includes(k) ? '' : ' checked') + ' aria-label="Show ' + esc(by[k].label) + ' in the menu"> Show</label></span></div>').join('')
       : '<div class="nx-help vw-none">No pages yet. This group shows in the menu once it has one.</div>') + '</div>').join('') + (ME.admin ? fixed('admin', 'Admin', 'Always last') : '') +
@@ -160,19 +161,19 @@ function viewPanel() {
     body: '<div class="vw"><p class="nx-muted vw-lead">Changes show straight away and are saved for you on this device only.</p><div class="nx-err" id="vwBlocked" role="alert" hidden></div>' +
       sec('Appearance', '', '<div class="vw-line"><div class="nx-seg" role="group" aria-label="Light or dark"><button type="button" data-theme-tone="light">Light</button><button type="button" data-theme-tone="dark">Dark</button></div>' +
         '<button type="button" class="nx-chip" data-look-toggle>New look</button><button type="button" class="nx-chip" data-theme-glass>Liquid Glass</button><button type="button" class="nx-chip" data-fx-toggle>Lite effects</button></div>') +
-      sec('Size', 'Size changes on computers only. Phones stay at 100%.', seg('vwSize', 'Size', VW_SIZES)) +
+      sec('Size', '<span id="vwSizeH"></span>', seg('vwSize', 'Size', VW_SIZES)) +
       sec('Row spacing', 'How tall the rows are in tables and lists.', seg('vwRows', 'Row spacing', [['', 'Comfortable'], ['compact', 'Compact']])) +
-      sec('Menu', 'Put pages in the order and groups you like. Pages you do not show move to Hidden pages at the foot of the menu. In the older looks the first group is the bar across the top and the rest are under More.',
+      sec('Start page', 'The page you see first when you open Yatra.', '<select class="nx-sel" id="vwStart" aria-label="Start page"></select>') +
+      sec('Menu', 'Use the arrows to change the order, and the list beside a page to change its group. Untick Show to move a page into Hidden pages.<span id="vwOld"> The first group is the bar across the top. The rest are under More.</span>',
         '<label class="nx-check" id="vwFoldL"><input type="checkbox" id="vwFold"> Collapse the menu to icons</label><div id="vwMenu"></div>') +
-      sec('Start page', 'The page Yatra opens on. Links to a page and refreshing still go where they should.', '<select class="nx-sel" id="vwStart" aria-label="Start page"></select>') +
       '<div class="nx-sr" id="vwSay" role="status" aria-live="polite"></div></div>',
     onClose() {
       mo.disconnect(); VW.panel = null;
       const a = document.activeElement; if (a && a !== document.body && !m.el.contains(a)) return;   /* the button that opened it was drawn again: put focus on the new one */
       const back = [opener, 'navOpen', 'viewBtn'].map(x => x && document.getElementById(x)).find(x => x && x.getBoundingClientRect().right > 0 && x.offsetWidth); if (back) back.focus({ preventScroll: true });
     },
-    buttons: [{ label: 'Reset to default', run: async () => {
-      if (await confirmBox('Reset to default?', 'Your size, row spacing, menu and start page go back to the standard ones. Light or Dark and your look stay as they are.', 'Reset')) { viewReset(); paint(); viewSay('Reset to default'); }
+    buttons: [{ label: 'Reset to default', cls: 'vw-reset', run: async () => {
+      if (await confirmBox('Reset to default?', 'Your size, row spacing, start page and menu go back to the standard ones, and groups you made are removed. Light or Dark and your look stay as they are.', 'Reset')) { viewReset(); paint(); viewSay('Reset to default'); }
       setTimeout(() => { const b = $('.modal-f .nx-btn', m.el); if (b) b.focus(); }, 0);
       return false;
     } }, { label: 'Done', primary: true, run: () => !$('.nx-ferr', m.el) }]   /* a group name that cannot be used keeps the panel open, with the reason under it */
@@ -185,11 +186,15 @@ function viewPanel() {
     const size = VW.d.size || (quiet ? 'small' : 'large'), phone = window.innerWidth <= 760;
     $$('#vwSize button', el).forEach(b => { on(b, phone ? b.dataset.v === 'large' : b.dataset.v === size); b.disabled = phone; });
     $$('#vwRows button', el).forEach(b => on(b, b.dataset.v === (VW.d.rows || '')));
+    q('#vwSizeH').textContent = phone ? 'You can change this on a computer. Phones stay at 100%.' : 'How big everything looks on this computer.'; q('#vwOld').hidden = quiet;
     q('#vwFoldL').hidden = !quiet || phone; q('#vwFold').checked = root.getAttribute('data-nav') === 'folded';
   };
   const starts = () => { q('#vwStart').innerHTML = viewStarts().map(x => '<option value="' + x[0] + '"' + (x[0] === viewStartOf() ? ' selected' : '') + '>' + esc(x[1]) + '</option>').join(''); };
   const menu = () => { q('#vwMenu').innerHTML = viewMenuHtml(); starts(); };
   const paint = () => { press(); menu(); };
+  /* the same redraw after a move: what moved glides from where it was, and a page that changed group fades in at its new place */
+  const glide = () => { const was = rowsNote($$('#vwMenu [data-rq]', el)); menu(); $$('#vwMenu [data-rq]', el).forEach(r => { if (!(r.dataset.rq in was)) swapIn(r, true); else rowsFlip([r], was); }); };
+  const placed = (name, d, list, k) => viewSay(name + (d < 0 ? ' moved up' : ' moved down') + ', now ' + (list.indexOf(k) + 1) + ' of ' + list.length);
   /* after a list redraw the same control keeps the focus (or its neighbour, when it has just been switched off) */
   const focus = (k, s) => { const r = q('[data-p="' + k + '"]'); if (!r) return; const b = $(s, r), t = b && !b.disabled ? b : $('[data-mv]:not([disabled])', r) || $('[data-grp]', r); if (t) t.focus({ preventScroll: true }); if (r.scrollIntoView) r.scrollIntoView({ block: 'nearest' }); };
   const bad = (inp, msg) => {
@@ -206,19 +211,24 @@ function viewPanel() {
     const b = e.target.closest('button'), row = e.target.closest('[data-p]'); if (!b || b.disabled) return;
     if (b.closest('#vwSize')) { viewSet('size', b.dataset.v); press(); }
     else if (b.closest('#vwRows')) { viewSet('rows', b.dataset.v); press(); }
-    else if (b.dataset.mv) { const k = row.dataset.p, d = Number(b.dataset.mv); viewMove(k, d); menu(); focus(k, '[data-mv="' + d + '"]'); viewSay(viewPages().find(p => p.k === k).label + (d < 0 ? ' moved up' : ' moved down')); }
-    else if (b.hasAttribute('data-rm')) { const L = viewLayout(), g = L.groups.find(x => x.id === b.closest('[data-g]').dataset.g); viewRemove(g.id); menu(); viewSay(g.name + ' removed. Its pages are now in ' + L.groups[0].name + '.'); const f = q('#vwNew'); if (f) f.focus({ preventScroll: true }); }
+    else if (b.dataset.mv) { const k = row.dataset.p, d = Number(b.dataset.mv); viewMove(k, d); glide(); focus(k, '[data-mv="' + d + '"]'); placed(viewPages().find(p => p.k === k).label, d, viewLayout().groups.find(g => g.items.includes(k)).items, k); }
+    else if (b.dataset.gmv) {
+      const id = b.closest('[data-g]').dataset.g, d = Number(b.dataset.gmv); viewGroupMove(id, d); glide();
+      const h = q('[data-g="' + id + '"] .vw-grph'), t = $('[data-gmv="' + d + '"]:not([disabled])', h) || $('[data-gmv]:not([disabled])', h); if (t) t.focus({ preventScroll: true }); if (h.scrollIntoView) h.scrollIntoView({ block: 'nearest' });
+      const gs = viewLayout().groups; placed('Group ' + gs.find(g => g.id === id).name, d, gs.map(g => g.id), id);
+    }
+    else if (b.hasAttribute('data-rm')) { const L = viewLayout(), g = L.groups.find(x => x.id === b.closest('[data-g]').dataset.g); viewRemove(g.id); glide(); viewSay(g.name + ' removed. Its pages are now in ' + L.groups[0].name + '.'); const f = q('#vwNew'); if (f) f.focus({ preventScroll: true }); }
     else if (b.id === 'vwAdd') add();
   });
   q('.vw').addEventListener('change', e => {
     const t = e.target, row = t.closest('[data-p]'), k = row && row.dataset.p;
     if (t.id === 'vwFold') { if (window.ylLook) window.ylLook.fold(t.checked); navFoldSync(); }
     else if (t.id === 'vwStart') viewSet('start', t.value === '/' ? '' : t.value);
-    else if (t.hasAttribute('data-grp')) { viewRegroup(k, t.value); menu(); focus(k, '[data-grp]'); }
+    else if (t.hasAttribute('data-grp')) { viewRegroup(k, t.value); glide(); focus(k, '[data-grp]'); }
     else if (t.hasAttribute('data-show')) { viewShow(k, t.checked); row.classList.toggle('is-off', !t.checked); }
     else if (t.id.indexOf('vwg_') === 0) {   /* the list is not drawn again here: a rename ends as another button is being pressed, and that press must land */
       const id = t.id.slice(4);
-      try { const name = viewRename(id, t.value); bad(t); t.value = name; $$('option[value="' + id + '"]', el).forEach(o => { o.textContent = name; }); const rm = $('[data-rm]', t.parentElement); if (rm) rm.setAttribute('aria-label', 'Remove group ' + name); }
+      try { const name = viewRename(id, t.value); bad(t); t.value = name; $$('option[value="' + id + '"]', el).forEach(o => { o.textContent = name; }); const rm = $('[data-rm]', t.parentElement); if (rm) rm.setAttribute('aria-label', 'Remove group ' + name); $$('[data-gmv]', t.parentElement).forEach(x => x.setAttribute('aria-label', 'Move group ' + name + (x.dataset.gmv < 0 ? ' up' : ' down'))); }
       catch (x) { bad(t, x.message); }
     }
   });
