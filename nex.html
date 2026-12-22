@@ -157,10 +157,13 @@
 .nx-tab[aria-selected="true"]::after{content:"";position:absolute;left:8px;right:8px;bottom:-1px;height:3px;border-radius:3px 3px 0 0;background:var(--nx-accent)}
 .nx-sec{border-bottom:1px solid var(--nx-line)}
 .nx-sec:last-child{border-bottom:0}
-.nx-sec-h{display:flex;align-items:center;gap:8px;width:100%;padding:12px 16px;border:0;background:var(--nx-sunken);font:inherit;font-weight:600;color:var(--nx-ink);cursor:pointer;text-align:left}
+.nx-sec + .nx-sec{margin-top:12px;border-top:1px solid var(--nx-line)}   /* a gap, so each section reads as its own block */
+.nx-subblock{border-top:1px solid var(--nx-line)}.nx-subblock:first-child{border-top:0}
+.nx-sub-t{margin:0;padding:14px 16px 10px;font-size:13px;font-weight:600;color:var(--nx-ink)}
+.nx-sec-h{display:flex;align-items:center;gap:8px;width:100%;padding:14px 16px;border:0;background:var(--nx-sunken);font:inherit;font-weight:600;color:var(--nx-ink);cursor:pointer;text-align:left}
 .nx-sec-h .nx-ico{transition:transform .15s}
 .nx-sec-h[aria-expanded="false"] .nx-ico{transform:rotate(-90deg)}
-.nx-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px 32px;padding:16px;margin:0}
+.nx-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:22px 32px;padding:18px 16px 20px;margin:0}
 .nx-field{margin:0}
 .nx-note{display:flex;align-items:center;gap:8px;padding:8px 16px;background:var(--nx-info-weak);color:var(--nx-info);font-size:12px;font-weight:500}
 .modal .nx-note.nx-note-in{align-items:flex-start;margin:0 0 12px;padding:8px 12px;border-radius:var(--nx-r)}   /* a note inside a dialog: inset and rounded, not the edge-to-edge strip of a card */
