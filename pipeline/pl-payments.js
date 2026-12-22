@@ -42,16 +42,18 @@ route(/^\/payments(?:\?(.*))?$/, async m => {
   const seg = [['all', 'All payments', null], ['drafts', 'Drafts', cNew + cReady], ['processed', 'Processed', cDone], ['verify', 'To verify', cVer]].concat(ME.admin && (cCash || PY.view === 'cash') ? [['cash', 'Cash receipts', cCash]] : [], [['unmatched', 'Unmatched', cUnm]], tOn && (cTr || PY.view === 'transfers') ? [['transfers', 'To check', cTr]] : [], PY.view === 'autoreview' ? [['autoreview', 'Added by non-Accounts', cAuto]] : []);
   const banner = canVerify() && cAuto > 0 && PY.view !== 'autoreview' ? '<div class="nx-autobanner" role="status"><span class="t"><b>' + cAuto.toLocaleString('en-AU') + (cAuto === 1 ? ' payment' : ' payments') + ' added by non-Accounts</b><small>Verified for a hub admin. Check each one, then acknowledge it.</small></span><button class="nx-btn sm" id="pyReview">Review</button></div>' : '';
   return pageHead('cash', 'Payments', 'Payment queue', '<button class="nx-btn primary" id="pyAdd" data-w>' + ico('plus') + 'Record payment</button>') + banner +
-    '<div class="nx-split"><div class="nx-card"><div class="nx-toolbar" style="border-top:0"><div class="nx-seg" id="pySeg">' + seg.map(([k, l, n]) => '<button data-v="' + k + '" aria-pressed="' + (PY.view === k) + '">' + l + (n != null ? ' <span class="nx-count">' + n + '</span>' : '') + '</button>').join('') + '</div><input class="nx-in sm" id="pyQ" style="min-width:220px" placeholder="Search name or reference" aria-label="Search name or reference" value="' + esc(PY.q) + '"' + (PY.view === 'transfers' ? ' hidden' : '') + '>' +
-    '<button type="button" class="nx-btn sm nx-pyfbtn" id="pyFiltBtn" aria-expanded="' + PY.open + '" aria-controls="pyFbox"' + (pyKeys(PY.view).length ? '' : ' hidden') + '>' + ico('sliders') + '<span id="pyFiltL">' + pyFiltLabel() + '</span></button></div>' + pySubHtml() +
+    '<div class="nx-split"><div class="nx-card"><div class="nx-toolbar" style="border-top:0"><div class="nx-seg" id="pySeg">' + seg.map(([k, l, n]) => '<button data-v="' + k + '" aria-pressed="' + (PY.view === k) + '">' + l + (n != null ? ' <span class="nx-count">' + n + '</span>' : '') + '</button>').join('') + '</div></div>' +
+    '<div class="nx-toolbar nx-pysub" id="pySubRow">' + pySubHtml() + '<input class="nx-in sm" id="pyQ" style="min-width:220px" placeholder="Search name or reference" aria-label="Search name or reference" value="' + esc(PY.q) + '"' + (PY.view === 'transfers' ? ' hidden' : '') + '>' +
+    '<button type="button" class="nx-btn sm nx-pyfbtn" id="pyFiltBtn" aria-expanded="' + PY.open + '" aria-controls="pyFbox"' + (pyKeys(PY.view).length ? '' : ' hidden') + '>' + ico('sliders') + '<span id="pyFiltL">' + pyFiltLabel() + '</span></button></div>' +
     '<div class="nx-pyfbox' + (PY.open ? ' is-open' : '') + '" id="pyFbox">' + pyFilterHtml(PY.view) + '</div>' +
     '<div id="pyBody"></div><div class="nx-foot" id="pyFoot"><span></span></div></div><div class="nx-drawer" id="pyDrawer" hidden></div></div>';
 });
 
-/* Drafts has two lists: New (draft_not_made, draft_made) and Ready to Process. The second row of tabs exists only while Drafts is open. */
+/* Drafts has two lists: New (draft_not_made, draft_made) and Ready to Process. They stand first in the second row, in front of the search, which every tab has: so the list below stays at one height
+   whichever tab is picked. */
 function pySubHtml() {
   if (PY.view !== 'drafts') return '';
-  return '<div class="nx-toolbar nx-pysub" id="pySubRow"><div class="nx-seg" id="pySub" role="group" aria-label="Drafts list">' + [['new', 'New', PY.cn.new], ['ready', 'Ready to Process', PY.cn.ready]].map(([k, l, n]) => '<button data-sub="' + k + '" aria-pressed="' + (PY.sub === k) + '">' + l + ' <span class="nx-count">' + n + '</span></button>').join('') + '</div></div>';
+  return '<div class="nx-seg" id="pySub" role="group" aria-label="Drafts list">' + [['new', 'New', PY.cn.new], ['ready', 'Ready to Process', PY.cn.ready]].map(([k, l, n]) => '<button data-sub="' + k + '" aria-pressed="' + (PY.sub === k) + '">' + l + ' <span class="nx-count">' + n + '</span></button>').join('') + '</div>';
 }
 const PY_PLC = [['plc_interested', 'Yes'], ['confirmed_no_plc', 'No'], ['plc_done', 'Done'], ['plc_nyc', 'Not decided']];
 /* the filter on the enrolment's Placement status; "Not decided" also takes enrolments with no status set */
@@ -237,9 +239,10 @@ function pyFilterHtml(view) {
   if (has('st')) out.push(fld('Status', '<select class="nx-sel sm" data-pf="st">' + opt('', f.st || '', 'Any status') + opt('__none', f.st || '', 'Not set') + selectOpts(stageFilterOpts('student'), f.st || '') + '</select>'));
   if (has('tag')) out.push(fld(payTagWord(), '<select class="nx-sel sm" data-pf="tag">' + opt('', f.tag || '', PST.ok ? 'Any tag' : 'Any status') + opt('__none', f.tag || '', 'Not set') + selectOpts(payTagOpts(f.tag === '__none' ? '' : f.tag), f.tag || '') + '</select>'));
   if (has('step')) out.push(fld('Application', '<select class="nx-sel sm" data-pf="step">' + selectOpts(pyStepOpts(view), f.step || '', 'Any step') + '</select>'));
+  else if (view === 'drafts' && PY.sub === 'ready') out.push(fld('Application', '<select class="nx-sel sm" disabled title="Everything on this list is Ready to process"><option>' + esc(statusLabel('processing', 'ready_to_process')) + '</option></select>'));   /* keeps its place, so the list does not move between New and Ready to Process */
   if (has('plc')) out.push(fld('Placement', '<select class="nx-sel sm" data-pf="plc">' + selectOpts(PY_PLC.map(([id, label]) => ({ id, label })), f.plc || '', 'Any placement') + '</select>'));
   if (has('by')) out.push(fld('Recorded by', '<select class="nx-sel sm" data-pf="by">' + opt('', f.by || '', 'Anyone') + PY_BY.map(([k, l]) => opt(k, f.by || '', l)).join('') + ((REF.staff || []).length ? '<optgroup label="Staff">' + selectOpts(REF.staff, f.by || '') + '</optgroup>' : '') + '</select>'));
-  if (has('below')) out.push('<label class="nx-check nx-pyfck"><input type="checkbox" data-pf="below"' + (f.below ? ' checked' : '') + '> <span>Paid below ' + money(pyMinPaid()) + '</span></label>');
+  if (has('below')) out.push('<label class="nx-check nx-pyfck"><input type="checkbox" data-pf="below"' + (f.below ? ' checked' : '') + ' aria-label="Paid under ' + money(pyMinPaid()) + ' in total"> <span title="The student has paid under ' + money(pyMinPaid()) + ' in total">Under ' + money(pyMinPaid()) + '</span></label>');
   return '<div class="nx-toolbar nx-pyfilt" role="group" aria-label="Filters">' + out.join('') + '</div><div class="nx-toolbar nx-pychips" id="pyChips" role="group" aria-label="Filters on">' + pyChipsHtml(view) + '</div>';
 }
 
@@ -402,11 +405,12 @@ function bindPayments() {
   };
   const fb = $('#pyFiltBtn'); if (fb) fb.onclick = () => { PY.open = !PY.open; fb.setAttribute('aria-expanded', String(PY.open)); $('#pyFbox').classList.toggle('is-open', PY.open); };
   fbind();
-  const subRow = () => {   /* the second row of tabs exists only while Drafts is open */
-    const cur = $('#pySubRow');
+  const subRow = () => {   /* New and Ready to Process are there only while Drafts is open */
+    const cur = $('#pySub');
     if (PY.view !== 'drafts') { if (cur) cur.remove(); return; }
     if (cur) return;
-    $('#pyQ').closest('.nx-toolbar').insertAdjacentHTML('afterend', pySubHtml());
+    $('#pySubRow').insertAdjacentHTML('afterbegin', pySubHtml());
+    tabIcons($('#view'));   /* the same icons as on the first draw, so the words do not shift */
     bindSub();
   };
   const bindSub = () => {

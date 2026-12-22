@@ -16,6 +16,7 @@ jobs:
       - run: node scripts/test-appsession.mjs
       - run: node scripts/test-dates.mjs
       - run: node scripts/test-untick.mjs
+      - run: node scripts/test-steadytabs.mjs
       - run: node scripts/test-plcflag.mjs
       - run: node scripts/test-docstates.mjs
       - run: node scripts/test-lockhub.mjs

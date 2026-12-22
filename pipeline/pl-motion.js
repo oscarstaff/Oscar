@@ -42,6 +42,13 @@ function swapIn(el, fade) {
   el.classList.remove('nx-swapin'); void el.offsetWidth; el.classList.add('nx-swapin');
   setTimeout(() => el.classList.remove('nx-swapin'), 360);
 }
+/* A tab with less on it makes the page shorter, and a page that was scrolled down then jumps up under the pointer. So the card keeps reaching the bottom of the window for as long as it is needed:
+   the tabs stay exactly where they were pressed. Worked out again on every tab press, and dropped when the page is not scrolled. */
+function holdPlace(card) {
+  let n = card.parentElement, down = (window.scrollY || 0) > 0;
+  while (n && !down) { down = n.scrollTop > 0; n = n.parentElement; }
+  card.style.minHeight = down ? Math.max(0, Math.ceil((window.innerHeight - card.getBoundingClientRect().top) / (typeof bodyZoom === 'function' ? bodyZoom() : 1))) + 'px' : '';
+}
 let swapWatch = null, inkQueued = false;
 function motionInit() {
   if (document.body.dataset.motion) return; document.body.dataset.motion = '1';
@@ -54,6 +61,9 @@ function motionInit() {
     if (!t.matches('.nx-nav a, .nx-nav #navMisc')) {
       const card = t.closest('.nx-card'); if (card) swapWatch = { card, until: Date.now() + 900, seen: new WeakSet() };
     }
+  }, true);
+  document.addEventListener('click', e => {
+    const t = e.target.closest && e.target.closest('.nx-tab, .nx-toolbar .nx-seg button'), card = t && t.closest('.nx-card'); if (card) holdPlace(card);
   }, true);
   document.addEventListener('pointerup', () => setTimeout(inkRefresh, 450), true);
   document.addEventListener('pointercancel', () => setTimeout(inkRefresh, 50), true);
