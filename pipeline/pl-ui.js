@@ -45,7 +45,7 @@ function classNeedLabel(k) { const o = CLASS_NEED.find(x => x.key === (k || 'ful
 function pill(ctx, key) {
   if (!key) return '<span class="nx-muted">–</span>';
   const t = (TONE[ctx] || {})[key] || '';
-  return '<span class="nx-pill ' + t + '">' + esc(statusLabel(ctx, key)) + '</span>';
+  return '<span' + (ctx === 'enrolment' ? ' data-stk="' + esc(key) + '"' : '') + ' class="nx-pill ' + t + '">' + esc(statusLabel(ctx, key)) + '</span>';
 }
 /* Stages a person can be moved to by hand.
    Leads (paid under $200) can be at Checklist sent or Docs completed (documents can come in before any payment), with Hold and Lost as ways out. Evershine is for students only.

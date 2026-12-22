@@ -209,7 +209,7 @@ function tabIcons(v) {
    Only the New look uses the colour (--av); other looks ignore it. Also catches tab rows drawn after the first paint. */
 const AV_C = ['indigo', 'blue', 'violet', 'green', 'red', 'amber', 'teal', 'pink', 'slate'];
 function avColour(root) {
-  (root || document).querySelectorAll('.nx-avatar:not([data-av])').forEach(a => {
+  (root || document).querySelectorAll('.nx-avatar:not([data-av]),.nx-cava:not([data-av])').forEach(a => {
     const t = (a.textContent || '').trim(); let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) >>> 0;
     a.dataset.av = AV_C[h % AV_C.length]; a.style.setProperty('--av', 'var(--q-' + a.dataset.av + ')');
   });
@@ -217,7 +217,8 @@ function avColour(root) {
 (function () {
   let q = false;
   const run = () => { q = false; const v = document.getElementById('view'); if (v) { avColour(v); tabIcons(v); } };
-  const start = () => { const v = document.getElementById('view'); if (!v || v.dataset.avw) return; v.dataset.avw = '1'; new MutationObserver(() => { if (!q) { q = true; requestAnimationFrame(run); } }).observe(v, { childList: true, subtree: true }); run(); };
+  /* watches what holds #view, not #view itself: every page change puts a new #view in its place, and a watch on the old one sees nothing after the first page */
+  const start = () => { const v = (document.getElementById('view') || {}).parentNode; if (!v || v.dataset.avw) return; v.dataset.avw = '1'; new MutationObserver(() => { if (!q) { q = true; requestAnimationFrame(run); } }).observe(v, { childList: true, subtree: true }); run(); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
 /* ---------- New look tour (20 Dec 2026) ----------
@@ -439,7 +440,7 @@ async function renderNow() {
 }
 function afterRender(fn) { afters.push(fn); }
 function pageHead(icon, eyebrow, title, actions) {
-  return '<div class="nx-card nx-pagehead"><div class="nx-objico">' + ico(icon) + '</div><div><div class="nx-eyebrow">' + esc(eyebrow) + '</div><h1 class="nx-title">' + esc(title) + '</h1></div><div class="nx-grow"></div><div class="nx-btnrow">' + (actions || '') + '</div></div>';
+  return '<div class="nx-card nx-pagehead"><div class="nx-objico" data-i="' + esc(icon) + '">' + ico(icon) + '</div><div><div class="nx-eyebrow">' + esc(eyebrow) + '</div><h1 class="nx-title">' + esc(title) + '</h1></div><div class="nx-grow"></div><div class="nx-btnrow">' + (actions || '') + '</div></div>';
 }
 function empty(t, s, act) { return '<div class="nx-empty"><b>' + esc(t) + '</b>' + esc(s || '') + (act ? '<div class="nx-empty-act">' + act + '</div>' : '') + '</div>'; }
 

@@ -819,7 +819,7 @@ body.nx-busy::before{opacity:1;animation:nxbar 1s linear infinite}
 
 /* ---------- accessibility and small screens (14 Nov 2026) ---------- */
 .nx-skip{position:absolute;left:12px;top:-48px;z-index:99997;height:36px;padding:0 14px;border:0;border-radius:var(--nx-r);background:#fff;color:var(--nx-accent);font:inherit;font-weight:600;box-shadow:var(--nx-shadow-pop)}
-.nx-skip:focus{top:8px}
+.nx-skip:not(:focus){box-shadow:none}.nx-skip:focus{top:8px}
 .nx a:focus-visible,.nx button:focus-visible,.nx select:focus-visible,.nx-pick:focus-visible,.nx-att:focus-visible{outline:2px solid var(--nx-accent);outline-offset:2px}
 .nx-top a:focus-visible,.nx-top button:focus-visible{outline-color:#5aa9ff}
 .nx-nav a:focus-visible{outline-offset:-2px}
@@ -2664,6 +2664,93 @@ html[data-look="quiet"][data-theme^="pro"][data-nav="folded"] #nav .nx-navtour{j
 .nx-tour-btns{display:flex;gap:8px}
 @media (prefers-reduced-motion:reduce){.nx-tour,.nx-tour-ring,.nx-tour-card,.nx-tour-dots i{transition:none}.nx-tour.lit .nx-tour-ring,.nx-tour-card.nx-tour-in>*{animation:none}}
 @media print{.nx-tour{display:none}}
+
+/* ---------- polish (23 Dec 2026): one colour per status everywhere, quiet lists and filters, coloured page tiles, easier small text ----------
+   Each enrolment status has its own colour (--st), the same on a pill (data-stk) and on the list in Payments (read from the picked choice, so it follows a change by itself).
+   A hollow dot means the student is not moving along the path (Hold, Lost). The word is always there: colour is never the only sign. */
+html[data-look="quiet"][data-theme^="pro"] :is(.nx-pill[data-stk],.nx-pyqe[data-st]){--st:var(--q-slate)}
+html[data-look="quiet"][data-theme^="pro"] :is(.nx-pill[data-stk="checklist_sent"],.nx-pyqe[data-st]:has(option[value="checklist_sent"]:checked)){--st:var(--q-slate)}
+html[data-look="quiet"][data-theme^="pro"] :is(.nx-pill[data-stk="incomplete_docs"],.nx-pyqe[data-st]:has(option[value="incomplete_docs"]:checked)){--st:var(--q-amber)}
+html[data-look="quiet"][data-theme^="pro"] :is(.nx-pill[data-stk="docs_completed"],.nx-pyqe[data-st]:has(option[value="docs_completed"]:checked)){--st:var(--q-blue)}
+html[data-look="quiet"][data-theme^="pro"] :is(.nx-pill[data-stk="processed"],.nx-pyqe[data-st]:has(option[value="processed"]:checked)){--st:var(--q-violet)}
+html[data-look="quiet"][data-theme^="pro"] :is(.nx-pill[data-stk="placement"],.nx-pyqe[data-st]:has(option[value="placement"]:checked)){--st:var(--q-teal)}
+html[data-look="quiet"][data-theme^="pro"] :is(.nx-pill[data-stk="certificate_issued"],.nx-pyqe[data-st]:has(option[value="certificate_issued"]:checked)){--st:var(--q-green)}
+html[data-look="quiet"][data-theme^="pro"] :is(.nx-pill[data-stk="evershine"],.nx-pyqe[data-st]:has(option[value="evershine"]:checked)){--st:var(--q-pink)}
+html[data-look="quiet"][data-theme^="pro"] :is(.nx-pill[data-stk="hold"],.nx-pyqe[data-st]:has(option[value="hold"]:checked)){--st:var(--q-amber)}
+html[data-look="quiet"][data-theme^="pro"] :is(.nx-pill[data-stk="issue"],.nx-pyqe[data-st]:has(option[value="issue"]:checked)){--st:var(--q-red)}
+html[data-look="quiet"][data-theme^="pro"] .nx-pill[data-stk]{background:color-mix(in srgb,var(--st) var(--q-tint),var(--nx-surface));color:color-mix(in srgb,var(--st) 78%,var(--nx-ink))}
+html[data-look="quiet"][data-theme^="pro"] .nx-pill[data-stk]::before{background:var(--st)}
+html[data-look="quiet"][data-theme^="pro"] .nx-pill:is([data-stk="hold"],[data-stk="blended"],[data-stk="not_interested"])::before{background:none;box-shadow:inset 0 0 0 1.5px var(--st)}
+html[data-look="quiet"][data-theme^="pro"] .nx-pytable .nx-sel.sm.nx-pyqe[data-st]:not(:focus){background-color:color-mix(in srgb,var(--st) var(--q-tint),var(--nx-surface));border-color:color-mix(in srgb,var(--st) 34%,var(--nx-surface))}
+html[data-look="quiet"][data-theme^="pro"] .nx-pytable .nx-sel.sm.nx-pyqe[data-st]:has(option[value="checklist_sent"]:checked):not(:focus){background-color:color-mix(in srgb,var(--st) 5%,var(--nx-surface))}   /* a full grey fill looks switched off */
+html[data-look="quiet"][data-theme^="pro"] .nx-pytable .nx-sel.sm.nx-pyqe[data-st]{color:color-mix(in srgb,var(--st) 78%,var(--nx-ink));font-weight:550}
+html[data-look="quiet"][data-theme^="pro"] .nx-pytable .nx-sel.sm.nx-pyqe[data-st]:hover:not(:disabled){border-color:var(--st)}
+html[data-look="quiet"][data-theme^="pro"] .nx-pytable .nx-sel.sm.nx-pyqe[data-st]:has(option[value=""]:checked):not(:focus){background-color:var(--nx-surface);border:1px dashed var(--nx-field-line);color:var(--nx-ink-3);font-weight:500}   /* nothing chosen yet: it must not read as a status */
+html[data-look="quiet"][data-theme^="pro"] .nx-sel option,html[data-look="quiet"][data-theme^="pro"] .nx-sel optgroup{background-color:var(--nx-surface);color:var(--nx-ink);font-weight:400}
+
+/* lists: a thin arrow of our own in place of the browser's heavy one; on a toolbar or in a row the edge is light, in a form it stays dark enough to find */
+@media screen{
+html[data-look="quiet"][data-theme^="pro"] .nx-sel:not([multiple]):not(.nx-pytag){appearance:none;-webkit-appearance:none;padding-right:28px;text-overflow:ellipsis;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23808690' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.75 6 7.75 9 4.75'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 9px center;background-size:12px 12px}
+html[data-look="quiet"][data-theme^="pro"] :is(.nx-toolbar,.nx-cltools) :is(.nx-in,.nx-sel):not(:focus),html[data-look="quiet"][data-theme^="pro"] .nx-table .nx-sel:not(:focus):not(.nx-pytag){border-color:var(--nx-line-strong)}
+html[data-look="quiet"][data-theme^="pro"] :is(.nx-toolbar,.nx-table) :is(.nx-in,.nx-sel):hover:not(:focus):not(:disabled):not(.nx-pytag){border-color:var(--nx-field-line)}
+}
+/* a filter that is on is tinted, so it is found at a glance */
+html[data-look="quiet"][data-theme^="pro"] .nx-toolbar .nx-sel:has(option[value=""]):not(:has(option[value=""]:checked)):not(:focus):not(:disabled){background-color:var(--nx-accent-weak);border-color:var(--nx-accent-line);color:var(--nx-accent);font-weight:550}
+@media screen and (min-width:761px){
+  /* Payments filters: each list already says what it is ("Any method"), so its label is for screen readers; From and To keep theirs, on the same line */
+  html[data-look="quiet"][data-theme^="pro"] .nx-pyfl:not(:has(input))>span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  html[data-look="quiet"][data-theme^="pro"] .nx-pyfl{position:relative}
+  html[data-look="quiet"][data-theme^="pro"] .nx-pyfl:has(input){flex-direction:row;align-items:center;gap:7px}html[data-look="quiet"][data-theme^="pro"] .nx-pyfl:has(input)>span{font-weight:500;color:var(--nx-ink-3)}
+  html[data-look="quiet"][data-theme^="pro"] .nx-pyfilt{align-items:center;padding-top:2px;padding-bottom:14px;gap:8px}
+  html[data-look="quiet"][data-theme^="pro"] .nx-pyfilt .nx-sel.sm[data-pf="plc"]{width:142px}html[data-look="quiet"][data-theme^="pro"] .nx-pyfilt .nx-sel.sm{width:124px}   /* one width for all, so they fit on one line on a laptop; a long choice is cut short here and written out whole on its chip below */
+}
+
+/* the "still being tested" line: there, but not the loudest thing on every page */
+html[data-look="quiet"][data-theme^="pro"] .nx-beta{gap:9px;padding:5px 16px;font-size:13px;background:color-mix(in srgb,var(--q-amber) 9%,var(--nx-surface));color:var(--nx-ink-2);border-bottom:1px solid var(--nx-line)}
+html[data-look="quiet"][data-theme^="pro"] .nx-beta-tag{padding:1px 8px;font-size:11.5px;font-weight:650;letter-spacing:.05em;background:color-mix(in srgb,var(--q-amber) 84%,var(--nx-ink));color:var(--nx-surface)}
+
+/* the tile beside a page's title has the colour that page has in the menu */
+html[data-look="quiet"][data-theme^="pro"] .nx-objico{--q-c:var(--q-indigo)}
+html[data-look="quiet"][data-theme^="pro"] .nx-objico:is([data-i="user"],[data-i="doc"],[data-i="notebook"]){--q-c:var(--q-blue)}
+html[data-look="quiet"][data-theme^="pro"] .nx-objico:is([data-i="cap"],[data-i="chart"]){--q-c:var(--q-violet)}
+html[data-look="quiet"][data-theme^="pro"] .nx-objico[data-i="cash"]{--q-c:var(--q-green)}html[data-look="quiet"][data-theme^="pro"] .nx-objico[data-i="aid"]{--q-c:var(--q-red)}
+html[data-look="quiet"][data-theme^="pro"] .nx-objico:is([data-i="pin"],[data-i="star"]){--q-c:var(--q-amber)}html[data-look="quiet"][data-theme^="pro"] .nx-objico:is([data-i="list"],[data-i="book"]){--q-c:var(--q-teal)}
+html[data-look="quiet"][data-theme^="pro"] .nx-objico[data-i="admin"]{--q-c:var(--q-slate)}
+html[data-look="quiet"][data-theme^="pro"] .nx-pagehead .nx-objico{background:color-mix(in srgb,var(--q-c) var(--q-tint),transparent);color:var(--q-c)}
+
+/* headings in sentence case, and small text a step bigger: at 70% page size 12px is only just readable */
+html[data-look="quiet"][data-theme^="pro"] .nx-table th{font-size:12.5px;font-weight:550;letter-spacing:0;text-transform:none}
+html[data-look="quiet"][data-theme^="pro"] #nav .nx-navgrp{letter-spacing:0;text-transform:none;font-weight:550}
+html[data-look="quiet"][data-theme^="pro"] .nx-cday{letter-spacing:0;text-transform:none;font-size:13px;font-weight:600}
+html[data-look="quiet"][data-theme^="pro"] :is(.nx-pymail,.nx-pyplc,.nx-paidby,.nx-pymeth,.nx-att small,.nx-list small,.nx-foot){font-size:12.5px}
+html[data-look="quiet"][data-theme^="pro"] :is(.nx-table td,.nx-att .n,.nx-foot,.nx-money){font-variant-numeric:tabular-nums}
+
+/* Payments: the spare width is shared out, so an amount sits near its name */
+@media screen and (min-width:761px){html[data-look="quiet"][data-theme^="pro"] .nx-pytable .nx-pyamt>span{font-size:14px;font-weight:600}}
+@media screen and (min-width:1280px){html[data-look="quiet"][data-theme^="pro"] .nx-pytable th.c-stu{width:360px}}
+@media screen and (max-width:760px){html[data-look="quiet"][data-theme^="pro"] .nx-table.nx-pytable td[data-l]::before{font-size:12px;font-weight:500;letter-spacing:0;text-transform:none}}
+
+/* Overview: what it is on the left, how many on the right in one straight column; the coming classes get a small calendar tile and a bar for how full they are */
+html[data-look="quiet"][data-theme^="pro"] .nx-attlist .nx-att{border-radius:0}html[data-look="quiet"][data-theme^="pro"] .nx-attlist .nx-att:last-child{border-radius:0 0 12px 12px}
+html[data-look="quiet"][data-theme^="pro"] .nx-attlist .nx-att .n{order:1;min-width:0;font-size:19px;letter-spacing:-.01em;text-align:right}html[data-look="quiet"][data-theme^="pro"] .nx-attlist .nx-att>.nx-ico{order:2}
+html[data-look="quiet"][data-theme^="pro"] .nx-attlist .nx-att.zero .n{width:auto;height:auto}
+.nx-qday,.nx-qfill,.nx-qkind{display:none}
+html[data-look="quiet"][data-theme^="pro"] .nx-qday{display:flex;flex:none;flex-direction:column;align-items:center;justify-content:center;gap:1px;width:58px;height:44px;border-radius:10px;background:var(--nx-mute-weak);color:var(--nx-ink);font-size:13.5px;font-weight:600;line-height:1.2;font-variant-numeric:tabular-nums;white-space:nowrap}
+html[data-look="quiet"][data-theme^="pro"] .nx-qday small{font-size:12px;font-weight:500;color:var(--nx-ink-3)}
+html[data-look="quiet"][data-theme^="pro"] .nx-qday.is-today{background:var(--nx-accent-weak);color:var(--nx-accent)}html[data-look="quiet"][data-theme^="pro"] .nx-qday.is-today small{color:inherit}
+html[data-look="quiet"][data-theme^="pro"] .nx-list li:has(>.nx-qday)>a{flex:1;min-width:0}
+html[data-look="quiet"][data-theme^="pro"] .nx-list li:has(>.nx-qday)>a b{color:var(--nx-ink)}
+html[data-look="quiet"][data-theme^="pro"] .nx-qday+a .nx-qkind{display:inline}html[data-look="quiet"][data-theme^="pro"] .nx-qday+a :is(.nx-qdt,.nx-qdup){position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+html[data-look="quiet"][data-theme^="pro"] .nx-qfill{display:block;flex:none;width:92px;height:5px;border-radius:99px;background:var(--nx-mute-weak);overflow:hidden}
+html[data-look="quiet"][data-theme^="pro"] .nx-qfill i{display:block;height:100%;border-radius:99px;background:var(--q-indigo)}html[data-look="quiet"][data-theme^="pro"] .nx-qfill i.warn{background:var(--q-amber)}html[data-look="quiet"][data-theme^="pro"] .nx-qfill i.bad{background:var(--q-red)}
+@media (max-width:480px){html[data-look="quiet"][data-theme^="pro"] .nx-qfill{display:none}}
+
+/* Calls: the same cards, initials and edges as the rest of Yatra (Waiting is said by its pill, not by a stripe) */
+html[data-look="quiet"][data-theme^="pro"] .nx-ccard,html[data-look="quiet"][data-theme^="pro"] .nx-ccard.is-wait{border-left:1px solid var(--nx-line);border-radius:12px}
+html[data-look="quiet"][data-theme^="pro"] .nx-ccard .nx-cava{border:0;border-radius:50%;background:color-mix(in srgb,var(--av,var(--q-indigo)) var(--q-tint),var(--nx-surface))}
+html[data-look="quiet"][data-theme^="pro"] :is(.nx-avatar:not(.has-photo),.nx-ccard .nx-cava){color:color-mix(in srgb,var(--av,var(--q-indigo)) 78%,var(--nx-ink))}
+html[data-look="quiet"][data-theme^="pro"] .nx-ccard .nx-cnote{border-left:0;border-radius:8px}
+html[data-look="quiet"][data-theme^="pro"] .nx-ccard .nx-creason{border-color:transparent;background:var(--nx-mute-weak);color:var(--nx-ink-2)}
 
 /* ---------- page size: the New look shows the whole app at 70% on laptops and desktops (Sanny, 20 Dec 2026), so more fits on screen.
    Popups that place themselves already divide by the body zoom (pl-router.js miscInit, pl-ui.js). Phones keep full size. ---------- */
