@@ -33,7 +33,7 @@ function world(o) {
   vm.createContext(g);
   vm.runInContext([
     between(core, 'const DS = {', '/* the record embed for a query'), lift(core, 'docNeed'), 'let SR_REDRAW = null, SR_NOW = null;', line(stu, 'const UUID_RE'), between(stu, 'const docSame =', 'function feedItem'), lift(stu, 'feedItem'),
-    between(stu, 'const lookupDocName =', 'function field(k, v)'), lift(stu, 'docTypesFor'), lift(stu, 'docsBadge'), lift(stu, 'courseDocsBlock'), 'function careWorkQuestion() { return ""; }',
+    between(stu, 'const lookupDocName =', 'function field(k, v)'), line(stu, 'const PLC_MIRROR'), lift(stu, 'placementMirror'), lift(stu, 'docTypesFor'), lift(stu, 'docsBadge'), lift(stu, 'courseDocsBlock'), 'function careWorkQuestion() { return ""; }',
     lift(stu, 'placementDocState'), lift(stu, 'placementDocsSection'), lift(readyq, 'ppBadge')
   ].join('\n'), g);
   W.R = s => vm.runInContext(s, g); W.R('DS.ready = ' + o.ready); g.redraw = () => W.draws++; W.R('SR_REDRAW = redraw');
@@ -164,6 +164,14 @@ await ok('Activity: marked, changed, cleared, and one line when a save did both'
   assert.match(f({ action: 'DELETE', old_row: bad('c2'), changed_by: null }, ctx([got('c2', { created_at: at, created_by: 'Google Form' })])), /<b>Google Form<\/b> marked the document/);
   const gone = { table_name: 'nex_enrolment_docs', action: 'DELETE', old_row: got('c1'), changed_at: at, changed_by: 'Jo Sample' }, mark = { table_name: 'nex_doc_problems', action: 'INSERT', new_row: bad('c1'), changed_at: at }, c = ctx(); c.aud = [gone, mark];
   assert.equal(W.R('docFolded')(gone, c), true); assert.match(f(mark, c), /it was received on 2026-12-01/); c.aud = [gone]; assert.equal(W.R('docFolded')(gone, c), false); assert.match(W.R('feedItem')(gone, c), /marked as missing the document/);
+});
+await ok('passport and visa: shown on the placement list from the course list, not pressable, not counted', () => {
+  const W = world(); W.R("REF.docTypes = REF.docTypes.filter(t => t.id !== 'p1').concat({ id: 'c4', group_key: 'care', name: 'Visa copy' }, { id: 'c5', group_key: 'care', name: 'Advisable course' })");
+  let c = ctx([got('c1'), got('p2')]), h = W.R('placementDocsSection')(c, c.enr[0], 'x'), m = h.slice(h.indexOf('From the enrolment checklist'));
+  assert.match(h, /1 of 1 received · complete 2026-12-01/); assert.match(m, /<b>Passport<\/b>[^]*Received<\/span>/); assert.match(m, /<b>Visa copy<\/b><\/div><span class="nx-pill">Missing/);
+  assert.doesNotMatch(m, /<button|<input|Advisable/); assert.equal(W.R('docFeedsPlacement')(c, 'e1', 'c1'), false, 'no 3-week warning');
+  c = ctx([got('p2')], [bad('c1')]); h = W.R('placementDocsSection')(c, c.enr[0], 'x'); assert.match(h, /1 of 1 received · complete/); assert.match(h, /Blurry &lt;b&gt;[^]*nx-pill bad">Problem/);
+  c = ctx([got('p2')], [], { qualification_id: null }); assert.doesNotMatch(W.R('placementDocsSection')(c, c.enr[0], 'x'), /enrolment checklist/);
 });
 await ok('wiring: loader, live refresh, action, no stage change', () => {
   assert.equal((live.match(/'nex_enrolment_docs', 'nex_doc_problems'/g) || []).length, (live.match(/'nex_enrolment_docs'/g) || []).length);
