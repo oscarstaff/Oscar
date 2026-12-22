@@ -1,6 +1,7 @@
 -- NOT APPLIED - needs Sanny's go-ahead. Run BEFORE the app change is merged. Safe to run again. Changes no rows.
 -- WHAT IT DOES: "Money not found" on the Record payment form. A new payment that arrives marked rejected WITH a reason keeps that mark, so it never counts as paid.
 --   Until now the database replaced the mark: cash became confirmed, and anything a hub admin added was verified at once.
+-- Never for cash: cash that was handed over must reach the admins' Cash receipts, so a cash payment ignores the mark and is saved as it is today. The form refuses it first.
 -- Anyone who may add a payment may do this: it can only make a payment count for less. Confirming one is still only for Accounts (nex_verify_payment) and hub admins. Updates are untouched.
 -- ROLLBACK: run the two functions again without the lines marked NOT FOUND.
 begin;
@@ -10,7 +11,7 @@ declare m text := lower(btrim(coalesce(new.method, ''))); via boolean := coalesc
 begin
   if coalesce(auth.role(), '') in ('', 'service_role') then return new; end if;   -- imports and the SQL editor are trusted
   if tg_op = 'INSERT' then
-    if new.verify_status = 'rejected' and nullif(btrim(coalesce(new.verify_note, '')), '') is not null then   -- NOT FOUND
+    if new.verify_status = 'rejected' and m <> 'cash' and nullif(btrim(coalesce(new.verify_note, '')), '') is not null then   -- NOT FOUND
       new.verify_note := btrim(new.verify_note); new.verified_by := public.current_staff_name(); new.verified_at := now();   -- NOT FOUND
       new.handover_status := null; new.handover_by := null; new.handover_at := null; new.handover_note := null;   -- NOT FOUND
       return new;   -- NOT FOUND

@@ -15,10 +15,11 @@ vm.runInContext([st.slice(st.indexOf('const payFoundFields ='), st.indexOf('/* t
 let n = 0; const T = async (name, f) => { L.ins.length = L.queue.length = L.toast.length = L.err.length = 0; back = {}; picked = null; enr = []; for (const k in els) delete els[k]; await f(); n++; console.log('ok  ' + name); };
 const S = { id: 's1', first_name: 'Test' }, E = { id: 'e1' };
 await T('money not found on a student: saved as rejected with the reason, on the course, in no queue, and said plainly', async () => {
-  ctx.paymentForm({ student: S, enrolment: E }); await L.form.save({ amount: 200, method: 'Cash', found: 'money', found_why: 'not on the statement' });
+  ctx.paymentForm({ student: S, enrolment: E }); await L.form.save({ amount: 200, method: 'Bank transfer', found: 'money', found_why: 'not on the statement' });
   const r = L.ins[0][1]; assert.deepEqual([r.verify_status, r.verify_note, r.student_id, r.enrolment_id], ['rejected', 'not on the statement', 's1', 'e1']); assert.ok(!('found' in r) && !('found_why' in r)); assert.equal(L.queue.length, 0); assert.deepEqual(L.toast, ['Saved as Not received. It does not count as paid.']);
 });
 await T('no reason: refused, nothing saved', async () => { ctx.paymentForm({ student: S }); await assert.rejects(L.form.save({ amount: 1, found: 'money', found_why: null }), e => e.field === '#f_found_why'); assert.equal(L.ins.length, 0); });
+await T('cash marked Money not found: refused, nothing saved', async () => { ctx.paymentForm({ student: S }); await assert.rejects(L.form.save({ amount: 1, method: 'Cash', found: 'money', found_why: 'x' }), /Cash cannot be marked/); assert.equal(L.ins.length, 0); });
 await T('if the database did not keep the mark, an error box says so instead of a success message', async () => { back = { verify_status: 'confirmed' }; ctx.paymentForm({ student: S }); await L.form.save({ amount: 1, found: 'money', found_why: 'x' }); assert.equal(L.toast.length, 0); assert.match(L.err[0], /could not mark it/); });
 await T('found: exactly as before, no status is sent', async () => { ctx.paymentForm({ student: S, enrolment: E }); await L.form.save({ amount: 1, found: 'yes', found_why: null }); assert.ok(!('verify_status' in L.ins[0][1])); assert.equal(L.queue.length, 1); assert.deepEqual(L.toast, ['Payment recorded']); });
 await T('Student not found is offered only where the student is not known yet; the reason shows only for Money not found', () => {

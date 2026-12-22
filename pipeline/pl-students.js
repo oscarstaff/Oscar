@@ -1472,6 +1472,7 @@ function payFoundWire(m, on) {
 function payFoundRead(v) {
   const { found, found_why, ...pay } = v;
   if (found === 'money' && !found_why) throw fieldError('#f_found_why', 'Say why the money was not found.');
+  if (found === 'money' && String(pay.method || '').toLowerCase() === 'cash') throw fieldError('#f_found', 'Cash cannot be marked Money not found. If no cash was handed over, do not record a payment.');
   return { pay, found, extra: found === 'money' ? { verify_status: 'rejected', verify_note: found_why } : {} };
 }
 /* the database has the last word: if it did not keep the mark, the person is told, so nobody thinks the payment was left out of the totals */
@@ -1504,7 +1505,7 @@ function paymentForm(o) {
 }
 function refundForm(e, pays) {
   if (!e) return;
-  const mine = pays.filter(p => p.enrolment_id === e.id);
+  const mine = pays.filter(p => p.enrolment_id === e.id && payConfirmed(p));   /* only money that came in can be refunded */
   const f = [{ k: 'amount', label: 'Refund amount ($)', type: 'number', required: true }, { k: 'refunded_on', label: 'Refund date', type: 'date', value: sydToday(), required: true },
     { k: 'payment_id', label: 'Payment being refunded', type: 'select', options: mine.map(p => ({ id: p.id, label: fmtDate(p.paid_on) + ' · ' + money(p.amount) })), blank: 'Not linked' },
     { k: 'approved_by', label: 'Approved by', type: 'select', options: REF.staff, required: true, blank: 'Choose' }, { k: 'reason', label: 'Reason', type: 'textarea', full: true, required: true }];

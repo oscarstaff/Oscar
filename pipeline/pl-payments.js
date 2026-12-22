@@ -233,7 +233,7 @@ function pyFilterHtml(view) {
 
 /* A payment on an enrolment that already has earlier payments is an instalment, so it goes to the queue as one rather than as a problem. */
 async function queuePayment(enrolmentId, paymentId) {
-  let later = false; try { later = (await count('nex_payments', 'enrolment_id=eq.' + enrolmentId + '&id=neq.' + paymentId)) > 0; } catch (e) {}
+  let later = false; try { later = (await count('nex_payments', 'enrolment_id=eq.' + enrolmentId + '&id=neq.' + paymentId + '&verify_status=neq.rejected')) > 0; } catch (e) {}
   const row = { enrolment_id: enrolmentId, payment_id: paymentId, processing_step: 'draft_not_made', updated_by: ME.name };
   if (later) row.queue_status = 'instalment';
   await ins('nex_payment_queue', row, true).catch(() => {});
