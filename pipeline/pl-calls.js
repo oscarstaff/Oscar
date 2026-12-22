@@ -67,9 +67,9 @@ function callMyTeam() { return STAFF.team || ''; }
 const CL_F = {}, CL_C = new WeakMap();
 const clFmt = (k, loc, o) => CL_F[k] || (CL_F[k] = new Intl.DateTimeFormat(loc, Object.assign({ timeZone: TZ }, o)));
 const clc = r => { let c = CL_C.get(r); if (!c) CL_C.set(r, c = {}); return c; };
-const callDay = r => { const c = clc(r); return c.day || (c.day = clFmt('day', 'en-CA', {}).format(new Date(r.created_at))); };
+const callDay = r => { const c = clc(r); return c.day || (c.day = clFmt('day', 'sv-SE', {}).format(new Date(r.created_at))); };
 const callWhen = r => { const c = clc(r); return c.when || (c.when = clFmt('when', 'en-AU', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(r.created_at))); };
-const callToday = () => clFmt('day', 'en-CA', {}).format(new Date());
+const callToday = () => clFmt('day', 'sv-SE', {}).format(new Date());
 const callHay = r => { const c = clc(r); return c.hay || (c.hay = [r.caller_name, callName(r), r.for_other ? callStudentName(r) : '', r.phone_e164, callLocal(r.phone_e164), r.reason, r.note, r.logged_by, r.for_team].join(' ').toLowerCase()); };
 /* the calls this person's scope shows (their team, or everyone); the tabs, date and search then narrow these */
 function callScoped() {

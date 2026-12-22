@@ -1894,7 +1894,7 @@ async function checkLock(){
   }
 }
 
-function _avSydToday(){ return new Date().toLocaleDateString('en-CA',{timeZone:'Australia/Sydney'}); }
+function _avSydToday(){ return new Date().toLocaleDateString('sv-SE',{timeZone:'Australia/Sydney'}); }
 function _avDaysUntil(ymd){ return Math.round((Date.parse(ymd+'T00:00:00Z')-Date.parse(_avSydToday()+'T00:00:00Z'))/86400000); }
 function _avNiceDate(ymd,long){ return new Date(ymd+'T00:00:00').toLocaleDateString('en-AU', long?{weekday:'long',day:'numeric',month:'long'}:{weekday:'short',day:'numeric',month:'short'}); }
 function _avNiceDT(iso){ return new Date(iso).toLocaleString('en-AU',{timeZone:'Australia/Sydney',weekday:'short',day:'numeric',month:'short',hour:'numeric',minute:'2-digit',hour12:true}); }

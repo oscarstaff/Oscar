@@ -195,7 +195,8 @@ function nxPrintReport() {
   root.setAttribute('data-theme', 'pro'); root.setAttribute('data-fx', 'lite');
   setTimeout(() => { try { window.print(); } catch (e) { restore(); } }, 60);
 }
-function sydToday() { return new Date().toLocaleDateString('en-CA', { timeZone: TZ }); }
+/* sv-SE, never en-CA: some Safari versions write en-CA dates as 12/22/2026, and Placement (and anything that adds days to a date) then stopped loading. */
+function sydToday() { return new Date().toLocaleDateString('sv-SE', { timeZone: TZ }); }
 function fmtDate(v) {
   if (!v) return '';
   const d = /^\d{4}-\d{2}-\d{2}$/.test(v) ? new Date(v + 'T12:00:00') : new Date(v);

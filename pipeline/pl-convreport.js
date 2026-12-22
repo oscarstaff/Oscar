@@ -42,7 +42,7 @@ async function crPayments(from, to) {
    inR = the enrolments in the range, all = every live enrolment of those people, pays = their confirmed payments. Paid for the new course is the same rule that takes them off Leads (fuPaidStop):
    $200 for Cert III, Cert IV and AIN, any payment for other courses; a payment linked to no enrolment counts for the new course when it came on or after the day they came back. */
 function crReturning(inR, all, pays) {
-  const day = e => e.enrolled_on || new Date(e.created_at).toLocaleDateString('en-CA', { timeZone: TZ }), who = {}, courses = {};
+  const day = e => e.enrolled_on || new Date(e.created_at).toLocaleDateString('sv-SE', { timeZone: TZ }), who = {}, courses = {};
   inR.forEach(e => {
     const d = day(e), mine = pays.filter(p => p.student_id === e.student_id);
     if (!all.some(o => o.student_id === e.student_id && o.id !== e.id && day(o) < d)) return;

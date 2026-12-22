@@ -54,7 +54,7 @@ var _ccRemoteCache = { key:'', at:0, v:false };
 async function ccIsRemoteToday(force){
   try{
     if(typeof me === 'undefined' || !me) return false;
-    const day = new Date().toLocaleDateString('en-CA',{timeZone:'Australia/Sydney'});
+    const day = new Date().toLocaleDateString('sv-SE',{timeZone:'Australia/Sydney'});
     const key = me + '|' + day;
     if(!force && _ccRemoteCache.key === key && Date.now() - _ccRemoteCache.at < 5*60*1000) return _ccRemoteCache.v;
     const rows = await sbGet('roster_shifts','?staff_name=eq.'+encodeURIComponent(me)+'&shift_date=eq.'+day+'&status=in.(assigned,pending_release)&select=is_remote&limit=20');
