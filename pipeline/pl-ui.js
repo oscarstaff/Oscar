@@ -41,7 +41,7 @@ function fpBox(id, fields) { return '<div class="nx-fpop" id="' + id + '" popove
 function fpChips(list) { return list.length ? list.map(([k, t]) => '<button type="button" class="nx-chip" data-clr="' + esc(k) + '" aria-label="' + esc('Remove the filter ' + t) + '">' + esc(t) + ' <span aria-hidden="true">×</span></button>').join('') + '<button type="button" class="nx-btn quiet sm" data-fpclear>Clear filters</button>' : ''; }
 function fpPlace() {
   const p = FP.open && document.getElementById(FP.open), b = p && document.querySelector('[aria-controls="' + FP.open + '"]'); if (!p || !b) return;
-  const z = bodyZoom(), r = b.getBoundingClientRect(), vw = document.documentElement.clientWidth / z, vh = innerHeight / z, w = p.offsetWidth;   /* screen sizes divided by the page zoom (New look 85%) */
+  const z = bodyZoom(), r = b.getBoundingClientRect(), vw = document.body.getBoundingClientRect().right / z, vh = innerHeight / z, w = p.offsetWidth;   /* screen sizes divided by the page zoom (New look 85%) */
   const top = Math.min(r.bottom / z + 6, Math.max(8, vh - Math.min(p.scrollHeight + 2, vh - 16) - 8));
   p.style.left = Math.max(8, Math.min(r.left / z, vw - w - 8)) + 'px'; p.style.top = top + 'px'; p.style.maxHeight = (vh - top - 8) + 'px';
   const got = p.getBoundingClientRect(), dx = got.left / z - parseFloat(p.style.left), dy = got.top / z - top;   /* without popovers a card can be what `fixed` is measured from: take the difference off */
