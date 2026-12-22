@@ -744,23 +744,33 @@ body{ font-size:14px; letter-spacing:-.006em; }
   <div style="background:#1e2230;border:1px solid #2e3344;border-radius:18px;padding:38px 34px;width:min(400px,92vw);text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.5);">
     <div style="font-size:40px;margin-bottom:12px;">🔒</div>
     <div id="fcLockT" style="font-size:20px;font-weight:700;color:#fff;margin-bottom:8px;">Your session ended</div>
-    <div id="fcLockM" style="font-size:13.5px;color:#8b94a8;line-height:1.55;margin-bottom:22px;">Your session ended, so FormCraft has locked and nothing more will be saved. Open Nexus (sign in again if it asks), then open FormCraft from Nodes.</div>
+    <div id="fcLockM" style="font-size:13.5px;color:#8b94a8;line-height:1.55;margin-bottom:22px;">Your session ended, so FormCraft has locked and nothing more will be saved. Open Nexus and sign in, then open FormCraft from Nodes.</div>
     <button type="button" id="fcLockBtn" style="background:#4f46e5;color:#fff;border:0;border-radius:11px;padding:11px 22px;font-weight:600;font-size:14px;cursor:pointer;">Close this tab</button>
+    <button type="button" id="fcRetryBtn" style="display:none;background:#4f46e5;color:#fff;border:0;border-radius:11px;padding:11px 22px;font-weight:600;font-size:14px;cursor:pointer;">Try again</button>
   </div>
 </div>
-<div id="fcWarn" style="display:none;position:fixed;top:0;left:0;right:0;z-index:99997;padding:9px 16px;text-align:center;font:600 13px system-ui,sans-serif;background:#fef3c7;color:#78350f;border-bottom:1px solid #f59e0b;">Your sign-in ends in a few minutes. Finish up, then reopen FormCraft from Nexus.</div>
+<div id="fcWarn" style="display:none;position:fixed;top:0;left:0;right:0;z-index:99997;padding:9px 16px;text-align:center;font:600 13px system-ui,sans-serif;background:#fef3c7;color:#78350f;border-bottom:1px solid #f59e0b;">FormCraft could not renew your sign-in yet. It keeps trying. Check your internet connection.</div>
 <script>
 (function(){
   function tok(){ try{ return (window.NEXUS_AT||sessionStorage.getItem('ngate_at_formcraft')||'').trim(); }catch(e){ return ''; } }
   function expMs(){ var t=tok(); if(!t) return 0; try{ var p=JSON.parse(atob(t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))); return (p.exp||0)*1000; }catch(e){ return 0; } }
   window.fcSessionAlive=function(){ return expMs()>Date.now()+30000; };
+  var ENDED='Your session ended, so FormCraft has locked and nothing more will be saved. Open Nexus and sign in, then open FormCraft from Nodes.';
+  var ENDED_KEEP='Your session ended, so FormCraft has locked. Keep this tab open and sign in to Nexus in this browser. FormCraft then unlocks within a minute, with your form still here. If it does not, open FormCraft from Nodes.';
   function enforce(){
     if(document.getElementById('__gate')) return;               // still checking access: the gate screen covers everything
     var lk=document.getElementById('fcLock'), root=document.getElementById('root'), warn=document.getElementById('fcWarn');
     if(!lk) return;
     var ok=window.fcSessionAlive();
     if(!ok){
-      if(lk.style.display!=='flex'){ lk.style.display='flex'; if(root) root.setAttribute('inert',''); var b=document.getElementById('fcLockBtn'); if(b) b.focus(); }
+      /* no token at all = signed out. A token that ran out can come back by itself: say so, and keep the form where it is. */
+      var gone=!tok()||window.fcEnded===true;
+      var tt=gone?'Your session ended':'Reconnecting…', mm=gone?(tok()?ENDED_KEEP:ENDED):'Your form is still here. Keep this tab open. If it takes more than a minute, check your internet connection and press Try again.';
+      var t=document.getElementById('fcLockT'), m=document.getElementById('fcLockM'), b=document.getElementById('fcLockBtn'), r=document.getElementById('fcRetryBtn');
+      if(t&&t.textContent!==tt) t.textContent=tt;
+      if(m&&m.textContent!==mm) m.textContent=mm;
+      if(b) b.style.display=gone?'':'none'; if(r) r.style.display=gone?'none':'';
+      if(lk.style.display!=='flex'){ lk.style.display='flex'; if(root) root.setAttribute('inert',''); var f=gone?b:r; if(f) f.focus(); if(!gone&&window.fcRenew) window.fcRenew(); }
       if(warn) warn.style.display='none';
     } else {
       if(lk.style.display==='flex'){ lk.style.display='none'; if(root) root.removeAttribute('inert'); }
@@ -770,6 +780,7 @@ body{ font-size:14px; letter-spacing:-.006em; }
   window.fcEnforce=enforce;
   document.addEventListener('DOMContentLoaded',function(){
     var b=document.getElementById('fcLockBtn'); if(b) b.addEventListener('click',function(){ try{window.close();}catch(e){} });
+    var r=document.getElementById('fcRetryBtn'); if(r) r.addEventListener('click',function(){ if(window.fcRenew) window.fcRenew(); });
     enforce();
   });
   window.addEventListener('fc-unlocked',enforce);
@@ -777,28 +788,48 @@ body{ font-size:14px; letter-spacing:-.006em; }
   window.addEventListener('focus',enforce);
   setInterval(enforce,1000);
 })();
-/* Renewal: this app only holds an access token (about an hour). While Nexus is open in another tab it hands over a fresh one;
-   the Nexus refresh token is never given to an app (two tabs spending one refresh token ends the Nexus sign-in). */
+/* Renewal: this app holds an access token (about an hour). Nexus, if it is open, hands over a fresh one. If no Nexus tab answers (closed, or
+   put to sleep by the browser) appsession.js renews the saved sign-in itself, so FormCraft stays open until Sign Out or 72 hours with no activity. */
 (function(){
   var bc=null; try{ if(typeof BroadcastChannel!=='undefined') bc=new BroadcastChannel('nexus-auth'); }catch(e){}
-  if(!bc) return;
   function exp(t){ try{ var b=t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'); while(b.length%4) b+='='; return JSON.parse(atob(b)).exp*1000; }catch(e){ return 0; } }
   function cur(){ return (window.NEXUS_AT||sessionStorage.getItem('ngate_at_formcraft')||'').trim(); }
-  function put(t){ window.NEXUS_AT=t; try{ sessionStorage.setItem('ngate_at_formcraft',t); }catch(e){} try{ if(window.fcEnforce) window.fcEnforce(); }catch(e){} }
-  var busy=false;
-  function ask(){
-    if(busy) return; var t=cur(); if(!t || exp(t)-Date.now()>10*60*1000) return; busy=true;
-    var id=Math.random().toString(36).slice(2)+Date.now().toString(36);
-    function on(ev){ var m=ev&&ev.data; if(!m||m.id!==id) return; cleanup(); if(m.t==='tok'&&m.at&&exp(m.at)>Date.now()+30000) put(m.at); }
-    function cleanup(){ busy=false; clearTimeout(to); bc.removeEventListener('message',on); }
-    var to=setTimeout(cleanup,5000);
-    bc.addEventListener('message',on);
-    bc.postMessage({t:'req',id:id,app:'formcraft',minLife:20*60*1000});
+  function put(t){
+    var c=cur(); if(!c||(window.AppSession&&!AppSession.samePerson(c,t))) return false;   /* signed out meanwhile, or a different person signed in: never carry on under this name */
+    var was=window.fcSessionAlive&&window.fcSessionAlive(); window.fcEnded=false; window.NEXUS_AT=t; try{ sessionStorage.setItem('ngate_at_formcraft',t); }catch(e){} try{ if(window.fcEnforce) window.fcEnforce(); }catch(e){}
+    if(!was){ try{ window.dispatchEvent(new Event('fc-unlocked')); }catch(e){} }   /* lists that could not load without a sign-in load now */
+    return true;
   }
-  bc.addEventListener('message',function(ev){ var m=ev&&ev.data; if(m&&!m.id&&m.t==='tok'&&m.at&&cur()&&exp(m.at)>exp(cur())) put(m.at); });
-  setInterval(ask,60*1000);
-  document.addEventListener('visibilitychange',function(){ if(!document.hidden) ask(); });
-  setTimeout(ask,4000);
+  var busy=false;
+  function askNexus(){
+    return new Promise(function(done){
+      if(!bc) return done(false);
+      var id=Math.random().toString(36).slice(2)+Date.now().toString(36);
+      function fin(ok){ clearTimeout(to); bc.removeEventListener('message',on); done(ok); }
+      function on(ev){ var m=ev&&ev.data; if(!m||m.id!==id) return; if(m.t==='tok'&&m.at&&exp(m.at)>Date.now()+60000)fin(put(m.at)); else fin(false); }
+      var to=setTimeout(function(){ fin(false); },3000);
+      bc.addEventListener('message',on);
+      bc.postMessage({t:'req',id:id,app:'formcraft',minLife:20*60*1000});
+    });
+  }
+  async function renew(){
+    var t=cur(); if(busy||!t||exp(t)-Date.now()>10*60*1000) return;
+    busy=true;
+    try{
+      if(!(await askNexus())&&window.AppSession&&cur()){
+        var r=await AppSession.tryRenew(cur());
+        if(r.at&&exp(r.at)>exp(cur())) put(r.at);
+        else if(r.ended){ window.fcEnded=true; if(window.fcEnforce) window.fcEnforce(); }
+      }
+    }catch(e){} finally{ busy=false; }
+  }
+  window.fcRenew=renew;
+  if(bc) bc.addEventListener('message',function(ev){ var m=ev&&ev.data; if(m&&!m.id&&m.t==='tok'&&m.at&&cur()&&exp(m.at)>exp(cur())) put(m.at); });
+  setInterval(renew,60*1000);
+  setInterval(function(){ if(!document.hidden&&cur()&&window.fcEnded!==true&&window.fcSessionAlive&&!window.fcSessionAlive()) renew(); },10*1000);   /* reconnecting: try more often */
+  document.addEventListener('visibilitychange',function(){ if(!document.hidden) renew(); });
+  window.addEventListener('focus',renew); window.addEventListener('online',renew);
+  setTimeout(renew,4000);
 })();
 </script>
 <!-- END SESSION LOCK -->
@@ -809,6 +840,7 @@ body{ font-size:14px; letter-spacing:-.006em; }
   <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
   <script src="oldsession.js?v=1"></script>
   <script src="idleguard.js?v=4"></script>
+  <script src="appsession.js?v=1"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -1675,8 +1707,8 @@ window.FC_SEED_FORMS=[{"name":"Arcare Vocational Placement - Schedule 1","finger
     // Admin = the caller's Nexus hub-admin status, signed into the launch token
     // (so it auto-tracks is_hub_admin and can't be forged by editing the URL).
     // The signed-in user's Supabase access token, handed over by Nexus in the launch token.
-    // Returns '' if missing or expired. We never refresh it here: the refresh token is shared
-    // with the Nexus tab, and rotating it from two places can revoke the whole session.
+    // Returns '' if missing or expired. It is renewed by the session
+    // script at the top of this page (from Nexus, or appsession.js when no Nexus tab answers), never here.
     function fcAccessToken(){
       var t = (window.NEXUS_AT || sessionStorage.getItem('ngate_at_formcraft') || '').trim();
       if (!t) return '';
