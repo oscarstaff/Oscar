@@ -1059,6 +1059,7 @@ async function checkResetLink(){
 }
 
 let _sessionWatchTimer = null;
+function _tokenSub(t){ try{ return JSON.parse(atob(String(t).split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).sub||''; }catch(e){ return ''; } }
 async function _checkSessionAlive(){
   if(!(window.me || sessionStorage.getItem('ou'))) return;
   if(window._authExpiredHandled) return;
@@ -1067,6 +1068,8 @@ async function _checkSessionAlive(){
     if(!a || !a.getSession) return;
     const { data } = await a.getSession();
     let sess = data && data.session;
+    /* another tab (FormCraft, appsession.js) may have renewed the saved sign-in: use its token here too */
+    if(sess && sess.access_token && window._sbAuthToken && sess.access_token !== window._sbAuthToken && _tokenSub(sess.access_token) === _tokenSub(window._sbAuthToken) && (!sess.expires_at || sess.expires_at * 1000 > Date.now())) window._sbAuthToken = sess.access_token;
     const looksExpired = !sess || (sess.expires_at && (sess.expires_at * 1000) <= Date.now());
     if(looksExpired){
       let refreshed = null;
