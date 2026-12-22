@@ -1237,6 +1237,7 @@ body.nx-busy::before{opacity:1;animation:nxbar 1s linear infinite}
 /* Missing, Received, Problem on a document (docStateRow in pl-students.js). Every row: the name and one line under it, then three buttons of one width, so the states line up down the list.
    The list measures itself (not the screen), so it stacks in a narrow card too. */
 .nx-doclist:has(.nx-docrow){container-type:inline-size}
+.nx-doclist .nx-docrow.nx-docmirror{flex-direction:row;align-items:center}   /* read-only: a name and one word, on phones too */
 .nx-doclist .nx-docrow{align-items:flex-start;padding:8px 16px;gap:8px 16px}
 .nx-docname{flex:1;min-width:0;min-height:36px;display:flex;flex-direction:column;justify-content:center;overflow-wrap:anywhere}
 .nx-docname small{color:var(--nx-ink-3);font-size:12px}

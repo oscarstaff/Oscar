@@ -10,14 +10,14 @@ async function loadRef(force) {
     sel('nex_qualifications', 'select=*&order=position,name'),
     sel('nex_agents', 'select=*&order=name'),
     sel('staff_names', 'select=name&order=name').catch(() => []),
-    sel('nex_doc_types', 'select=*&active=eq.true&order=group_key,position').catch(() => []),
+    sel('nex_doc_types', 'select=*&order=group_key,position').catch(() => []),
     sel('nex_trainers', 'select=*&order=name').catch(() => []),
     ctReady(),   /* so the forms know whether the second email exists */
     psReady()    /* ...and whether Placement status (on the enrolment), First Aid held and Full course / Class only exist */
   ]);
   REF.status = {}; st.forEach(o => { (REF.status[o.context] = REF.status[o.context] || []).push(o); });
   REF.status.placement_queue = PLC_STATUS.map((o, i) => ({ id: 'plc' + i, context: 'placement_queue', key: o.key, label: o.label, active: true, position: i + 1, meaning: '', is_closed: false }));   /* Placement status: four fixed words (see PLC_STATUS), whatever the Admin list holds */
-  REF.quals = q; REF.agents = a; REF.staff = s.map(x => x.name); REF.docTypes = dt; REF.trainers = tr; REF.loaded = true;
+  REF.quals = q; REF.agents = a; REF.staff = s.map(x => x.name); REF.docTypes = dt.filter(t => t.active); REF.docNames = {}; dt.forEach(t => { REF.docNames[t.id] = t.name; });   /* docNames: every document ever on a list, so old history still says which one */ REF.trainers = tr; REF.loaded = true;
 }
 function opts(ctx, activeOnly) { return (REF.status[ctx] || []).filter(o => !activeOnly || o.active); }
 function statusLabel(ctx, key) { const o = (REF.status[ctx] || []).find(x => x.key === key); if (o) return o.label; key = key || ''; return /^[a-z0-9]+(_[a-z0-9]+)+$/.test(key) ? key.replace(/_/g, ' ').replace(/^./, m => m.toUpperCase()) : key; }   /* a status that is no longer in the list still reads as words, never as a code */

@@ -1076,7 +1076,7 @@ function bindStudent(c) {
   };
 }
 
-const lookupDocName = id => { const t = (REF.docTypes || []).find(x => x.id === id); return t ? t.name : 'a document'; };
+const lookupDocName = id => { const t = (REF.docTypes || []).find(x => x.id === id); return t ? t.name : (REF.docNames || {})[id] || 'a document'; };
 /* The question before a document is unticked: which document, whose tick, and what goes with it. True = go ahead.
    A course document also counts for the placement document of the same name (placementDocState), so the question says when both go. */
 function askUntickDoc(c, enrId, docId) {
@@ -1323,7 +1323,7 @@ function careWorkQuestion(e, types) {
 }
 /* placement documents are not needed while the enrolment's Placement status is Not decided or No
    (the same rule as the database function nex_plc_off; PLC_OFF and plcOff are in pl-core.js). Yes or Done brings them back. A blank status does not switch them off. */
-/* the documents needed before placement (doc group 'placement'). Passport and Visa copy also count when ticked in the course list above,
+/* the documents needed before placement (doc group 'placement'). A course document of the same name also counts when it is received there,
    the same way the database rule counts them. A problem never counts (r.on stays empty); r.from says when the course list is where the row's state comes from. */
 function placementDocState(c, e) {
   if (plcOff(e.placement_status)) return { rows: [], miss: 0, last: null, off: true };
@@ -1338,6 +1338,19 @@ function placementDocState(c, e) {
   const miss = rows.filter(r => !r.on).length, last = !miss && rows.length ? rows.map(r => r.on).sort().pop() : null;
   return { rows, miss, last };
 }
+/* Passport and visa: Enrolment asks for them at the start, so Placement only sees them (Sanny, 22 Dec 2026). They are not on the placement list in the database
+   (scripts/sql/placement-passport-visa.sql), so they never hold up a placement or its 3-week wait. These rows copy the course list and cannot be pressed. */
+const PLC_MIRROR = /^(passport|visa)\b/i;
+function placementMirror(c, e, rows) {
+  const types = docTypesFor(e).filter(t => PLC_MIRROR.test(t.name.trim()) && !rows.some(r => r.t.name.trim().toLowerCase() === t.name.trim().toLowerCase()));
+  if (!types.length) return '';
+  return '<div class="nx-help" style="padding:12px 16px 4px;border-top:1px solid var(--nx-line)"><b>From the enrolment checklist.</b> Enrolment collects these, so they are only shown here. They do not affect the 3-week wait.</div>' +
+    '<ul class="nx-list nx-doclist">' + types.map(t => {
+      const d = docOf(c.docs, e.id, t.id), p = d ? null : docOf(c.problems, e.id, t.id);
+      const who = (at, by) => '<small class="nx-docwho">' + [fmtDate(at), by].filter(Boolean).map(esc).join(' · ') + '</small>';
+      return '<li class="nx-docrow nx-docmirror"><div class="nx-docname"><b>' + esc(t.name) + '</b>' + (d ? who(d.received_on, d.created_by) : p ? docProblemLine(p.note, who(p.updated_at || p.created_at, p.updated_by || p.created_by)) : '') + '</div>' +
+        (d ? '<span class="nx-pill ok">Received</span>' : p ? '<span class="nx-pill bad">Problem</span>' : '<span class="nx-pill">Missing</span>') + '</li>'; }).join('') + '</ul>';
+}
 function placementDocsSection(c, e, title) {
   const st = placementDocState(c, e);
   if (st.off) { const why = statusLabel('placement_queue', e.placement_status);
@@ -1349,7 +1362,7 @@ function placementDocsSection(c, e, title) {
       if (DS.ready) return docStateRow(e, r.t, { doc: r.own || r.other, prob: r.prob, from: r.from });
       /* ticked in the course list: untick it there */
       return '<li><label class="nx-check"><input type="checkbox" data-doc="' + r.t.id + '" data-enr="' + e.id + '"' + (r.on ? ' checked' : '') + (r.other ? ' disabled title="Ticked in the course list above"' : '') + '> <span><b>' + esc(r.t.name) + '</b>' + (r.t.note ? '<small>' + esc(r.t.note) + '</small>' : '') + '</span></label>' +
-        (r.on ? '<span class="nx-muted">' + esc(fmtDate(r.on)) + (r.own && r.own.created_by ? ' · ' + esc(r.own.created_by) : (r.other ? ' · from the course list' : '')) + '</span>' : '<span class="nx-pill warn">Missing</span>') + '</li>'; }).join('') + '</ul>');
+        (r.on ? '<span class="nx-muted">' + esc(fmtDate(r.on)) + (r.own && r.own.created_by ? ' · ' + esc(r.own.created_by) : (r.other ? ' · from the course list' : '')) + '</span>' : '<span class="nx-pill warn">Missing</span>') + '</li>'; }).join('') + '</ul>' + placementMirror(c, e, st.rows));
 }
 /* Class needed and Placement status on an enrolment. The block is a row of label-and-value items (.nx-cnitem).
    Class needed: the setting and who may change it.
