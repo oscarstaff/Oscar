@@ -17,6 +17,7 @@ jobs:
       - run: node scripts/test-dates.mjs
       - run: node scripts/test-untick.mjs
       - run: node scripts/test-docstates.mjs
+      - run: node scripts/test-lockhub.mjs
       - run: node scripts/test-nexus-signin.mjs
       - run: node scripts/test-firstaid.mjs
       - run: node scripts/test-paymoves.mjs

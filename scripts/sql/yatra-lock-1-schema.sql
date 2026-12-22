@@ -1,3 +1,4 @@
+-- AFTER RUNNING THIS FILE AGAIN, run yatra-lock-hub-only.sql again: it lets only hub admins change the lock for everyone, and this file would undo that.
 -- NOT APPLIED - needs Sanny's go-ahead.
 -- Yatra lock, step 1 of 5: tables, columns and guard triggers. Additive and safe to run again. Nothing here locks anyone:
 -- the lock stays OFF (mode = 'off') until step 2 is applied AND an admin switches it to Warn or On in Yatra > Admin.
