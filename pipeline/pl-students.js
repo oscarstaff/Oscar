@@ -1465,7 +1465,7 @@ function paymentForm(o) {
     { k: 'payer_name', label: 'Paid by', value: o.student ? fullName(o.student) : '' }, { k: 'note', label: 'Note' }];
   const closed = enrClosed(o.enrolment);   /* a payment can be added to a closed enrolment: the form says so and asks for a tick */
   if (closed) f.push({ k: 'closed_ok', type: 'check', label: 'I understand and want to add it', full: true, help: ENR_CLOSED_WARN });
-  const extra = o.student ? '' : '<div class="full" style="margin-bottom:12px"><div class="nx-warnbox">You will pick the student after you save this form. You can also leave the payment unmatched and link it later.</div></div>';
+  const extra = o.student ? (o.showCourse ? '<p class="nx-help" style="margin:0 0 12px">' + (o.enrolment ? 'This payment goes to <b>' + esc(qualName(o.enrolment.qualification_id) || 'their enrolment (no course chosen yet)') + '</b>, the course they enrolled in most recently.' : 'They have no enrolment yet, so this payment is saved on the student only.') + '</p>' : '') : '<div class="full" style="margin-bottom:12px"><div class="nx-warnbox">You will pick the student after you save this form. You can also leave the payment unmatched and link it later.</div></div>';
   return formModal(o.student ? 'Record payment for ' + fullName(o.student) : 'Record payment', f, async (v0, m) => {
     const { closed_ok, ...v } = v0;
     if (closed && !closed_ok) throw fieldError('#f_closed_ok', 'Tick the box to add a payment to a closed enrolment.');

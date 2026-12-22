@@ -196,6 +196,18 @@ route(/^\/firstaid(?:\/([0-9a-f-]{36}))?$/, async m => {
     (offs.length ? '<div class="nx-card"><div class="nx-card-b" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><span class="nx-muted"><b>' + offs.length + '</b> no show, cancelled or rescheduled on this day. They are not counted in the seats and now live in Leads, under No Show.</span><a class="nx-btn sm nx-touch44" href="#/leads?view=follow" aria-label="Open No Show list">Open No Show</a></div></div>' : '');
 });
 
+/* the course a payment taken on the class day belongs to: the one the student enrolled in most recently (Sanny, 22 Dec 2026). Removed enrolments do not count; one with no date comes last. */
+async function newestEnrolment(sid) {
+  return (await sel('nex_enrolments', 'select=id,student_id,qualification_id,stage,enrolled_on&student_id=eq.' + sid + '&deleted_at=is.null&order=enrolled_on.desc.nullslast,created_at.desc&limit=1'))[0] || null;
+}
+/* the + button on a booking: the form says which course the payment goes to. If the courses cannot be read, nothing opens, so a payment is never saved without its course by accident. */
+async function bookingPay(x, btn, after) {
+  if (btn.disabled) return; btn.disabled = true;
+  try {
+    const s = x.nex_students || {};
+    paymentForm({ student: { id: x.student_id, first_name: s.first_name || x.name, last_name: s.last_name || '' }, enrolment: await newestEnrolment(x.student_id), showCourse: true, after });
+  } catch (e) { showError(e); } finally { btn.disabled = false; }
+}
 /* the payment next to a booking: what is confirmed, what still waits for Accounts, and a button to enter a payment (cash or bank transfer for the Evershine team) */
 function bookingPayCell(b, list) {
   list = list || [];
@@ -335,7 +347,7 @@ function bindFirstAid(cur, books, ctx) {
   const bindRows = () => {
     fbRoles();
     const box = $('#fbRows'); if (!box) return;
-    $$('[data-pay]', box).forEach(b => b.onclick = e => { e.stopPropagation(); const x = by(b.dataset.pay); if (x && x.student_id) paymentForm({ student: { id: x.student_id, first_name: (x.nex_students || {}).first_name || x.name, last_name: (x.nex_students || {}).last_name || '' }, after: () => payDone(x) }); });
+    $$('[data-pay]', box).forEach(b => b.onclick = e => { e.stopPropagation(); const x = by(b.dataset.pay); if (x && x.student_id) bookingPay(x, b, () => payDone(x)); });
     $$('[data-edit]', box).forEach(b => b.onclick = e => { e.stopPropagation(); bookingForm(cur, by(b.dataset.edit), books); });
     $$('[data-conf]', box).forEach(b => b.onclick = e => { e.stopPropagation(); const x = by(b.dataset.conf); if (x) confirmEmail(cur, books, x); });
     $$('[data-att]', box).forEach(sl => { sl.onclick = e => e.stopPropagation(); sl.onchange = e => { e.stopPropagation(); const x = by(sl.dataset.att), v = sl.value; sl.value = ''; if (!x || !v) return; if (v === 'attended') bkAttended(x, () => patchRow(x.id)); else attendanceModal(x, v); }; });
