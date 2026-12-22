@@ -8,7 +8,7 @@ begin;
 insert into public.nex_enrolment_docs (enrolment_id, doc_type_id, received_on, created_by, created_at)
 select d.enrolment_id, ct.id, d.received_on, d.created_by, d.created_at
   from public.nex_enrolment_docs d
-  join public.nex_doc_types pt on pt.id = d.doc_type_id and pt.group_key = 'placement' and pt.name in ('Passport', 'Visa copy')
+  join public.nex_doc_types pt on pt.id = d.doc_type_id and pt.group_key = 'placement' and pt.name in ('Passport', 'Visa copy') and pt.active   -- active: a second run copies nothing, so a tick staff removed since stays removed
   join public.nex_enrolments e on e.id = d.enrolment_id
   join public.nex_qualifications q on q.id = e.qualification_id
   join public.nex_doc_types ct on ct.group_key = q.doc_group and ct.name = pt.name and ct.active

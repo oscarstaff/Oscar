@@ -1076,7 +1076,7 @@ function bindStudent(c) {
   };
 }
 
-const lookupDocName = id => { const t = (REF.docTypes || []).find(x => x.id === id); return t ? t.name : 'a document'; };
+const lookupDocName = id => { const t = (REF.docTypes || []).find(x => x.id === id); return t ? t.name : (REF.docNames || {})[id] || 'a document'; };
 /* The question before a document is unticked: which document, whose tick, and what goes with it. True = go ahead.
    A course document also counts for the placement document of the same name (placementDocState), so the question says when both go. */
 function askUntickDoc(c, enrId, docId) {
@@ -1323,7 +1323,7 @@ function careWorkQuestion(e, types) {
 }
 /* placement documents are not needed while the enrolment's Placement status is Not decided or No
    (the same rule as the database function nex_plc_off; PLC_OFF and plcOff are in pl-core.js). Yes or Done brings them back. A blank status does not switch them off. */
-/* the documents needed before placement (doc group 'placement'). Passport and Visa copy also count when ticked in the course list above,
+/* the documents needed before placement (doc group 'placement'). A course document of the same name also counts when it is received there,
    the same way the database rule counts them. A problem never counts (r.on stays empty); r.from says when the course list is where the row's state comes from. */
 function placementDocState(c, e) {
   if (plcOff(e.placement_status)) return { rows: [], miss: 0, last: null, off: true };
