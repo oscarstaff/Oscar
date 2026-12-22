@@ -1,8 +1,8 @@
-// Any staff member can untick a document, only after saying yes; a view-only account cannot tick or untick.
+// Tick boxes, used until scripts/sql/document-states.sql has been run (after it: test-docstates.mjs). Any staff member can untick a document, only after saying yes; a view-only account cannot tick or untick.
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 const src = fs.readFileSync('pipeline/pl-students.js', 'utf8');
-const ask = src.slice(src.indexOf('const lookupDocName ='), src.indexOf('function field(k, v)'));
+const ask = 'const DS = { ready: false };' + src.slice(src.indexOf('const lookupDocName ='), src.indexOf('function field(k, v)'));
 const from = src.indexOf('view.onchange = async e => {'), hand = src.slice(from, src.indexOf('const sel_ = e.target.closest', from)) + '};';
 async function run({ checked, both = false, viewOnly = false, yes = true, fail = false }) {
   const log = [], dc = { checked, disabled: false, dataset: { enr: 'e1', doc: 'd1' }, closest: () => dc }, view = {};

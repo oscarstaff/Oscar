@@ -11,7 +11,7 @@
 const INK = [
   { box: '.nx-nav', item: 'a[aria-current="page"], #navMisc.on', pad: 10 },
   { box: '.nx-tabs', item: '.nx-tab[aria-selected="true"]', pad: 8 },
-  { box: '.nx-seg', item: 'button[aria-pressed="true"]', pad: 0 }
+  { box: '.nx-seg:not(.nx-doc3)', item: 'button[aria-pressed="true"]', pad: 0 }   /* not a document's Missing, Received, Problem: its highlight has the state's own colour and only moves once it is saved */
 ];
 function inkPlace(box, it, pad) {
   if (!it || !it.offsetWidth) return;

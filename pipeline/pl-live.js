@@ -13,20 +13,20 @@
 const LV = { ws: null, ok: false, tries: 0, tok: '', hb: null, retry: null, due: null, dirty: false, wrote: 0, touched: 0, keyed: 0, ref: 0, quiet: 0, off: 0 };
 const LV_TOPIC = 'realtime:yl-live';
 const LV_MIN_GAP = 4000;        /* never refresh the page more often than this */
-const LV_PLAIN = ['nex_students', 'nex_student_details', 'nex_enrolments', 'nex_enrolment_docs', 'nex_payments', 'nex_payment_events', 'nex_payment_transfer_requests', 'nex_payment_queue', 'nex_refunds', 'nex_followups', 'nex_class_bookings', 'nex_tasks', 'nex_placements', 'nex_placement_profile', 'nex_logbook_handouts'];
+const LV_PLAIN = ['nex_students', 'nex_student_details', 'nex_enrolments', 'nex_enrolment_docs', 'nex_doc_problems', 'nex_payments', 'nex_payment_events', 'nex_payment_transfer_requests', 'nex_payment_queue', 'nex_refunds', 'nex_followups', 'nex_class_bookings', 'nex_tasks', 'nex_placements', 'nex_placement_profile', 'nex_logbook_handouts'];
 /* which tables each page shows (null = any table). A page that is not listed (admin, quizzes, profile…) is never refreshed. */
 const LV_PAGES = [
   [/^\/$/, null],
   [/^\/(students|leads|search)(\?|$)/, LV_PLAIN],
   [/^\/students\/[0-9a-f-]{36}$/, LV_PLAIN.concat(['nex_class_sessions', 'nex_placement_requests', 'nex_batches'])],
-  [/^\/payments/, ['nex_payments', 'nex_payment_events', 'nex_payment_transfer_requests', 'nex_payment_queue', 'nex_enrolments', 'nex_enrolment_docs', 'nex_refunds', 'nex_students']],
+  [/^\/payments/, ['nex_payments', 'nex_payment_events', 'nex_payment_transfer_requests', 'nex_payment_queue', 'nex_enrolments', 'nex_enrolment_docs', 'nex_doc_problems', 'nex_refunds', 'nex_students']],
   [/^\/firstaid/, ['nex_class_sessions', 'nex_class_bookings', 'nex_trainers', 'nex_payments', 'nex_followups', 'nex_students']],
-  [/^\/placement/, ['nex_placement_profile', 'nex_form_responses', 'nex_placements', 'nex_placement_requests', 'nex_batches', 'nex_batch_facilities', 'nex_facilities', 'nex_blacklist', 'nex_logbook_handouts', 'nex_enrolments', 'nex_enrolment_docs', 'nex_payments', 'nex_students']],
+  [/^\/placement/, ['nex_placement_profile', 'nex_form_responses', 'nex_placements', 'nex_placement_requests', 'nex_batches', 'nex_batch_facilities', 'nex_facilities', 'nex_blacklist', 'nex_logbook_handouts', 'nex_enrolments', 'nex_enrolment_docs', 'nex_doc_problems', 'nex_payments', 'nex_students']],
   [/^\/tasks/, ['nex_tasks', 'nex_students']],
   [/^\/calls$/, ['call_log']],
   [/^\/logbooks/, ['nex_logbook_receipts', 'nex_logbook_handouts', 'nex_students', 'nex_enrolments']],
   [/^\/followups/, ['nex_followups', 'nex_students', 'nex_enrolments']],
-  [/^\/documents/, ['nex_enrolment_docs', 'nex_enrolments', 'nex_students']]
+  [/^\/documents/, ['nex_enrolment_docs', 'nex_doc_problems', 'nex_enrolments', 'nex_students']]
 ];
 
 /* called by api() after the person saves something */
@@ -129,7 +129,7 @@ function lvBeat() {
    yatra-version.json holds the same number as nex.html?v=N in index.html (scripts/check.mjs keeps them equal), so every release says so by itself. An open Yatra asks for it every
    3 minutes and when its tab is shown again. When the number is higher than this code's own, the page loads itself again on the same screen, still signed in.
    It waits while someone is typing, has a dialog open or has unsaved text on the page: then a bar with a Refresh now button says so. */
-const VR = { mine: 300,   /* the version of this code: the same number again (check.mjs) */ next: 0, at: 0, t: null };
+const VR = { mine: 301,   /* the version of this code: the same number again (check.mjs) */ next: 0, at: 0, t: null };
 const VR_KEY = 'nx_ver_try';
 /* text typed into the page itself (a dialog is covered by lvBusy) that a reload would lose */
 function vrTyped() {

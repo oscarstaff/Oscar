@@ -716,6 +716,20 @@ function docNeed(t, e) {
 }
 /* the care work document types of a doc group (empty when the SQL has not been run, or the group has none) */
 const careWorkDocs = group => CW.ready && group ? (REF.docTypes || []).filter(t => t.group_key === group && t.only_if === 'care_work') : [];
+/* ---------- Document states ----------
+   A document on an enrolment is Missing, Received (a row in nex_enrolment_docs) or Problem (a row in nex_doc_problems, with a note; counts as not received).
+   Needs scripts/sql/document-states.sql. Until it has been run DS.ready stays false and the lists show tick boxes, as before. Same probe pattern as cwReady(). */
+const DS = { ready: false, p: null, at: 0 };
+function dsReady() {
+  if (DS.ready) return Promise.resolve(true);
+  if (DS.p && Date.now() - DS.at < 5 * 60000) return DS.p;
+  DS.at = Date.now();
+  return (DS.p = sel('nex_doc_problems', 'select=id&limit=1').then(() => { DS.ready = true; return true; }, e => { if (!e || (e.status !== 404 && e.status !== 400)) DS.p = null; return false; }));
+}
+/* the function that saves a state is not there (the SQL was undone): back to tick boxes, and ask again in 5 minutes */
+function dsOff() { DS.ready = false; DS.p = Promise.resolve(false); DS.at = Date.now(); }
+const DOC_STATES = [{ key: 'missing', label: 'Missing' }, { key: 'received', label: 'Received' }, { key: 'problem', label: 'Problem' }];
+const DOC_REASONS = ['Blurry', 'Expired', 'Wrong name', 'Wrong document', 'Page missing'];   /* quick picks that fill the note */
 /* the record embed for a query on bookings or receipts (await ctReady() first) */
 const ctCols = () => 'nex_students(id,first_name,last_name,email,phone,phone2,deleted_at' + (CT.ready ? ',email2' : '') + ')';
 const ctTxt = v => String(v == null ? '' : v).trim();

@@ -60,7 +60,7 @@ route(/^\/$/, async () => {
     '</div>';
 });
 
-const AUD_NAMES = { nex_students: 'student', nex_student_details: 'student details', nex_enrolments: 'enrolment', nex_payments: 'payment', nex_payment_queue: 'payment queue', nex_refunds: 'refund', nex_class_sessions: 'class', nex_placement_profile: 'placement profile', nex_class_bookings: 'booking', nex_placement_requests: 'placement request', nex_placement_doc_mail: 'placement documents email', nex_placements: 'placement', nex_facilities: 'facility', nex_blacklist: 'blacklist entry', nex_followups: 'follow-up', nex_tasks: 'task', nex_enrolment_docs: 'document record', nex_welcome_mail: 'enrolment email', nex_batches: 'batch', nex_batch_facilities: 'batch facility', nex_trainers: 'trainer', nex_logbook_receipts: 'logbook receipt', nex_logbook_handouts: 'logbook handout', nex_mail_attachments: 'email attachment', nex_class_confirm_mail: 'class confirmation email' };
+const AUD_NAMES = { nex_students: 'student', nex_student_details: 'student details', nex_enrolments: 'enrolment', nex_payments: 'payment', nex_payment_queue: 'payment queue', nex_refunds: 'refund', nex_class_sessions: 'class', nex_placement_profile: 'placement profile', nex_class_bookings: 'booking', nex_placement_requests: 'placement request', nex_placement_doc_mail: 'placement documents email', nex_placements: 'placement', nex_facilities: 'facility', nex_blacklist: 'blacklist entry', nex_followups: 'follow-up', nex_tasks: 'task', nex_enrolment_docs: 'document record', nex_doc_problems: 'document problem', nex_welcome_mail: 'enrolment email', nex_batches: 'batch', nex_batch_facilities: 'batch facility', nex_trainers: 'trainer', nex_logbook_receipts: 'logbook receipt', nex_logbook_handouts: 'logbook handout', nex_mail_attachments: 'email attachment', nex_class_confirm_mail: 'class confirmation email' };
 const SKIP_KEYS = new Set(['updated_at', 'created_at', 'created_by', 'id', 'updated_by']);
 /* The Activity feed is read by staff, so it never shows a column name, an id or a code. Each change reads as "course: Cert III → Cert IV".
    An id that cannot be turned into a name is not shown; the line just says that the field changed. */
@@ -127,9 +127,27 @@ function diffHtml(a, c) {
   if (ch.length > 6) rows.push('<div class="nx-diff">and ' + (ch.length - 6) + ' more changes</div>');
   return rows.join('');
 }
+/* Marking a document Received or Problem can remove its other row in the same save, so the history has two rows with one time. These find the partner, so the feed says it in one line.
+   docGotWith: the received row made as a problem was removed. docGoneWith: the history row of the received document that went as a problem was marked. docFolded: true for that second row. */
+const docSame = (o, p, t, u) => !!o && o.enrolment_id === p.enrolment_id && o.doc_type_id === p.doc_type_id && Math.abs(Date.parse(t) - Date.parse(u)) <= 1500;
+function docGotWith(a, c) {
+  return ((c && c.docs) || []).concat(((c && c.aud) || []).filter(x => x.table_name === 'nex_enrolment_docs' && x.action === 'DELETE').map(x => x.old_row)).find(d => docSame(d, a.old_row || {}, d && d.created_at, a.changed_at)) || null;
+}
+const docGoneWith = (a, c) => ((c && c.aud) || []).find(x => x.table_name === 'nex_enrolment_docs' && x.action === 'DELETE' && docSame(x.old_row, a.new_row || {}, x.changed_at, a.changed_at)) || null;
+const docFolded = (a, c) => a.table_name === 'nex_enrolment_docs' && a.action === 'DELETE' && ((c && c.aud) || []).some(x => x.table_name === 'nex_doc_problems' && x.action === 'INSERT' && docSame(x.new_row, a.old_row || {}, x.changed_at, a.changed_at));
+function docProblemItem(a, c) {
+  const o = a.old_row || {}, n = a.new_row || {}, name = '<b>' + esc(lookupDocName(n.doc_type_id || o.doc_type_id)) + '</b>', note = t => '<div class="nx-diff">' + t + '</div>';
+  let who = a.changed_by, words, dot = 'warn', ic = 'edit';
+  if (a.action === 'INSERT') { const g = (docGoneWith(a, c) || {}).old_row; words = 'marked a problem with the document ' + name + (g && g.received_on ? ' (it was received on ' + esc(fmtDate(g.received_on)) + ')' : '') + note(esc(n.note)); }
+  else if (a.action === 'UPDATE') { dot = 'info'; words = 'changed the problem note on the document ' + name + note('<s>' + esc(o.note) + '</s> → <ins>' + esc(n.note) + '</ins>'); }
+  else { const d = docGotWith(a, c); if (d) { who = who || d.created_by; dot = ''; ic = 'check'; } else ic = 'x';
+    words = (d ? 'marked the document ' + name + ' as received' : 'cleared the problem with the document ' + name + ' (now missing)') + note('The problem was: ' + esc(o.note)); }
+  return '<li><span class="dot ' + dot + '">' + ico(ic) + '</span><div><b>' + esc(who || 'System (automatic)') + '</b> ' + words + '<time>' + fmtDT(a.changed_at) + '</time></div></li>';
+}
 function feedItem(a, c) {
+  if (a.table_name === 'nex_doc_problems') return docProblemItem(a, c);
   if (a.table_name === 'nex_enrolment_docs' && a.action === 'DELETE') { const o = a.old_row || {};
-    return '<li><span class="dot warn">' + ico('x') + '</span><div><b>' + esc(a.changed_by || 'System (automatic)') + '</b> unticked the document <b>' + esc(lookupDocName(o.doc_type_id)) + '</b>' + (o.received_on ? ' (it was received on ' + esc(fmtDate(o.received_on)) + ')' : '') + '<time>' + fmtDT(a.changed_at) + '</time></div></li>'; }
+    return '<li><span class="dot warn">' + ico('x') + '</span><div><b>' + esc(a.changed_by || 'System (automatic)') + '</b> ' + (DS.ready ? 'marked as missing' : 'unticked') + ' the document <b>' + esc(lookupDocName(o.doc_type_id)) + '</b>' + (o.received_on ? ' (it was received on ' + esc(fmtDate(o.received_on)) + ')' : '') + '<time>' + fmtDT(a.changed_at) + '</time></div></li>'; }
   const what = AUD_NAMES[a.table_name] || String(a.table_name).replace(/^nex_/, '').replace(/_/g, ' ');
   const verb = a.action === 'INSERT' ? 'Added' : a.action === 'DELETE' ? 'Deleted' : 'Updated';
   return '<li><span class="dot ' + (a.action === 'DELETE' ? 'warn' : a.action === 'INSERT' ? '' : 'info') + '">' + ico(a.action === 'INSERT' ? 'plus' : a.action === 'DELETE' ? 'x' : 'edit') + '</span><div><b>' + esc(a.changed_by || 'System (automatic)') + '</b> ' + verb.toLowerCase() + (/^[aeiou]/i.test(what) ? ' an ' : ' a ') + esc(what) + diffHtml(a, c) + '<time>' + fmtDT(a.changed_at) + '</time></div></li>';
@@ -760,8 +778,8 @@ function newStudentForm() {
 /* ---------- Student record ---------- */
 const SR = { tab: 'details' };
 route(/^\/students\/([0-9a-f-]{36})$/, async m => {
-  const id = m[1];
-  const [two] = await Promise.all([ctReady(), feReady(), psReady(), cwReady(), payMovesReady().then(ok => ok ? payTransferReady() : false).catch(() => false)]);   /* psReady: the Placement status item on the enrolment card shows for everyone, not only the Placement team */
+  const id = m[1], readAt = Date.now();
+  const [two] = await Promise.all([ctReady(), feReady(), psReady(), cwReady(), dsReady(), payMovesReady().then(ok => ok ? payTransferReady() : false).catch(() => false)]);   /* psReady: the Placement status item on the enrolment card shows for everyone, not only the Placement team */
   const [stu, det, enr, pays, books, followups, tasks, calls, logs, ppRows, facs, hands] = await Promise.all([
     sel('nex_students', 'select=*&id=eq.' + id), api('rpc/nex_get_details', { method: 'POST', body: { p_student: id } }).then(r => r.json()).catch(e => ({ failed: e })),   /* a student that is gone makes this fail first: say "not found" below, not "could not load" */
     sel('nex_enrolments', 'select=*&student_id=eq.' + id + '&deleted_at=is.null&order=enrolled_on.desc.nullslast,created_at.desc'),
@@ -781,7 +799,7 @@ route(/^\/students\/([0-9a-f-]{36})$/, async m => {
   /* the sensitive details come through a function that logs who looked (admins see this) and stops bulk opening */
   const limited = !!(det && det.limited), d = (det && det.details) || {};
   const eids = enr.map(e => e.id);
-  const [queue, refunds, reqs, plcs, hist, aud0, docs, delB, welcome, notes, twins, plcMail, plcLog, confMail, formLog, pevents, pnewest, ppending, psInfo, formRows, minPaid, delD] = await Promise.all([
+  const [queue, refunds, reqs, plcs, hist, aud0, docs, delB, welcome, notes, twins, plcMail, plcLog, confMail, formLog, pevents, pnewest, ppending, psInfo, formRows, minPaid, delD, problems, probA, probD] = await Promise.all([
     eids.length ? sel('nex_payment_queue', 'select=*&enrolment_id=in.' + inList(eids)) : [],
     eids.length ? sel('nex_refunds', 'select=*&enrolment_id=in.' + inList(eids) + '&order=refunded_on.desc') : [],
     eids.length ? sel('nex_placement_requests', 'select=*,nex_facilities(name)&enrolment_id=in.' + inList(eids) + '&order=created_at.desc') : [],
@@ -803,16 +821,19 @@ route(/^\/students\/([0-9a-f-]{36})$/, async m => {
     psRecordLoad(id).catch(() => null),   /* paid and minimum, for the placement email hint (Placement team and admins only; null until the SQL has been run) */
     sel('nex_enrolment_form_rows', 'select=log_id&student_id=eq.' + id + '&limit=1').catch(() => []),   /* has the enrolment form been recorded? Only people with FormCraft access can see this, and they are the only ones shown the button */   /* the course the student picked on the Google enrolment form (the column is made by scripts/sql/forms-slip-in-yatra.sql) */
     (typeof btMin === 'function' ? btMin() : Promise.resolve(500)).catch(() => 500),   /* the placement minimum: a follow-up is about payment only while the student has paid less than this */
-    eids.length ? sel('nex_audit', 'select=*&table_name=eq.nex_enrolment_docs&action=eq.DELETE&old_row->>enrolment_id=in.' + inList(eids) + '&order=changed_at.desc&limit=40').catch(() => []) : []   /* unticked documents, so the Activity tab says who unticked what */
+    eids.length ? sel('nex_audit', 'select=*&table_name=eq.nex_enrolment_docs&action=eq.DELETE&old_row->>enrolment_id=in.' + inList(eids) + '&order=changed_at.desc&limit=40').catch(() => []) : [],   /* unticked documents, so the Activity tab says who unticked what */
+    DS.ready && eids.length ? sel('nex_doc_problems', 'select=*&enrolment_id=in.' + inList(eids)).catch(e => { if (e && e.status === 404) { dsOff(); return []; } return null; }) : [],   /* documents with a problem. null: could not be read, which the list says */
+    DS.ready && eids.length ? sel('nex_audit', 'select=*&table_name=eq.nex_doc_problems&action=in.(INSERT,UPDATE)&new_row->>enrolment_id=in.' + inList(eids) + '&order=changed_at.desc&limit=40').catch(() => []) : [],   /* who marked a problem or changed its note... */
+    DS.ready && eids.length ? sel('nex_audit', 'select=*&table_name=eq.nex_doc_problems&action=eq.DELETE&old_row->>enrolment_id=in.' + inList(eids) + '&order=changed_at.desc&limit=40').catch(() => []) : []   /* ...and who cleared it */
   ]);
-  const aud = aud0.concat(delB, delD).sort((a, b) => String(b.changed_at).localeCompare(String(a.changed_at)));
+  const aud = aud0.concat(delB, delD, probA, probD).sort((a, b) => String(b.changed_at).localeCompare(String(a.changed_at)));
   const main = enr[0] || {};
   const idx = PATH.indexOf(main.stage);
   const totalFee = enr.reduce((t, e) => t + Number(e.fee || 0), 0);
   const grossPaid = sumPaid(pays);
   const isStudent = grossPaid >= STUDENT_MIN;
   const totalPaid = grossPaid - refunds.reduce((t, r) => t + Number(r.amount), 0);
-  const ctx = { pp: ppRows[0] || null, facs, s, d, limited, formText: (det && det.form) || '', formAt: (det && det.form_at) || null, enr, pays, books, followups: followups.filter(f => f.kind !== 'moved_to_task'), tasks, queue, refunds, reqs, plcs, hist, aud, docs, calls, logs, hands, pevents, pnewest, isStudent, welcome: welcome[0] || null, notes, plcMail, plcLog, confMail, formLog, psInfo, hasForm: !!(formRows && formRows.length), paidNet: totalPaid, minPaid };
+  const ctx = { pp: ppRows[0] || null, facs, s, d, limited, formText: (det && det.form) || '', formAt: (det && det.form_at) || null, enr, pays, books, followups: followups.filter(f => f.kind !== 'moved_to_task'), tasks, queue, refunds, reqs, plcs, hist, aud, docs, problems: problems || [], probsBad: !problems, readAt, calls, logs, hands, pevents, pnewest, isStudent, welcome: welcome[0] || null, notes, plcMail, plcLog, confMail, formLog, psInfo, hasForm: !!(formRows && formRows.length), paidNet: totalPaid, minPaid };
 
   afterRender(() => { bindStudent(ctx); setNav(isStudent ? '!/students' : '!/leads'); });
   const fact = (k, v) => '<div><dt>' + k + '</dt><dd>' + (v || '<span class="nx-muted">–</span>') + '</dd></div>';
@@ -1010,7 +1031,7 @@ async function emailFollowup(s, f) {
     }
   };
 }
-let SR_REDRAW = null;
+let SR_REDRAW = null, SR_NOW = null;   /* SR_NOW: the data the open student page is drawn from */
 function showActivity(c) { if (SR_REDRAW) SR_REDRAW(); }
 function bindStudent(c) {
   const view = $('#view');
@@ -1024,7 +1045,7 @@ function bindStudent(c) {
     if (SR.tab === 'money') { pmBind(tabBody, id => c.pays.find(p => p.id === id)); pmSettle(tabBody); }   /* Move, Void, Restore, Delete (hidden until the database has them) */
     revealTools(tabBody);
   };
-  SR_REDRAW = showTab;
+  SR_REDRAW = showTab; SR_NOW = c; docCatchUp(c);
   showTab();
   revealTools(view);
   view.onclick = async e => {
@@ -1061,9 +1082,119 @@ const lookupDocName = id => { const t = (REF.docTypes || []).find(x => x.id === 
 function askUntickDoc(c, enrId, docId) {
   const d = c.docs.find(x => x.enrolment_id === enrId && x.doc_type_id === docId) || {}, e = c.enr.find(x => x.id === enrId), st = e && placementDocState(c, e);
   const both = !!(st && !st.off && st.rows.some(r => r.other && r.t.id !== docId && r.t.name.trim().toLowerCase() === lookupDocName(docId).trim().toLowerCase()));
+  if (DS.ready) return confirmBox('Mark this document as missing?', '"' + lookupDocName(docId) + '" will no longer be marked as received' + (both ? ', here and in the placement documents' : '') +
+    (d.received_on ? '. It was received on ' + fmtDate(d.received_on) + (d.created_by ? ' (' + d.created_by + ')' : '') : '') +
+    '. If it is marked received again, the received date will be that day.', 'Yes, mark it missing');
   return confirmBox('Untick this document?', '"' + lookupDocName(docId) + '" will no longer be marked as received' + (both ? ', here and in the placement documents' : '') +
     (d.received_on ? '. It was ticked for ' + fmtDate(d.received_on) + (d.created_by ? ' by ' + d.created_by : '') : '') +
     '. If it is ticked again, the received date will be that day.', 'Yes, untick it');
+}
+/* ---------- Missing, Received, Problem (nex_set_doc in scripts/sql/document-states.sql) ---------- */
+const docOf = (list, enrId, docId) => (list || []).find(x => x.enrolment_id === enrId && x.doc_type_id === docId) || null;
+/* the placement row of a document (its course-list twin decides what may be pressed there), or null for a course document */
+function docPlacementRow(c, enrId, docId) { const e = c.enr.find(x => x.id === enrId), st = e && placementDocState(c, e); return (st && st.rows.find(r => r.t.id === docId)) || null; }
+const DOC_BUSY = {};       /* enrolment|document: the state being saved. A redraw in the meantime (another document, the live refresh) keeps its buttons off */
+let DOC_SETTLE = '';       /* the document just saved: its new state fades in once (CSS .nx-cnsettle) */
+const DOC_ICO = { received: 'check', problem: 'warn' };   /* Received and Problem differ by icon, word and place, not only by colour */
+/* one document's name, one line about it, and three buttons. st: doc and prob (its rows), from = 'received' or 'problem' when that comes from the course list, maybe = only if worked in care.
+   A document received in the course list is changed there; with a problem there, only Received can be pressed here. */
+function docStateRow(e, t, st) {
+  const cur = st.doc ? 'received' : st.prob ? 'problem' : 'missing', key = e.id + '|' + t.id, busy = DOC_BUSY[key];
+  const line = (parts, from) => { const x = parts.filter(Boolean).map(esc).concat(from ? ico('lock') + 'from the course list' : []).join(' · '); return x && '<small class="nx-docwho">' + x + '</small>'; };
+  const info = st.doc ? line([t.note, fmtDate(st.doc.received_on), st.from ? '' : st.doc.created_by], st.from)
+    : st.prob ? line([t.note]) + docProblemLine(st.prob.note, line([st.prob.updated_by || st.prob.created_by, fmtDate(st.prob.updated_at || st.prob.created_at)], st.from))
+    : line([t.note, st.maybe ? 'Only if worked in care' : '']);
+  return '<li class="nx-docrow"><div class="nx-docname"><b>' + esc(t.name) + '</b>' + info + '</div>' +
+    '<div class="nx-seg nx-doc3' + (st.maybe && cur === 'missing' ? ' is-maybe' : '') + '" role="group" aria-label="' + esc(t.name) + '">' + DOC_STATES.map(o => {
+      const on = o.key === cur, why = ME.viewOnly ? LOCK.vo : docFromCourse(st.from, o.key), label = on && cur === 'problem' && !st.from ? t.name + ': Problem. Press to change the note' : t.name + ': ' + o.label;
+      const cls = [busy === o.key ? 'is-saving' : '', on && DOC_SETTLE === key ? 'nx-cnsettle' : ''].filter(Boolean).join(' ');
+      return '<button type="button"' + (cls ? ' class="' + cls + '"' : '') + ' data-a="docState" data-enr="' + e.id + '" data-doc="' + t.id + '" data-v="' + o.key + '" aria-pressed="' + String(on) + '" aria-label="' + lockLabel(!why, label, why) + '"' + (!why && on && cur === 'problem' ? ' title="Press to change the note"' : '') + lockIf(!why, why) + (busy ? ' disabled' : '') + '>' + (on && DOC_ICO[cur] ? ico(DOC_ICO[cur]) : '') + o.label + '</button>'; }).join('') + '</div></li>';
+}
+/* what is wrong, then who and when. A long note is one line that opens to the whole note, so every row stays the same height. */
+function docProblemLine(note, who) {
+  const inner = ico('warn') + '<span class="nx-docnote">' + esc(note) + '</span>' + who;
+  return String(note || '').length > 40 ? '<details class="nx-docmore"><summary class="nx-docprob">' + inner + ico('chev') + '</summary></details>' : '<div class="nx-docprob">' + inner + '</div>';
+}
+/* why a placement document cannot be set to `to` here, or '' when it can. from: what its course-list twin says */
+const docFromCourse = (from, to) => from === 'received' ? 'Received in the course list. Change it there' : from === 'problem' && to !== 'received' ? 'The problem is on the course list. Change it there' : '';
+const docProblemCount = n => n ? ' · ' + n + (n === 1 ? ' problem' : ' problems') : '';
+/* names the document, as another document's dialog may be open when the answer comes */
+const docNotSaved = (docId, e) => new Error('"' + lookupDocName(docId) + '" was not saved. ' + ((e && e.message) || 'Something went wrong.').replace(/^Nothing was saved\. /, ''));
+/* a press on one of the three buttons */
+async function pressDocState(ds, c) {
+  if (ME.viewOnly) return showError(new Error(VIEW_ONLY_MSG));
+  const enrId = ds.enr, docId = ds.doc, to = ds.v, doc = docOf(c.docs, enrId, docId), prob = docOf(c.problems, enrId, docId), row = docPlacementRow(c, enrId, docId);
+  const why = row ? docFromCourse(row.from, to) : '';
+  if (why) return showError(new Error(why + '.'));
+  if (DOC_BUSY[enrId + '|' + docId]) return;   /* still saving */
+  if (to === 'problem' && c.probsBad) return showError(new Error('The problem notes could not be loaded, so nothing was changed. Refresh the page and try again.'));
+  if (to === 'problem') return docProblemModal(c, enrId, docId, doc, prob, row);
+  if (to === 'received' ? doc : !doc && !prob) return;   /* already so */
+  if (to === 'missing' && !(doc ? await askUntickDoc(c, enrId, docId) : await confirmBox('Mark this document as missing?', 'The problem with "' + lookupDocName(docId) + '" and its note will be removed: ' + prob.note, 'Yes, mark it missing'))) return;
+  try { await saveDocState(c, enrId, docId, to); } catch (e) { showError(docNotSaved(docId, e)); }
+}
+/* the note for a problem: required, up to 300 characters. Pressing Problem on a problem opens it again to change the note. */
+function docProblemModal(c, enrId, docId, doc, prob, row) {
+  const name = lookupDocName(docId), twin = doc && docFeedsPlacement(c, enrId, docId);
+  const warn = doc ? '<p class="nx-help" style="margin:0 0 12px">Its received date (' + esc(fmtDate(doc.received_on)) + ') is removed. When it is marked received again, the date will be that day.' + (row || twin ? ' It counts for placement, so this can restart the 3-week placement wait.' : '') + '</p>' : '';
+  const m = openModal({ title: prob ? 'Change the problem note' : 'Problem with a document',
+    body: '<p style="margin:0 0 12px"><b>' + esc(name) + '</b></p>' + warn + '<label class="nx-lbl" for="docNote">What is wrong with it?</label><div class="nx-btnrow" style="margin:0 0 8px" role="group" aria-label="Common reasons">' + DOC_REASONS.map(r => '<button type="button" class="nx-chip" data-docreason="' + r + '">' + r + '</button>').join('') + '</div>' +
+      '<textarea class="nx-ta" id="docNote" rows="4" maxlength="300">' + esc(prob ? prob.note : '') + '</textarea><div class="nx-help">Up to 300 characters. The document counts as not received until a good one comes in.</div>',
+    buttons: [{ label: 'Cancel', close: true }, { label: prob ? 'Save note' : 'Mark as problem', primary: true, run: async mm => {
+      const note = $('#docNote', mm.el).value.trim();
+      if (!note) throw fieldError('#docNote', 'Say what is wrong with it, or pick a reason.');
+      if (prob && note === prob.note) return;
+      try { await saveDocState(c, enrId, docId, 'problem', note); }
+      catch (e) { if (!mm.gone) throw e; showError(docNotSaved(docId, e)); }   /* closed while it was saving: the failure still has to be seen */
+    } }], onClose: () => { if (document.activeElement === document.body) docFocus(enrId, docId); } });   /* the button that opened this was drawn again by the save */
+  $$('[data-docreason]', m.el).forEach(b => b.onclick = () => { const t = $('#docNote', m.el); t.value = docReasonNote(t.value, b.dataset.docreason); clearErr(m); t.focus(); });
+  return m;
+}
+/* a quick pick fills an empty note, replaces another quick pick, and is added after anything that was typed */
+function docReasonNote(cur, pick) {
+  const t = String(cur || '').trim();
+  if (!t || DOC_REASONS.includes(t)) return pick;
+  return t.toLowerCase().includes(pick.toLowerCase()) ? t : (t.replace(/[.,;]$/, '') + ', ' + pick.toLowerCase()).slice(0, 300);
+}
+/* does a received course document also stand in for the placement document of the same name? */
+function docFeedsPlacement(c, enrId, docId) {
+  const e = c.enr.find(x => x.id === enrId), st = e && placementDocState(c, e);
+  return !!(st && !st.off && st.rows.some(r => r.other && r.other.doc_type_id === docId));
+}
+const docBtns = (enrId, docId) => $$('[data-a="docState"][data-enr="' + enrId + '"][data-doc="' + docId + '"]');
+/* the list was drawn again: a keyboard stays on this document, unless the person has already moved on to something else */
+function docFocus(enrId, docId, v) {
+  const now = document.activeElement; if (now && now !== document.body) return;
+  const b = docBtns(enrId, docId).find(x => v ? x.dataset.v === v : x.getAttribute('aria-pressed') === 'true'); if (b) b.focus({ preventScroll: true });
+}
+/* What the database last answered for each document. A refresh that started reading before a save finished holds the old state, so the answers that came after it started are put over it. */
+const DOC_DONE = [];
+function docApply(c, a) {
+  if (!c.enr.some(e => e.id === a.enrId)) return;
+  const rest = l => (l || []).filter(x => !(x.enrolment_id === a.enrId && x.doc_type_id === a.docId));
+  c.docs = rest(c.docs).concat(a.doc || []); c.problems = rest(c.problems).concat(a.problem || []);
+}
+function docCatchUp(c) { DOC_DONE.forEach(a => { if (a.at >= (c.readAt || 0)) docApply(c, a); }); }
+/* Save, then show what the database answered. The document's buttons are off while it saves. A failure is thrown to the caller. */
+async function saveDocState(c, enrId, docId, state, note) {
+  const key = enrId + '|' + docId;
+  DOC_BUSY[key] = state;
+  docBtns(enrId, docId).forEach(x => { x.disabled = true; x.classList.toggle('is-saving', x.dataset.v === state); });
+  try {
+    const r = await api('rpc/nex_set_doc', { method: 'POST', body: { p_enrolment: enrId, p_doc_type: docId, p_state: state, p_note: note == null ? null : note } }).then(x => x.json());
+    const done = { enrId, docId, doc: (r && r.doc) || null, problem: (r && r.problem) || null, at: Date.now() };
+    DOC_DONE.push(done); if (DOC_DONE.length > 50) DOC_DONE.shift();
+    docApply(c, done); if (SR_NOW && SR_NOW !== c) docApply(SR_NOW, done);   /* the page was refreshed while this was saving: it is drawn from newer data now */
+  } catch (e) {
+    delete DOC_BUSY[key];
+    docBtns(enrId, docId).forEach(x => { x.disabled = false; x.classList.remove('is-saving'); });   /* asked for again: the list may have been drawn again meanwhile */
+    docFocus(enrId, docId, state);   /* the error opens over this button and gives the keyboard back to it */
+    if (e && e.status === 404) { dsOff(); c.problems = []; if (SR_REDRAW) SR_REDRAW(); throw new Error('Nothing was saved. Marking problems is switched off right now, so the tick boxes are back. Use those, or tell an admin.'); }
+    throw e;
+  }
+  delete DOC_BUSY[key]; DOC_SETTLE = key;
+  try { if (SR_REDRAW) SR_REDRAW(); } finally { DOC_SETTLE = ''; }
+  docFocus(enrId, docId);
 }
 function field(k, v) { return '<div class="nx-field"><dt>' + k + '</dt><dd>' + (v || '<span class="nx-muted">–</span>') + '</dd></div>'; }
 /* A collapsible section. opt.open = false starts it closed. What someone opens or closes stays that way through redraws (SEC_OPEN, until the page is reloaded):
@@ -1159,21 +1290,23 @@ function docTypesFor(e) {
 }
 function docsBadge(c) {
   let miss = 0, any = false;
-  c.enr.forEach(e => { const ts = docTypesFor(e); if (!ts.length) return; any = true; const got = new Set(c.docs.filter(d => d.enrolment_id === e.id).map(d => d.doc_type_id)); miss += ts.filter(t => docNeed(t, e) === 'need' && !got.has(t.id)).length; });   /* a care work document only counts once they have said Yes (docNeed in pl-core.js) */
+  c.enr.forEach(e => { const ts = docTypesFor(e); if (!ts.length) return; any = true; const got = new Set(c.docs.filter(d => d.enrolment_id === e.id).map(d => d.doc_type_id)); const bad = new Set((c.problems || []).filter(p => p.enrolment_id === e.id).map(p => p.doc_type_id)); miss += ts.filter(t => (docNeed(t, e) === 'need' || bad.has(t.id)) && !got.has(t.id)).length; });   /* a care work document only counts once they have said Yes (docNeed in pl-core.js); a problem counts as missing */
   return any ? (miss ? ' · ' + miss + ' missing' : ' · complete') : '';
 }
-/* the course's document tick list, inside its enrolment's section on the Enrolments and payments tab. note: what the section's heading says about it. */
+/* the course's document list (Missing, Received, Problem; tick boxes until DS.ready), inside its enrolment's section on the Enrolments and payments tab. note: what the section's heading says about it. */
 function courseDocsBlock(c, e) {
   const types = docTypesFor(e);
   const wrap = (head, inner) => '<div class="nx-subblock"><h4 class="nx-sub-t">' + head + '</h4>' + inner + '</div>';
   if (!types.length) return { note: '', html: wrap('Documents', '<div style="padding:0 16px 16px" class="nx-muted">' + (e.qualification_id ? 'There is no document list for this course yet.' : 'Choose a qualification on this enrolment to see its document list.') + '</div>') };
   const got = {}; c.docs.filter(d => d.enrolment_id === e.id).forEach(d => { got[d.doc_type_id] = d; });
-  /* a care work document they said No to is not shown, unless it was ticked anyway. The count is out of the documents that are needed, plus any optional one already received. */
-  const shown = types.filter(t => docNeed(t, e) !== 'off' || got[t.id]), counted = shown.filter(t => docNeed(t, e) === 'need' || got[t.id]);
-  const n = counted.filter(t => got[t.id]).length;
-  return { note: counted.length ? ' · ' + n + ' of ' + counted.length + ' documents' : '', html: wrap('Documents · ' + n + ' of ' + counted.length + ' received',
-    careWorkQuestion(e, types) +
+  const bad = {}; (c.problems || []).forEach(p => { if (p.enrolment_id === e.id && !got[p.doc_type_id]) bad[p.doc_type_id] = p; });   /* a problem counts as needed and not received */
+  /* a care work document they said No to is not shown, unless it was ticked anyway. The count is out of the documents that are needed, plus any optional one already received or with a problem. */
+  const shown = types.filter(t => docNeed(t, e) !== 'off' || got[t.id] || bad[t.id]), counted = shown.filter(t => docNeed(t, e) === 'need' || got[t.id] || bad[t.id]);
+  const n = counted.filter(t => got[t.id]).length, np = docProblemCount(counted.filter(t => bad[t.id]).length);
+  return { note: counted.length ? ' · ' + n + ' of ' + counted.length + ' documents' + np : '', html: wrap('Documents · ' + n + ' of ' + counted.length + ' received' + np,
+    careWorkQuestion(e, types) + (c.probsBad ? '<div class="nx-help" role="alert" style="padding:0 16px 8px">Document problems could not be loaded, so some may show as Missing. Refresh the page.</div>' : '') +
     '<ul class="nx-list nx-doclist">' + shown.map(t => { const g = got[t.id], maybe = docNeed(t, e) === 'maybe';
+      if (DS.ready) return docStateRow(e, t, { doc: g, prob: bad[t.id], maybe });
       return '<li><label class="nx-check"><input type="checkbox" data-doc="' + t.id + '" data-enr="' + e.id + '"' + (g ? ' checked' : '') + '> <span><b>' + esc(t.name) + '</b>' + (t.note ? '<small>' + esc(t.note) + '</small>' : '') + '</span></label>' +
         (g ? '<span class="nx-muted">' + esc(fmtDate(g.received_on)) + (g.created_by ? ' · ' + esc(g.created_by) : '') + '</span>' : maybe ? '<span class="nx-pill">Only if worked in care</span>' : '<span class="nx-pill warn">Missing</span>') + '</li>'; }).join('') + '</ul>') };
 }
@@ -1191,15 +1324,16 @@ function careWorkQuestion(e, types) {
 /* placement documents are not needed while the enrolment's Placement status is Not decided or No
    (the same rule as the database function nex_plc_off; PLC_OFF and plcOff are in pl-core.js). Yes or Done brings them back. A blank status does not switch them off. */
 /* the documents needed before placement (doc group 'placement'). Passport and Visa copy also count when ticked in the course list above,
-   the same way the database rule counts them */
+   the same way the database rule counts them. A problem never counts (r.on stays empty); r.from says when the course list is where the row's state comes from. */
 function placementDocState(c, e) {
   if (plcOff(e.placement_status)) return { rows: [], miss: 0, last: null, off: true };
   const types = (REF.docTypes || []).filter(t => t.group_key === 'placement');
   const nameOf = id => { const t = (REF.docTypes || []).find(x => x.id === id); return t ? t.name.trim().toLowerCase() : ''; };
-  const mine = c.docs.filter(d => d.enrolment_id === e.id);
+  const mine = c.docs.filter(d => d.enrolment_id === e.id), bad = (c.problems || []).filter(p => p.enrolment_id === e.id);
   const rows = types.map(t => {
     const own = mine.find(d => d.doc_type_id === t.id), other = own ? null : mine.find(d => nameOf(d.doc_type_id) === t.name.trim().toLowerCase());
-    return { t, own, other, on: (own || other || {}).received_on || null };
+    const ownBad = own || other ? null : bad.find(p => p.doc_type_id === t.id), prob = own || other ? null : ownBad || bad.find(p => nameOf(p.doc_type_id) === t.name.trim().toLowerCase()) || null;
+    return { t, own, other, prob, from: other ? 'received' : prob && !ownBad ? 'problem' : '', on: (own || other || {}).received_on || null };
   });
   const miss = rows.filter(r => !r.on).length, last = !miss && rows.length ? rows.map(r => r.on).sort().pop() : null;
   return { rows, miss, last };
@@ -1209,9 +1343,10 @@ function placementDocsSection(c, e, title) {
   if (st.off) { const why = statusLabel('placement_queue', e.placement_status);
     return section('Placement documents' + (c.enr.length > 1 ? ' (' + title + ')' : '') + ' · not needed', '<div class="nx-muted" style="padding:16px">Not needed while the Placement status is <b>' + esc(why) + '</b>. If it changes to Yes, the documents come back and the student goes into the placement email box on the Overview.</div>'); }
   if (!st.rows.length) return '';
-  return section('Placement documents' + (c.enr.length > 1 ? ' (' + title + ')' : '') + ' · ' + (st.rows.length - st.miss) + ' of ' + st.rows.length + ' received' + (st.last ? ' · complete ' + fmtDate(st.last) : ''),
+  return section('Placement documents' + (c.enr.length > 1 ? ' (' + title + ')' : '') + ' · ' + (st.rows.length - st.miss) + ' of ' + st.rows.length + ' received' + docProblemCount(st.rows.filter(r => r.prob).length) + (st.last ? ' · complete ' + fmtDate(st.last) : ''),
     '<div class="nx-help" style="padding:10px 16px 0">All of these are needed before a placement request is sent or a student goes in a batch. The 3-week wait counts from the day the last one arrives.</div>' +
     '<ul class="nx-list nx-doclist">' + st.rows.map(r => {
+      if (DS.ready) return docStateRow(e, r.t, { doc: r.own || r.other, prob: r.prob, from: r.from });
       /* ticked in the course list: untick it there */
       return '<li><label class="nx-check"><input type="checkbox" data-doc="' + r.t.id + '" data-enr="' + e.id + '"' + (r.on ? ' checked' : '') + (r.other ? ' disabled title="Ticked in the course list above"' : '') + '> <span><b>' + esc(r.t.name) + '</b>' + (r.t.note ? '<small>' + esc(r.t.note) + '</small>' : '') + '</span></label>' +
         (r.on ? '<span class="nx-muted">' + esc(fmtDate(r.on)) + (r.own && r.own.created_by ? ' · ' + esc(r.own.created_by) : (r.other ? ' · from the course list' : '')) + '</span>' : '<span class="nx-pill warn">Missing</span>') + '</li>'; }).join('') + '</ul>');
@@ -1273,7 +1408,7 @@ function tabActivity(c) {
   (c.notes || []).forEach(n => items.push({ t: n.created_at, html: noteItem(n) }));
   const HIST_WORD = { enrolment: 'the enrolment', placement_queue: 'the placement queue', payment_queue: 'the payment status', processing: 'the processing step', placement: 'the placement request', placement_stage: 'the placement', booking: 'the booking' };
   c.hist.forEach(h => { const w = HIST_WORD[h.context] || ('the ' + String(h.context).replace(/_/g, ' ')); items.push({ t: h.changed_at, html: '<li><span class="dot">' + ico('list') + '</span><div><b>' + esc(h.changed_by || 'System (automatic)') + '</b> ' + (h.to_status ? 'moved ' + esc(w) + (h.from_status ? ' from <b>' + esc(statusLabel(h.context, h.from_status)) + '</b>' : '') + ' to <b>' + esc(statusLabel(h.context, h.to_status)) + '</b>' : 'cleared ' + esc(w) + (h.from_status ? ' (was <b>' + esc(statusLabel(h.context, h.from_status)) + '</b>)' : '')) + '<time>' + fmtDT(h.changed_at) + '</time></div></li>' }); });
-  c.aud.forEach(a => { if (a.action === 'UPDATE' && !diffHtml(a, c)) return; items.push({ t: a.changed_at, html: feedItem(a, c) }); });
+  c.aud.forEach(a => { if ((a.action === 'UPDATE' && !diffHtml(a, c)) || docFolded(a, c)) return; items.push({ t: a.changed_at, html: feedItem(a, c) }); });
   /* a receipt says which logbook it was for; when that is not the logbook that was given, it is flagged in words as well as colour. Old receipts have no qualification and read as before. */
   (c.logs || []).forEach(k => { const lq = k.qualification_id ? (qualName(k.qualification_id) || 'a logbook') : '', flag = !!k.qualification_mismatch;
     items.push({ t: k.created_at, html: '<li><span class="dot ' + (flag ? 'warn' : 'ok') + '">' + ico('notebook') + '</span><div><b>' + esc(k.receiver || 'System (automatic)') + '</b> received their logbook' + (lq ? ' for ' + esc(lq) : '') + ' on ' + esc(fmtDate(k.received_on)) + (flag ? ' <span class="nx-pill bad">Not the logbook given</span><div class="nx-diff">Different from the logbook given (' + esc(qualName(k.sent_qualification_id) || 'a different logbook') + ')</div>' : '') + (k.comments ? '<div class="nx-diff">' + esc(k.comments) + '</div>' : '') + '<time>' + fmtDT(k.created_at) + '</time></div></li>' }); });
@@ -1302,6 +1437,7 @@ async function studentAction(a, ds, c) {
     if (!await confirmBox('Delete this note', 'It disappears for everyone.', 'Delete')) return;
     await del('nex_student_notes', 'id=eq.' + ds.id); c.notes = (c.notes || []).filter(n => n.id !== ds.id); toast('Note deleted'); return showActivity(c);
   }
+  if (a === 'docState') return pressDocState(ds, c);   /* Missing, Received or Problem on a document */
   if (a === 'careWork') {   /* the care work answer on an enrolment's document list (careWorkQuestion) */
     if (ME.viewOnly) return toast(VIEW_ONLY_MSG, true);
     const e = c.enr.find(x => x.id === ds.enr); if (!e) return;
