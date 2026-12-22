@@ -20,7 +20,7 @@ create or replace function public.nex_plc_sync_booking()
  security definer
  set search_path to 'public', 'pg_temp'
 as $function$
-declare want text;   -- placement-flag-blank.sql
+declare want text; was_back text := coalesce(current_setting('nex.plc_back', true), '');   -- placement-flag-blank.sql
 begin
   if new.status in ('no_show','cancelled','rescheduled') then return new; end if;
   if tg_op = 'UPDATE' and new.placement_plan is not distinct from old.placement_plan then return new; end if;
@@ -28,6 +28,7 @@ begin
   if not exists (select 1 from public.nex_class_sessions s where s.id = new.session_id and s.kind <> 'renewal') then return new; end if;
   want := public.nex_plc_of(new.placement_plan);
   perform set_config('nex.plc_sync', 'on', true);
+  perform set_config('nex.plc_back', 'on', true);   -- this flag is the answer: "documents are back" (nex_plc_back_on) must not write Yes on a booking because of it (it turned Done into Yes)
   update public.nex_payment_queue q set placement_status = want
    where q.placement_status is distinct from want
      and q.enrolment_id in (select e.id from public.nex_enrolments e
@@ -35,6 +36,8 @@ begin
                                and ((new.enrolment_id is not null and e.id = new.enrolment_id)
                                  or (new.enrolment_id is null and e.student_id = new.student_id)));
   perform set_config('nex.plc_sync', 'off', true);
+  perform set_config('nex.plc_back', was_back, true);
+  if want = 'plc_interested' and was_back <> 'on' then delete from public.nex_placement_doc_mail where booking_id = new.id and status = 'skipped'; end if;   -- set to Yes again: a skipped email comes back, as before
   -- the student's own status too: someone who has not paid has no queue row to pass it on. Only the booking's enrolment, or the student's one live enrolment; a refused write never stops a booking.
   begin
     update public.nex_enrolments e set placement_status = want

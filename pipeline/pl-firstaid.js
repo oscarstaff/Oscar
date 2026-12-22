@@ -119,16 +119,9 @@ function fbTable(cur, live, payBy, showSeats) {
     list.map((b, i) => fbRow(cur, b, i, payBy, showSeats)).join('') + '</tbody></table></div>';
 }
 
-/* Undo of a flag that was not set before: clearing the flag changes nothing on the student (a blank flag says nothing), so Undo puts the student's own Placement status back too.
-   Only where it still holds what the flag set, so a newer choice is never undone. */
-const PLAN_STATUS = { yes: 'plc_interested', no: 'confirmed_no_plc', done: 'plc_done' };
-async function planStatusBefore(b) {
-  if (!b.student_id || !PS.plc) return [];
-  return (await sel('nex_enrolments', 'select=id,placement_status&deleted_at=is.null&' + (b.enrolment_id ? 'id=eq.' + b.enrolment_id : 'student_id=eq.' + b.student_id)));
-}
-async function planStatusBack(was, v) {
-  for (const e of was) if ((e.placement_status || null) !== PLAN_STATUS[v]) await api('nex_enrolments?id=eq.' + e.id + '&placement_status=eq.' + PLAN_STATUS[v], { method: 'PATCH', body: { placement_status: e.placement_status || null }, headers: { Prefer: 'return=minimal' } });
-}
+/* A flag set on a booking that had none changes the student's Placement status, and clearing the flag again does not change it back (a blank flag says nothing). So no Undo is offered there:
+   an Undo that only cleared the flag would look as if it had worked. To correct it, press the flag again and pick the right one. */
+const planNoUndo = (list, v) => !!v && list.some(x => !x.placement_plan);
 
 route(/^\/firstaid(?:\/([0-9a-f-]{36}))?$/, async m => {
   const today = sydToday();
@@ -311,9 +304,9 @@ function bindFirstAid(cur, books, ctx) {
       buttons: [{ label: 'Cancel', close: true }, { label: 'Save', primary: true, run: async mm => {
         const v = ($('input[name=ppv]:checked', mm.el) || {}).value || '';
         if (v === cur_) return;
-        const was = v && !cur_ ? await planStatusBefore(x) : [];
+        const fixed = planNoUndo([x], v);
         await setFlags([x], { placement_plan: v || null });
-        toast('Placement plan saved', false, async () => { await setFlags([x], { placement_plan: cur_ || null }); await planStatusBack(was, v); });
+        toast('Placement plan saved' + (fixed ? '. To change it, press the flag again' : ''), false, fixed ? false : () => setFlags([x], { placement_plan: cur_ || null }));
       } }] });
   };
   const flagClick = async (x, key) => {
@@ -353,7 +346,8 @@ function bindFirstAid(cur, books, ctx) {
         const patch = {}, q = ($('#mfQs', mm.el) || {}).value, pp = ($('#mfPp', mm.el) || {}).value;
         if (q) patch.quiz_sent = q === 'on'; if (pp) patch.placement_plan = pp === 'clear' ? null : pp;
         if (!Object.keys(patch).length) throw new Error('Choose a flag to change, or press Cancel.');
-        await setFlags(picked, patch); toast('Flags updated on ' + picked.length + ' booking' + (picked.length === 1 ? '' : 's'));
+        const fixed = planNoUndo(picked, patch.placement_plan);
+        await setFlags(picked, patch); toast('Flags updated on ' + picked.length + ' booking' + (picked.length === 1 ? '' : 's'), false, fixed ? false : undefined);
       } }] });
   };
   const fbRoles = () => { const t = $('#fbRows table'); if (!t) return; t.setAttribute('role', 'table'); $$('thead,tbody', t).forEach(x => x.setAttribute('role', 'rowgroup')); $$('tr', t).forEach(x => x.setAttribute('role', 'row')); $$('th', t).forEach(x => x.setAttribute('role', 'columnheader')); $$('td', t).forEach(x => x.setAttribute('role', 'cell')); };   /* the phone layout turns the table into blocks, which drops its meaning for screen readers; say it again */
@@ -630,7 +624,7 @@ function bookingForm(cur, b, books) {
         await ins('nex_class_bookings', Object.assign({ session_id: cur.id, student_id: studentId, created_by: ME.name }, v), true);
       }
     } catch (e) { throw e; }
-    toast(newLead ? 'Booking saved. ' + v.name + ' was added as a new lead.' : 'Booking saved'); render();
+    toast(newLead ? 'Booking saved. ' + v.name + ' was added as a new lead.' : 'Booking saved', false, planNoUndo([b], v.placement_plan) ? false : undefined); render();
   }, 'Save booking', top);
   { const fa = $('#f_sec_fa_cpr', m.el), cp = $('#f_sec_cpr', m.el);
     if (fa && cp) { fa.addEventListener('change', () => { if (fa.checked) cp.checked = false; }); cp.addEventListener('change', () => { if (cp.checked) fa.checked = false; }); } }

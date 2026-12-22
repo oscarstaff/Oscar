@@ -223,6 +223,7 @@ function plcFoldBind(box) {
   h.onclick = () => { const open = h.getAttribute('aria-expanded') !== 'true'; h.setAttribute('aria-expanded', String(open)); h.nextElementSibling.hidden = !open; try { localStorage.setItem('nx_fold_' + h.dataset.fold, open ? '1' : '0'); } catch (e) {} };
 }
 function placementMailCard(rows) {
+  if (rows === null) return '<div class="nx-card" id="pmBox"><div class="nx-card-h"><h3>Send placement documents email</h3></div><div class="nx-card-b nx-btnrow"><span class="nx-muted">Could not load this list. Check your connection and try again.</span><button type="button" class="nx-btn sm" id="pmRetry">Try again</button></div></div>';
   if (!rows || !rows.length) return '';
   const one = x => Array.isArray(x) ? x[0] : x;
   return '<div class="nx-card" id="pmBox">' + plcFoldHead('pm', 'Send placement documents email', rows.length + (rows.length === 1 ? ' student' : ' students') + ' set to Placement plan: Yes') + plcFoldBody('pm') +
@@ -234,6 +235,7 @@ function placementMailCard(rows) {
 }
 function bindPlacementMail(rows) {
   const box = $('#pmBox'); if (!box) return;
+  const again = $('#pmRetry', box); if (again) { again.onclick = () => render(); return; }
   plcFoldBind(box);
   const one = x => Array.isArray(x) ? x[0] : x;
   $$('[data-pmskip]', box).forEach(btn => btn.onclick = async () => {
@@ -254,7 +256,7 @@ function bindPlacementMail(rows) {
     } catch (e) { showError(e); }
   };
   $('#pmSend', box).onclick = () => mailDialog({ title: 'Send placement documents email', fn: 'nex-send-placement-docs', htmlPreview: true, empty: 'Nobody is waiting for this email.', onDone: () => render(),
-    load: async () => rows.map(b => { const ses = one(b.nex_class_sessions), to = (b.email || '').trim();
+    load: async () => (await placementMailLoad()).map(b => {   /* read again: a colleague may have emailed someone since this page was opened */ const ses = one(b.nex_class_sessions), to = (b.email || '').trim();
       return { id: b.id, name: b.name || '(no name)', sub: [ses && ses.class_date ? 'Class ' + fmtDate(ses.class_date) : '', to].filter(Boolean).join(' · '), off: !to, offNote: 'No email address' }; }) });
 }
 
