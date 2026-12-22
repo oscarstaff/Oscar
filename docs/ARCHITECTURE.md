@@ -85,7 +85,8 @@ nex_students ─┬─< nex_enrolments ─┬─< nex_payments ──< nex_payme
               │    (one per       ├─< nex_refunds
               │     course)       ├─< nex_class_bookings >─ nex_class_sessions
               │                   ├─< nex_followups
-              │                   ├─< nex_enrolment_docs >─ nex_doc_types
+              │                   ├─< nex_enrolment_docs >─ nex_doc_types      (a row = received)
+              │                   ├─< nex_doc_problems >─ nex_doc_types        (a row = Problem, with a note; never both)
               │                   ├─< nex_placement_requests >─ nex_facilities
               │                   └─< nex_placements >─ nex_batches / nex_batch_facilities / nex_facilities
               ├─< nex_payments        (student_id as well as enrolment_id)

@@ -1234,6 +1234,19 @@ body.nx-busy::before{opacity:1;animation:nxbar 1s linear infinite}
 }
 @media (prefers-reduced-motion:reduce){.nx-nl-more .nx-ico{transition:none}}
 .nx-doclist li>.nx-muted{white-space:nowrap;font-size:12px}
+/* Missing, Received, Problem on a document (docStateRow in pl-students.js) */
+.nx-docname{flex:1;min-width:0;display:flex;flex-direction:column;overflow-wrap:anywhere}
+.nx-docname small{color:var(--nx-ink-3);font-size:12px}
+.nx-docname .nx-docprob{display:flex;align-items:flex-start;gap:5px;color:var(--nx-bad)}
+.nx-docprob .nx-ico{width:13px;height:13px;margin-top:2px;flex:none}
+.nx-doc3{flex:none;flex-wrap:nowrap}
+.nx-doc3 button{padding:0 10px}
+@media (max-width:760px){
+  .nx-doclist .nx-docrow{flex-direction:column;align-items:stretch;gap:6px;padding-top:10px;padding-bottom:10px}
+  .nx-docname{flex:none}
+  .nx-doc3{display:flex}
+  .nx-doc3 button{flex:1 1 0;justify-content:center;min-width:0}
+}
 
 /* Conversion report */
 .nx-crep{padding:20px}
