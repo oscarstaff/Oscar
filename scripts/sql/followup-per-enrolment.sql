@@ -1,4 +1,4 @@
--- NOT APPLIED - needs Sanny's go-ahead. Run between 19:30 and 8:00 Sydney time. One transaction. Safe to run again.
+-- APPLIED 22 Dec 2026, 12:06 Sydney time, with Sanny's go-ahead (he chose midday, so the time check below was left out for that run). One transaction. Safe to run again.
 -- WHAT IT DOES: the lead follow-ups (1st, 2nd, 3rd ...) belong to ONE ENROLMENT instead of to the person.
 -- RULES (Sanny's decisions, 22 Dec 2026):
 --   1. An existing lead added again gets a new enrolment, fresh follow-ups, and goes to the top of Leads. The same course again restarts the enrolment they have (nex_return_lead),

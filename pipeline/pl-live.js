@@ -125,6 +125,44 @@ function lvBeat() {
   if (!LV.ok) { if (++LV.off >= 3) { LV.off = 0; lvChanged(); } }   /* no live socket for ~75 s: refresh the page by timer instead */
   else LV.off = 0;
 }
+/* ---------- a new version of Yatra ----------
+   yatra-version.json holds the same number as nex.html?v=N in index.html (scripts/check.mjs keeps them equal), so every release says so by itself. An open Yatra asks for it every
+   3 minutes and when its tab is shown again. When the number is higher than this code's own, the page loads itself again on the same screen, still signed in.
+   It waits while someone is typing, has a dialog open or has unsaved text on the page: then a bar with a Refresh now button says so. */
+const VR = { mine: 290,   /* the version of this code: the same number again (check.mjs) */ next: 0, at: 0, t: null };
+const VR_KEY = 'nx_ver_try';
+/* text typed into the page itself (a dialog is covered by lvBusy) that a reload would lose */
+function vrTyped() {
+  return $$('main.nx-main input, main.nx-main textarea').some(e => !/^(search|checkbox|radio|date|hidden|button|submit)$/.test(e.type) && e.id !== 'slQ' && String(e.value || '').trim() !== String(e.defaultValue || '').trim());
+}
+function vrReload() {
+  ss.set(VR_KEY, String(VR.next));
+  const q = new URLSearchParams(location.search); q.set('v', String(VR.next));
+  location.replace(location.pathname + '?' + q.toString() + location.hash);
+}
+function vrBar() {
+  if ($('#verBar')) return;
+  const n = $('#nav'); if (!n) return;
+  n.insertAdjacentHTML('afterend', '<div id="verBar" class="nx-vobar hrs-bar is-info" role="status"><span class="hrs-bar-t">Yatra has been updated. It refreshes by itself once you have finished what you are typing.</span><button type="button" class="nx-btn sm" id="verNow">Refresh now</button></div>');
+  $('#verNow').onclick = vrReload;
+}
+function vrTry() {
+  clearTimeout(VR.t);
+  if (!VR.next || locked) return;
+  if (ss.get(VR_KEY) === String(VR.next)) return vrBar();   /* it already reloaded for this version and still opened the old one: never loop, leave the button */
+  if (!lvBusy() && !vrTyped()) return vrReload();
+  vrBar(); VR.t = setTimeout(vrTry, 5000);
+}
+async function vrCheck() {
+  if (!VR.mine || VR.next || locked || Date.now() - VR.at < 20000) return;
+  VR.at = Date.now();
+  try {
+    const r = await fetch('yatra-version.json?t=' + VR.at, { cache: 'no-store', credentials: 'omit' });
+    const v = r.ok ? Number((await r.json()).v) : 0;
+    if (v > VR.mine) { VR.next = v; vrTry(); }
+  } catch (e) { /* offline, or the file is not there: asked again later */ }
+}
+
 function liveStart() {
   if (LV.started) return; LV.started = true;
   const touch = () => { LV.touched = Date.now(); };
@@ -133,10 +171,12 @@ function liveStart() {
   document.addEventListener('keydown', () => { LV.keyed = Date.now(); }, true);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) return;
+    vrCheck();
     if (!LV.ws && !locked) { clearTimeout(LV.retry); lvOpen(); }
     if (LV.dirty || LV.wasDown) lvChanged();
   });
   window.addEventListener('online', () => { if (!LV.ws && !locked) { clearTimeout(LV.retry); lvOpen(); } });
+  setInterval(vrCheck, 180000); vrCheck();
   LV.hb = setInterval(lvBeat, 25000);
   lvOpen();
 }

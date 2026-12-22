@@ -119,6 +119,8 @@ SQL: `scripts/sql/followup-per-enrolment.sql` (parts A to E), `followup-per-enro
 - Steps closed by the database carry `done_by` `Nex (new enrolment date)`, `Nex (class booked)` or `Nex (enrolment removed)`. They are one line in the history (`FU_AUTO`) and are left out of the Conversion report.
 - The Leads tabs New leads and Returning students (`leadWho`) split the list at $200 paid; they show only once `on_leads` exists.
 - Conversion report, Returning students (`crReturning`): an enrolment added in the dates by someone with an earlier enrolment and $200 or more confirmed before that day. Paid for the new course uses `fuPaidStop`.
+
+**New versions refresh by themselves** (`pl-live`, `VR`): every release puts one number in three places, `nex.html?v=` in `index.html`, `yatra-version.json` and `VR.mine` in `pl-live.js` (`check.mjs` refuses a mismatch). Open Yatra tabs check it every 3 minutes and reload when nobody is typing.
 - The follow-up email takes `followup_id`, so sending ticks off that step and not the same step of another course.
 - Tests: `scripts/test-followups.mjs` (app and edge function), `scripts/scratch-pg/run-followup-enrolment.sh` (the SQL on a throwaway Postgres 16).
 
