@@ -1069,7 +1069,10 @@ async function _checkSessionAlive(){
     const { data } = await a.getSession();
     let sess = data && data.session;
     /* another tab (FormCraft, appsession.js) may have renewed the saved sign-in: use its token here too */
-    if(sess && sess.access_token && window._sbAuthToken && sess.access_token !== window._sbAuthToken && _tokenSub(sess.access_token) === _tokenSub(window._sbAuthToken) && (!sess.expires_at || sess.expires_at * 1000 > Date.now())) window._sbAuthToken = sess.access_token;
+    if(sess && sess.access_token && window._sbAuthToken && sess.access_token !== window._sbAuthToken && _tokenSub(sess.access_token) === _tokenSub(window._sbAuthToken) && (!sess.expires_at || sess.expires_at * 1000 > Date.now())){
+      window._sbAuthToken = sess.access_token;
+      try{ if(typeof _realtimeClient!=='undefined' && _realtimeClient && _realtimeClient.realtime && _realtimeClient.realtime.setAuth) _realtimeClient.realtime.setAuth(sess.access_token); }catch(e){}
+    }
     const looksExpired = !sess || (sess.expires_at && (sess.expires_at * 1000) <= Date.now());
     if(looksExpired){
       let refreshed = null;

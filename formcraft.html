@@ -795,8 +795,10 @@ body{ font-size:14px; letter-spacing:-.006em; }
   function exp(t){ try{ var b=t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'); while(b.length%4) b+='='; return JSON.parse(atob(b)).exp*1000; }catch(e){ return 0; } }
   function cur(){ return (window.NEXUS_AT||sessionStorage.getItem('ngate_at_formcraft')||'').trim(); }
   function put(t){
-    var c=cur(); if(!c||(window.AppSession&&!AppSession.samePerson(c,t))) return;   /* signed out meanwhile, or a different person signed in: never carry on under this name */
-    window.fcEnded=false; window.NEXUS_AT=t; try{ sessionStorage.setItem('ngate_at_formcraft',t); }catch(e){} try{ if(window.fcEnforce) window.fcEnforce(); }catch(e){}
+    var c=cur(); if(!c||(window.AppSession&&!AppSession.samePerson(c,t))) return false;   /* signed out meanwhile, or a different person signed in: never carry on under this name */
+    var was=window.fcSessionAlive&&window.fcSessionAlive(); window.fcEnded=false; window.NEXUS_AT=t; try{ sessionStorage.setItem('ngate_at_formcraft',t); }catch(e){} try{ if(window.fcEnforce) window.fcEnforce(); }catch(e){}
+    if(!was){ try{ window.dispatchEvent(new Event('fc-unlocked')); }catch(e){} }   /* lists that could not load without a sign-in load now */
+    return true;
   }
   var busy=false;
   function askNexus(){
@@ -804,7 +806,7 @@ body{ font-size:14px; letter-spacing:-.006em; }
       if(!bc) return done(false);
       var id=Math.random().toString(36).slice(2)+Date.now().toString(36);
       function fin(ok){ clearTimeout(to); bc.removeEventListener('message',on); done(ok); }
-      function on(ev){ var m=ev&&ev.data; if(!m||m.id!==id) return; if(m.t==='tok'&&m.at&&exp(m.at)>Date.now()+60000){ put(m.at); fin(true); } else fin(false); }
+      function on(ev){ var m=ev&&ev.data; if(!m||m.id!==id) return; if(m.t==='tok'&&m.at&&exp(m.at)>Date.now()+60000)fin(put(m.at)); else fin(false); }
       var to=setTimeout(function(){ fin(false); },3000);
       bc.addEventListener('message',on);
       bc.postMessage({t:'req',id:id,app:'formcraft',minLife:20*60*1000});
@@ -824,6 +826,7 @@ body{ font-size:14px; letter-spacing:-.006em; }
   window.fcRenew=renew;
   if(bc) bc.addEventListener('message',function(ev){ var m=ev&&ev.data; if(m&&!m.id&&m.t==='tok'&&m.at&&cur()&&exp(m.at)>exp(cur())) put(m.at); });
   setInterval(renew,60*1000);
+  setInterval(function(){ if(!document.hidden&&cur()&&window.fcEnded!==true&&window.fcSessionAlive&&!window.fcSessionAlive()) renew(); },10*1000);   /* reconnecting: try more often */
   document.addEventListener('visibilitychange',function(){ if(!document.hidden) renew(); });
   window.addEventListener('focus',renew); window.addEventListener('online',renew);
   setTimeout(renew,4000);

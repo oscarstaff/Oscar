@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 const src = fs.readFileSync('appsession.js', 'utf8'), fc = fs.readFileSync('formcraft.html', 'utf8');
 let n = 0; const T = async (name, f) => { await f(); n++; console.log('ok  ' + name); };
 const b64 = o => Buffer.from(JSON.stringify(o)).toString('base64url');
-const tok = (sub, mins, k = '') => 'h.' + b64({ sub, k, exp: Math.floor(Date.now() / 1000) + mins * 60 }) + '.s';
+const tok = (sub, mins, k = '', session_id = 's-' + sub) => 'h.' + b64({ sub, k, session_id, exp: Math.floor(Date.now() / 1000) + mins * 60 }) + '.s';
 const sess = (sub, mins, rt = 'r1') => ({ access_token: tok(sub, mins, rt), refresh_token: rt, token_type: 'bearer', user: { id: sub } });
 const reply = (status, j) => async () => ({ ok: status < 300, status, json: async () => j });
 function make({ saved, stale = false, guard = true, fetch }) {
@@ -29,6 +29,9 @@ await T('a fresh saved token is used without calling the server', async () => {
 });
 await T('someone else signed in: never used', async () => {
   const s = make({ saved: sess('b', 50), fetch: reply(200, sess('b', 60)) }); assert.ok((await s.renew(old)).ended); assert.equal(s.sent(), 0);
+});
+await T('a new sign-in of the same person (code step maybe not finished) is not picked up', async () => {
+  const v = sess('a', 50); v.access_token = tok('a', 50, '', 'other'); const s = make({ saved: v, fetch: reply(200, sess('a', 60)) }); assert.ok((await s.renew(old)).ended); assert.equal(s.sent(), 0);
 });
 await T('signed out, 72 idle hours, or no idle guard: no renewal', async () => {
   for (const o of [{}, { saved: sess('a', 50), stale: true }, { saved: sess('a', 50), guard: false }]) { const s = make({ ...o, fetch: reply(200, sess('a', 60)) }); assert.ok((await s.renew(old)).ended); assert.equal(s.sent(), 0); }
