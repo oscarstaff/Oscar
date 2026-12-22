@@ -20,3 +20,6 @@ const go = (last, path, SL) => { new Function('lastRouteH', 'm', 'kind', 'qs', '
 assert.equal(go('/leads', '/leads', { view: 'follow' }).view, 'follow', 'No Show stays open'); assert.equal(go('/tasks', '/leads', { view: 'follow' }).view, 'all', 'arriving opens All leads');
 assert.equal(go('/tasks', '/leads?unf=mine', { unf: '' }).unf, 'mine'); assert.equal(go('/leads?unf=mine', '/leads?unf=mine', { unf: '' }).unf, '', 'a filter taken off does not come back');
 console.log('ok  Leads keeps its tab and filters on a refresh');
+/* First Aid held and Course type can be switched on without the Overview list of everyone never emailed */
+const plc = fs.readFileSync('pipeline/pl-placement.js', 'utf8'); assert.match(plc, /const PS_LIST = false;/); assert.match(plc, /async function psMailLoad\(\) \{[^\n]*\n  if \(!PS_LIST \|\|/);
+console.log('ok  the placement email list stays off');

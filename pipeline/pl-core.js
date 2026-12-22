@@ -710,7 +710,7 @@ function psReady() {
   const probe = (set, ...qs) => Promise.all(qs).then(() => { set(); return true; }, e => { if (!e || e.status !== 400) throw e; return false; });   /* a 400 = the column is not there; anything else is asked again at once */
   return (PS.p = Promise.all([
     probe(() => { PS.plc = true; }, sel('nex_enrolments', 'select=placement_status&limit=1')),
-    probe(() => { PS.ready = true; }, sel('nex_enrolments', 'select=has_first_aid&limit=1'), sel('nex_students', 'select=course_type&limit=1'))
+    probe(() => { PS.ready = true; }, sel('nex_enrolments', 'select=id,has_first_aid&limit=1'), sel('nex_students', 'select=id,course_type&limit=1'))
   ]).then(() => PS.ready, () => { PS.p = null; return PS.ready; }));
 }
 /* Placement status: four values, fixed in code (the words are not read from the Admin list). The stored keys are the old ones, so no data was rewritten:
