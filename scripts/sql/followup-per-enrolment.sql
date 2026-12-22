@@ -80,6 +80,7 @@ $fn$;
 
 -- the enrolment a payment or booking with no enrolment link counts for: the newest live one that had started no more than 7 days after it, so an old unlinked row never stops a new course.
 -- An enrolment started on the EARLIER of its enrolled date and the day it was entered, so giving it a new date does not cut it off from its older payments and bookings.
+-- An enrolment that had already started on the day of the row comes before one that started after it, so last week's unlinked booking or payment never stops a course added today when an older course was there.
 -- Newest = its enrolled date, or that start when the enrolled date is later than the row.
 create or replace function public.nex_row_enrolment(p_student uuid, p_on date)
 returns uuid language sql stable security definer set search_path to 'public', 'pg_temp'
@@ -87,7 +88,7 @@ as $fn$
   select e.id from public.nex_enrolments e
    cross join lateral (select least(e.enrolled_on, (e.created_at at time zone 'Australia/Sydney')::date) as began) d
    where e.student_id = p_student and e.deleted_at is null and d.began <= p_on + 7
-   order by (case when e.enrolled_on <= p_on + 7 then e.enrolled_on else d.began end) desc, public.nex_course_main(e.qualification_id) desc, e.created_at desc, e.id desc
+   order by (d.began <= p_on) desc, (case when e.enrolled_on <= p_on + 7 then e.enrolled_on else d.began end) desc, public.nex_course_main(e.qualification_id) desc, e.created_at desc, e.id desc
    limit 1;
 $fn$;
 
@@ -199,7 +200,7 @@ begin
 end $fn$;
 
 -- start (or restart) the set of one enrolment, counted from its enrolled date. The callers hold the per-student lock and have checked the enrolment is to be chased.
--- p_fresh: always a new set, for whoever is doing it (nex_return_lead). Answers 'started', 'moved', 'unchanged' or 'same_day' (the set of another course enrolled the same day stands for both).
+-- p_fresh: always a new set, for whoever is doing it (nex_return_lead). Answers 'started', 'moved', 'unchanged', 'same_day' (the set of another course enrolled the same day stands for both) or 'same_day_none' (that main course has nothing open: it is paid, booked or finished).
 create or replace function public.nex_fu_start(p_enrolment uuid, p_fresh boolean)
 returns text language plpgsql security definer set search_path to 'public', 'pg_temp'
 as $fn$
@@ -216,7 +217,7 @@ begin
     if own_open and other_open then   -- this date was moved onto the other course's day: the main course keeps the only open set
       update public.nex_followups set done_at = now(), done_by = 'Nex (new enrolment date)' where enrolment_id = e.id and kind = 'lead_cycle' and done_at is null;
     end if;
-    return 'same_day';
+    return case when other_open then 'same_day' else 'same_day_none' end;
   end if;
   if not is_main and exists (select 1 from public.nex_enrolments o join public.nex_followups f on f.enrolment_id = o.id and f.kind = 'lead_cycle' and f.done_at is null
                               where o.student_id = e.student_id and o.id <> e.id and o.deleted_at is null and o.enrolled_on = e.enrolled_on and coalesce(o.stage, '') not in ('hold', 'not_interested')) then
@@ -302,7 +303,7 @@ grant execute on function public.nex_enrolment_new_cycle(), public.nex_fu_rechec
 create or replace function public.nex_return_lead(p_enrolment uuid)
 returns jsonb language plpgsql security definer set search_path to 'public', 'pg_temp'
 as $fn$
-declare e public.nex_enrolments%rowtype; sid uuid; today date := (now() at time zone 'Australia/Sydney')::date; keep boolean; r text;
+declare e public.nex_enrolments%rowtype; sid uuid; today date := (now() at time zone 'Australia/Sydney')::date; keep boolean; r text; how text;
 begin
   if not coalesce(public.yatra_lock_ok(), false) then raise exception 'Yatra is closed.' using errcode = '42501'; end if;
   if not coalesce(public.nex_open(), false) then raise exception 'Not allowed' using errcode = '42501'; end if;
@@ -329,7 +330,8 @@ begin
   r := 'restarted';
   if not keep then
     update public.nex_followups set done_at = now(), done_by = 'Nex (new enrolment date)' where enrolment_id = e.id and kind = 'lead_cycle' and done_at is null;
-    if public.nex_fu_start(e.id, true) = 'same_day' then r := 'same_day'; end if;
+    how := public.nex_fu_start(e.id, true);
+    if how in ('same_day', 'same_day_none') then r := how; end if;
   end if;
   perform public.nex_lead_fu_refresh(sid);
   return jsonb_build_object('ok', true, 'reason', r);

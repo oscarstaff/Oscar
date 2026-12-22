@@ -129,6 +129,7 @@ await T('A. the same course again: nex_return_lead instead of a second enrolment
   assert.deepEqual(plain(LOG.api), [['rpc/nex_return_lead', { method: 'POST', body: { p_enrolment: 'e7' } }]]); assert.equal(LOG.ins.length + LOG.upd.length, 0); assert.equal(LOG.toast[0][0], 'Restarted the enrolment Old Lead already had. New follow-ups have started.'); assert.deepEqual(LOG.go, ['#/students/s9']);
   X.rpc = { ok: true, reason: 'already' }; await go(); assert.match(LOG.toast[1][0], /already started on this course today, so nothing new was made/);
   X.rpc = { ok: true, reason: 'same_day' }; await go(); assert.match(LOG.toast[2][0], /The follow-ups are on the other course added today/);
+  X.rpc = { ok: true, reason: 'same_day_none' }; await go(); assert.match(LOG.toast[3][0], /No follow-ups were started/);
 });
 await T('A. when it is refused the form stays open with the reason and a link, not a toast, and nothing is saved', async () => {
   const made = [], c = { statusLabel: (x, k) => k === 'placement' ? 'Placement <b>' : '', document: { createElement: () => { const e = { style: {}, setAttribute(k, v) { this[k] = v; }, scrollIntoView() {} }; made.push(e); return e; } }, $: s => s === '.modal-b' ? { prepend() {} } : null };
@@ -245,9 +246,9 @@ await T('the Conversion report leaves out the steps the database closed, the sam
 const edge = fs.readFileSync('scripts/edge/nex-send-followup.ts', 'utf8');
 await T('the email function reads followup_id as the caller, before anything is built, and ticks only that one', () => {
   const chk = between(edge, 'const followupId =', '// everything below is independent'); assert.match(chk, /rest\(`nex_followups\?id=eq\.\$\{followupId\}[^`]*`, jwt\)/); assert.ok(!/true\)\)\[0\]/.test(chk), 'not with the service key');
-  assert.ok(edge.indexOf('yatraLockOk(jwt)))') < edge.indexOf('const followupId ='), 'after the opening-hours lock'); assert.ok(edge.includes('&done_at=is.null${followupId ? `&id=eq.${followupId}` : ""}`, jwt, {'));
+  assert.ok(edge.indexOf('yatraLockOk(jwt)))') < edge.indexOf('const followupId ='), 'after the opening-hours lock'); assert.ok(edge.includes('&done_at=is.null&id=eq.${tickId}`, jwt, {')); assert.ok(edge.includes('&order=cycle.desc&limit=1`, jwt)'));
 });
-if (mod.stripTypeScriptTypes) await T('the email function: a follow-up of someone else, another step, another kind, unreadable or done is refused and nothing is sent; the right one is sent and ticked; without an id it works as before', async () => {
+if (mod.stripTypeScriptTypes) await T('the email function: a follow-up of someone else, another step, another kind, unreadable or done is refused and nothing is sent; the right one is sent and ticked; without an id only the newest set is ticked', async () => {
   const js = mod.stripTypeScriptTypes(edge).replace(/^import .*$/m, '').replace(/^export /gm, ''), S = '11111111-1111-4111-8111-111111111111', F = '22222222-2222-4222-8222-222222222222'; let row, calls, handler;
   const J = (o, s = 200) => new Response(JSON.stringify(o), { status: s });
   const fetchStub = async (u, o = {}) => {
@@ -263,7 +264,7 @@ if (mod.stripTypeScriptTypes) await T('the email function: a follow-up of someon
   assert.equal((await send({ followup_id: 'x&id=neq.y' }, good))[0], 400); assert.equal(calls.some(c => c[1].includes('nex_followups')), false, 'a bad id never reaches the database');
   let [s, j] = await send({ followup_id: F }, good); assert.equal(s, 200); assert.equal(j.ticked, true); assert.equal(mailed(), true);
   assert.ok(calls.filter(c => c[1].includes('nex_followups')).every(c => c[2] === 'Bearer ' + jwt), 'always the caller\'s own token'); assert.ok(calls.find(c => c[0] === 'PATCH')[1].endsWith('&done_at=is.null&id=eq.' + F));
-  [s, j] = await send({}, null); assert.equal(s, 200); assert.equal(j.ticked, true); assert.ok(calls.find(c => c[0] === 'PATCH')[1].endsWith('&step=eq.2&done_at=is.null'));
+  [s, j] = await send({}, null); assert.equal(s, 200); assert.equal(j.ticked, true); assert.ok(calls.some(c => c[0] === 'GET' && c[1].endsWith('&order=cycle.desc&limit=1'))); assert.ok(calls.find(c => c[0] === 'PATCH')[1].endsWith('&step=eq.2&done_at=is.null&id=eq.' + F), 'only the newest set');
 });
 else console.log('--  skipped: running the email function needs Node 22.13 or later');
 await T('the page version moved on', () => { assert.ok(Number(/nex\.html\?v=(\d+)/.exec(fs.readFileSync('index.html', 'utf8'))[1]) >= 289); });

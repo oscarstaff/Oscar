@@ -2,8 +2,8 @@
 -- WHAT IT DOES: closes follow-ups still open on enrolments that the new rules already stop (enough paid, or a class booked or attended). New payments and bookings do this by themselves.
 --   Payment follow-ups are never closed here. Steps on an enrolment that is only at a finished stage are not closed either.
 -- STEP 1 below only reads. STEP 2 is commented out: run it only once the preview has been agreed.
--- ROLLBACK: reopen exactly the steps it closed (the backup still has them open):
---   update public.nex_followups f set done_at = null, done_by = null from public.zz_fpe_followups_bak b where b.id = f.id and b.done_at is null and f.done_by in ('Nex (class booked)', 'Nex (now a student)') and f.done_at = '<the time STEP 2 ran>';
+-- ROLLBACK: keep the time STEP 2 returns in done_at (the same for every row, with its decimals); it reopens exactly the steps STEP 2 closed:
+--   update public.nex_followups set done_at = null, done_by = null where kind = 'lead_cycle' and done_by in ('Nex (class booked)', 'Nex (now a student)') and done_at = '<that done_at>';
 
 -- STEP 1. PREVIEW (read only): one row per step that STEP 2 would close
 select f.id as followup_id, e.id as enrolment_id, e.student_id, q.code as course, e.enrolled_on, e.stage, f.cycle, f.step, f.due_at, f.note, f.created_by,

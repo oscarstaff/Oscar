@@ -376,6 +376,11 @@ s = student(-90, -90); e = past(s, C3, -90, "'hold'"); r = together(["select nex
 ok("verify 4: no enrolment has two open sets", su("select count(*) from (select enrolment_id from nex_followups where kind='lead_cycle' and done_at is null and enrolment_id is not null group by 1 having count(distinct cycle) > 1) x"), "0")
 ok("relead is right for everyone", su("select count(*) from nex_student_paid p where relead is distinct from exists (select 1 from nex_enrolments e join nex_followups f on f.enrolment_id=e.id and f.done_at is null where e.student_id=p.student_id and e.deleted_at is null and not nex_enrol_stopped(e.id))"), "0")
 
+s = student(-300, -300); past(s, C3, -300); book(s, made=-3); b = enrol(s, C4); ok("a booking with no course from before the new course does not stop it", (steps(b), su("select relead_at is not null from nex_students where id='%s'" % s)), (ONE, "t"))
+s = student(-300, -300); past(s, C3, -300); pay(s, 900, on=-3); b = enrol(s, FA); ok("a payment with no course from before the new course does not stop it", (steps(b), su("select on_leads from nex_student_paid where student_id='%s'" % s)), (ONE, "t"))
+s = student(-3, -3); book(s, made=-3); b = enrol(s, C3); ok("a booking made before their only course still stops it", steps(b), "")
+s = student(-90, -90); a = past(s, FA, -90); b = enrol(s, C3); pay(s, 200, b); ok("A. the main course added today is already paid: it says nothing was started", (ret(a), steps(a)), ("true same_day_none", ""))
+
 # ---------- the preflight stop, then the rollback ----------
 su("drop trigger t_paid_payment on nex_payments; create trigger t_paid_payment after insert or update of amount, verify_status or delete on nex_payments for each row execute function nex_paid_after_payment()")
 r = subprocess.run(PSQL + ["-f", os.path.join(DIR, "followup-per-enrolment.sql")], capture_output=True, text=True); ok("it refuses to run if a moved payment would be missed", (r.returncode != 0, "moves to another enrolment" in r.stderr), (True, True))

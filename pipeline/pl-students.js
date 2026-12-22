@@ -702,7 +702,7 @@ function newStudentForm() {
       if (have) {   /* its fee, placement status and class needed are not touched */
         const r = await (await api('rpc/nex_return_lead', { method: 'POST', body: { p_enrolment: have.id } })).json();
         if (!r || !r.ok) { returnNoBox(m, existing, r && r.reason, have.stage); return false; }
-        done = r.reason === 'already' ? fullName(existing) + ' was already started on this course today, so nothing new was made.' : 'Restarted the enrolment ' + fullName(existing) + ' already had. ' + (r.reason === 'same_day' ? 'The follow-ups are on the other course added today.' : 'New follow-ups have started.');
+        done = r.reason === 'already' ? fullName(existing) + ' was already started on this course today, so nothing new was made.' : 'Restarted the enrolment ' + fullName(existing) + ' already had. ' + (r.reason === 'same_day' ? 'The follow-ups are on the other course added today.' : r.reason === 'same_day_none' ? 'No follow-ups were started, because the main course added today has none open.' : 'New follow-ups have started.');
       } else { saved.push('a new enrolment'); await ins('nex_enrolments', Object.assign({ student_id: existing.id, qualification_id, fee, stage, enrolled_on: today, year: Number(today.slice(0, 4)), created_by: ME.name }, psx), true); }
       const pf = []; if (stu.outside_sydney) pf.push('outside_sydney'); if (stu.course_type) pf.push('course_type');
       if (pf.length) {

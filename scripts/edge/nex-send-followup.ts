@@ -441,7 +441,10 @@ serve(async (req) => {
     let ticked = false;
     if (step < 3) {
       try {
-        const r = await rest(`nex_followups?student_id=eq.${studentId}&kind=eq.lead_cycle&step=eq.${step}&done_at=is.null${followupId ? `&id=eq.${followupId}` : ""}`, jwt, {
+        // an app tab from before followup_id: a person can have a set open on two courses, so tick the newest one only
+        const open = followupId ? null : await rest(`nex_followups?select=id&student_id=eq.${studentId}&kind=eq.lead_cycle&step=eq.${step}&done_at=is.null&order=cycle.desc&limit=1`, jwt);
+        const tickId = followupId || (Array.isArray(open) && open[0] ? open[0].id : null);
+        const r = !tickId ? [] : await rest(`nex_followups?student_id=eq.${studentId}&kind=eq.lead_cycle&step=eq.${step}&done_at=is.null&id=eq.${tickId}`, jwt, {
           method: "PATCH", headers: { Prefer: "return=representation" },
           body: JSON.stringify({ done_at: new Date().toISOString(), done_by: staff }),
         });
