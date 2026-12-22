@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import assert from 'node:assert/strict';
 const src = fs.readFileSync('pipeline/pl-live.js', 'utf8');
-const part = src.slice(src.indexOf('const VR = {'), src.indexOf('function liveStart() {')).replace(/^const /gm, 'var ');
+const part = src.slice(src.indexOf('const VR = {'), src.indexOf('function liveStart() {')).replace(/^const /gm, 'var ').replace(/mine: \d+,/, 'mine: 290,');   // a fixed number here, so a release does not change this test
 const mk = o => {
   const S = Object.assign({ v: 291, ok: true, busy: false, fields: [], went: [], bar: 0, store: {}, asked: 0, timers: 0 }, o);
   const ctx = { console, Number, String, JSON, Date, Promise, URLSearchParams, locked: false, lvBusy: () => S.busy, clearTimeout() {}, setTimeout: () => { S.timers++; return 1; }, $$: () => S.fields,
