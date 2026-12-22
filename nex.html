@@ -586,6 +586,22 @@ html[data-theme^="pro"] .rd-legend,html[data-theme^="pro"] .rd-sum{padding-left:
 .nx-pytable .nx-refnote{margin-top:3px}
 .nx-pystu{min-width:0}.nx-pystep{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .nx-pyqe{min-width:140px;max-width:210px}
+.nx-pyna{display:flex;align-items:center;box-sizing:border-box;min-height:32px;max-width:210px;padding:0 10px;border:1px dashed var(--nx-line);border-radius:var(--nx-r-sm,8px);color:var(--nx-ink-3)}
+/* Payments: every tab has the same columns in the same places, and rows of one height */
+.nx-pytable .nx-paidby,.nx-pytable .nx-refnote{display:inline-flex;margin:0 8px 0 0;vertical-align:middle}
+.nx-pytable a.nx-paywho{display:block}
+@media screen and (min-width:761px){
+  .nx-table.nx-pytable td{height:68px}
+}
+/* fixed column widths only where the page is wide enough for them; narrower screens size the columns to what is in them, as before */
+@media screen and (min-width:1400px){
+  .nx-table.nx-pytable{table-layout:fixed}
+  .nx-table.nx-pytable td{overflow-wrap:anywhere}
+  .nx-pytable th.c-date{width:120px}.nx-pytable th.c-amt{width:110px}.nx-pytable th.c-q,.nx-pytable th.c-step{width:200px}
+  .nx-pytable th.c-stat{width:180px}.nx-pytable th.c-act{width:250px}.nx-pytable th.nx-chk{width:44px}
+  .nx-pytable.nx-pyq th.c-stat{width:430px}   /* no actions column here: Updated takes both widths, so the other columns do not move between tabs */
+  .nx-pytable .nx-pyqe,.nx-pytable .nx-pyna{width:100%}
+}
 .nx-pytable .nx-chk{width:34px;text-align:center}
 .nx-pytable .nx-chk input:disabled{cursor:not-allowed}
 /* Payments filters: one wrapping row of labelled lists, the chips of what is on under it, and on a phone the row folds behind the Filters button */
