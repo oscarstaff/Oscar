@@ -172,7 +172,7 @@ await t('inline edit: who and which rows', () => {
   asRole({ admin: true, viewOnly: true }); assert.equal(T.pyInlineState(p, [q]), 'locked', 'view-only');
   asRole({ admin: true });
   let h = T.pyQSel(q, 'queue_status', 'edit', 'Test Student');
-  assert.match(h, /^<select class="nx-sel sm nx-pytag is-blank" data-qe="q1" data-qf="queue_status" data-old="" aria-label="Payment tag for Test Student">/); assert.match(h, /<option value="">No tag<\/option>/);
+  assert.match(h, /^<select class="nx-sel sm nx-pytag is-blank" data-qe="q1" data-qf="queue_status" data-old="" aria-label="Payment tag for Test Student">/); assert.match(h, /<option value="">Add tag<\/option>/);
   assert.ok(!/Old one/.test(h), 'a retired status is not offered'); assert.match(T.pyQSel({ id: 'q1', queue_status: 'old_one' }, 'queue_status', 'edit'), /value="old_one" selected>Old one/, 'but stays readable when set');
   h = T.pyQSel(q, 'processing_step', 'locked'); assert.match(h, / is-locked"/); assert.match(h, / disabled title="Processing and Accounts teams only"/);
   assert.match(T.pyQSel(q, 'processing_step', 'ro'), /^<span class="nx-pill[^>]*>Draft made<\/span>$/);
@@ -188,7 +188,7 @@ await t('Drafts and Processed rows: tick box only on a row that can be edited', 
   const r = { id: 'q1', enrolment_id: 'e1', payment_id: 'p1', queue_status: 'instalment', processing_step: 'draft_made', updated_at: '2026-12-18T01:00:00Z', updated_by: 'Test Staff One', instalment_no: 2,
     nex_payments: { id: 'p1', amount: 250, paid_on: '2026-12-10', method: 'Card' }, nex_enrolments: { nex_students: { id: 's1', first_name: 'Test', last_name: 'Student', email: 'ts@example.test' } } };
   let h = T.pyQueueRow(r, [r], {}, true);
-  assert.match(h, /data-pysel="q1"/); assert.match(h, /nx-pymail">ts@example.test</); assert.match(h, /nx-pymeth">Card</); assert.match(h, /2nd instalment/); assert.match(h, /nx-pymail">Test Staff One</);
+  assert.match(h, /data-pysel="q1"/); assert.match(h, /nx-pymail"[^>]*>ts@example.test</); assert.match(h, /nx-pymeth">Card</); assert.match(h, /2nd instalment/); assert.match(h, /nx-pymail">Test Staff One</);
   assert.ok(!/nx-avatar|nx-steps|to go/.test(h), 'no avatar, step dots or fee line');
   T.PAYT.ok = true; T.PMT.byPay.p1 = { id: 'r1' }; h = T.pyQueueRow(r, [r], {}, true); assert.ok(!/data-pysel/.test(h) && !/<select/.test(h), 'frozen while a transfer waits'); delete T.PMT.byPay.p1;
   assert.ok(!/nx-chk/.test(T.pyQueueRow(r, [r], {}, false)), 'no tick column for someone who cannot edit');

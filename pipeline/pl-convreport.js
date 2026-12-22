@@ -110,7 +110,7 @@ function crHtml(d, from, to) {
   const extra = (REF.status.enrolment || []).map(o => o.key).filter(k => !known.includes(k) && d.byStage[k]);
   const keys = known.concat(extra);
   const rows = keys.map((k, i) => ({ label: statusLabel('enrolment', k), n: d.byStage[k] || 0, color: CR_COLORS[i % CR_COLORS.length] }));
-  const none = d.byStage[''] || 0; if (none) rows.push({ label: 'No stage set', n: none, color: CR_COLORS[11] });
+  const none = d.byStage[''] || 0; if (none) rows.push({ label: 'No status set', n: none, color: CR_COLORS[11] });
   const pct = n => d.total ? (Math.round(n / d.total * 1000) / 10) + '%' : '–';
   const statusTable = '<div class="nx-tablewrap"><table class="nx-table auto tight"><thead><tr><th>Status</th><th class="nx-num">Number</th><th class="nx-num">Share</th></tr></thead><tbody>' +
     rows.map(r => '<tr><td><span class="nx-swatch" style="background:' + r.color + '"></span>' + esc(r.label) + '</td><td class="nx-num">' + r.n + '</td><td class="nx-num">' + (r.n ? pct(r.n) : '–') + '</td></tr>').join('') +

@@ -210,7 +210,7 @@ function pyChips(view) {
     if (k === 'method') out.push([[k], 'Method: ' + v]);
     else if (k === 'st') out.push([[k], 'Status: ' + (v === '__none' ? 'Not set' : statusLabel('enrolment', v))]);
     else if (k === 'tag') out.push([[k], payTagWord() + ': ' + (v === '__none' ? 'Not set' : payTagLabel(v))]);
-    else if (k === 'step') out.push([[k], 'Processing: ' + statusLabel('processing', v)]);
+    else if (k === 'step') out.push([[k], 'Application: ' + statusLabel('processing', v)]);
     else if (k === 'plc') out.push([[k], 'Placement: ' + (PY_PLC.find(x => x[0] === v) || [, v])[1]]);
     else if (k === 'by') out.push([[k], 'Recorded by: ' + ((PY_BY.find(x => x[0] === v) || [, v])[1])]);
     else if (k === 'below') out.push([[k], 'Paid below ' + money(pyMinPaid())]);
@@ -435,8 +435,11 @@ function pyQSel(q, k, st, who) {
   let list = tag ? payTagOpts(cur) : opts(ctx, true);
   if (cur && !list.some(o => o.key === cur)) list = list.concat(opts(ctx, false).filter(o => o.key === cur).concat(opts(ctx, false).some(o => o.key === cur) ? [] : [{ key: cur, label: statusLabel(ctx, cur) }]));   /* a retired value stays readable */
   const ok = st === 'edit', why = payLockWhy(LOCK.pay);   /* a view-only account hears that it is view-only, whatever its team */
-  return '<select class="nx-sel sm ' + (tag ? 'nx-pytag' + (cur ? '' : ' is-blank') : 'nx-pyqe') + lockCls(ok) + '" data-qe="' + esc(q.id) + '" data-qf="' + k + '" data-old="' + esc(cur) + '" aria-label="' + esc(ok ? lbl : lbl + ' (' + why + ')') + '"' + (ok ? '' : ' disabled title="' + esc(why) + '"') + '>' + selectOpts(list, cur, tag ? 'No tag' : !cur ? 'Not set' : null) + '</select>';
+  return '<select class="nx-sel sm ' + (tag ? pyTagCls(cur) : 'nx-pyqe') + lockCls(ok) + '" data-qe="' + esc(q.id) + '" data-qf="' + k + '" data-old="' + esc(cur) + '" aria-label="' + esc(ok ? lbl : lbl + ' (' + why + ')') + '"' + (ok ? '' : ' disabled title="' + esc(why) + '"') + '>' + selectOpts(list, cur, tag ? pyTagBlank(cur) : !cur ? 'Not set' : null) + '</select>';
 }
+/* the tag in a row is a small pill-like list. With no tag it reads "Add tag" and stays out of sight until the row is pointed at or reached by keyboard (always there on touch), so a list of plain payments is calm. */
+const pyTagBlank = cur => !PST.ok ? 'Not set' : cur ? 'No tag' : 'Add tag';
+const pyTagCls = k => 'nx-pytag' + (k ? ' ' + ((TONE.payment_queue || {})[k] || 'mute') : ' is-blank');
 const pyNa = (t, tip) => '<span class="nx-pyna"' + (tip ? ' title="' + esc(tip) + '"' : '') + '>' + t + '</span>';
 /* ---------- the status: nex_enrolments.stage, one per enrolment, so it reads the same on every payment of it ---------- */
 const pyPayOf = r => r && 'payment_id' in r ? r.nex_payments || {} : r;   /* a row of Drafts or Processed is a queue row; on the other lists it is the payment itself */
@@ -465,10 +468,10 @@ function pyStCell(r) {
   const e = r.nex_enrolments;
   return '<td data-l="Status"' + (e && e.id ? ' data-ste="' + esc(e.id) + '" data-rid="' + esc(r.id) + '"' : '') + '>' + pyStInner(r) + '</td>';
 }
-/* the amount, the method when it is not a bank transfer, and the payment tag beside them. qr = the payment's queue rows: the tag shows when there is exactly one */
+/* the amount, and on a small line under it the method when it is not a bank transfer and the payment tag. qr = the payment's queue rows: the tag shows when there is exactly one */
 function pyAmtCell(p, qr) {
   const st = pyInlineState(p, qr), tag = Array.isArray(qr) && qr.length === 1 ? pyQSel(qr[0], 'queue_status', st, pyStuName(p) || '') : '';
-  return '<td class="nx-money nx-r" data-l="Amount"><div class="nx-pyamt">' + tag + '<div>' + money(p.amount) + pyMethodLine(p.method) + '</div></div></td>';
+  return '<td class="nx-money nx-r" data-l="Amount"><div class="nx-pyamt"><span>' + money(p.amount) + '</span><div class="nx-pyamt2">' + pyMethodLine(p.method) + tag + '</div></div></td>';
 }
 /* the Application cell of a payment row (All payments and the other table lists) */
 function pyStepCell(p) {
@@ -517,7 +520,7 @@ async function pyStSave(s, reload) {
 }
 /* marking the application Processed while the documents are not done: allowed, after a warning, and the status stays */
 const pyStays = stage => PST.ok && PAY_STAYS.includes(stage || '');
-const pyStayAsk = stage => 'The status is ' + statusLabel('enrolment', stage) + ' and stays there. It moves to Processed by itself when it becomes ' + statusLabel('enrolment', 'docs_completed') + '.';
+const pyStayAsk = stage => 'Documents are still missing, so the status stays at ' + statusLabel('enrolment', stage) + '. It changes to Processed by itself once it is ' + statusLabel('enrolment', 'docs_completed') + '.';
 const pyStuName = p => { const s = p && p.nex_students; return s && (s.first_name || s.last_name) ? fullName(s).trim() : pyName(p && p.payer_name); };
 function pyTableRow(p, view, ev) {
   return '<tr' + pyRowCls(p) + '><td class="nx-nw" data-l="Date"' + (p.note ? ' title="' + esc(p.note) + '"' : '') + '>' + esc(fmtDate(p.paid_on)) + '</td><td data-l="Student">' + pyWho(p) + pyRefNote(p) + '</td>' + pyAmtCell(p, p.nex_payment_queue) +
@@ -530,7 +533,7 @@ function pyQueueRow(r, rows, gsz, chk) {
   return '<tr class="nx-tr ' + (PY.sel === r.id ? 'sel' : '') + (gn > 1 ? ' nx-grp' : '') + '" data-id="' + r.id + '">' +
     (chk ? '<td class="nx-chk">' + pySelBox(r, st, 'Select ' + nm + ', ' + money(p.amount) + ' paid ' + fmtDate(p.paid_on)) + '</td>' : '') +
     '<td class="nx-nw" data-l="Date">' + esc(fmtDate(p.paid_on)) + '</td>' +
-    '<td data-l="Student"><div class="nx-pystu"><b>' + esc(nm) + '</b>' + (s ? (s.email ? '<div class="nx-pymail">' + esc(s.email) + '</div>' : '') : '<div class="nx-pymail">Not matched</div>') + (gn > 1 ? '<span class="nx-grpcue">Same enrolment' + (gfirst ? ' · ' + gn + ' payments, processed together' : '') + '</span>' : '') + '</div></td>' +
+    '<td data-l="Student"><div class="nx-pystu"><b>' + esc(nm) + '</b>' + (s ? (s.email ? '<div class="nx-pymail" title="' + esc(s.email) + '">' + esc(s.email) + '</div>' : '') : '<div class="nx-pymail">Not matched</div>') + (gn > 1 ? '<span class="nx-grpcue">Same enrolment' + (gfirst ? ' · ' + gn + ' payments, processed together' : '') + '</span>' : '') + '</div></td>' +
     pyAmtCell(Object.assign({}, p, { nex_students: s }), [r]) + pyStCell(r) + '<td data-l="Application"><div class="nx-pystep">' + pyQSel(r, 'processing_step', st, nm) + pyInstBadge(r) + '</div></td>' +
     '<td class="nx-nw" data-l="Updated" title="' + esc(fmtDT(r.updated_at)) + '">' + esc(fmtDate(r.updated_at)) + (r.updated_by ? '<div class="nx-pymail">' + esc(r.updated_by) + '</div>' : '') + '</td></tr>';
 }
@@ -564,7 +567,7 @@ async function pyInlineSave(s, reload) {
   s.disabled = true; s.setAttribute('aria-busy', 'true');
   try {
     await upd('nex_payment_queue', 'id=eq.' + id, tag ? { queue_status: v, updated_by: ME.name } : { processing_step: v, updated_by: ME.name });
-    s.dataset.old = v || ''; if (tag) s.classList.toggle('is-blank', !v);
+    s.dataset.old = v || ''; if (tag) { s.className = 'nx-sel sm ' + pyTagCls(v); const o0 = s.options && s.options[0]; if (o0) o0.text = pyTagBlank(v); }
     if (row) { const q = row.id === id ? row : row.nex_payment_queue.find(x => x.id === id); q[k] = v; }
     toast((tag ? payTagWord() : 'Application') + ' saved', false, pyTagNoUndo(tag, old) ? false : undefined);
     if (!tag) render();   /* the row may move to another list, and the tab counts and the status can change */
@@ -628,7 +631,7 @@ async function pyBulkApply(ids, patch, stage, rows) {
   if (skipped.length || bad) pySkipped(skipped, bad);
   return true;
 }
-const pyBulkStay = n => (n === 1 ? '1 enrolment is' : n + ' enrolments are') + ' at ' + PAY_STAYS.map(k => statusLabel('enrolment', k)).join(' or ') + ': that status stays, and moves to Processed by itself when it becomes ' + statusLabel('enrolment', 'docs_completed') + '.';
+const pyBulkStay = n => (n === 1 ? '1 enrolment still has documents missing, so its status stays as it is. It changes' : n + ' enrolments still have documents missing, so their status stays as it is. It changes') + ' to Processed by itself once it is ' + statusLabel('enrolment', 'docs_completed') + '.';
 /* what a bulk change left out, by name, with the reason */
 function pySkipped(list, bad) {
   return openModal({ title: list.length ? list.length + (list.length === 1 ? ' status was not changed' : ' statuses were not changed') : 'Not everything was changed', noFocus: true,
@@ -676,8 +679,8 @@ function openQueueDrawer(r, reload) {
   const d = $('#pyDrawer'); d.hidden = false;
   d.innerHTML = '<div class="nx-card"><div class="nx-card-h"><h3>' + esc(s ? fullName(s) : (p.payer_name || 'Payment')) + '</h3><button class="nx-btn quiet icon" id="pdX" aria-label="Close">' + ico('x') + '</button></div><div class="nx-card-b" style="display:flex;flex-direction:column;gap:14px">' +
     '<div><div class="nx-lbl">Payment</div><div class="nx-big">' + money(p.amount) + '</div><div class="nx-muted">' + esc(fmtDate(p.paid_on)) + (p.method ? ' · ' + esc(p.method) : '') + (p.reference ? ' · ' + esc(p.reference) : '') + '</div></div>' +
+    '<div id="pdStage"><div class="nx-lbl">Status</div><div id="pdStBox"' + (e.id ? ' data-ste="' + esc(e.id) + '"' : '') + '>' + pyStSel(p, r.nex_enrolments, '', 'pdStg') + '</div>' + (e.id ? '<div class="nx-help">' + (PST.ok ? 'The same status as on the student page.' : 'When this payment is marked Processed, the status moves to Processed too, if it is at Checklist sent, Incomplete docs or Docs completed and the student has paid $200 by then.') + '</div>' : '') + '</div>' +
     (PS.plc ? '<div id="pdStatusRO"><div class="nx-lbl">Placement status</div>' + (e.id ? '<div>' + (e.placement_status ? pill('placement_queue', e.placement_status) : '<span class="nx-muted">Not decided</span>') + '</div><div class="nx-help">Set on the student\u2019s Enrolments and payments tab, not here.</div>' : '<div class="nx-muted">Not linked to an enrolment</div>') + '</div>' : '') +
-    '<div id="pdStage"><div class="nx-lbl">Status</div><div id="pdStBox"' + (e.id ? ' data-ste="' + esc(e.id) + '"' : '') + '>' + pyStSel(p, r.nex_enrolments, '', 'pdStg') + '</div>' + (e.id ? '<div class="nx-help">' + (PST.ok ? 'The same status as on the student page. When this payment is marked Processed, a blank status, Docs completed or Evershine moves to Processed at once. Any other waits until the documents are completed.' : 'When this payment is marked Processed, the status moves to Processed too, if it is at Checklist sent, Incomplete docs or Docs completed and the student has paid $200 by then.') + '</div>' : '') + '</div>' +
     '<div><label class="nx-lbl" for="pdQs">' + payTagWord() + '</label><select class="nx-sel" id="pdQs">' + selectOpts(payTagOpts(r.queue_status), r.queue_status, PST.ok ? 'No tag' : 'Not set') + '</select></div>' +
     '<div><label class="nx-lbl" for="pdSt">Application</label><select class="nx-sel" id="pdSt">' + selectOpts(opts('processing', true), r.processing_step) + '</select></div>' +
     '<div><label class="nx-lbl" for="pdNote">Note</label><textarea class="nx-ta" id="pdNote">' + esc(r.note || '') + '</textarea></div>' +
@@ -837,8 +840,8 @@ function pyWho(p) {
   const raw = String(p.payer_name || '').trim(), nm = pyName(raw), tip = raw && nm !== raw ? ' · Bank name: ' + raw : '';
   const st = p.student_id && p.nex_students ? p.nex_students : null, sn = st && (st.first_name || st.last_name) ? fullName(st).trim() : '';
   if (sn) return '<a class="nx-paywho" href="#/students/' + esc(p.student_id) + '" title="' + esc('Open the student record' + tip) + '">' + esc(sn) + '</a>' +
-    (st.email ? '<div class="nx-pymail">' + esc(st.email) + '</div>' : '') +
-    (nm && pyKey(nm) !== pyKey(sn) ? '<div class="nx-paidby">Paid by ' + esc(nm) + '</div>' : '');
+    (st.email ? '<div class="nx-pymail" title="' + esc(st.email) + '">' + esc(st.email) + '</div>' : '') +
+    (nm && pyKey(nm) !== pyKey(sn) ? '<div class="nx-paidby" title="' + esc('Paid by ' + nm) + '">Paid by ' + esc(nm) + '</div>' : '');
   if (p.student_id) return '<a class="nx-paywho" href="#/students/' + esc(p.student_id) + '" title="' + esc('Open the student record' + tip) + '">' + esc(nm || 'Open student') + '</a>';
   return '<span class="nx-paywho"' + (tip ? ' title="' + esc(tip.slice(3)) + '"' : '') + '>' + esc(nm || '–') + '</span> <span class="nx-pill warn">Unmatched</span>';
 }
@@ -859,7 +862,7 @@ function pyRefNote(p) {
 /* only what is not plain: Pending verification, Not received, Cash: admin to check, Voided, and the Auto-verified and cash-handover small print. A plain confirmed payment shows nothing. */
 function pyStatusCell(p) {
   if (!p) return '';
-  if (p.voided_at) return payStatusHtml(p) + payVoidNote(p);
+  if (p.voided_at) return payStatusHtml(p) + payVoidNote(p).replace('<div ', '<div title="' + esc(p.void_reason || '') + '" ');   /* two lines at most in a row (nex.html): the whole reason is in the hover text and on the student page */
   const pend = p.verify_status === 'pending_verification', rej = p.verify_status === 'rejected', wait = p.handover_status === 'awaiting', sub = [];
   let main = '';
   if (rej) main = '<span class="nx-pill bad" title="' + esc(p.verify_note || '') + '">Not received</span>';

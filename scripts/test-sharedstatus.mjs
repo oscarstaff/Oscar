@@ -78,7 +78,7 @@ await t('Placement status is one small word, view only', () => {
 });
 await t('a row shows the status once; the tag sits in the Amount cell; the retired values are not offered but stay readable', () => {
   const h = R('pyTableRow')(pay('1', 'docs_completed'), 'all', null), q = R('pyQueueRow')(que('a', 'e1', 'docs_completed'), [], {}, true);
-  [h, q].forEach(x => { assert.equal((x.match(/data-l="Status"/g) || []).length, 1); assert.equal((x.match(/data-st="/g) || []).length, 1); assert.match(x, /data-l="Amount"><div class="nx-pyamt"><select[^>]*nx-pytag/); assert.ok(!/Queue status/.test(x)); });
+  [h, q].forEach(x => { assert.equal((x.match(/data-l="Status"/g) || []).length, 1); assert.equal((x.match(/data-st="/g) || []).length, 1); assert.match(x, /data-l="Amount"><div class="nx-pyamt"><span>\$250<\/span><div class="nx-pyamt2"><select[^>]*nx-pytag/); assert.ok(!/Queue status/.test(x)); });
   assert.deepEqual(vals(R('pyQSel')({ id: 'q1' }, 'queue_status', 'edit')), ['', 'not_found', 'less_payment', 'instalment']);
   assert.match(R('pyQSel')({ id: 'q1', queue_status: 'issues' }, 'queue_status', 'edit'), /value="issues" selected>Issues \(old\)</); assert.match(R('payTagPill')('issues'), /class="nx-pill bad">Issues \(old\)</); assert.match(R('payTagPill')('not_found'), />Not Found</);
 });
@@ -132,7 +132,7 @@ await t('a refusal shows the reason and the real status; a failure puts the old 
 });
 await t('Application to Processed: warns at Checklist sent and Incomplete docs, on both kinds of row; Cancel saves nothing', async () => {
   const go = (rows, qid, v) => { T.PY.rows = rows; const s = fakeSel({ qe: qid, qf: 'processing_step', old: 'draft_made' }, v || 'processed'); return R('pyInlineSave')(s, () => {}).then(() => s); };
-  for (const [rows, q] of [[[pay('1', 'checklist_sent')], 'q1'], [[que('a', 'e1', 'incomplete_docs')], 'a']]) { R('fresh()'); await go(rows, q); assert.equal(R('LOG').confirm.length, 1); assert.match(R('LOG').confirm[0][1], /stays there\. It moves to Processed by itself when it becomes Docs completed/); assert.equal(R('LOG').upd.length, 1); assert.equal(R('LOG').rpc.length, 0); assert.equal(R('LOG').render, 1); }
+  for (const [rows, q] of [[[pay('1', 'checklist_sent')], 'q1'], [[que('a', 'e1', 'incomplete_docs')], 'a']]) { R('fresh()'); await go(rows, q); assert.equal(R('LOG').confirm.length, 1); assert.match(R('LOG').confirm[0][1], /^Documents are still missing, so the status stays at .*\. It changes to Processed by itself once it is Docs completed\.$/); assert.equal(R('LOG').upd.length, 1); assert.equal(R('LOG').rpc.length, 0); assert.equal(R('LOG').render, 1); }
   R('fresh(); YES = false'); const s = await go([pay('1', 'checklist_sent')], 'q1'); assert.equal(s.value, 'draft_made'); assert.equal(R('LOG').upd.length, 0);
   for (const st of ['docs_completed', 'evershine', null, 'hold']) { R('fresh()'); await go([pay('1', st)], 'q1'); assert.equal(R('LOG').confirm.length, 0, String(st)); } R('fresh()'); await go([pay('1', 'checklist_sent')], 'q1', 'ready_to_process'); assert.equal(R('LOG').confirm.length, 0);
 });
@@ -151,7 +151,7 @@ await t('bulk: each enrolment once, the skipped ones by name with the reason', a
 });
 await t('bulk: the status first, then the queue rows; the Processed question says what stays; a half save says so', async () => {
   const rows = [que('a', 'e1', 'checklist_sent'), que('b', 'e2', 'evershine')], P = { processing_step: 'processed' };
-  await R('pyBulkApply')(['a', 'b'], P, '', rows); assert.equal(R('LOG').confirm.length, 1); assert.match(R('LOG').confirm[0][1], /marks 2 rows as Processed.* 1 enrolment is at Checklist sent; docs N\/R or Incomplete docs: that status stays/);
+  await R('pyBulkApply')(['a', 'b'], P, '', rows); assert.equal(R('LOG').confirm.length, 1); assert.match(R('LOG').confirm[0][1], /marks 2 rows as Processed.* 1 enrolment still has documents missing, so its status stays as it is/);
   R('fresh()'); await R('pyBulkApply')(['a', 'b'], P, 'docs_completed', rows); assert.ok(!/stays/.test(R('LOG').confirm[0][1]), 'they become Docs completed first'); assert.equal(R('LOG').rpc.length, 1); assert.equal(R('LOG').upd.length, 1);
   R('fresh()'); await R('pyBulkApply')(['a'], P, '', rows.slice(0, 1)); assert.equal(R('LOG').confirm[0][0], 'Mark the application as Processed?'); R('fresh()'); await R('pyBulkApply')(['b'], P, '', rows.slice(1)); assert.equal(R('LOG').confirm.length, 0);
   R('fresh(); YES = false'); assert.equal(await R('pyBulkApply')(['a', 'b'], P, 'incomplete_docs', rows), false); assert.equal(R('LOG').rpc.length + R('LOG').upd.length, 0, 'Cancel saves nothing at all');

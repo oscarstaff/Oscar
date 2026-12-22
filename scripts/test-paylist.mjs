@@ -43,7 +43,7 @@ t('pyWho: with the student embedded, the row names the student; a different paye
   const S = (f, l) => ({ first_name: f, last_name: l });
   // a payment moved from Test Payer Old to Test Student New: the bank name stays, the row names the new student
   let h = T.pyWho(P({ student_id: 's2', payer_name: 'Test Payer Old', nex_students: S('Test Student', 'New') }));
-  assert.match(h, /href="#\/students\/s2"/); assert.match(h, />Test Student New<\/a>/); assert.match(h, /class="nx-paidby">Paid by Test Payer Old</);
+  assert.match(h, /href="#\/students\/s2"/); assert.match(h, />Test Student New<\/a>/); assert.match(h, /class="nx-paidby"[^>]*>Paid by Test Payer Old</);
   // same person: no Paid by line, also when the bank typed it in capitals or with other spacing
   assert.ok(!/nx-paidby/.test(T.pyWho(P({ payer_name: 'TEST STUDENT  ALPHA', nex_students: S('Test Student', 'Alpha') }))));
   assert.ok(!/nx-paidby/.test(T.pyWho(P({ payer_name: '', nex_students: S('Test Student', 'Alpha') }))));
@@ -56,7 +56,7 @@ t('pyWho: with the student embedded, the row names the student; a different paye
 });
 t('pyWho: the student\'s email sits under the name, above the Paid by line', () => {
   const h = T.pyWho(P({ student_id: 's2', payer_name: 'Test Payer Old', nex_students: { first_name: 'Test', last_name: 'New', email: 'new@example.test' } }));
-  assert.match(h, /<\/a><div class="nx-pymail">new@example.test<\/div><div class="nx-paidby">Paid by Test Payer Old<\/div>$/);
+  assert.match(h, /<\/a><div class="nx-pymail" title="new@example\.test">new@example.test<\/div><div class="nx-paidby" title="Paid by Test Payer Old">Paid by Test Payer Old<\/div>$/);
   assert.ok(!/nx-pymail/.test(T.pyWho(P({ nex_students: { first_name: 'Test', last_name: 'Student Alpha', email: null } }))), 'no email, no empty line');
   assert.ok(!/<b>/.test(T.pyWho(P({ nex_students: { first_name: 'A', last_name: 'B', email: '<b>x</b>' } }))), 'the email is escaped');
 });
@@ -92,7 +92,7 @@ t('pyTableRow: the import note is in the Date cell hover text; the method shows 
   asRole({ admin: true }); T.PAYM.ok = false;
   const h = T.pyTableRow(P({ note: 'Imported from the bank payment sheet (row 9)', method: 'Cash', nex_payment_queue: [] }), 'all', null);
   assert.match(h, /<td class="nx-nw" data-l="Date" title="Imported from the bank payment sheet \(row 9\)">/);
-  assert.match(h, /\$100<div class="nx-pymeth">Cash<\/div>/);
+  assert.match(h, /\$100<\/span><div class="nx-pyamt2"><div class="nx-pymeth">Cash<\/div>/);
   assert.ok(!/nx-pymeth/.test(T.pyTableRow(P({ method: 'Bank transfer', nex_payment_queue: [] }), 'all', null)));
   assert.ok(!/nx-pymeth/.test(T.pyTableRow(P({ method: 'bank TRANSFER', nex_payment_queue: [] }), 'all', null)));
   assert.equal(T.pyMethodLine(null), ''); assert.ok(!/<b>/.test(T.pyMethodLine('<b>x</b>')));

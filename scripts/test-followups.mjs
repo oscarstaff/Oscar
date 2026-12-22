@@ -136,7 +136,7 @@ await T('A. the same course again: nex_return_lead instead of a second enrolment
 await T('A. when it is refused the form stays open with the reason and a link, not a toast, and nothing is saved', async () => {
   const made = [], c = { statusLabel: (x, k) => k === 'placement' ? 'Placement <b>' : '', document: { createElement: () => { const e = { style: {}, setAttribute(k, v) { this[k] = v; }, scrollIntoView() {} }; made.push(e); return e; } }, $: s => s === '.modal-b' ? { prepend() {} } : null };
   const box = vm.runInNewContext(line(src, 'const RETURN_NO') + '\n' + lift(src, 'returnNoBox') + '\nreturnNoBox', Object.assign({ esc: ctx.esc, fullName: ctx.fullName }, c));
-  const want = { paid: /has been paid for/, class_booked: /class is already booked/, docs_completed: /documents for it are already complete/, stage: /already at the stage Placement &lt;b>/, removed: /just been removed/ };
+  const want = { paid: /has been paid for/, class_booked: /class is already booked/, docs_completed: /documents for it are already complete/, stage: /already at the status Placement &lt;b>/, removed: /just been removed/ };
   for (const [reason, re] of Object.entries(want)) {
     X.rows = [{ id: 'e7', stage: 'placement' }]; X.rpc = { ok: false, reason }; made.length = 0;
     assert.equal(await saver({ id: 's9', first_name: 'Old', last_name: 'Lead' }, { returnNoBox: box })(Object.assign({}, form0, { qualification_id: 'c3', outside_sydney: true }), { el: {} }), false);
