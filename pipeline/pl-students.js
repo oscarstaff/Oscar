@@ -1093,17 +1093,27 @@ function askUntickDoc(c, enrId, docId) {
 const docOf = (list, enrId, docId) => (list || []).find(x => x.enrolment_id === enrId && x.doc_type_id === docId) || null;
 /* the placement row of a document (its course-list twin decides what may be pressed there), or null for a course document */
 function docPlacementRow(c, enrId, docId) { const e = c.enr.find(x => x.id === enrId), st = e && placementDocState(c, e); return (st && st.rows.find(r => r.t.id === docId)) || null; }
-/* one document's name, note and three buttons. st: doc and prob (its rows), from = 'received' or 'problem' when that comes from the course list, maybe = only if worked in care.
+const DOC_BUSY = {};       /* enrolment|document: the state being saved. A redraw in the meantime (another document, the live refresh) keeps its buttons off */
+let DOC_SETTLE = '';       /* the document just saved: its new state fades in once (CSS .nx-cnsettle) */
+const DOC_ICO = { received: 'check', problem: 'warn' };   /* Received and Problem differ by icon, word and place, not only by colour */
+/* one document's name, one line about it, and three buttons. st: doc and prob (its rows), from = 'received' or 'problem' when that comes from the course list, maybe = only if worked in care.
    A document received in the course list is changed there; with a problem there, only Received can be pressed here. */
 function docStateRow(e, t, st) {
-  const cur = st.doc ? 'received' : st.prob ? 'problem' : 'missing', who = st.prob && (st.prob.updated_by || st.prob.created_by), when = st.prob && (st.prob.updated_at || st.prob.created_at);
-  const info = st.doc ? '<small class="nx-docwho">' + esc(fmtDate(st.doc.received_on)) + (st.from ? ' · from the course list' : st.doc.created_by ? ' · ' + esc(st.doc.created_by) : '') + '</small>'
-    : st.prob ? '<small class="nx-docprob">' + ico('bell') + '<span>' + esc(st.prob.note) + '</span></small><small class="nx-docwho">' + esc([who, when ? fmtDate(when) : '', st.from ? 'from the course list' : ''].filter(Boolean).join(' · ')) + '</small>'
-    : st.maybe ? '<small class="nx-docwho">Only if worked in care</small>' : '';
-  return '<li class="nx-docrow"><div class="nx-docname"><b>' + esc(t.name) + '</b>' + (t.note ? '<small>' + esc(t.note) + '</small>' : '') + info + '</div>' +
-    '<div class="nx-seg nx-doc3" role="group" aria-label="' + esc(t.name) + '">' + DOC_STATES.map(o => {
-      const why = ME.viewOnly ? LOCK.vo : docFromCourse(st.from, o.key), label = o.key === 'problem' && cur === 'problem' && !st.from ? t.name + ': Problem. Press to change the note' : t.name + ': ' + o.label;
-      return '<button type="button" data-a="docState" data-enr="' + e.id + '" data-doc="' + t.id + '" data-v="' + o.key + '" aria-pressed="' + String(o.key === cur) + '" aria-label="' + lockLabel(!why, label, why) + '"' + lockIf(!why, why) + '>' + o.label + '</button>'; }).join('') + '</div></li>';
+  const cur = st.doc ? 'received' : st.prob ? 'problem' : 'missing', key = e.id + '|' + t.id, busy = DOC_BUSY[key];
+  const line = (parts, from) => { const x = parts.filter(Boolean).map(esc).concat(from ? ico('lock') + 'from the course list' : []).join(' · '); return x && '<small class="nx-docwho">' + x + '</small>'; };
+  const info = st.doc ? line([t.note, fmtDate(st.doc.received_on), st.from ? '' : st.doc.created_by], st.from)
+    : st.prob ? line([t.note]) + docProblemLine(st.prob.note, line([st.prob.updated_by || st.prob.created_by, fmtDate(st.prob.updated_at || st.prob.created_at)], st.from))
+    : line([t.note, st.maybe ? 'Only if worked in care' : '']);
+  return '<li class="nx-docrow"><div class="nx-docname"><b>' + esc(t.name) + '</b>' + info + '</div>' +
+    '<div class="nx-seg nx-doc3' + (st.maybe && cur === 'missing' ? ' is-maybe' : '') + '" role="group" aria-label="' + esc(t.name) + '">' + DOC_STATES.map(o => {
+      const on = o.key === cur, why = ME.viewOnly ? LOCK.vo : docFromCourse(st.from, o.key), label = on && cur === 'problem' && !st.from ? t.name + ': Problem. Press to change the note' : t.name + ': ' + o.label;
+      const cls = [busy === o.key ? 'is-saving' : '', on && DOC_SETTLE === key ? 'nx-cnsettle' : ''].filter(Boolean).join(' ');
+      return '<button type="button"' + (cls ? ' class="' + cls + '"' : '') + ' data-a="docState" data-enr="' + e.id + '" data-doc="' + t.id + '" data-v="' + o.key + '" aria-pressed="' + String(on) + '" aria-label="' + lockLabel(!why, label, why) + '"' + lockIf(!why, why) + (busy ? ' disabled' : '') + '>' + (on && DOC_ICO[cur] ? ico(DOC_ICO[cur]) : '') + o.label + '</button>'; }).join('') + '</div></li>';
+}
+/* what is wrong, then who and when. A long note is one line that opens to the whole note, so every row stays the same height. */
+function docProblemLine(note, who) {
+  const inner = ico('warn') + '<span class="nx-docnote">' + esc(note) + '</span>' + who;
+  return String(note || '').length > 40 ? '<details class="nx-docmore"><summary class="nx-docprob">' + inner + ico('chev') + '</summary></details>' : '<div class="nx-docprob">' + inner + '</div>';
 }
 /* why a placement document cannot be set to `to` here, or '' when it can. from: what its course-list twin says */
 const docFromCourse = (from, to) => from === 'received' ? 'Received in the course list. Change it there' : from === 'problem' && to !== 'received' ? 'The problem is on the course list. Change it there' : '';
@@ -1114,6 +1124,7 @@ async function pressDocState(ds, c) {
   const enrId = ds.enr, docId = ds.doc, to = ds.v, doc = docOf(c.docs, enrId, docId), prob = docOf(c.problems, enrId, docId), row = docPlacementRow(c, enrId, docId);
   const why = row ? docFromCourse(row.from, to) : '';
   if (why) return showError(new Error(why + '.'));
+  if (DOC_BUSY[enrId + '|' + docId]) return;   /* still saving */
   if (to === 'problem') return docProblemModal(c, enrId, docId, doc, prob, row);
   if (to === 'received' ? doc : !doc && !prob) return;   /* already so */
   if (to === 'missing' && !(doc ? await askUntickDoc(c, enrId, docId) : await confirmBox('Mark this document as missing?', 'The problem with "' + lookupDocName(docId) + '" and its note will be removed: ' + prob.note, 'Yes, mark it missing'))) return;
@@ -1123,9 +1134,9 @@ async function pressDocState(ds, c) {
 function docProblemModal(c, enrId, docId, doc, prob, row) {
   const name = lookupDocName(docId), twin = doc && docFeedsPlacement(c, enrId, docId);
   const warn = doc ? '<p class="nx-help" style="margin:0 0 12px">Its received date (' + esc(fmtDate(doc.received_on)) + ') is removed. When it is marked received again, the date will be that day.' + (row || twin ? ' It counts for placement, so this can restart the 3-week placement wait.' : '') + '</p>' : '';
-  const m = openModal({ title: (prob ? 'Change the problem: ' : 'Problem with: ') + name,
-    body: warn + '<label class="nx-lbl" for="docNote">What is wrong with it?</label><div class="nx-btnrow" style="margin:0 0 8px" role="group" aria-label="Common reasons">' + DOC_REASONS.map(r => '<button type="button" class="nx-chip" data-docreason="' + r + '">' + r + '</button>').join('') + '</div>' +
-      '<textarea class="nx-ta" id="docNote" rows="3" maxlength="300">' + esc(prob ? prob.note : '') + '</textarea><div class="nx-help">It counts as not received until a good one comes in.</div>',
+  const m = openModal({ title: prob ? 'Change the problem note' : 'Problem with a document',
+    body: '<p style="margin:0 0 12px"><b>' + esc(name) + '</b></p>' + warn + '<label class="nx-lbl" for="docNote">What is wrong with it?</label><div class="nx-btnrow" style="margin:0 0 8px" role="group" aria-label="Common reasons">' + DOC_REASONS.map(r => '<button type="button" class="nx-chip" data-docreason="' + r + '">' + r + '</button>').join('') + '</div>' +
+      '<textarea class="nx-ta" id="docNote" rows="4" maxlength="300">' + esc(prob ? prob.note : '') + '</textarea><div class="nx-help">Up to 300 characters. The document counts as not received until a good one comes in.</div>',
     buttons: [{ label: 'Cancel', close: true }, { label: prob ? 'Save note' : 'Mark as problem', primary: true, run: async mm => {
       const note = $('#docNote', mm.el).value.trim();
       if (!note) throw fieldError('#docNote', 'Say what is wrong with it, or pick a reason.');
@@ -1147,21 +1158,29 @@ function docFeedsPlacement(c, enrId, docId) {
   return !!(st && !st.off && st.rows.some(r => r.other && r.other.doc_type_id === docId));
 }
 const docBtns = (enrId, docId) => $$('[data-a="docState"][data-enr="' + enrId + '"][data-doc="' + docId + '"]');
-/* the list was drawn again: a keyboard stays on this document */
-function docFocus(enrId, docId) { const b = docBtns(enrId, docId).find(x => x.getAttribute('aria-pressed') === 'true'); if (b) b.focus({ preventScroll: true }); }
+/* the list was drawn again: a keyboard stays on this document, unless the person has already moved on to something else */
+function docFocus(enrId, docId, v) {
+  const now = document.activeElement; if (now && now !== document.body) return;
+  const b = docBtns(enrId, docId).find(x => v ? x.dataset.v === v : x.getAttribute('aria-pressed') === 'true'); if (b) b.focus({ preventScroll: true });
+}
 /* Save, then show what the database answered. The document's buttons are off while it saves. A failure is thrown to the caller. */
 async function saveDocState(c, enrId, docId, state, note) {
-  const btns = docBtns(enrId, docId); btns.forEach(x => { x.disabled = true; });
+  const key = enrId + '|' + docId;
+  DOC_BUSY[key] = state;
+  docBtns(enrId, docId).forEach(x => { x.disabled = true; x.classList.toggle('is-saving', x.dataset.v === state); });
   try {
     const r = await api('rpc/nex_set_doc', { method: 'POST', body: { p_enrolment: enrId, p_doc_type: docId, p_state: state, p_note: note == null ? null : note } }).then(x => x.json());
     const rest = l => (l || []).filter(x => !(x.enrolment_id === enrId && x.doc_type_id === docId));
     c.docs = rest(c.docs).concat((r && r.doc) || []); c.problems = rest(c.problems).concat((r && r.problem) || []);
   } catch (e) {
-    btns.forEach(x => { x.disabled = false; });
+    delete DOC_BUSY[key];
+    docBtns(enrId, docId).forEach(x => { x.disabled = false; x.classList.remove('is-saving'); });   /* asked for again: the list may have been drawn again meanwhile */
+    docFocus(enrId, docId, state);   /* the error opens over this button and gives the keyboard back to it */
     if (e && e.status === 404) { dsOff(); c.problems = []; if (SR_REDRAW) SR_REDRAW(); throw new Error('Nothing was saved. Marking problems is switched off right now, so the tick boxes are back. Use those, or tell an admin.'); }
     throw e;
   }
-  if (SR_REDRAW) SR_REDRAW();
+  delete DOC_BUSY[key]; DOC_SETTLE = key;
+  try { if (SR_REDRAW) SR_REDRAW(); } finally { DOC_SETTLE = ''; }
   docFocus(enrId, docId);
 }
 function field(k, v) { return '<div class="nx-field"><dt>' + k + '</dt><dd>' + (v || '<span class="nx-muted">–</span>') + '</dd></div>'; }

@@ -37,7 +37,7 @@ function world(o) {
     lift(stu, 'placementDocState'), lift(stu, 'placementDocsSection'), lift(readyq, 'ppBadge')
   ].join('\n'), g);
   W.R = s => vm.runInContext(s, g); W.R('DS.ready = ' + o.ready); g.redraw = () => W.draws++; W.R('SR_REDRAW = redraw');
-  W.btns = ['missing', 'received', 'problem'].map(v => ({ v, disabled: false, getAttribute: () => String(v === 'received'), focus() { W.focused = v; } }));
+  W.btns = ['missing', 'received', 'problem'].map(v => ({ v, disabled: false, dataset: { v }, classList: { add() {}, remove() {}, toggle() {} }, getAttribute: () => String(v === 'received'), focus() { W.focused = v; } }));
   W.press = (c, doc, to) => W.R('pressDocState')({ enr: 'e1', doc, v: to }, c);
   return W;
 }
@@ -115,6 +115,14 @@ await ok('only if worked in care: not counted, until received or a problem', () 
   const W = world(); let c = ctx(); assert.match(W.R('courseDocsBlock')(c, c.enr[0]).html, /0 of 2 received<.*Only if worked in care/); assert.equal(W.R('docsBadge')(c), ' · 2 missing');
   c = ctx([], [bad('c3')]); assert.match(W.R('courseDocsBlock')(c, c.enr[0]).html, /0 of 3 received · 1 problem</); assert.equal(W.R('docsBadge')(c), ' · 3 missing');
   c = ctx([], [bad('c3')], { care_work: false }); assert.ok(rowOf(W.R('courseDocsBlock')(c, c.enr[0]).html, 'Payslips')); assert.equal(W.R('docsBadge')(c), ' · 3 missing');
+});
+await ok('Received and Problem differ by icon as well as colour; a long note folds; a redraw during a save keeps the buttons off', async () => {
+  const W = world(), long = 'The bottom of the page is cut off and the number cannot be read', c = ctx([got('c2')], [bad('c1', { note: long })]), h = () => W.R('courseDocsBlock')(c, c.enr[0]).html;
+  assert.match(rowOf(h(), 'Passport'), /\[warn\]Problem<\/button>/); assert.match(rowOf(h(), 'Enrolment form'), /\[check\]Received<\/button>/);
+  assert.match(rowOf(h(), 'Passport'), new RegExp('<details class="nx-docmore"><summary.*' + long)); c.problems[0].note = 'Blurry'; assert.doesNotMatch(h(), /<details/);
+  let go; W.reply = { doc: got('c1'), problem: null }; const api = W.R('api'); W.R('globalThis').api = async (p, x) => { await new Promise(r => { go = r; }); return api(p, x); };
+  const p = W.press(c, 'c1', 'received'); assert.equal((rowOf(h(), 'Passport').match(/ disabled>/g) || []).length, 3); assert.doesNotMatch(rowOf(h(), 'Enrolment form'), / disabled>/);
+  await W.press(c, 'c1', 'received'); go(); await p; assert.equal(W.log.length, 1, 'a second press while it saves does nothing'); assert.doesNotMatch(h(), / disabled>|nx-cnsettle/);
 });
 await ok('view-only: every button is locked and the handler refuses', async () => {
   const W = world({ viewOnly: true }), c = ctx([got('c1')], [bad('c2')]); assert.equal((W.R('courseDocsBlock')(c, c.enr[0]).html.match(/data-lock="view only"/g) || []).length, 9);
