@@ -1461,7 +1461,7 @@ function enrolmentForm(s, e, isStudent) {
    joins no queue (the database keeps that mark on a new payment: scripts/sql/payment-not-found.sql). Student not found: the money came in and nobody knows whose it is, so it is saved on the payer's name
    under Unmatched. */
 const payFoundFields = withStudent => [
-  { k: 'found', label: 'Was it found?', type: 'select', options: [{ id: 'yes', label: 'Yes' }, { id: 'money', label: 'Money not found' }].concat(withStudent ? [{ id: 'student', label: 'Student not found' }] : []), value: 'yes', required: true },
+  { k: 'found', label: 'Was it found?', type: 'select', options: [{ id: 'yes', label: 'Yes' }, { id: 'money', label: 'Money not found' }].concat(withStudent ? [{ id: 'student', label: 'Student not found' }] : []), value: 'yes', noBlank: true, required: true },
   { k: 'found_why', label: 'Why was the money not found? *', placeholder: 'For example: not on the statement yet', full: true, help: 'It is saved as Not received and does not count as paid. If the money turns up, record the payment again.' }];
 /* the reason shows only for Money not found */
 function payFoundWire(m, on) {
