@@ -119,6 +119,17 @@ function fbTable(cur, live, payBy, showSeats) {
     list.map((b, i) => fbRow(cur, b, i, payBy, showSeats)).join('') + '</tbody></table></div>';
 }
 
+/* Undo of a flag that was not set before: clearing the flag changes nothing on the student (a blank flag says nothing), so Undo puts the student's own Placement status back too.
+   Only where it still holds what the flag set, so a newer choice is never undone. */
+const PLAN_STATUS = { yes: 'plc_interested', no: 'confirmed_no_plc', done: 'plc_done' };
+async function planStatusBefore(b) {
+  if (!b.student_id || !PS.plc) return [];
+  return (await sel('nex_enrolments', 'select=id,placement_status&deleted_at=is.null&' + (b.enrolment_id ? 'id=eq.' + b.enrolment_id : 'student_id=eq.' + b.student_id)));
+}
+async function planStatusBack(was, v) {
+  for (const e of was) if ((e.placement_status || null) !== PLAN_STATUS[v]) await api('nex_enrolments?id=eq.' + e.id + '&placement_status=eq.' + PLAN_STATUS[v], { method: 'PATCH', body: { placement_status: e.placement_status || null }, headers: { Prefer: 'return=minimal' } });
+}
+
 route(/^\/firstaid(?:\/([0-9a-f-]{36}))?$/, async m => {
   const today = sydToday();
   const back = CF.from || today;   /* a class closes once its date has passed: the day strip starts today unless you ask for earlier dates; older days are also reached with Past classes */
@@ -296,11 +307,13 @@ function bindFirstAid(cur, books, ctx) {
     const cur_ = x.placement_plan || '';
     const radio = (v, l, h) => '<label><input type="radio" name="ppv" value="' + v + '"' + (v === cur_ ? ' checked' : '') + '><span><b>' + l + '</b><small>' + h + '</small></span></label>';
     openModal({ title: 'Placement plan: ' + esc(x.name), noFocus: true,
-      body: '<div class="nx-radios" role="radiogroup" aria-label="Placement plan">' + radio('yes', 'Yes', 'Going ahead with placement.') + radio('done', 'Done', 'Placement sorted.') + radio('no', 'No', 'Not doing placement.') + radio('', 'Not set', 'Clear the flag.') + '</div>',
+      body: '<div class="nx-radios" role="radiogroup" aria-label="Placement plan">' + radio('yes', 'Yes', 'Going ahead with placement.') + radio('done', 'Done', 'Placement sorted.') + radio('no', 'No', 'Not doing placement.') + radio('', 'Not set', 'Clear the flag. The student’s Placement status stays as it is.') + '</div>',
       buttons: [{ label: 'Cancel', close: true }, { label: 'Save', primary: true, run: async mm => {
         const v = ($('input[name=ppv]:checked', mm.el) || {}).value || '';
         if (v === cur_) return;
-        await setFlags([x], { placement_plan: v || null }); toast('Placement plan saved', false, () => setFlags([x], { placement_plan: cur_ || null }));
+        const was = v && !cur_ ? await planStatusBefore(x) : [];
+        await setFlags([x], { placement_plan: v || null });
+        toast('Placement plan saved', false, async () => { await setFlags([x], { placement_plan: cur_ || null }); await planStatusBack(was, v); });
       } }] });
   };
   const flagClick = async (x, key) => {
@@ -559,7 +572,7 @@ function bookingForm(cur, b, books) {
     { k: 'status', label: 'Status', type: 'select', options: opts('booking', true), value: b.status || (b.id ? '' : 'booked'), blank: 'Not set', help: 'A booking is confirmed with or without payment. Payment is tracked on its own.' },
     { k: 'quiz_sent', label: 'Quiz link sent', type: 'check', value: b.quiz_sent }]);
   if (b.id) f.splice(1, 0, { type: 'help', text: bkBookedBy(b) + '.' });   /* an existing booking says who made it */
-  if (cur.kind !== 'renewal') f.push({ k: 'placement_plan', label: 'Placement plan', type: 'select', options: Object.keys(PLAN_PL).map(k => ({ id: k, label: PLAN_PL[k] })), value: b.placement_plan, blank: 'Not set', help: 'Yes = going ahead with placement. Done = placement sorted. No = not doing placement.' });
+  if (cur.kind !== 'renewal') f.push({ k: 'placement_plan', label: 'Placement plan', type: 'select', options: Object.keys(PLAN_PL).map(k => ({ id: k, label: PLAN_PL[k] })), value: b.placement_plan, blank: 'Not set', help: 'Yes = going ahead with placement. Done = placement sorted. No = not doing placement. Not set = the student’s Placement status stays as it is.' });
   const runs = cur.kind === 'renewal' ? [] : faRunning(cur);
   /* what a student can sign up for: CPR is issued with First Aid, so First Aid always comes with CPR */
   const OPTS = [['info', 'Info session', ['info']], ['fa_cpr', 'First Aid + CPR', ['first_aid', 'cpr']], ['cpr', 'CPR only', ['cpr']], ['manual', 'Manual Handling', ['manual']]]

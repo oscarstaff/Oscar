@@ -188,14 +188,32 @@ function blacklistForm() {
 /* ---------- "Send placement documents email" box on the Overview ----------
    Evershine sets Placement plan = Yes on a class booking; that student appears here for the Placement team to review.
    Untick anyone to hold them back, Skip to take them off for good, then Send. The email goes from the placement mailbox
-   (edge function nex-send-placement-docs). Each send is recorded in nex_placement_doc_mail, so nobody is emailed twice by accident. */
+   (edge function nex-send-placement-docs). Each send is recorded in nex_placement_doc_mail. One line per student, and nobody who has had this email comes up again (pmOnePerStudent). */
 async function placementMailLoad() {   /* everyone can see the list; only the Placement team and admins can send or skip (locked below) */
   const two = await ctReady();
   const bk = (await sel('nex_class_bookings', 'select=id,name,phone,email,student_id,created_at' + (two ? ',use_email2' : '') + ',nex_class_sessions(class_date),' + ctCols() + '&placement_plan=eq.yes&order=created_at.desc&limit=200')).map(ctApplyBooking);   /* name and email as the record has them now */
   if (!bk.length) return [];
-  const done = new Set((await sel('nex_placement_doc_mail', 'select=booking_id&booking_id=in.' + inList(bk.map(b => b.id)))).map(x => x.booking_id));
-  return bk.filter(b => !done.has(b.id));
+  const sids = Array.from(new Set(bk.map(b => b.student_id).filter(Boolean)));
+  const [done, sentBox, sentLog] = await Promise.all([
+    sel('nex_placement_doc_mail', 'select=booking_id&booking_id=in.' + inList(bk.map(b => b.id))),
+    psChunks(sids, c => selAll('nex_placement_doc_mail', 'select=student_id,booking_id&status=eq.sent&student_id=in.' + inList(c) + '&order=booking_id')),
+    psChunks(sids, c => selAll('nex_placement_email_log', 'select=student_id&status=eq.sent&student_id=in.' + inList(c)))
+  ]);   /* a failed check throws, so nobody is offered a second email by mistake */
+  return pmOnePerStudent(bk, new Set(done.map(x => x.booking_id)), new Set(sentBox.concat(sentLog).map(x => x.student_id)));
 }
+/* One line per student (22 Dec 2026): a student who comes on two class days has two bookings, but gets this email once. Anyone already emailed, from this box or from their record, is left out.
+   bk is newest first; b.also holds the other bookings of the same student, so Skip takes all of them off together. A booking with no student record stands on its own. */
+function pmOnePerStudent(bk, done, emailed) {
+  const by = new Map(), out = [];
+  bk.forEach(b => {
+    if (done.has(b.id) || (b.student_id && emailed.has(b.student_id))) return;
+    const first = b.student_id && by.get(b.student_id);
+    if (first) { first.also.push(b.id); return; }
+    b.also = []; if (b.student_id) by.set(b.student_id, b); out.push(b);
+  });
+  return out;
+}
+const pmSkipRows = b => [b.id].concat(b.also || []).map(id => ({ booking_id: id, student_id: b.student_id || null, to_email: b.email || null, status: 'skipped' }));
 /* The two Overview placement boxes fold away (they can be long). Closed unless the person opened them; the choice is kept in this browser. */
 const plcFoldOpen = k => { try { return localStorage.getItem('nx_fold_' + k) === '1'; } catch (e) { return false; } };
 const plcFoldHead = (k, title, note) => '<button type="button" class="nx-sec-h" data-fold="' + k + '" aria-expanded="' + plcFoldOpen(k) + '">' + ico('chev') + '<span>' + esc(title) + '</span><span class="nx-muted" style="margin-left:auto;font-weight:400">' + esc(note) + '</span></button>';
@@ -222,7 +240,7 @@ function bindPlacementMail(rows) {
     const b = rows.find(x => x.id === btn.dataset.pmskip); if (!b) return;
     if (!await confirmBox('Skip this email', 'Take this student off the list without emailing them? You can still email them from their record later.', 'Skip')) return;
     try {
-      await api('nex_placement_doc_mail?on_conflict=booking_id', { method: 'POST', body: { booking_id: b.id, student_id: b.student_id || null, to_email: b.email || null, status: 'skipped' }, headers: { Prefer: 'resolution=merge-duplicates,return=minimal' } });
+      await api('nex_placement_doc_mail?on_conflict=booking_id', { method: 'POST', body: pmSkipRows(b), headers: { Prefer: 'resolution=merge-duplicates,return=minimal' } });
       toast('Skipped'); render();
     } catch (e) { toast(e.message, true); }
   });
@@ -231,7 +249,7 @@ function bindPlacementMail(rows) {
     const n = rows.length;
     if (!await confirmBox('Skip all ' + n + (n === 1 ? ' email' : ' emails'), 'Take ' + (n === 1 ? 'this student' : 'all ' + n + ' students') + ' off the list without emailing ' + 'them' + '? You can still email each person from their record later.', 'Skip all', true)) return;
     try {
-      await api('nex_placement_doc_mail?on_conflict=booking_id', { method: 'POST', body: rows.map(b => ({ booking_id: b.id, student_id: b.student_id || null, to_email: b.email || null, status: 'skipped' })), headers: { Prefer: 'resolution=merge-duplicates,return=minimal' } });
+      await api('nex_placement_doc_mail?on_conflict=booking_id', { method: 'POST', body: rows.flatMap(pmSkipRows), headers: { Prefer: 'resolution=merge-duplicates,return=minimal' } });
       toast('Skipped ' + n + (n === 1 ? ' student' : ' students')); render();
     } catch (e) { showError(e); }
   };
