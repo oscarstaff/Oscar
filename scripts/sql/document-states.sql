@@ -1,4 +1,4 @@
--- NOT APPLIED. Needs Sanny's go-ahead. One transaction, safe to run twice. Run it BEFORE the app change (v301) goes live; an older open tab keeps working either way.
+-- APPLIED on Sydney 22 Dec 2026. One transaction, safe to run twice. Run it BEFORE the app change (v301) goes live; an older open tab keeps working either way.
 --
 -- DOCUMENT STATES: each document on an enrolment is Missing, Received or Problem (with a short note).
 --   Received = a row in nex_enrolment_docs, as today. That table's shape is not changed, so the views, the placement queue, the follow-up email and older tabs read it as before.
