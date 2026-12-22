@@ -593,7 +593,7 @@ async function updAll(table, match, patch) {
 async function del(table, match) {
   const r = await api(table + '?' + match, { method: 'DELETE', headers: { Prefer: 'return=representation' } });
   const j = await r.json();
-  if (!j.length) throw new Error('Yatra did not delete anything. Only admins can delete.');
+  if (!j.length) throw new Error('Yatra did not delete anything. It may already be gone, or only admins can delete it.');
   undoNote({ t: 'del', table, rows: j });
 }
 /* ---------- Undo: every change a person makes is remembered for a few seconds so its toast can offer Undo ----------

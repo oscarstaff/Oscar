@@ -1033,12 +1033,18 @@ function bindStudent(c) {
   view.onchange = async e => {
     const dc = e.target.closest('[data-doc]');
     if (dc) {
-      if (!dc.checked && !ME.admin) { dc.checked = true; return toast('Only admins can untick a document.', true); }
+      const on = dc.checked;
+      if (ME.viewOnly) { dc.checked = !on; return showError(new Error(VIEW_ONLY_MSG)); }
+      /* Any staff member can untick, but only after saying yes (Sanny, 22 Dec 2026). The tick stays on until then, so closing the question changes nothing. */
+      if (!on) {
+        dc.checked = true;
+        if (!await askUntickDoc(c, dc.dataset.enr, dc.dataset.doc)) return;
+      }
       dc.disabled = true;
       try {
-        if (dc.checked) c.docs.push(await ins('nex_enrolment_docs', { enrolment_id: dc.dataset.enr, doc_type_id: dc.dataset.doc, created_by: ME.name }));
+        if (on) c.docs.push(await ins('nex_enrolment_docs', { enrolment_id: dc.dataset.enr, doc_type_id: dc.dataset.doc, created_by: ME.name }));
         else { await del('nex_enrolment_docs', 'enrolment_id=eq.' + dc.dataset.enr + '&doc_type_id=eq.' + dc.dataset.doc); c.docs = c.docs.filter(x => !(x.enrolment_id === dc.dataset.enr && x.doc_type_id === dc.dataset.doc)); }
-      } catch (err) { toast(err.message, true); }
+      } catch (err) { showError(err); }
       showTab(); return;
     }
     const sel_ = e.target.closest('[data-stage]'); if (!sel_) return;
@@ -1046,6 +1052,13 @@ function bindStudent(c) {
   };
 }
 
+/* The question before a document is unticked: which document, whose tick, and what goes with it. True = go ahead. */
+function askUntickDoc(c, enrId, docId) {
+  const d = c.docs.find(x => x.enrolment_id === enrId && x.doc_type_id === docId) || {}, t = (REF.docTypes || []).find(x => x.id === docId) || {};
+  return confirmBox('Untick this document?', '"' + (t.name || 'This document') + '" will go back to Missing' +
+    (d.received_on ? '. It was marked received on ' + fmtDate(d.received_on) + (d.created_by ? ' by ' + d.created_by : '') : '') +
+    '. If it is ticked again, the received date will be that day.', 'Yes, untick it');
+}
 function field(k, v) { return '<div class="nx-field"><dt>' + k + '</dt><dd>' + (v || '<span class="nx-muted">–</span>') + '</dd></div>'; }
 /* A collapsible section. opt.open = false starts it closed. What someone opens or closes stays that way through redraws (SEC_OPEN, until the page is reloaded):
    opt.key names a section whose title changes (a document count). */
@@ -1155,7 +1168,7 @@ function courseDocsBlock(c, e) {
   return { note: counted.length ? ' · ' + n + ' of ' + counted.length + ' documents' : '', html: wrap('Documents · ' + n + ' of ' + counted.length + ' received',
     careWorkQuestion(e, types) +
     '<ul class="nx-list nx-doclist">' + shown.map(t => { const g = got[t.id], maybe = docNeed(t, e) === 'maybe';
-      return '<li><label class="nx-check"><input type="checkbox" data-doc="' + t.id + '" data-enr="' + e.id + '"' + (g ? ' checked' + lockIf(ME.admin, 'Admins only. Ask an admin to untick it.') : '') + '> <span><b>' + esc(t.name) + '</b>' + (t.note ? '<small>' + esc(t.note) + '</small>' : '') + '</span></label>' +
+      return '<li><label class="nx-check"><input type="checkbox" data-doc="' + t.id + '" data-enr="' + e.id + '"' + (g ? ' checked' : '') + '> <span><b>' + esc(t.name) + '</b>' + (t.note ? '<small>' + esc(t.note) + '</small>' : '') + '</span></label>' +
         (g ? '<span class="nx-muted">' + esc(fmtDate(g.received_on)) + (g.created_by ? ' · ' + esc(g.created_by) : '') + '</span>' : maybe ? '<span class="nx-pill">Only if worked in care</span>' : '<span class="nx-pill warn">Missing</span>') + '</li>'; }).join('') + '</ul>') };
 }
 /* The question above an aged care document list: has this student worked in aged care or disability care? Three buttons (Not asked yet, Yes, No), saved on the enrolment
@@ -1193,8 +1206,8 @@ function placementDocsSection(c, e, title) {
   return section('Placement documents' + (c.enr.length > 1 ? ' (' + title + ')' : '') + ' · ' + (st.rows.length - st.miss) + ' of ' + st.rows.length + ' received' + (st.last ? ' · complete ' + fmtDate(st.last) : ''),
     '<div class="nx-help" style="padding:10px 16px 0">All of these are needed before a placement request is sent or a student goes in a batch. The 3-week wait counts from the day the last one arrives.</div>' +
     '<ul class="nx-list nx-doclist">' + st.rows.map(r => {
-      /* ticked in the course list is a state rule (disabled); unticking your own tick is a role rule (locked) */
-      return '<li><label class="nx-check"><input type="checkbox" data-doc="' + r.t.id + '" data-enr="' + e.id + '"' + (r.on ? ' checked' : '') + (r.other ? ' disabled title="Ticked in the course list above"' : r.own ? lockIf(ME.admin, 'Admins only. Ask an admin to untick it.') : '') + '> <span><b>' + esc(r.t.name) + '</b>' + (r.t.note ? '<small>' + esc(r.t.note) + '</small>' : '') + '</span></label>' +
+      /* ticked in the course list: untick it there */
+      return '<li><label class="nx-check"><input type="checkbox" data-doc="' + r.t.id + '" data-enr="' + e.id + '"' + (r.on ? ' checked' : '') + (r.other ? ' disabled title="Ticked in the course list above"' : '') + '> <span><b>' + esc(r.t.name) + '</b>' + (r.t.note ? '<small>' + esc(r.t.note) + '</small>' : '') + '</span></label>' +
         (r.on ? '<span class="nx-muted">' + esc(fmtDate(r.on)) + (r.own && r.own.created_by ? ' · ' + esc(r.own.created_by) : (r.other ? ' · from the course list' : '')) + '</span>' : '<span class="nx-pill warn">Missing</span>') + '</li>'; }).join('') + '</ul>');
 }
 /* Class needed and Placement status on an enrolment. The block is a row of label-and-value items (.nx-cnitem).
