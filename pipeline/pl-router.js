@@ -191,7 +191,7 @@ function navSideInit(nav) {
   }
 }
 /* Icons on the page tabs (record tabs and the segmented tab rows on Payments, Placement, the lists and Class). They carry class nx-tabico,
-   which only the New look shows, so the Pro and Liquid Glass looks are unchanged. Runs after every paint; a tab that already has one is left alone. */
+   which only the New look shows, so the older look is unchanged. Runs after every paint; a tab that already has one is left alone. */
 const TAB_ICO = {
   details: 'lines', money: 'cash', placement: 'pin', activity: 'pulse',
   all: 'list', drafts: 'edit', processed: 'check', verify: 'shield', cash: 'receipt', unmatched: 'question', transfers: 'refresh', autoreview: 'eye',
@@ -303,7 +303,7 @@ function tourEnd() {
   document.removeEventListener('keydown', TOUR_ST.keys, true); window.removeEventListener('resize', tourPlace); window.removeEventListener('scroll', tourPlace, true);
   el.classList.remove('on'); setTimeout(() => el.remove(), motionReduced() ? 0 : 220);
 }
-/* The screen's height in the page's own pixels (--q-vh). With the page zoom (My view > Size; 70% by itself in the New look), 100vh inside the page is smaller than the screen,
+/* The screen's height in the page's own pixels (--q-vh). With the page zoom (My view > Size; 85% by itself in the New look), 100vh inside the page is smaller than the screen,
    so boxes that should fill the screen (the New call form, dialogs, Nexi) use this instead. Kept up to date on resize. */
 (function () {
   const set = () => { try { document.documentElement.style.setProperty('--q-vh', Math.round(innerHeight / bodyZoom()) + 'px'); } catch (e) {} };

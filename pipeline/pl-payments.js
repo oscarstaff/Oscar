@@ -1010,7 +1010,7 @@ function pyMenu(p, inner) {
   return '<details class="nx-rowmenu"><summary class="nx-btn sm nx-rowmenu-s" aria-label="' + esc(lbl) + '" title="More actions">' + ico('dots') + '</summary><div class="nx-rowmenu-l" role="group" aria-label="' + esc(lbl) + '">' + inner + '</div></details>';
 }
 /* one set of page-wide listeners, set up once: open one menu at a time, place it, close it on a click elsewhere, Escape, scroll or when focus leaves.
-   While open, the list is moved to the end of <body>: a card, a page transition or a glass theme further up the page can make `position:fixed` measure from the card and not from the window
+   While open, the list is moved to the end of <body>: a card, a page transition further up the page can make `position:fixed` measure from the card and not from the window
    (the list then opens far from its button) or clip it. It goes back inside its ⋯ button's <details> when it closes. */
 let PY_MENU_ON = false;
 function pyMenuInit() {
@@ -1027,7 +1027,7 @@ function pyMenuInit() {
     if (!d.open) { home(l); return; }
     shut(d); at = Date.now();
     document.body.appendChild(l);
-    const z = bodyZoom(), r0 = sm.getBoundingClientRect(), w = l.offsetWidth, h = l.offsetHeight;   /* screen sizes divided by the page zoom (New look 70%) */
+    const z = bodyZoom(), r0 = sm.getBoundingClientRect(), w = l.offsetWidth, h = l.offsetHeight;   /* screen sizes divided by the page zoom (New look 85%) */
     const r = { top: r0.top / z, bottom: r0.bottom / z, right: r0.right / z }, vw = innerWidth / z, vh = innerHeight / z;
     let top = r.bottom + 4; if (top + h > vh - 8) top = Math.max(8, r.top - h - 4);
     l.style.left = Math.min(Math.max(8, r.right - w), Math.max(8, vw - w - 8)) + 'px'; l.style.top = top + 'px'; l.classList.add('is-on');

@@ -311,10 +311,11 @@ route(/^\/(students|leads|search)(?:\?(.*))?$/, async m => {
   const mode = m[1], qs = new URLSearchParams(m[2] || '');
   const kind = mode === 'leads' ? 'lead' : mode === 'students' ? 'student' : 'all';
   if (SL.kind !== kind) { SL.kind = kind; SL.page = 0; SL.view = 'all'; SL.q = SL.stage = SL.qual = SL.year = SL.unf = SL.fu = SL.from = SL.to = ''; SL.sort = 'newest'; }
-  if (kind === 'lead') { if (qs.get('view') === 'follow') SL.view = 'follow'; else if (![...qs.keys()].length) SL.view = 'all'; }   /* a plain #/leads opens All leads, not the tab left open last time */
-  if (qs.get('fu') && kind === 'lead') { SL.fu = qs.get('fu'); SL.view = 'all'; SL.page = 0; if (SL.sort === 'newest') SL.sort = 'due'; }
-  if (qs.get('unf')) { SL.unf = qs.get('unf'); SL.page = 0; }
-  if (qs.has('q')) { SL.q = qs.get('q'); SL.page = 0; }
+  const redraw = typeof lastRouteH !== 'undefined' && lastRouteH === m[0];   /* the page they are already on, drawn again (a live refresh): the tab and filters they have now stay. The address counts only on arrival, or a filter they took off would come back. */
+  if (kind === 'lead' && !redraw) { if (qs.get('view') === 'follow') SL.view = 'follow'; else if (![...qs.keys()].length) SL.view = 'all'; }   /* a plain #/leads opens All leads, not the tab left open last time */
+  if (qs.get('fu') && kind === 'lead' && !redraw) { SL.fu = qs.get('fu'); SL.view = 'all'; SL.page = 0; if (SL.sort === 'newest') SL.sort = 'due'; }
+  if (qs.get('unf') && !redraw) { SL.unf = qs.get('unf'); SL.page = 0; }
+  if (qs.has('q') && !redraw) { SL.q = qs.get('q'); SL.page = 0; }
   const openNew = qs.get('new') === '1';
   const noun = kind === 'lead' ? 'leads' : kind === 'student' ? 'students' : 'people';
   afterRender(() => {
@@ -845,7 +846,7 @@ route(/^\/students\/([0-9a-f-]{36})$/, async m => {
   afterRender(() => { bindStudent(ctx); setNav(isStudent ? '!/students' : '!/leads'); });
   const fact = (k, v) => '<div><dt>' + k + '</dt><dd>' + (v || '<span class="nx-muted">–</span>') + '</dd></div>';
   /* New look: the same facts again, in a property panel at the top of the side column, with an icon per label. Only the New look shows it
-     (and hides the facts row in the header card), so the Pro and Liquid Glass record pages are unchanged. */
+     (and hides the facts row in the header card), so the older record page is unchanged. */
   const QF_ICO = { 'Email': 'mail', 'Second email': 'mail', 'Phone': 'phone', 'Agent': 'users', 'Referred by': 'link', 'Paid and fee': 'cash', 'Added': 'calendar', 'First contact': 'clock', 'Stage': 'flag' };
   const qfact = (k, v) => '<div><dt>' + ico(QF_ICO[k] || 'info') + '<span>' + k + '</span></dt><dd>' + (v || '<span class="nx-muted">–</span>') + '</dd></div>';
   const qprops = '<div class="nx-card nx-qprops"><div class="nx-card-h"><h3>' + (isStudent ? 'Student' : 'Lead') + ' details</h3></div><dl class="nx-qfacts">' +

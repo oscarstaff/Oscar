@@ -14,3 +14,9 @@ const holder = { dataset: {} }, view = { id: 'view', dataset: {}, parentNode: ho
 new Function('document', 'MutationObserver', 'requestAnimationFrame', 'tabIcons', src)({ readyState: 'complete', getElementById: () => view }, function () { this.observe = (n, o) => { watched = n; assert.ok(o.subtree && o.childList); }; }, f => f(), () => {});
 assert.equal(watched, holder);
 console.log('ok  status colours and the colour helper');
+/* a live refresh of Leads keeps the tab and the filters the person has now: the address is read only on arrival */
+const stu = fs.readFileSync('pipeline/pl-students.js', 'utf8'), head = stu.slice(stu.indexOf('  const redraw = '), stu.indexOf("  const openNew = qs.get('new')"));
+const go = (last, path, SL) => { new Function('lastRouteH', 'm', 'kind', 'qs', 'SL', head)(last, [path], 'lead', new URLSearchParams(path.split('?')[1] || ''), SL); return SL; };
+assert.equal(go('/leads', '/leads', { view: 'follow' }).view, 'follow', 'No Show stays open'); assert.equal(go('/tasks', '/leads', { view: 'follow' }).view, 'all', 'arriving opens All leads');
+assert.equal(go('/tasks', '/leads?unf=mine', { unf: '' }).unf, 'mine'); assert.equal(go('/leads?unf=mine', '/leads?unf=mine', { unf: '' }).unf, '', 'a filter taken off does not come back');
+console.log('ok  Leads keeps its tab and filters on a refresh');

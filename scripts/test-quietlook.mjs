@@ -1,5 +1,5 @@
 // New look (Quiet workspace, 20 Dec 2026): theme.js turns html[data-look="quiet"] and html[data-nav="folded"] on and off from this browser's
-// saved choices, the New look button leaves Liquid Glass for Pro, and the sidebar parts exist in the router and the stylesheet.
+// saved choices, and the sidebar parts exist in the router and the stylesheet.
 // Runs pipeline/theme.js in a node vm with a tiny fake document; no network.
 import fs from 'node:fs';
 import vm from 'node:vm';
@@ -46,13 +46,11 @@ r = run({});
 r.click(); assert.equal(r.attrs['data-look'], undefined); assert.equal(r.store.yl_look, 'pro');
 r.click(); assert.equal(r.attrs['data-look'], 'quiet'); assert.equal(r.store.yl_look, 'quiet');
 
-// 4. from Liquid Glass the button moves to Pro (dark stays dark), because the new look is built on Pro
-r = run({ yl_theme: 'glass-dark' });
-r.click(); assert.equal(r.attrs['data-theme'], 'pro-dark'); assert.equal(r.attrs['data-look'], 'quiet'); assert.equal(r.store.yl_theme, 'pro-dark');
-
-// 5. a saved New look under Liquid Glass shows the button off (the CSS only applies over Pro)
-r = run({ yl_theme: 'glass', yl_look: 'quiet' });
-assert.equal(r.btn.attrs['aria-pressed'], 'false');
+// 4. Liquid Glass and Lite effects are gone (23 Dec 2026): someone who had them saved gets the New look, and dark stays dark
+r = run({ yl_theme: 'glass-dark', yl_fx: 'lite' }); assert.equal(r.attrs['data-theme'], 'pro-dark'); assert.equal(r.attrs['data-look'], 'quiet'); assert.equal(r.attrs['data-fx'], undefined); assert.equal(r.store.yl_fx, undefined);
+r = run({ yl_theme: 'glass' }); assert.equal(r.attrs['data-theme'], 'pro'); assert.equal(r.btn.attrs['aria-pressed'], 'true');
+// 5. nothing of them is left in the page
+assert.ok(!/data-theme(\^)?="glass|data-theme-glass|data-fx|--gl-|Liquid Glass/.test(read('nex.html') + read('pipeline/pl-view.js')));
 
 // 6. fold helper
 r = run({ yl_look: 'quiet' });
@@ -70,8 +68,8 @@ assert.match(router, /function tabIcons\(/);
 assert.match(router, /function tourStart\(/); assert.match(router, /yl_tour_done_/); assert.match(router, /id="navTour"/);
 assert.ok(!/html\[data-look="quiet"\]\[data-theme\^="pro"\]\[data-theme="pro-dark"\]/.test(html), 'dark tokens selector is well formed');
 
-// 8. My view: no choice leaves the New look's own 70% alone; saved copies are set before first paint; the menu ends with My view, then the tour
-assert.match(html, /html\[data-look="quiet"\]\[data-theme\^="pro"\] body\{zoom:\.7\}/);
+// 8. My view: no choice leaves the New look at its own 85% (Medium); saved copies are set before first paint; the menu ends with My view, then the tour
+assert.match(html, /html\[data-look="quiet"\]\[data-theme\^="pro"\] body\{zoom:\.85\}/);
 r = run({}); assert.equal(r.attrs['data-size'], undefined); assert.equal(r.attrs['data-rows'], undefined);
 r = run({ yl_size: 'large', yl_rows: 'compact' }); assert.equal(r.attrs['data-size'], 'large'); assert.equal(r.attrs['data-rows'], 'compact');
 r.click(); assert.equal(r.attrs['data-size'], 'large');   // the size stays when the look changes
