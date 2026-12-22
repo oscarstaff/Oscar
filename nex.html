@@ -586,6 +586,13 @@ html[data-theme^="pro"] .rd-legend,html[data-theme^="pro"] .rd-sum{padding-left:
 .nx-pytable .nx-refnote{margin-top:3px}
 .nx-pystu{min-width:0}.nx-pystep{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .nx-pyqe{min-width:140px;max-width:210px}
+.nx-pyplc{margin-top:2px;font-size:12px;line-height:1.35;color:var(--nx-ink-3)}
+/* the payment tag sits beside the amount: a small list, quiet while there is no tag */
+.nx-pyamt{display:flex;align-items:center;justify-content:flex-end;gap:8px}
+.nx-sel.sm.nx-pytag{flex:0 1 auto;width:auto;min-width:0;max-width:180px;font-weight:500}
+.nx-sel.sm.nx-pyqe[data-st]{max-width:250px}#pdStBox .nx-sel.sm.nx-pyqe{width:100%;max-width:none}
+.nx-sel.sm.nx-pytag.is-blank{border-color:transparent;background-color:transparent;color:var(--nx-ink-3)}
+.nx-sel.sm.nx-pytag.is-blank:is(:hover,:focus){border-color:var(--nx-line)}
 .nx-pyna{display:flex;align-items:center;box-sizing:border-box;min-height:32px;max-width:210px;padding:0 10px;border:1px dashed var(--nx-line);border-radius:var(--nx-r-sm,8px);color:var(--nx-ink-3)}
 /* Payments: every tab has the same columns in the same places, and rows of one height */
 .nx-pytable .nx-paidby,.nx-pytable .nx-refnote{display:inline-flex;margin:0 8px 0 0;vertical-align:middle}
@@ -597,7 +604,7 @@ html[data-theme^="pro"] .rd-legend,html[data-theme^="pro"] .rd-sum{padding-left:
    what is in them and the list scrolls sideways. The student always keeps room for a name: a fixed layout once squeezed it to one letter a line. */
 @media screen and (min-width:761px){
   .nx-pytable th.c-stu{min-width:230px}
-  .nx-pytable th.c-date{width:120px}.nx-pytable th.c-amt{width:110px}.nx-pytable th.c-q,.nx-pytable th.c-step{width:200px}
+  .nx-pytable th.c-date{width:120px}.nx-pytable th.c-amt{width:250px}.nx-pytable th.c-q{width:230px}.nx-pytable th.c-step{width:200px}
   .nx-pytable th.c-stat{width:180px}.nx-pytable th.c-act{width:250px}.nx-pytable th.nx-chk{width:44px}
   .nx-pytable td[data-l="Student"]{min-width:230px;overflow-wrap:break-word}
   .nx-pytable .nx-pyqe,.nx-pytable .nx-pyna{width:100%}
@@ -619,7 +626,9 @@ html[data-theme^="pro"] .rd-legend,html[data-theme^="pro"] .rd-sum{padding-left:
   .nx-pyfbtn{display:inline-flex}
   .nx-pyfbox:not(.is-open) .nx-pyfilt{display:none}
   .nx-pyfilt .nx-pyfl,.nx-pybk{flex:1 1 140px}
-  .nx-pyfilt .nx-sel,.nx-pyfilt .nx-in,.nx-pybulk .nx-sel,.nx-pybulk .nx-btn,.nx-pychips .nx-chip,.nx-pyqe{width:100%;min-height:44px}
+  .nx-pyfilt .nx-sel,.nx-pyfilt .nx-in,.nx-pybulk .nx-sel,.nx-pybulk .nx-btn,.nx-pychips .nx-chip,.nx-pyqe,.nx-sel.sm.nx-pytag{width:100%;min-height:44px}
+  .nx-pytable .nx-sel.sm:is(.nx-pyqe,.nx-pytag){width:100%;min-width:0;max-width:none}
+  .nx-pyamt{flex-direction:column-reverse;align-items:stretch;gap:4px}
   .nx-pychips .nx-chip{width:auto}
   /* the payment lists as cards: each cell says what it is (data-l) */
   .nx-table.nx-pytable{display:block;min-width:0;width:100%}
