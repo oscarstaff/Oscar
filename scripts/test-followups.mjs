@@ -110,10 +110,10 @@ await T('A. New lead says before saving that a course they already have will be 
 });
 const saveSrc = between(src, 'const save = async (v, m) => {', '  /* first name is checked in save()').replace('const save = ', 'SAVE = ');
 function saver(existing, extra) {
-  const c = vm.createContext(Object.assign({}, ctx, { SAVE: null, existing, warned: false, lk: { get: () => existing }, nlCareWork: () => null, defaultQual: () => ({ id: 'ain', name: 'AIN course', default_fee: '1500' }), tidyStudent() {}, checkEmail2() {}, bkFullOk: async () => true, psCourseOf: async () => ({ type: null }), findSameContact: async () => [], findDupes: async () => [], qualPrompt() {}, setTimeout: f => X.done.push(f), $: () => null }, extra));
+  const c = vm.createContext(Object.assign({}, ctx, { SAVE: null, existing, warned: false, lk: { get: () => existing }, nlCareWork: () => null, defaultQual: () => ({ id: 'ain', name: 'AIN course', default_fee: '1500' }), tidyStudent() {}, checkPhone: v => v, checkEmail() {}, checkEmail2() {}, bkFullOk: async () => true, psCourseOf: async () => ({ type: null }), findSameContact: async () => [], findDupes: async () => [], qualPrompt() {}, setTimeout: f => X.done.push(f), $: () => null }, extra));
   vm.runInContext(saveSrc, c); return c.SAVE;
 }
-const form0 = { first_name: 'Test', last_name: 'Person', qualification_id: null, fee: null, send_welcome: false, class_needed: 'full', placement_status: 'plc_interested' };
+const form0 = { first_name: 'Test', last_name: 'Person', phone: '0400000099', email: 'test@example.com', qualification_id: null, fee: null, send_welcome: false, class_needed: 'full', placement_status: 'plc_interested' };
 await T('saving for someone already in Yatra: refused without a course, and nothing is written', async () => {
   await assert.rejects(saver({ id: 's9', first_name: 'Old', last_name: 'Lead' })(Object.assign({}, form0, { fee: 100, class_needed: 'none' }), {}), e => e.field === '#f_qualification_id' && /Choose the course/.test(e.message));
   assert.equal(LOG.ins.length + LOG.upd.length + LOG.api.length, 0);

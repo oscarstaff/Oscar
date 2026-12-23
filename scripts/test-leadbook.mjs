@@ -23,7 +23,7 @@ const fail = k => { if (X.fail[k]) throw new Error(X.fail[k]); };
 const ctx = { console, Array, Set, Map, String, Number, Object, Promise, Error, JSON, encodeURIComponent, ME: { name: 'Test Staff' }, PS: { ready: true, plc: true }, FE: { ready: true }, CT: { ready: true }, existing: null, lk: null, warned: false,
   REF: { quals: [] }, sydToday: () => TODAY, defaultQual: () => ({ id: 'ain', name: 'AIN course', default_fee: '1500' }), nlCareWork: x => x.cw === 'yes' ? true : null, qualPrompt() {},
   fullName: s => [s.first_name, s.last_name].filter(Boolean).join(' '), ctTxt: v => String(v == null ? '' : v).trim(), fmtDay: d => ({ wd: d === '2026-12-24' ? 'Thu' : 'Tue', dm: Number(d.slice(8)) + ' Dec' }),
-  fieldError: (k, msg) => Object.assign(new Error(msg), { field: k }), tidyStudent: v => v, checkEmail2() {}, $: () => null,
+  fieldError: (k, msg) => Object.assign(new Error(msg), { field: k }), tidyStudent: v => v, checkPhone: v => v, checkEmail() {}, checkEmail2() {}, $: () => null,
   findSameContact: async () => { W.push(['sel', 'same']); return X.same; }, findDupes: async () => { W.push(['sel', 'dupes']); return X.dupes; }, sameContactBox: () => W.push(['box', 'same']), dupeBox: (a, d, t) => W.push(['box', 'dupe', t]), returnNoBox: (...a) => W.push(['box', 'return', a[4]]),
   confirmBox: async t => { W.push(['ask', t]); return X.sayYes; }, toast: t => W.push(['toast', t]), go: h => W.push(['go', h]), showError: e => W.push(['error', e.message, m.gone]), setTimeout: f => X.later.push(f),
   sel: async (t, q) => { W.push(['sel', t, q]); if (/course_type/.test(q)) { fail('course'); return [{ course_type: X.course }]; } if (t === 'nex_class_bookings') { fail('onday'); return X.on; } if (t === 'nex_enrolments') return X.have; return [{ outside_sydney: false }]; },
@@ -125,8 +125,8 @@ await T('someone already in Yatra, the booking failed: it was the last write, th
   assert.deepEqual(W.slice(-3).map(x => x[0]), ['close', 'go', 'error']); assert.equal(errors()[0][1], 'The enrolment was saved, but the class was not booked: No answer. Check their record, then press Book class.'); assert.equal(toasts().length, 0);
   start(null, OLD); await press({ qualification_id: 'c3', send_welcome: true }); assert.deepEqual(order().slice(-2), ['nex_class_bookings', 'rpc/nex_queue_welcome']);
 });
-await T('only a second email: the booking uses it; No class needed with a day is allowed', async () => {
-  start(); await press({ email: null, email2: 'two@example.com' }); let b = rows('nex_class_bookings')[0]; assert.equal(b.use_email2, true); assert.equal(b.email, 'two@example.com');
+await T('someone new with only a second email is asked for the main one; No class needed with a day is allowed', async () => {
+  start(); const e = await press({ email: null, email2: 'two@example.com' }); assert.equal(e.field, 'email'); assert.equal(wrote().length, 0); let b;
   start(null, Object.assign({}, OLD, { email2: 'two@example.com' })); await press({ qualification_id: 'c3' }); b = rows('nex_class_bookings')[0]; assert.ok(!('use_email2' in b)); assert.equal(b.email, OLD.email);
   start(); await press({ class_needed: 'none' }); assert.equal(rows('nex_enrolments')[0].class_needed, 'none'); assert.equal(rows('nex_class_bookings').length, 1);
 });
