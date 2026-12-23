@@ -227,7 +227,7 @@ function lockEngage(s) {
   const m = lockMsgFor(s.reason, s), admin = hrsAdmin(s), T = HRS_TEXT;
   const sig = [s.reason, s.today, s.opens, s.closes, s.next_open_day, s.shift && s.shift.start, s.shift && s.shift.end, s.shift && s.shift.remote, s.clocked_out_at, admin].join('|');
   const first = !HRS.locked;
-  if (first) { HRS.prevFocus = document.activeElement; if (typeof miscClose === 'function') miscClose(); if (typeof lockTipClose === 'function') lockTipClose(); if (typeof pipForget === 'function') pipForget(); }   /* pipForget: what Pip looked up goes too */
+  if (first) { HRS.prevFocus = document.activeElement; if (typeof miscClose === 'function') miscClose(); if (typeof lockTipClose === 'function') lockTipClose(); if (typeof pipForget === 'function') pipForget(); if (typeof petStop === 'function') petStop(); }   /* pipForget: what Pip looked up goes too; petStop: a pet out playing goes at once */
   HRS.locked = true;
   ['#app', '#modalRoot', '#drawerRoot'].forEach(q => { const n = $(q); if (n) n.inert = true; });
   let el = $('#hrsLock'), card, made = false;

@@ -491,6 +491,7 @@ function endSession(why, quiet) {
   ['nex_sb_at', 'nex_sb_rt', 'ngate_nex', 'nex_user', 'nex_is_admin', 'nex_is_hub', 'nex_t0', 'nex_mode'].forEach(k => { try { sessionStorage.removeItem(k); } catch (e) {} });
   if (own && !quiet && !keep) { ytWipe(); ownPost({ t: 'out' }); if (revokeAt) ownRevoke(revokeAt, revokeRt); }   /* quiet = another tab already ended it and wiped: do not wipe a newer sign-in */
   if (typeof pipForget === 'function') pipForget();   /* what they asked Pip goes too */
+  if (typeof petStop === 'function') petStop();   /* a pet out playing goes at once (pl-pipplay.js) */
   const v = $('#view'); if (v) v.innerHTML = '';
   const m = $('#modalRoot'); if (m) m.innerHTML = '';
   const d = $('#drawerRoot'); if (d) d.innerHTML = '';

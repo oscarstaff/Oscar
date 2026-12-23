@@ -10,7 +10,7 @@ const STORED = [], SAID = [], store = { getItem() { return null; }, setItem: (k,
 const loc = { hash: '' };
 const ctx = vm.createContext({ console: { log: say, warn: say, error: say, info: say }, document: { hidden: false, addEventListener() {}, querySelector: s => ctx.PAGE[s] || null, querySelectorAll: () => [], getElementById: () => null, createElement: () => stub(), body: stub(), documentElement: stub() }, PAGE: {}, window: stub(), navigator: {}, sessionStorage: store, localStorage: store,
   setTimeout, clearTimeout, setInterval() {}, route() {}, fetch: async (u, o) => ctx.NET(String(u), o || {}), Element: { prototype: {} }, location: loc, history: { state: null, replaceState() {} }, URLSearchParams, AbortController, Headers, BroadcastChannel: class { addEventListener() {} postMessage() {} close() {} } });
-['pl-core', 'pl-ui', 'pl-students', 'pl-payments', 'pl-batches', 'pl-classes', 'pl-help', 'pl-piplook', 'pl-faq', 'pl-lock'].forEach(f => vm.runInContext(read('pipeline/' + f + '.js'), ctx, { filename: f }));
+['pl-core', 'pl-ui', 'pl-students', 'pl-payments', 'pl-batches', 'pl-classes', 'pl-help', 'pl-piplook', 'pl-faq', 'pl-lock', 'pl-pip'].forEach(f => vm.runInContext(read('pipeline/' + f + '.js'), ctx, { filename: f }));
 const R = s => vm.runInContext(s, ctx), P = R('PIPQ'), sort = R('pipSort'), ask = R('pipAsk'), run = R('pipRun'), html = R('pipItemHtml');
 R('bearer = async () => "jwt"; TOASTS = []; toast = (...a) => TOASTS.push(a); go = h => { location.hash = h; }; lockSuspect = () => false');
 
@@ -172,7 +172,7 @@ await T('rule 15: signing out and the lock clear everything, and a late result i
     fresh(); const x = ask('robin sample paid'); P.log.push(x); P.draft = 'sita'; const p = run(x); ctx.PAGE = { '#nexiPanel': { hidden: false, innerHTML: 'Robin' } }; try { R(end); } catch (e) { assert.match(end, /lock/); }   /* the stub page cannot draw the lock screen itself */
     assert.equal(await p, false, end); assert.equal(x.a, ''); assert.deepEqual([P.log.length, P.draft, P.busy], [0, '', false]); assert.deepEqual([ctx.PAGE['#nexiPanel'].hidden, ctx.PAGE['#nexiPanel'].innerHTML], [true, '']);
   }
-  assert.match(read('pipeline/pl-lock.js'), /if \(first\) \{[^\n]*pipForget\(\); \}/);
+  assert.match(read('pipeline/pl-lock.js'), /if \(first\) \{[^\n]*pipForget\(\);[^\n]*petStop\(\); \}/);
 });
 await T('a name is never stored, written to the console or put in the page address; reads only; view-only accounts too; Undo is left alone', async () => {
   R('ME').viewOnly = true; R('undoFresh()'); await look('robin sample paid'); await look('laxmi shresta'); const x = await look('has dana paid'); R('pipSearch')(x.all); R('ME').viewOnly = false;
@@ -184,6 +184,6 @@ await T('what is drawn is escaped; no "get things wrong" line on a lookup; a slo
   assert.match(html({ q: 'a', st: 'ok', a: 'b', src: ['undo'] }), /get things wrong/); assert.match(read('pipeline/pl-piplook.js'), /Promise\.race\(\[read\(\)/);
 });
 await T('wiring: load order, the hint, the version, the workflow', () => {
-  assert.match(read('nex.html'), /'pl-help','pl-piplook','pl-faq'/); const f = read('pipeline/pl-faq.js'); assert.match(f, /Ask how to do something, or type a student’s name\./); assert.match(f, /How-to questions go to Google\. Student lookups stay in Yatra\./); assert.match(read('index.html'), /nex\.html\?v=315/); assert.match(read('.github/workflows/check.yml'), /test-piplook\.mjs/);
+  assert.match(read('nex.html'), /'pl-help','pl-piplook','pl-faq'/); const f = read('pipeline/pl-faq.js'); assert.match(f, /Ask how to do something, or type a student’s name\./); assert.match(f, /How-to questions go to Google\. Student lookups stay in Yatra\./); assert.match(read('index.html'), /nex\.html\?v=316/); assert.match(read('.github/workflows/check.yml'), /test-piplook\.mjs/);
 });
 console.log(n + ' passed');

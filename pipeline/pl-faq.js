@@ -61,11 +61,11 @@ function pipForget() {
 /* one question and what came back. Links and source questions come from PIP_HELP by id, never from the answer */
 function pipItemHtml(x) {
   const src = (x.src || []).map(id => PIP_HELP.find(h => h.id === id)).filter(Boolean), link = src.map(h => h.link).filter((l, i, a) => l && a.findIndex(o => o && o[0] === l[0]) === i).slice(0, 2);
-  const chips = (list, say) => list && list.length ? '<div class="nx-help">' + say + '</div><div class="nx-nexiqs">' + list.join('') + '</div>' : '', qs = ids => (ids || []).map(id => PIP_HELP.find(h => h.id === id)).filter(Boolean).map(h => '<button type="button" class="nx-chip" data-q="' + esc(h.id) + '">' + esc(h.q) + '</button>');
+  const chips = (list, say) => list && list.length ? '<div class="nx-help">' + say + '</div><div class="nx-nexiqs">' + list.join('') + '</div>' : '', qs = ids => (ids || []).map(id => PIP_HELP.find(h => h.id === id)).filter(Boolean).map(h => '<button type="button" class="nx-chip" data-q="' + esc(h.id) + '">' + esc(petWords(h.q)) + '</button>');
   return '<div class="nx-nexiq"><span class="nx-sr">You asked: </span>' + esc(x.q) + '</div>' + (x.hid ? '<div class="nx-help">Names and personal details were hidden before this was sent.</div>' : '') +
-    (x.st === 'wait' ? '<div class="nx-nexia nx-pipwait">' + (x.look ? 'Looking in Yatra…' : 'Pip is thinking…') + '</div>' : '<div class="nx-nexia' + (x.st === 'err' ? ' nx-piperr' : '') + '">' + esc(x.a) + '</div>') +
+    (x.st === 'wait' ? '<div class="nx-nexia nx-pipwait">' + (x.look ? 'Looking in Yatra…' : petName() + ' is thinking…') + '</div>' : '<div class="nx-nexia' + (x.st === 'err' ? ' nx-piperr' : '') + '">' + esc(petWords(x.a)) + '</div>') +
     (x.card || '') + (x.pick ? '<div class="nx-nexiqs">' + x.pick.map((p, i) => '<button type="button" class="nx-chip" data-pick="' + i + '">' + esc([fullName(p), fmtPhone(p.phone).replace(/ /g, '\u00a0') || p.email].filter(Boolean).join(' · ')) + '</button>').join('') + '</div>' : '') +
-    chips(qs(x.src), 'From Yatra’s help:') + (src.length ? '<div class="nx-help">Pip can get things wrong. Check the help above.</div>' : '') + chips(qs(x.near), 'Did you mean:') +
+    chips(qs(x.src), 'From Yatra’s help:') + (src.length ? '<div class="nx-help">' + esc(petName()) + ' can get things wrong. Check the help above.</div>' : '') + chips(qs(x.near), 'Did you mean:') +
     (link.length || x.links ? '<div class="nx-btnrow">' + (x.links || link).map(l => '<a class="nx-btn sm" data-go href="' + esc(l[0]) + '">' + esc(l[1]) + '</a>').join('') + '</div>' : '') +
     (x.all || (x.how && x.st === 'ok' && !x.card) ? '<div class="nx-btnrow">' + (x.all ? '<button type="button" class="nx-btn sm" data-all>' + (x.pick ? 'See all in Search' : 'Open Search') + '</button>' : '') + (x.how && !x.card ? '<button type="button" class="nx-btn sm" data-how>Ask as a how-to</button>' : '') + '</div>' : '') +
     (x.st === 'err' && PIP_AGAIN.includes(x.code) ? '<div class="nx-btnrow"><button type="button" class="nx-btn sm" data-again>Retry</button></div>' : '');
@@ -109,9 +109,9 @@ function pipAsk(raw) {
 const pipRun = x => x.look ? pipLook(x) : x.st ? null : pipHow(x);   /* st already there: nothing to wait for */
 function nexiInit() {
   if ($('#nexiFab')) return;
-  const fab = document.createElement('button'); fab.id = 'nexiFab'; fab.type = 'button'; fab.className = 'nx-nexifab nx-noprint'; fab.setAttribute('aria-label', 'Ask Pip about Yatra or a student'); fab.setAttribute('aria-expanded', 'false');
-  fab.innerHTML = pipSVG();
-  const panel = document.createElement('section'); panel.id = 'nexiPanel'; panel.className = 'nx-nexi nx-noprint'; panel.hidden = true; panel.setAttribute('aria-label', 'Pip help');
+  const fab = document.createElement('button'); fab.id = 'nexiFab'; fab.type = 'button'; fab.className = 'nx-nexifab nx-noprint'; fab.setAttribute('aria-label', 'Ask ' + petName() + ' about Yatra or a student'); fab.dataset.pet = petPick().id; fab.setAttribute('aria-expanded', 'false');
+  fab.innerHTML = petFace();
+  const panel = document.createElement('section'); panel.id = 'nexiPanel'; panel.className = 'nx-nexi nx-noprint'; panel.hidden = true; panel.setAttribute('aria-label', petName() + ' help');
   document.body.appendChild(fab); document.body.appendChild(panel);
   const first = (ME.name || '').split(' ')[0], groups = [...new Set(PIP_HELP.map(h => h.group))];
   let picks = false;   /* are the quick questions unfolded? Folded each time Pip is opened */
@@ -127,16 +127,16 @@ function nexiInit() {
     if (!PIPQ.busy) $('#pipErr', f).textContent = '';
   };
   const home = () => {
-    panel.innerHTML = '<header>' + pipSVG('pip-mini') + '<div><b>Hi' + (first ? ' ' + esc(first) : '') + ', I’m Pip</b><span id="pipHint">Ask how to do something, or type a student’s name.</span></div><button class="nx-btn icon quiet" data-x aria-label="Close help">' + ico('x') + '</button></header>' +
+    panel.innerHTML = '<header>' + petFace('pip-mini') + '<div><b>Hi' + (first ? ' ' + esc(first) : '') + ', I’m ' + esc(petName()) + '</b><span id="pipHint">Ask how to do something, or type a student’s name.</span></div><button class="nx-btn icon quiet" data-x aria-label="Close help">' + ico('x') + '</button></header>' +
       '<form class="nx-pipform" id="pipForm"><label class="nx-sr" for="pipQ">Your question, or a student’s name</label><div><input class="nx-in" id="pipQ" maxlength="400" autocomplete="off" enterkeyhint="send" placeholder="Question or name…" value="' + esc(PIPQ.draft) + '" aria-describedby="pipHint pipWhere pipErr"><button class="nx-btn primary">Ask</button></div>' +
         '<div class="nx-piphint"><div class="nx-help" id="pipWhere">How-to questions go to Google. Student lookups stay in Yatra. Don’t type student names in how-to questions.</div><button type="button" class="nx-btn quiet sm" data-picks aria-controls="pipPicks" aria-expanded="false">Quick questions</button></div><div class="nx-err" id="pipErr" role="alert"></div></form>' +
-      '<div class="nx-nexibody"><div id="pipLog" role="log" aria-label="Your questions to Pip">' + PIPQ.log.map(x => '<div class="nx-pipx">' + pipItemHtml(x) + '</div>').join('') + '</div><div id="pipPicks" hidden><h3 class="nx-nexiq">Quick questions</h3>' +
-      groups.map(g => '<h4>' + esc(g) + '</h4><div class="nx-nexiqs">' + PIP_HELP.filter(h => h.group === g).map(h => '<button type="button" class="nx-chip" data-q="' + esc(h.id) + '">' + esc(h.q) + '</button>').join('') + '</div>').join('') + '</div></div>';
+      '<div class="nx-nexibody"><div id="pipLog" role="log" aria-label="Your questions to ' + esc(petName()) + '">' + PIPQ.log.map(x => '<div class="nx-pipx">' + pipItemHtml(x) + '</div>').join('') + '</div><div id="pipPicks" hidden><h3 class="nx-nexiq">Quick questions</h3>' +
+      groups.map(g => '<h4>' + esc(g) + '</h4><div class="nx-nexiqs">' + PIP_HELP.filter(h => h.group === g).map(h => '<button type="button" class="nx-chip" data-q="' + esc(h.id) + '">' + esc(petWords(h.q)) + '</button>').join('') + '</div>').join('') + '</div></div>';
     bind(); state(); top(picks ? $('#pipPicks', panel) : $('.nx-pipx:last-child', panel));
   };
   const answer = id => {
     const h = PIP_HELP.find(x => x.id === id); if (!h) return;
-    panel.innerHTML = '<header>' + pipSVG('pip-mini') + '<div><b>Pip</b><span>' + esc(h.group) + '</span></div><button class="nx-btn icon quiet" data-x aria-label="Close help">' + ico('x') + '</button></header><div class="nx-nexibody"><div class="nx-nexiq">' + esc(h.q) + '</div><div class="nx-nexia" tabindex="-1">' + esc(pipFill(h.a)) + '</div><div class="nx-btnrow" style="margin-top:14px">' + (h.link ? '<a class="nx-btn primary sm" data-go href="' + esc(h.link[0]) + '">' + esc(h.link[1]) + '</a>' : '') + '<button type="button" class="nx-btn sm" data-back>Back</button></div></div>';
+    panel.innerHTML = '<header>' + petFace('pip-mini') + '<div><b>' + esc(petName()) + '</b><span>' + esc(h.group) + '</span></div><button class="nx-btn icon quiet" data-x aria-label="Close help">' + ico('x') + '</button></header><div class="nx-nexibody"><div class="nx-nexiq">' + esc(petWords(h.q)) + '</div><div class="nx-nexia" tabindex="-1">' + esc(petWords(pipFill(h.a))) + '</div><div class="nx-btnrow" style="margin-top:14px">' + (h.link ? '<a class="nx-btn primary sm" data-go href="' + esc(h.link[0]) + '">' + esc(h.link[1]) + '</a>' : '') + '<button type="button" class="nx-btn sm" data-back>Back</button></div></div>';
     bind(); const a = $('.nx-nexia', panel); if (a) a.focus();
   };
   /* where the keyboard starts: the box, but on a touch screen the Quick questions button, so the phone keyboard does not jump up */
@@ -161,7 +161,7 @@ function nexiInit() {
     else boxFocus();
     if (p && await p) paint(x);
   };
-  const waiting = () => { if (PIPQ.busy) $('#pipErr', panel).textContent = 'Pip is still answering. Wait for that one first.'; return PIPQ.busy; };
+  const waiting = () => { if (PIPQ.busy) $('#pipErr', panel).textContent = petName() + ' is still answering. Wait for that one first.'; return PIPQ.busy; };
   const add = (x, tap) => { PIPQ.log.push(x); run(x, tap); };
   const submit = () => {
     const q = $('#pipQ', panel), err = $('#pipErr', panel); err.textContent = '';
@@ -200,5 +200,7 @@ function nexiInit() {
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !panel.hidden && !modalStack.length) { e.stopPropagation(); close(); } });
   document.addEventListener('pointerdown', e => { if (!panel.hidden && !panel.contains(e.target) && !fab.contains(e.target)) shut(); });
   pipLife(fab, panel, first);
+  panel.pipHome = home;   /* the pet was changed in another tab while the panel is open (petRefresh in pl-pip.js) */
+  if (typeof petPlayInit === 'function') { try { petPlayInit(fab, panel); } catch (e) { console.warn('[pets] play', e); } }   /* the pets coming out to play (pl-pipplay.js); Yatra works the same without them */
   pipReady();   /* asked now, so the first how-to question does not wait for it */
 }

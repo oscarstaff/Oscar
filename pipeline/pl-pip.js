@@ -1,5 +1,5 @@
 'use strict';
-/* pl-pip.js · Yatra · Pip, the pixel Tibetan mastiff.
+/* pl-pip.js · Yatra · Pip, the pixel Tibetan mastiff, and the list of pets each person can pick (PETS).
    One of the Yatra files loaded by nex.html (list and order: PL_FILES in the loader). All of them share one global scope. */
 /* =========================================================
    Pip: the pixel Tibetan mastiff who answers "how do I...".
@@ -39,6 +39,39 @@ function pipBuild() {
 function pipSVG(extra) {
   if (!PIP_BODY) pipBuild();
   return '<svg class="pip ' + (extra || '') + '" viewBox="2 2.5 28 28" aria-hidden="true" focusable="false" shape-rendering="crispEdges">' + PIP_BODY + '</svg>';
+}
+
+/* ---------- the pets: each person picks one in My view (pl-view.js), and it is their helper too ----------
+   Only the name, greeting and button picture change; the answers stay the same. Pip is the standard one and is always there. The other pets
+   need their pictures from pl-pipplay.js (PET_ART), so if that file did not load, everyone simply has Pip. */
+const PETS = [
+  { id: 'pip', name: 'Pip', animal: 'Tibetan mastiff' },
+  { id: 'yognose', name: 'Yognose', animal: 'hognose snake' },
+  { id: 'nekky', name: 'Nekky', animal: 'African fat-tailed gecko' },
+  { id: 'ibby', name: 'Ibby', animal: 'Australian white ibis' }
+];
+function petArt(id) { return typeof PET_ART !== 'undefined' && PET_ART && PET_ART[id] || null; }
+function petHas(id) { return id === 'pip' || !!(petArt(id) && typeof petArt(id).face === 'function'); }
+/* the chosen pet, as saved in My view; anything unknown or not drawable counts as Pip */
+function petPick() { const id = typeof VW !== 'undefined' && VW.d && VW.d.pet; return PETS.find(p => p.id === id && petHas(p.id)) || PETS[0]; }
+function petName() { return petPick().name; }
+/* may the pet come out to play when nobody is around? Yes unless switched off in My view */
+function petOn() { return !(typeof VW !== 'undefined' && VW.d && VW.d.pets === 'off'); }
+/* the helper's picture: Pip's own (blinking, ears, tongue), or the chosen pet's still face */
+function petFace(extra, id) {
+  const p = id ? PETS.find(x => x.id === id) || PETS[0] : petPick();
+  if (p.id !== 'pip' && petHas(p.id)) { try { return petArt(p.id).face(extra || ''); } catch (e) { console.warn('[pets] face', e); } }
+  return pipSVG(extra);
+}
+/* words written for Pip, shown with the chosen pet's name */
+function petWords(s) { const n = petName(); return n === 'Pip' ? String(s) : String(s).replace(/\bPip(?=\b|’|')/g, n); }
+/* the chosen pet changed (My view, or another tab): the button, its label and an open panel follow */
+function petRefresh() {
+  const f = typeof document !== 'undefined' && document.getElementById('nexiFab'); if (!f) return;
+  const n = petName(); f.innerHTML = petFace(); f.setAttribute('aria-label', 'Ask ' + n + ' about Yatra or a student'); f.dataset.pet = petPick().id;
+  const p = document.getElementById('nexiPanel'); if (p) p.setAttribute('aria-label', n + ' help');
+  if (p && !p.hidden && typeof p.pipHome === 'function') p.pipHome();
+  if (typeof petPlayChanged === 'function') petPlayChanged();
 }
 
 const PIP_TIPS = [
@@ -100,6 +133,6 @@ function pipLife(fab, panel, first) {
     const seen = (sessionStorage.getItem('pip_tips') || '').split('|'); if (seen.indexOf(t[1]) >= 0 || Date.now() - lastTip < 45000) return;
     setTimeout(() => { if (!panel.hidden || modalStack.length || (location.hash || '') !== h) return; seen.push(t[1]); try { sessionStorage.setItem('pip_tips', seen.join('|')); } catch (e) { } lastTip = Date.now(); speak(t[1], 8000); }, 1400);
   });
-  if (!sessionStorage.getItem('pip_hi')) { try { sessionStorage.setItem('pip_hi', '1'); } catch (e) { } setTimeout(() => { lastTip = Date.now(); speak('Hi' + (first ? ' ' + first : '') + '! I am Pip. Tap me if you get stuck.', 6500); }, 2500); }
+  if (!sessionStorage.getItem('pip_hi')) { try { sessionStorage.setItem('pip_hi', '1'); } catch (e) { } setTimeout(() => { lastTip = Date.now(); speak('Hi' + (first ? ' ' + first : '') + '! I am ' + petName() + '. Tap me if you get stuck.', 6500); }, 2500); }
   blinkLoop();
 }

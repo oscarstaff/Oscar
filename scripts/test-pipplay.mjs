@@ -1,0 +1,255 @@
+// The pets (23 Dec 2026): Pip, Yognose, Nekky and Ibby come out to play after 10 quiet minutes and run home on any input.
+// Runs the real pipeline/pl-pip.js and pipeline/pl-pipplay.js (and the pet part of pl-view.js) in a small fake page with a fake clock.
+// Every rule in the build brief has a check below. Made-up names only, no network, no debug switch in the shipped code.
+import fs from 'node:fs';
+import vm from 'node:vm';
+import assert from 'node:assert/strict';
+const read = f => fs.readFileSync(f, 'utf8');
+const MIN = 60000;
+
+/* ---------- a fake clock: timers and animations both run on it ---------- */
+function clock() {
+  const C = { now: 1_800_000_000_000, seq: 0, timers: new Map(), anims: new Set() };
+  C.setTimeout = (f, ms) => { const id = ++C.seq; C.timers.set(id, { at: C.now + Math.max(0, ms || 0), f }); return id; };
+  C.clearTimeout = id => { C.timers.delete(id); };
+  C.flush = () => new Promise(r => setImmediate(r));
+  /* run everything due up to now + ms, in time order. late: the computer was asleep, so a timer fires that much after it was due */
+  C.go = async (ms, late) => {
+    const end = C.now + ms;
+    for (;;) {
+      await C.flush(); await C.flush();
+      let next = null, kind = '';
+      for (const [id, t] of C.timers) if (t.at <= end && (!next || t.at < next.at)) { next = Object.assign({ id }, t); kind = 't'; }
+      for (const a of C.anims) if (a.at <= end && (!next || a.at < next.at)) { next = a; kind = 'a'; }
+      if (!next) break;
+      C.now = Math.max(C.now, next.at + (late && kind === 't' ? late : 0)); late = 0;
+      if (kind === 't') { C.timers.delete(next.id); next.f(); } else { C.anims.delete(next); next.done(); }
+    }
+    C.now = Math.max(C.now, end); await C.flush(); await C.flush();
+  };
+  return C;
+}
+
+/* ---------- a small fake page ---------- */
+class El {
+  constructor(tag, P) { this.tag = tag; this.P = P; this.attrs = {}; this.kids = []; this.parent = null; this.style = {}; this.cls = new Set(); this.dataset = {}; this.rect = { left: 0, top: 0, width: 0, height: 0 }; }
+  get id() { return this.attrs.id || ''; } set id(v) { this.attrs.id = v; }
+  get className() { return [...this.cls].join(' '); } set className(v) { this.cls = new Set(String(v).split(/\s+/).filter(Boolean)); }
+  get classList() { const c = this.cls; return { add: (...x) => x.forEach(y => c.add(y)), remove: (...x) => x.forEach(y => c.delete(y)), contains: x => c.has(x), toggle: (x, on) => { if (on === undefined ? !c.has(x) : on) c.add(x); else c.delete(x); } }; }
+  get hidden() { return 'hidden' in this.attrs; } set hidden(v) { if (v) this.attrs.hidden = ''; else delete this.attrs.hidden; }
+  setAttribute(k, v) { if (k === 'class') this.className = v; else this.attrs[k] = String(v); } getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
+  get firstChild() { return this.kids[0] || null; }
+  set innerHTML(h) {   /* only the tags that matter here: elements with a class, and the first svg */
+    this.kids.forEach(k => { k.parent = null; }); this.kids = []; const st = [this];
+    for (const m of String(h).matchAll(/<(\/?)(\w+)([^>]*?)(\/?)>/g)) {
+      if (m[1]) { if (st.length > 1) st.pop(); continue; }
+      if (m[2] === 'rect') continue;
+      const e = new El(m[2], this.P), c = /class="([^"]*)"/.exec(m[3]); if (c) e.className = c[1];
+      e.parent = st[st.length - 1]; st[st.length - 1].kids.push(e); if (!m[4]) st.push(e);
+    }
+    this.html = String(h);
+  }
+  get innerHTML() { return this.html || ''; }
+  appendChild(e) { if (e.parent) e.remove(); e.parent = this; this.kids.push(e); return e; }
+  remove() { if (this.parent) this.parent.kids = this.parent.kids.filter(k => k !== this); this.parent = null; }
+  all() { return this.kids.flatMap(k => [k, ...k.all()]); }
+  querySelector(s) { return this.all().find(e => e.is(s)) || null; }
+  is(s) { return s[0] === '#' ? this.id === s.slice(1) : s[0] === '.' ? this.cls.has(s.slice(1)) : this.tag === s; }
+  getBoundingClientRect() { const r = this.rect; return { left: r.left, top: r.top, width: r.width, height: r.height, right: r.left + r.width, bottom: r.top + r.height }; }
+  getClientRects() { return this.style.display === 'none' || this.attrs.hidden !== undefined ? [] : [this.getBoundingClientRect()]; }
+  animate(keys, o) {   /* the Web Animations API, run on the fake clock */
+    const P = this.P, C = P.C; let res, rej; const finished = new Promise((a, b) => { res = a; rej = b; }); finished.catch(() => {});
+    const inf = o && o.iterations === Infinity, rec = { at: inf ? Infinity : C.now + ((o && o.duration) || 0), done: () => res() };
+    P.animCount++; P.lastKeys = keys; if (!inf) C.anims.add(rec);
+    const an = { finished, cancel: () => { if (C.anims.delete(rec) || inf) rej(new Error('AbortError')); }, keys, el: this, o };
+    P.anims.push(an); return an;
+  }
+}
+function page(o = {}) {
+  const C = clock(), P = { C, anims: [], animCount: 0, store: Object.assign({}, o.store), warns: [], listeners: { win: [], doc: [] } };
+  const body = new El('body', P), app = new El('div', P); app.id = 'app'; body.appendChild(app);
+  for (const id of ['mfa', 'lock', '__gate']) { const e = new El('div', P); e.id = id; e.hidden = true; body.appendChild(e); }
+  const fab = new El('button', P); fab.id = 'nexiFab'; fab.className = 'nx-nexifab'; fab.rect = { left: 1300, top: 720, width: 52, height: 52 }; body.appendChild(fab);
+  const panel = new El('section', P); panel.id = 'nexiPanel'; panel.hidden = true; body.appendChild(panel);
+  const find = s => s === 'body' ? body : body.all().find(e => s[0] === '#' ? e.id === s.slice(1) : e.cls.has(s.slice(1))) || null;
+  const add = (list, t, f, opt) => list.push({ t, f, opt });
+  const del = (list, t, f) => { const i = list.findIndex(x => x.t === t && x.f === f); if (i > -1) list.splice(i, 1); };
+  const document = { hidden: !!o.hidden, body, createElement: t => new El(t, P), getElementById: id => find('#' + id), querySelector: s => find(s),
+    addEventListener: (t, f, opt) => add(P.listeners.doc, t, f, opt), removeEventListener: (t, f) => del(P.listeners.doc, t, f) };
+  const localStorage = { getItem: k => (k in P.store ? P.store[k] : null), setItem: (k, v) => { P.store[k] = String(v); P.wrote = (P.wrote || []).concat(k); }, removeItem: k => { delete P.store[k]; } };
+  const ctx = { console: { log() {}, warn: (...a) => P.warns.push(a), error: (...a) => P.warns.push(a) }, Math: Object.create(Math), Date: { now: () => C.now }, JSON, Object, Array, Promise, Number, String, Map, Set,
+    setTimeout: C.setTimeout, clearTimeout: C.clearTimeout, document, localStorage, innerWidth: o.w || 1366, innerHeight: o.h || 800,
+    matchMedia: q => ({ matches: /reduce/.test(q) ? !!o.reduce : false }), getComputedStyle: () => ({ transform: 'none' }),
+    addEventListener: (t, f, opt) => add(P.listeners.win, t, f, opt), removeEventListener: (t, f) => del(P.listeners.win, t, f),
+    bodyZoom: () => o.zoom || 1, modalStack: [], locked: false, HRS: { locked: false }, $$: () => [], esc: s => String(s) };
+  let seed = 7; ctx.Math.random = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  ctx.window = ctx; ctx.globalThis = ctx; vm.createContext(ctx);
+  vm.runInContext(read('pipeline/pl-pip.js'), ctx, { filename: 'pl-pip' });
+  if (o.view) vm.runInContext(viewPart(), ctx, { filename: 'pl-view' });
+  if (!o.noPlay) vm.runInContext(read('pipeline/pl-pipplay.js'), ctx, { filename: 'pl-pipplay' });
+  Object.assign(P, { ctx, body, app, fab, panel, document, r: s => vm.runInContext(s, ctx) });
+  P.layer = () => find('#petLayer');
+  P.stage = () => P.r('PLAY.stage');
+  P.fire = (t, e = {}, where = 'win') => P.listeners[where].filter(x => x.t === t).forEach(x => x.f(Object.assign({ type: t, isTrusted: true, screenX: 0, screenY: 0, preventDefault() { P.prevented = true; }, stopPropagation() { P.stopped = true; } }, e)));
+  P.move = (x, y) => P.fire('pointermove', { screenX: x, screenY: y });
+  P.hide = on => { document.hidden = on; P.fire('visibilitychange', {}, 'doc'); };
+  P.timers = () => C.timers.size;
+  if (!o.noInit) P.r('petPlayInit(document.getElementById("nexiFab"), document.getElementById("nexiPanel"))');
+  return P;
+}
+/* only the pet part of pl-view.js: loading, saving and resetting */
+function viewPart() {
+  const s = read('pipeline/pl-view.js'), cut = (a, b) => { const i = s.indexOf(a), j = s.indexOf(b, i); assert.ok(i > -1 && j > i, a); return s.slice(i, j); };
+  return 'const VW = { d: {}, blocked: false, panel: null, bound: false };\nconst VW_SIZES = [["small"],["medium"],["large"]];\nfunction viewKey() { return "yl_view_Test Staff"; }\nfunction viewSaveNote() {}\nfunction viewApply() {}\nfunction pageFade(f) { f(); }\nfunction navBuild() {}\n' +
+    cut('function viewLoad()', 'function viewCanSave()') + cut('/* the pet (pet:', 'function viewNameCheck') .replace(/\/\* a new name[\s\S]*/, '') + cut('function viewReset()', '\n');
+}
+let n = 0; const T = async (name, f) => { await f(); n++; console.log('ok  ' + name); };
+const out = P => !!P.layer();
+
+await T('1. nothing before 10 quiet minutes; out at 10', async () => {
+  const P = page(); await P.C.go(9 * MIN + 59000); assert.equal(out(P), false); assert.equal(P.stage(), 'wait');
+  await P.C.go(1000); assert.ok(out(P)); assert.equal(P.stage(), 'play'); assert.equal(P.layer().dataset.pet, 'pip'); assert.ok(P.fab.cls.has('pet-out'));
+});
+await T('2. trusted pointer, key, touch and wheel count; a pointermove that did not move, untrusted events and scrolling do not', async () => {
+  const P = page(); await P.C.go(5 * MIN); P.move(10, 10); await P.C.go(9 * MIN); assert.equal(out(P), false, 'the move restarted the 10 minutes');
+  P.move(10, 10); P.fire('keydown', { isTrusted: false }); await P.C.go(MIN + 1000); assert.ok(out(P), 'same place and untrusted do not count');
+  for (const t of ['pointermove', 'pointerdown', 'keydown', 'touchstart', 'touchmove', 'wheel']) assert.ok(P.listeners.win.some(x => x.t === t && x.opt && x.opt.capture && x.opt.passive), t + ' listened, capture and passive');
+  assert.ok(!P.listeners.win.concat(P.listeners.doc).some(x => x.t === 'scroll'), 'no scroll listener');
+  assert.doesNotMatch(read('pipeline/pl-pipplay.js'), /addEventListener\('scroll'/);
+});
+await T('3. any input sends it home within a second: a fright, then a dash; the click is untouched', async () => {
+  for (const t of ['pointerdown', 'keydown', 'touchstart', 'touchmove', 'wheel']) {
+    const P = page(); await P.C.go(10 * MIN + 5000); assert.ok(out(P));
+    P.prevented = P.stopped = false; P.fire(t); assert.equal(P.stage(), 'home'); assert.equal(P.prevented, false); assert.equal(P.stopped, false);
+    assert.doesNotMatch(read('pipeline/pl-pipplay.js'), /preventDefault|stopPropagation|\.focus\(|\.blur\(/, 'nothing held up, no focus change');
+    assert.ok(P.layer().querySelector('.pet-me').cls.has('pet-caught'), 'the fright shows first');
+    await P.C.go(P.r('PLAY_MS.home')); assert.equal(out(P), false, t); assert.ok(P.r('PLAY_MS.home') <= 1000); assert.equal(P.fab.cls.has('pet-out'), false); assert.equal(P.stage(), 'wait');
+    await P.C.go(9 * MIN); assert.equal(out(P), false, 'a fresh 10 minutes');
+  }
+  const P = page(); await P.C.go(10 * MIN + 5000); P.move(500, 300); await P.C.go(P.r('PET_MS.fright') + 5); assert.ok(P.anims.some(a => a.keys.length === 3 && a.o.duration <= P.r('PET_MS.dash')), 'the dash home is its own animation');
+});
+await T('4. the layer never takes a click, is hidden from screen readers and print, and causes no scrollbars', async () => {
+  const P = page(); await P.C.go(10 * MIN + 1000); const L = P.layer();
+  assert.equal(L.getAttribute('aria-hidden'), 'true'); assert.ok(L.cls.has('nx-noprint'));
+  const css = read('nex.html'); assert.match(css, /#petLayer\{position:fixed;left:0;top:0;z-index:8001;overflow:hidden;pointer-events:none;contain:strict\}/);
+  assert.match(css, /#petLayer \*\{pointer-events:none\}/); assert.match(css, /@media print\{#petLayer\{display:none!important\}\}/);
+  assert.equal(L.style.width, '1366px'); assert.equal(L.style.height, '800px');
+});
+await T('5. never shows over a dialog, the help panel, the tour, a lock or sign-in screen, or a hidden app; leaves within 1 second', async () => {
+  const blocks = {
+    dialog: P => { P.ctx.modalStack.push({}); }, panel: P => { P.panel.hidden = false; }, tour: P => { const t = new El('div', P); t.className = 'nx-tour'; P.body.appendChild(t); },
+    mfa: P => { P.document.getElementById('mfa').hidden = false; }, lock: P => { P.document.getElementById('lock').hidden = false; }, gate: P => { P.document.getElementById('__gate').hidden = false; },
+    hrsLock: P => { const e = new El('div', P); e.id = 'hrsLock'; P.body.appendChild(e); }, ogPanel: P => { const e = new El('div', P); e.id = 'ogPanel'; P.body.appendChild(e); },
+    ogCover: P => { const e = new El('div', P); e.id = 'ogCover'; P.body.appendChild(e); }, app: P => { P.app.hidden = true; }, hours: P => { P.ctx.HRS.locked = true; }
+  };
+  for (const [k, f] of Object.entries(blocks)) {
+    const P = page(); f(P); await P.C.go(25 * MIN); assert.equal(out(P), false, k + ': never shows');
+    const Q = page(); await Q.C.go(10 * MIN + 1000); assert.ok(out(Q)); f(Q); await Q.C.go(1000); assert.equal(out(Q), false, k + ': gone within a second');
+  }
+  const P = page(); const g = P.document.getElementById('__gate'); g.hidden = false; g.style.display = 'none'; await P.C.go(10 * MIN + 1000); assert.ok(out(P), 'a gate that is not shown does not block');
+});
+await T('6. signing out or locking removes it at once; after sign-out it never returns', async () => {
+  const P = page(); await P.C.go(10 * MIN + 1000); P.ctx.locked = true; P.r('petStop()'); assert.equal(out(P), false); assert.equal(P.stage(), 'off'); assert.equal(P.timers(), 0);
+  await P.C.go(60 * MIN); assert.equal(out(P), false);
+  const Q = page(); await Q.C.go(10 * MIN + 1000); Q.r('petStop()'); assert.equal(out(Q), false); Q.ctx.HRS.locked = true; await Q.C.go(30 * MIN); assert.equal(out(Q), false, 'not over the opening-hours lock');
+  const s = x => read('pipeline/' + x); assert.match(s('pl-core.js'), /function endSession[\s\S]{0,1500}petStop\(\)/); assert.match(s('pl-lock.js'), /if \(first\) \{[^\n]*petStop\(\)/);
+});
+await T('7. the 72-hour sign-out is left alone: the shared stamp is only read', async () => {
+  const P = page({ store: { oscars_idle_last: String(1_800_000_000_000) } }); await P.C.go(12 * MIN); P.fire('keydown'); await P.C.go(12 * MIN);
+  assert.deepEqual(P.wrote || [], []); assert.doesNotMatch(read('pipeline/pl-pipplay.js'), /setItem|removeItem/);
+});
+await T('8. activity in another tab counts; a stamp far in the future does not', async () => {
+  const P = page(); await P.C.go(8 * MIN); P.store.oscars_idle_last = String(P.C.now); await P.C.go(3 * MIN); assert.equal(out(P), false); await P.C.go(7 * MIN + 1000); assert.ok(out(P));
+  P.store.oscars_idle_last = String(P.C.now + 1000); await P.C.go(1000); assert.equal(P.stage(), 'home', 'another tab was used: home');
+  P.store.oscars_idle_last = String(P.C.now); P.fire('storage', { key: 'oscars_idle_last' });
+  const Q = page({ store: { oscars_idle_last: String(1_800_000_000_000 + 90 * MIN) } }); await Q.C.go(10 * MIN + 1000); assert.ok(out(Q), 'a stamp more than 60 seconds ahead is ignored');
+  const R = page(); await R.C.go(10 * MIN + 1000); R.store.oscars_idle_last = String(R.C.now); R.fire('storage', { key: 'oscars_idle_last' }); assert.equal(R.stage(), 'home', 'the storage event sends it home straight away');
+});
+await T('9. a hidden tab removes it and stops its timers; coming back starts a fresh 10 minutes', async () => {
+  const P = page(); await P.C.go(10 * MIN + 1000); P.hide(true); assert.equal(out(P), false); assert.equal(P.timers(), 0); assert.equal(P.stage(), 'off');
+  await P.C.go(30 * MIN); P.hide(false); await P.C.go(9 * MIN); assert.equal(out(P), false); await P.C.go(MIN + 1000); assert.ok(out(P));
+  const Q = page({ hidden: true }); await Q.C.go(20 * MIN); assert.equal(out(Q), false); assert.equal(Q.timers(), 0);
+});
+await T('10. a computer waking from sleep does not bring it out', async () => {
+  const P = page(); await P.C.go(10 * MIN + 5000, 3 * 3600000); assert.equal(out(P), false); assert.equal(P.stage(), 'wait'); await P.C.go(9 * MIN); assert.equal(out(P), false); await P.C.go(MIN + 1000); assert.ok(out(P));
+  const Q = page(); await Q.C.go(10 * MIN + 1000); assert.ok(out(Q)); await Q.C.go(1000, 2 * 3600000); assert.equal(out(Q), false, 'out, then the computer slept: gone');
+});
+await T('11. reduced motion: it sleeps still beside the button', async () => {
+  const P = page({ reduce: true }); await P.C.go(10 * MIN + 1000); assert.ok(out(P)); assert.equal(P.stage(), 'still');
+  const me = P.layer().querySelector('.pet-me'); assert.ok(me.cls.has('zz'), 'asleep'); assert.match(me.style.transform, /translate\(/);
+  assert.ok(!P.anims.some(a => a.el === me), 'no movement'); await P.C.go(20 * MIN); assert.equal(P.stage(), 'still');
+  P.fire('keydown'); await P.C.go(1); assert.equal(out(P), false, 'goes at once, no run');
+});
+await T('12. it plays about 75 seconds, naps 2 to 4 minutes, and after 30 minutes plays once every 10', async () => {
+  const P = page(); await P.C.go(10 * MIN + 100); const t0 = P.C.now; const log = [];
+  let last = P.stage(); for (let i = 0; i < 70 * 60 + 5; i++) { await P.C.go(1000); const s = P.stage(); if (s !== last) { log.push([s, P.C.now - t0]); last = s; } if (P.C.now - t0 > 70 * MIN) break; }
+  assert.equal(log[0][0], 'rest'); assert.ok(log[0][1] >= 75000 && log[0][1] < 77000, 'first play about 75 s');
+  assert.equal(log[1][0], 'play'); const nap = log[1][1] - log[0][1]; assert.ok(nap >= 2 * MIN && nap <= 4 * MIN + 1000, 'nap 2 to 4 minutes: ' + nap);
+  const plays = log.filter(x => x[0] === "play" && x[1] >= 31 * MIN).map(x => x[1]); assert.ok(plays.length >= 3, JSON.stringify(log));
+  for (let i = 1; i < plays.length; i++) assert.ok(Math.abs(plays[i] - plays[i - 1] - 10 * MIN) < 2000, 'every 10 minutes after 30');
+  assert.ok(P.timers() <= 2, 'one timer for the clock, one for the pet');
+});
+await T('13. light on the computer: one clock timer, movement by transform only', async () => {
+  const P = page(); await P.C.go(5 * MIN); assert.equal(P.timers(), 1); await P.C.go(5 * MIN + 1000);
+  const keys = P.anims.flatMap(a => a.keys); assert.ok(keys.length); for (const k of keys) for (const p of Object.keys(k)) assert.ok(['transform', 'opacity', 'offset'].includes(p), 'animates ' + p);
+  assert.doesNotMatch(read('pipeline/pl-pipplay.js'), /setInterval|requestAnimationFrame/);
+});
+await T('14. no leftovers after 50 starts and stops', async () => {
+  const P = page(); const lw = P.listeners.win.length, ld = P.listeners.doc.length;
+  for (let i = 0; i < 50; i++) { await P.C.go(10 * MIN + 3000); assert.ok(out(P), 'start ' + i); P.fire(i % 2 ? 'keydown' : 'pointerdown'); await P.C.go(1100); assert.equal(out(P), false, 'stop ' + i); }
+  assert.equal(P.listeners.win.length, lw); assert.equal(P.listeners.doc.length, ld); assert.equal(P.body.all().filter(e => e.id === 'petLayer').length, 0);
+  assert.equal(P.timers(), 1); assert.equal(P.C.anims.size, 0); assert.equal(P.fab.cls.has('pet-out'), false); assert.deepEqual(P.warns, []);
+  P.r('petPlayInit(document.getElementById("nexiFab"), document.getElementById("nexiPanel"))'); assert.equal(P.listeners.win.length, lw, 'init twice binds once');
+});
+await T('15. if the pets file does not load, Yatra still opens and the helper is Pip', async () => {
+  const html = read('nex.html'); assert.match(html, /'pl-pip','pl-pipplay','pl-motion'/); assert.match(html, /if\(n==='pl-pipplay'\)\{try\{console\.warn\([^)]*\);\}catch\(e\)\{\} return;\}/);
+  assert.match(read('pipeline/pl-faq.js'), /if \(typeof petPlayInit === 'function'\) \{ try \{ petPlayInit\(fab, panel\); \} catch/);
+  const P = page({ noPlay: true, noInit: true, view: true, store: { 'yl_view_Test Staff': '{"pet":"ibby"}' } }); P.r('viewLoad()');
+  assert.equal(P.r('petName()'), 'Pip', 'no pictures for Ibby: Pip'); assert.match(P.r('petFace()'), /class="pip /);
+  const s = read('pipeline/pl-core.js') + read('pipeline/pl-lock.js'); assert.match(s, /typeof petStop === 'function'/);
+});
+await T('16. each person picks their pet in My view and can switch pets off; Reset brings back Pip, switched on', async () => {
+  const P = page({ view: true, store: { 'yl_view_Test Staff': '{"pet":"nekky"}' } }); P.r('viewLoad()');
+  assert.equal(P.r('petName()'), 'Nekky'); assert.match(P.r('petFace()'), /class="pip pet-face/);
+  P.r('viewPet("pet", "ibby")'); assert.equal(JSON.parse(P.store['yl_view_Test Staff']).pet, 'ibby'); assert.equal(P.fab.getAttribute('aria-label'), 'Ask Ibby about Yatra or a student');
+  await P.C.go(10 * MIN + 1000); assert.equal(P.layer().dataset.pet, 'ibby');
+  P.r('viewPet("pet", "yognose")'); assert.equal(out(P), false, 'a new pick takes the old pet away'); await P.C.go(10 * MIN + 1000); assert.equal(P.layer().dataset.pet, 'yognose');
+  P.r('viewPet("pets", "off")'); await P.C.go(1000); assert.equal(out(P), false); await P.C.go(30 * MIN); assert.equal(out(P), false, 'switched off');
+  P.r('viewReset()'); assert.equal(P.store['yl_view_Test Staff'], undefined); assert.equal(P.r('petName()'), 'Pip'); assert.equal(P.r('petOn()'), true);
+  for (const bad of ['{"pet":"cat"}', '{"pet":"<b>"}', '{"pet":7,"pets":"maybe"}', '{"pets":true}']) { P.store['yl_view_Test Staff'] = bad; P.r('viewLoad()'); assert.equal(P.r('petName()'), 'Pip', bad); assert.equal(P.r('petOn()'), true, bad); }
+});
+await T('17. the chosen pet is the helper: name, button and greeting; the answers stay the same', async () => {
+  const P = page({ view: true }); P.r('VW.d.pet = "ibby"');
+  assert.equal(P.r('petWords("What can I ask Pip?")'), 'What can I ask Ibby?'); assert.equal(P.r("petWords('Pip’s panel')"), 'Ibby’s panel'); assert.equal(P.r('petWords("Pipeline")'), 'Pipeline');
+  const faq = read('pipeline/pl-faq.js'); assert.match(faq, /fab\.innerHTML = petFace\(\);/); assert.match(faq, /I’m ' \+ esc\(petName\(\)\)/); assert.match(faq, /esc\(petWords\(pipFill\(h\.a\)\)\)/);
+  assert.match(read('pipeline/pl-pip.js'), /'! I am ' \+ petName\(\) \+ '\. Tap me if you get stuck\.'/);
+  assert.match(read('pipeline/pl-batches.js'), /nx-pipask">' \+ petFace\(\)/); assert.match(read('pipeline/pl-batches.js'), /toast\(petName\(\) \+ ' will ask again on '/);
+  const help = read('pipeline/pl-help.js'); assert.match(help, /What can I ask Pip\?/, 'the help words themselves are unchanged');
+});
+await T('18. the drawings: four pets, a button face each, Pip keeps his own button, and his full body has its own head', async () => {
+  const P = page();
+  for (const id of ['pip', 'yognose', 'nekky', 'ibby']) { const A = P.r('PET_ART.' + id); for (const p of ['walk', 'run', 'stand', 'sleep', 'fright']) assert.ok(A.pose[p], id + ' ' + p); assert.ok(A.fps.fright, id); for (const k of A.order) assert.equal(typeof A.acts[k], 'function', id + ' ' + k); }
+  for (const id of ['yognose', 'nekky', 'ibby']) assert.match(P.r('petFace("", "' + id + '")'), /^<svg class="pip pet-face " viewBox="[\d ]+"/);
+  assert.equal(P.r('petFace("", "pip")'), P.r('pipSVG("")'), "Pip's button picture is unchanged");
+  const src = read('pipeline/pl-pipplay.js').replace(/\/\*[\s\S]*?\*\//g, ''); assert.doesNotMatch(src, /PIP_MAP/, 'the full body never uses the button picture (its bottom rows are paws on the rim)');
+  const head = P.r('PP_HEAD'); assert.equal(head.length, 20); const frame = P.r('PP_POSE.stand()[0]'); assert.equal(frame.length, 58); assert.equal(frame[0].length, 72);
+  const cells = frame.flat(); assert.ok(cells.includes('w'), 'white chest patch'); assert.ok(cells.includes('T') && cells.includes('L'), 'tan legs and chest');
+});
+await T('19. phone and zoom: smaller on a phone, and placed in page pixels at 70%, 85% and 100%', async () => {
+  for (const z of [0.7, 0.85, 1]) {
+    const P = page({ zoom: z }); await P.C.go(10 * MIN + 1000); assert.ok(Math.abs(parseFloat(P.layer().style.width) - 1366 / z) < 0.01, 'layer in page pixels');
+    const first = P.anims.find(a => a.el.cls && a.el.cls.has('pet-me')); const m = /translate\((-?\d+)px,(-?\d+)px\)/.exec(first.keys[0].transform);
+    assert.ok(Math.abs(Number(m[1]) - Math.round((1326 / z) - 90)) <= 1, 'starts at the button, in page pixels: ' + z);
+  }
+  const Q = page({ w: 375, h: 667 }); await Q.C.go(10 * MIN + 1000); assert.equal(Q.layer().querySelector('.pet-me').style.width, '108px', 'phone size');
+  assert.match(read('nex.html'), /html\[data-theme\$="-dark"\] #petLayer \.pet-me,html\[data-theme\$="-dark"\] #petLayer \.pet-prop\{filter:drop-shadow\(0 0 1px/);
+});
+await T('20. a broken drawing takes the pet away and Yatra carries on', async () => {
+  const P = page(); P.r('PET_ART.pip.acts.wander = async () => { throw new Error("drawing broke"); }'); await P.C.go(10 * MIN + 3000);
+  assert.equal(out(P), false); assert.equal(P.stage(), 'wait'); assert.equal(P.warns.length, 1);
+});
+await T('21. wired into the build: version 316, the CI job, and the architecture notes', async () => {
+  assert.match(read('index.html'), /nex\.html\?v=316/); assert.match(read('.github/workflows/check.yml'), /test-pipplay\.mjs/); assert.match(read('docs/ARCHITECTURE.md'), /`pl-pipplay`/);
+  assert.doesNotMatch(read('pipeline/pl-pipplay.js'), /debug|PET_DEBUG|\?pets=/i, 'no debug switch shipped');
+});
+console.log(n + ' passed');
