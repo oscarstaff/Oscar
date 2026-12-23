@@ -253,7 +253,7 @@ await T('19. phone and zoom: smaller on a phone, and placed in page pixels at 70
     assert.ok(Math.abs(Number(m[1]) - Math.round((1326 / z) - 90)) <= 1, 'starts at the button, in page pixels: ' + z);
   }
   const Q = page({ w: 375, h: 667 }); await Q.C.go(10 * MIN + 1000); assert.equal(Q.layer().querySelector('.pet-me').style.width, '108px', 'phone size');
-  const S = page(); S.document.documentElement = { clientWidth: 1351 }; await S.C.go(10 * MIN + 1000); assert.equal(S.layer().style.width, '1351px', 'not under the scrollbar');
+  const S = page(); S.body.rect = { left: 0, top: 0, width: 1351, height: 800 }; await S.C.go(10 * MIN + 1000); assert.equal(S.layer().style.width, '1351px', 'not under the scrollbar');
   assert.match(read('nex.html'), /html\[data-theme\$="-dark"\] #petLayer \.pet-me,html\[data-theme\$="-dark"\] #petLayer \.pet-prop\{filter:drop-shadow\(0 0 1px/);
 });
 await T('20. a broken drawing takes the pet away and Yatra carries on', async () => {
@@ -284,8 +284,8 @@ await T('23. pointing at the button: a trick with a bubble, never the same twice
   for (const id of ['pip', 'yognose', 'nekky', 'ibby']) {
     const P = page({ view: true }); P.r('VW.d.pet = "' + id + '"'); const L = P.r('PET_TRICKS.' + id); assert.equal(L.length, 4); for (const k of L) { assert.ok(P.r('PET_ART.' + id + '.pose["' + k[0] + '"]'), id + ' ' + k[0]); assert.ok(P.r('PET_ART.' + id + '.fps["' + k[0] + '"]')); assert.equal(P.r('typeof PET_NOISE["' + k[2] + '"]'), 'function', k[2]); }
     let last = null; const seen = new Set(); P.fab.fire('pointerenter');
-    for (let i = 0; i < 400; i++) { await P.C.go(100); const s = P.say(); if (s && s !== last) { seen.add(s); last = s; } }
-    assert.equal(seen.size, 4, id + ' does all four'); assert.ok(P.fab.cls.has('pr-up')); assert.deepEqual(P.warns, []);
+    let told = 0; for (let i = 0; i < 400; i++) { await P.C.go(100); const s = P.say(); if (s && s !== last) { seen.add(s); told++; } last = s; if (P.pop()) assert.ok(P.r('PR.pop.ans.length') <= 3, 'old pictures are let go'); }
+    assert.equal(told, 8, 'a parked mouse: 8 tricks, then it rests'); assert.equal(P.pop(), null); assert.ok(seen.size >= 3, id + ' varies'); P.fab.fire('pointerleave'); P.fab.fire('pointerenter'); await P.C.go(300); assert.ok(P.fab.cls.has('pr-up'), 'pointed at again'); assert.deepEqual(P.warns, []);
     const runs = []; for (let i = 0; i < 60; i++) { P.r('prNext(PR.over)'); runs.push(P.r('PR.last.' + id)); } for (let i = 1; i < runs.length; i++) assert.notEqual(runs[i], runs[i - 1]);
     P.fab.fire('pointerleave'); assert.ok(P.pop(), 'the trick is finished first'); await P.C.go(4000); assert.equal(P.pop(), null); assert.equal(P.fab.cls.has('pr-up'), false, 'the button has its face back'); assert.equal(P.timers(), 1);
   }

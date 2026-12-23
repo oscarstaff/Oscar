@@ -382,7 +382,7 @@ const PET_OUTSAY = {
 const PR_MS = { hover: 150, gap: 500, watch: 200, say: 2400, outSay: 1500, pokes: 2500, poked: 2400, petted: 1300, mutMin: 900000, mutMax: 1200000, active: 120000, wake: 250, hello: 1200, owed: 10000 };
 const PR_UP = { hop: .09, swell: .09, rise: .28 };   /* how far each extra movement goes up, as a part of the pet's height, so it stays on screen and off its bubble */
 const PR_STILL = { faint: 3, lick: 2 };   /* reduced motion: the frame that shows the trick, when it is not the first */
-const PR = { pop: null, over: null, ht: 0, t: 0, w: 0, mt: 0, due: 0, seen: 0, last: {}, clicks: [], owed: 0, by: '', ctx: null, out: null, src: [], tok: null };
+const PR = { pop: null, over: null, ht: 0, t: 0, w: 0, mt: 0, due: 0, seen: 0, last: {}, clicks: [], owed: 0, run: 0, by: '', ctx: null, out: null, src: [], tok: null };
 /* an extra must never break Yatra: whatever goes wrong here takes the pet away and is only noted */
 function prTry(f) { try { return f(); } catch (e) { try { console.warn('[pets] react', e); prStop(); } catch (x) { } } }
 const prTimer = (f, ms) => setTimeout(() => prTry(f), ms);
@@ -472,7 +472,7 @@ function prTrick(T, k, hearts) {
     if (!T.view) PLAY.fab.classList.add('pr-up');
     if (!still) p.ans.push(e.animate([{ transform: 'translateY(45%) scale(.35)', opacity: 0 }, { transform: 'translateY(-6%) scale(1.04)', opacity: 1, offset: .7 }, { transform: 'none', opacity: 1 }], { duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)' }));
   }
-  clearTimeout(PR.t); p.busy = true; if (p.fan) p.fan.cancel(); p.fan = null; p.L.querySelectorAll('.pr-say,.pr-heart').forEach(b => b.remove());
+  clearTimeout(PR.t); p.busy = true; if (p.fan) { p.fan.cancel(); p.ans = p.ans.filter(a => a !== p.fan); } p.fan = null; p.L.querySelectorAll('.pr-say,.pr-heart').forEach(b => b.remove());
   const body = p.L.querySelector('.pr-body'), face = p.L.querySelector('.pr-face'), svg = (face.innerHTML = s.svg, face.firstChild);
   body.className = 'pr-body' + (k[4] && !still ? ' pr-' + k[4] : '');
   if (still) svg.style.transform = 'translateX(-' + (PR_STILL[k[0]] || 0) / s.n * 100 + '%)';
@@ -484,7 +484,7 @@ function prTrick(T, k, hearts) {
   prSayAt(prBubble(p, k[1]), x + w / 2, y + s.top * h - up - 4, y + h + 4);
   if (hearts && !still) for (let i = 0; i < 4; i++) { const e = document.createElement('i'); e.className = 'pr-heart'; e.textContent = '♥'; Object.assign(e.style, { left: x + w * (.25 + i * .16) + 'px', top: y + h * .1 + 'px', animationDelay: i * 90 + 'ms' }); p.L.appendChild(e); }
   prNoise(k[2], T.view);
-  PR.t = prTimer(() => { p.busy = false; if (prOn(T)) PR.t = prTimer(() => prNext(PR.over), PR_MS.gap); else prDown(); }, k[3]);
+  PR.t = prTimer(() => { p.busy = false; if (prOn(T) && ++PR.run < 8) PR.t = prTimer(() => prNext(PR.over), PR_MS.gap); else prDown(); }, k[3]);   /* a mouse left lying on it: after 8 tricks it goes back in until it is pointed at again */
 }
 const prOn = T => !!(PR.over && PR.over.btn === T.btn);
 /* a random trick, never the one it did last */
@@ -500,7 +500,7 @@ function prDown() {
 function prEnter(T, e) {
   if (!e || (e.pointerType !== 'mouse' && e.pointerType !== 'pen')) return;
   clearTimeout(PR.ht); PR.over = null; if (!T.view && PLAY.layer) return;   /* out playing: it gets its fright and runs home instead */
-  PR.over = T; PR.ht = prTimer(() => { PR.ht = 0; const p = PR.pop; if (prOn(T) && !(p && p.T.btn === T.btn && !p.mut && !p.going)) prNext(T); }, PR_MS.hover);
+  PR.over = T; PR.run = 0; PR.ht = prTimer(() => { PR.ht = 0; const p = PR.pop; if (prOn(T) && !(p && p.T.btn === T.btn && !p.mut && !p.going)) prNext(T); }, PR_MS.hover);
 }
 function prLeave(T) { if (!prOn(T)) return; clearTimeout(PR.ht); PR.ht = 0; PR.over = null; const p = PR.pop; if (p && p.T.btn === T.btn && !p.busy) prDown(); }
 /* the helper button. It opens and closes help by itself (pl-faq.js, before this runs) and nothing here changes that. While help is open the pet stays out of the way;
@@ -564,8 +564,8 @@ function playCovered(view) {
   return PLAY_BLOCK.some(playSeen);
 }
 function playArm(at) { clearTimeout(PLAY.t); PLAY.due = at; PLAY.t = setTimeout(playTick, Math.max(0, at - playNow())); }
-/* the screen in page pixels, without the strip the scrollbar takes (a pet or bubble there would be cut off) */
-function playSize() { const k = bodyZoom() || 1, d = document.documentElement; return [((d && d.clientWidth) || innerWidth) / k, innerHeight / k, k]; }
+/* the screen in page pixels, without the strip the scrollbar takes (a pet or bubble there would be cut off). Measured like the menus in pl-ui.js */
+function playSize() { const k = bodyZoom() || 1, r = document.body.getBoundingClientRect().right; return [(r > 0 ? Math.min(innerWidth, r) : innerWidth) / k, innerHeight / k, k]; }
 function playFit() { if (!PLAY.layer) return; const s = playSize(); PLAY.layer.style.width = s[0] + 'px'; PLAY.layer.style.height = s[1] + 'px'; }
 /* take the pet away at once: no animation, nothing left behind */
 function playDrop() {
