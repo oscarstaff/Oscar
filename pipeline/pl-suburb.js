@@ -25,12 +25,12 @@ function outsideSydney(postcode) {
   const p = String(postcode || '').trim();
   return SUB.zone && /^\d{4}$/.test(p) && SUB.zone.has(Number(p)) ? SUB.zone.get(Number(p)) : null;
 }
-/* what was typed can be a suburb, a postcode, or both, with or without a state: "richmond", "2753", "richmond nsw". The whole name first, then how it starts, then a later word; NSW first. The same name twice: the postcode with more suburbs first, so Parramatta is 2150 before its post office boxes. */
+/* what was typed can be a suburb, a postcode, or both, with or without a state: "richmond", "2753", "richmond nsw". The whole name first, then how it starts, then a later word; NSW first, and Greater Sydney before the rest of it. The same name twice: the postcode with more suburbs first, so Parramatta is 2150 before its post office boxes. */
 function sbSearch(q) {
   const w = sbKey(q).split(' '), pc = w.find(x => /^\d{1,4}$/.test(x)) || '', st = w.length > 1 && /^(nsw|act|vic|qld|sa|wa|tas|nt)$/.test(w[w.length - 1]) ? w.pop().toUpperCase() : '', name = w.filter(x => x !== pc).join(' ');
   if (!SUB.rows || (name.length < 2 && pc.length < 3)) return [];
   const rank = r => r.k === name ? 0 : r.k.startsWith(name) ? 1 : (' ' + r.k).includes(' ' + name) ? 2 : 9;
-  return SUB.rows.filter(r => r.p.startsWith(pc) && (!st || r.s === st) && rank(r) < 9).sort((a, b) => rank(a) - rank(b) || (b.s === 'NSW') - (a.s === 'NSW') || a.k.localeCompare(b.k) || b.c - a.c || a.p.localeCompare(b.p));
+  return SUB.rows.filter(r => r.p.startsWith(pc) && (!st || r.s === st) && rank(r) < 9).sort((a, b) => rank(a) - rank(b) || (b.s === 'NSW') - (a.s === 'NSW') || outsideSydney(a.p) - outsideSydney(b.p) || a.k.localeCompare(b.k) || b.c - a.c || a.p.localeCompare(b.p));
 }
 /* "12 Example St, Katoomba NSW 2780" -> { address, suburb, state, postcode }, or null when it does not end with a state and postcode. It cannot tell whether the street exists. */
 const SUB_STATE = { 'new south wales': 'NSW', victoria: 'VIC', queensland: 'QLD', 'south australia': 'SA', 'western australia': 'WA', tasmania: 'TAS', 'northern territory': 'NT', 'australian capital territory': 'ACT' };
@@ -74,7 +74,7 @@ function sbBind(root) {
     box.innerHTML = rows.map((r, i) => '<div class="sb-opt" role="option" id="sbO' + i + '" aria-selected="false" data-i="' + i + '"><span><b>' + esc(r.n + ' ' + r.s + ' ' + r.p) + '</b> · ' + (outsideSydney(r.p) ? 'Outside Sydney' : 'Greater Sydney') + '</span></div>').join('');
     box.hidden = false; su.setAttribute('aria-expanded', 'true'); mark(-1);
     say.textContent = all.length > rows.length ? 'First ' + rows.length + ' of ' + all.length + ' suburbs. Type more to narrow it.' : all.length + (all.length === 1 ? ' suburb' : ' suburbs');
-    box.scrollIntoView({ block: 'nearest' });
+    box.scrollIntoView({ block: 'nearest' }); wrap.scrollIntoView({ block: 'nearest' });   /* the list, then the label and the box: they matter more when not everything fits */
   };
   const fill = r => { su.value = r.n; st.value = r.s; pc.value = r.p; picked = r; close(); moved(); };
   const pick = i => { fill(rows[i]); say.textContent = rows[i].n + ' ' + rows[i].s + ' ' + rows[i].p + ' picked'; };
@@ -86,7 +86,7 @@ function sbBind(root) {
   su.addEventListener('keydown', e => {
     if (e.isComposing) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (box.hidden) { open(); if (box.hidden) return; } const n = rows.length; mark(e.key === 'ArrowDown' ? (cur + 1) % n : (cur <= 0 ? n : cur) - 1); }
-    else if (e.key === 'Enter' && !box.hidden) { e.preventDefault(); if (cur >= 0) pick(cur); }
+    else if (e.key === 'Enter' && !box.hidden) { e.preventDefault(); if (cur >= 0 || rows.length === 1) pick(Math.max(cur, 0)); }   /* the only match needs no arrow key */
     else if (e.key === 'Escape' && !box.hidden) { e.preventDefault(); e.stopPropagation(); close(); }   /* only the list, not the form */
   });
   su.addEventListener('blur', close);

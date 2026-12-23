@@ -38,7 +38,7 @@ await T('the app and the database hold the same two lists, for every number from
 });
 await T('the picker: suburb, postcode, or either with a state; NSW first; the whole name before longer ones', () => {
   const top = q => { const r = C.sbSearch(q)[0]; return r && r.n + ' ' + r.s + ' ' + r.p; };
-  assert.equal(top('richmond'), 'Richmond NSW 2753'); assert.equal(top('Richmond VIC'), 'Richmond VIC 3121'); assert.equal(top('parramatta'), 'Parramatta NSW 2150'); assert.equal(top('2780'), 'Katoomba NSW 2780'); assert.equal(top('katoomba 2780'), 'Katoomba NSW 2780'); assert.equal(top("mcmahon"), 'McMahons Point NSW 2060');
+  assert.equal(top('richmond'), 'Richmond NSW 2753'); assert.equal(top('Richmond VIC'), 'Richmond VIC 3121'); assert.equal(top('parramatta'), 'Parramatta NSW 2150'); assert.equal(top('2780'), 'Katoomba NSW 2780'); assert.equal(top('katoomba 2780'), 'Katoomba NSW 2780'); assert.equal(top('north'), 'North Balgowlah NSW 2093', 'Greater Sydney first'); assert.equal(top("mcmahon"), 'McMahons Point NSW 2060');
   assert.equal(C.sbSearch('r').length, 0); assert.equal(C.sbSearch('zzzz').length, 0); assert.equal(C.sbSearch('').length, 0); assert.ok(!C.sbSearch('lithgow').some(r => / Dc$/.test(r.n)));
 });
 await T('a pasted address splits into street, suburb, state and postcode', () => {
@@ -50,6 +50,10 @@ await T('pick a suburb: the rest fills in, the tick follows, the note shows; edi
   const f = await form(); f.type('suburb', 'wollongong'); assert.match(f.list().html, /<b>Wollongong NSW 2500<\/b> · Outside Sydney/); assert.equal(f.f('suburb').attrs['aria-expanded'], 'true');
   f.key('ArrowDown'); assert.equal(f.f('suburb').attrs['aria-activedescendant'], 'sbO0'); f.key('Enter'); assert.deepEqual(f.now(), ['Wollongong', 'NSW', '2500', true]); assert.equal(f.flag(), 'Flagged as Outside Sydney'); assert.equal(f.sb.hand(), false);
   f.type('suburb', 'Wollong'); assert.deepEqual(f.now(), ['Wollong', '', '', false]); assert.equal(f.flag(), '');
+});
+await T('Enter picks the only match without an arrow key, but never guesses between several', async () => {
+  const f = await form(); f.type('suburb', 'katoomba'); f.key('Enter'); assert.deepEqual(f.now(), ['Katoomba', 'NSW', '2780', true]);
+  const g = await form(); g.type('suburb', 'richmond'); g.key('Enter'); assert.deepEqual(g.now(), ['richmond', '', '', false]);
 });
 await T('Escape closes the list and not the form; with the list closed it reaches the form', async () => {
   const f = await form(); f.type('suburb', 'katoomba'); assert.equal(f.key('Escape').kept, true); assert.equal(f.list().hidden, true); assert.ok(!f.key('Escape').kept);

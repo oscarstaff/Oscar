@@ -1312,11 +1312,11 @@ body.nx-busy::before{opacity:1;animation:nxbar 1s linear infinite}
   .nx-nl-mail{flex:1 1 100%;margin:0 0 4px}
   .nx-nl-more{min-height:40px;margin-top:4px}
 }
-/* the suburb picker (pl-suburb.js), in New lead and Edit personal details */
+/* the suburb picker (pl-suburb.js), in New lead and Edit personal details. The list has no top, so it opens right under the box, over the hint; on a phone with the keyboard up it is shorter, so the label, the box and the list all fit. */
 .nx-nl-addr{grid-template-columns:minmax(0,5fr) minmax(0,4fr) minmax(0,1fr) minmax(0,1.4fr)}
 .nx-nl-addr>.full{grid-column:auto}
 .sb-wrap{position:relative}
-.sb-list{position:absolute;z-index:5;top:100%;left:0;width:max(100%,320px);max-width:calc(100vw - 48px);max-height:264px;overflow-y:auto;overscroll-behavior:contain;padding:4px;border:1px solid var(--nx-line-strong);border-radius:var(--nx-r);background:var(--nx-surface);box-shadow:var(--nx-shadow-pop)}
+.sb-list{position:absolute;z-index:5;left:0;margin-top:4px;scroll-margin:4px;width:max(100%,370px);max-width:calc(100vw - 48px);max-height:clamp(136px,calc(var(--q-vh,100dvh) - 324px),264px);overflow-y:auto;overscroll-behavior:contain;padding:4px;border:1px solid var(--nx-line-strong);border-radius:var(--nx-r);background:var(--nx-surface);box-shadow:var(--nx-shadow-pop)}
 .sb-opt{display:flex;align-items:center;min-height:32px;padding:4px 8px;border-radius:calc(var(--nx-r) - 2px);font-size:13px;color:var(--nx-ink-2);cursor:pointer}
 .sb-opt b{color:var(--nx-ink);font-weight:600}
 .sb-opt:hover,.sb-opt[aria-selected="true"]{background:var(--nx-accent-weak)}
@@ -1326,7 +1326,7 @@ body.nx-busy::before{opacity:1;animation:nxbar 1s linear infinite}
 .sb-flag span{display:flex;align-items:center;gap:5px;margin-top:3px;animation:nlIn .16s var(--nx-ease)}
 .sb-flag .nx-ico{width:13px;height:13px;flex:none}
 @media (max-width:760px),(pointer:coarse){.sb-opt{min-height:44px}}
-@media (max-width:760px){.nx-nl-addr{grid-template-columns:1fr 1fr}.nx-nl-addr>:is(.full,.sb-wrap){grid-column:1/-1}.sb-list{width:100%}}
+@media (max-width:760px){.nx-nl-addr{grid-template-columns:1fr 1fr}.nx-nl-addr>:is(.full,.sb-wrap){grid-column:1/-1}.sb-list{width:100%}.nx-hl .nx-title{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center}.nx-hl .nx-title .nx-pill{margin-left:0}}   /* the pills beside a name wrap instead of being cut off */
 @media (prefers-reduced-motion:reduce){.sb-flag span{animation:none}}
 @media (prefers-reduced-motion:reduce){.nx-nl-more .nx-ico{transition:none}.nx-nl-book .nx-note,.nx-nlm .nx-lbl.is-need{animation:none}}
 .nx-doclist li>.nx-muted{white-space:nowrap;font-size:12px}
