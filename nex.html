@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#ffffff">
 <meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-kuUDs3udYXfaO4Ajtg+/halg93Gsg4l7XiHVtr5UbXA=' 'sha256-tj6ffltDQbCkFh25KF3j0ZraXb7/T85cIZfonZAi5KU='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data: https://kokvtrlhdbxwtbcppzuo.supabase.co https://oscarstaff.github.io https://tile.openstreetmap.org; frame-src https://oscarstaff.github.io; connect-src 'self' https://kokvtrlhdbxwtbcppzuo.supabase.co wss://kokvtrlhdbxwtbcppzuo.supabase.co https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-kuUDs3udYXfaO4Ajtg+/halg93Gsg4l7XiHVtr5UbXA=' 'sha256-CJVfwB40tuS6bBQBTgkkfuuT2UxY+4MSv+/laVd8l0U='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data: https://kokvtrlhdbxwtbcppzuo.supabase.co https://oscarstaff.github.io https://tile.openstreetmap.org; frame-src https://oscarstaff.github.io; connect-src 'self' https://kokvtrlhdbxwtbcppzuo.supabase.co wss://kokvtrlhdbxwtbcppzuo.supabase.co https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>Yatra · Student management</title>
 <script src="pipeline/theme.js?v=9"></script>
 <script src="oldsession.js?v=1"></script>
@@ -1312,6 +1312,22 @@ body.nx-busy::before{opacity:1;animation:nxbar 1s linear infinite}
   .nx-nl-mail{flex:1 1 100%;margin:0 0 4px}
   .nx-nl-more{min-height:40px;margin-top:4px}
 }
+/* the suburb picker (pl-suburb.js), in New lead and Edit personal details */
+.nx-nl-addr{grid-template-columns:minmax(0,5fr) minmax(0,4fr) minmax(0,1fr) minmax(0,1.4fr)}
+.nx-nl-addr>.full{grid-column:auto}
+.sb-wrap{position:relative}
+.sb-list{position:absolute;z-index:5;top:100%;left:0;width:max(100%,320px);max-width:calc(100vw - 48px);max-height:264px;overflow-y:auto;overscroll-behavior:contain;padding:4px;border:1px solid var(--nx-line-strong);border-radius:var(--nx-r);background:var(--nx-surface);box-shadow:var(--nx-shadow-pop)}
+.sb-opt{display:flex;align-items:center;min-height:32px;padding:4px 8px;border-radius:calc(var(--nx-r) - 2px);font-size:13px;color:var(--nx-ink-2);cursor:pointer}
+.sb-opt b{color:var(--nx-ink);font-weight:600}
+.sb-opt:hover,.sb-opt[aria-selected="true"]{background:var(--nx-accent-weak)}
+.sb-opt[aria-selected="true"]{box-shadow:inset 0 0 0 1px var(--nx-accent-line)}
+.sb-say{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.sb-flag{font-size:12px;font-weight:500;color:var(--nx-warn)}
+.sb-flag span{display:flex;align-items:center;gap:5px;margin-top:3px;animation:nlIn .16s var(--nx-ease)}
+.sb-flag .nx-ico{width:13px;height:13px;flex:none}
+@media (max-width:760px),(pointer:coarse){.sb-opt{min-height:44px}}
+@media (max-width:760px){.nx-nl-addr{grid-template-columns:1fr 1fr}.nx-nl-addr>:is(.full,.sb-wrap){grid-column:1/-1}.sb-list{width:100%}}
+@media (prefers-reduced-motion:reduce){.sb-flag span{animation:none}}
 @media (prefers-reduced-motion:reduce){.nx-nl-more .nx-ico{transition:none}.nx-nl-book .nx-note,.nx-nlm .nx-lbl.is-need{animation:none}}
 .nx-doclist li>.nx-muted{white-space:nowrap;font-size:12px}
 /* Missing, Received, Problem on a document (docStateRow in pl-students.js). Every row: the name and one line under it, then three buttons of one width, so the states line up down the list.
@@ -2974,7 +2990,7 @@ html .hrs-adm .hrs-lk.is-armed{background:var(--nx-warn-weak);border-color:var(-
    The cache-busting number is this page's own ?v= (the Nexus Nodes card opens nex.html?v=N), so bumping that one number in index.html
    refreshes every file. */
 (function(){
-  var PL_FILES=['pl-core','pl-ui','pl-router','pl-students','pl-payments','pl-firstaid','pl-placement','pl-map','pl-batches','pl-readyq','pl-tasks','pl-admin','pl-staff','pl-quizzes','pl-profile','pl-teamreport','pl-faq','pl-convreport','pl-calls','pl-logbooks','pl-classes','pl-pip','pl-motion','pl-security','pl-signin','pl-lock','pl-view','pl-live','pl-teamact','pl-start'];
+  var PL_FILES=['pl-core','pl-ui','pl-router','pl-suburb','pl-students','pl-payments','pl-firstaid','pl-placement','pl-map','pl-batches','pl-readyq','pl-tasks','pl-admin','pl-staff','pl-quizzes','pl-profile','pl-teamreport','pl-faq','pl-convreport','pl-calls','pl-logbooks','pl-classes','pl-pip','pl-motion','pl-security','pl-signin','pl-lock','pl-view','pl-live','pl-teamact','pl-start'];
   var m=(location.search||'').match(/[?&]v=([^&]*)/), v=m?m[1]:'0';
   function broke(n){
     try{console.error('Yatra: could not load pipeline/'+n+'.js');}catch(e){}

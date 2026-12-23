@@ -1,6 +1,6 @@
 # Yatra architecture
 
-Last updated: 16 Dec 2026. Yatra is the student tracker for Oscars Training Centre (leads, students, enrolments, payments, classes, placement). It is one web page, `nex.html`, plus plain JavaScript files in `pipeline/`, talking straight to Supabase (project `kokvtrlhdbxwtbcppzuo`). There is no build step and no server of our own.
+Last updated: 23 Dec 2026. Yatra is the student tracker for Oscars Training Centre (leads, students, enrolments, payments, classes, placement). It is one web page, `nex.html`, plus plain JavaScript files in `pipeline/`, talking straight to Supabase (project `kokvtrlhdbxwtbcppzuo`). There is no build step and no server of our own.
 
 **Keep this file current.** If a change adds a file, a table or a column, or changes a rule below, update this file in the same PR.
 
@@ -21,6 +21,7 @@ In load order.
 | `pl-core` | Constants, team rules (`canPay()` and friends), helpers, sign-in, `api()`, the journaled writes `ins / upd / del` that feed Undo, the view-only lock |
 | `pl-ui` | Reference lists, status pill, toast / modal / `formModal` / `fieldHtml` / `readFields`, student picker, existing-person lookup |
 | `pl-router` | Hash router, tabs, press feedback, `boot()` |
+| `pl-suburb` | The address fields in New lead and Edit personal details: suburb picker, paste a whole address, Outside Sydney from the postcode (see "Address and Outside Sydney" below) |
 | `pl-students` | Overview, Leads / Students / Search lists, the student record (tabs including Money) |
 | `pl-payments` | Payments list, Drafts (New, Ready to Process) and Processed queue, Edit payment, the Accounts review of payments a hub admin added, Move / Restore a payment on the row; Void and Delete for good sit inside Edit for admins (`pmEditExtras`), and Delete of a voided payment behind More (`pm*`) |
 | `pl-firstaid` | First Aid and CPR class days and the seat map |
@@ -107,6 +108,16 @@ A student can have several enrolments. A payment belongs to an enrolment (and al
 - Once an entry has a `student_id`, only Yatra admins can change or remove it (trigger `zz_contact_link_guard`). Adding a first link is open.
 - SQL: `scripts/sql/contact-single-source.sql`. Until it is run, the app hides the second email and "Calling for someone else" (`ctReady()`).
 - Release order: the SQL first, then deploy the three edge functions (`nex-send-class-confirm`, `nex-send-placement-docs`, `nex-send-welcome`) and merge the app close together, outside opening hours.
+
+### Address and Outside Sydney
+
+- **One flag:** `nex_students.outside_sydney`. The placement prompt, the follow-up email wording and the Conversion report read it, so a wrong tick reaches students. The address itself is on `nex_student_details`, saved only through `nex_save_details`.
+- **Decided by postcode, not by name.** Sydney = every postcode on Sanny's suburb list, plus postcodes that list leaves out whose places are mostly in the councils of the same area. Central Coast, Blue Mountains and Wollondilly are outside although the ABS counts them in (`OUTSIDE_COUNCILS`). 1xxx post office boxes are Sydney, interstate is outside, and a blank, unknown or overseas postcode decides nothing.
+- **One source:** `scripts/build-suburbs.mjs` writes both `vendor/au-suburbs.js` (the picker, loaded on demand by `sbLoad`) and the postcode lists in `scripts/sql/lead-outside-sydney.sql` (not applied yet). Change the rule there, run it, then run the SQL again. Data: GeoNames, CC BY 4.0, from `data/AU.zip` in github.com/zauberware/postal-codes-json-xml-csv. No address is sent to an outside service.
+- **In a form** (`sbBind`): the tick follows the postcode; a tick changed by hand stays until the postcode changes, and is saved after the details so it beats the trigger. Clearing the postcode puts back the tick there was before. If the list cannot load, the plain fields still save.
+- **In the database** (`zz_details_zone` on `nex_student_details`): the same rule for a postcode saved any other way (the enrolment form). It never stops the details from being saved.
+- **Phone and email** are required for someone new in New lead only (`checkPhone`, `checkEmail`; no database rule). Edit contact does not let a saved one be emptied. Calls, class bookings and the form intake are as before.
+- Tests: `scripts/test-leadaddress.mjs`, `scripts/scratch-pg/run-lead-outside-sydney.sh`.
 
 ### Placement status on the enrolment
 
