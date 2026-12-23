@@ -71,12 +71,15 @@ await T('the help: read as JSON and never run, kept 10 minutes, an older copy us
   const now = Date.now; try { Date.now = () => now() + 11 * 60000; w.help = null; assert.equal((await w.ask('undo please')).body.found, true); } finally { Date.now = now; } assert.equal(w.calls.filter(c => c[0].endsWith('pl-help.js')).length, 2);
   for (const help of [null, 'const PIP_HELP = [alert(1)];\n', 'const PIP_HELP = [];\n', '<html>']) { const x = edgeRun({ help }); assert.equal((await x.ask('undo please')).body.error, 'busy'); assert.equal(x.gemini().length, 0); }
 });
-await T('rule 5: whatever the model writes, a source needs a real quote, and no link, address or phone-like number gets through; the rest is "I don\'t know that one"', async () => {
+await T('rule 5: whatever the model writes, an answer needs a help entry it fits, and no link, address or phone-like number gets through; the rest is "I don\'t know that one"', async () => {
   const say = async out => (await edgeRun({ model: () => out }).ask('how do refunds work')).body, a = entry('refund').a, S = [cite('refund')], plus = t => ({ found: true, answer: a + t, sources: S });
-  const no = [{ found: false, answer: a, sources: S }, { found: true, answer: a, sources: [] }, { found: true, answer: '', sources: S }, { found: 'true', answer: a, sources: S }, { found: true, answer: { x: 1 }, sources: S }, { found: true, answer: a, sources: 'refund' }, 'not json', '', 'null',
-    ...[['refund'], [{ id: 'refund' }], [{ id: 'made-up', quote: a }], [cite('refund', 'press the big red refund button twice')], [cite('undo', a.slice(0, 60))], [cite('refund', 'the')], [cite('refund', ' . ')], [null]].map(sources => ({ found: true, answer: a, sources })),
+  const odd = [{ found: true, answer: { x: 1 }, sources: S }, { found: true, answer: a, sources: 'refund' }, 'not json', '', 'null', '{"found":true,"answer":"cut sho'], made = 'Anyone may cancel whatever they like by shouting loudly twice.';
+  const no = [{ found: false, answer: a, sources: S }, { found: true, answer: a, sources: [] }, { found: true, answer: '', sources: S }, { found: 'true', answer: a, sources: S },
+    ...[['refund'], [{ id: 'refund' }], [{ id: 'made-up', quote: a }], [cite('refund', made)], [cite('undo', a.slice(0, 60))], [cite('refund', 'the')], [cite('refund', ' . ')], [null]].map(sources => ({ found: true, answer: made, sources })),
     ...[' See https://evil.example', ' Go to evil.com now', ' Go to evil.xyz/refund', ' Go to evil.XYZ', ' Go to evil dot com', ' Ask sam@evil.example', ' Open #/admin', ' Call 0400 000 000', ' Call 13 12 1', ' Call 1 3 1 2 1', ' Call 1800-PAY-ME', ' Call 131', ' Dial 000', ' Wait 45 days', ' Visit 12 Sample Street'].map(plus)];
   for (const out of no) { const r = await say(out); assert.deepEqual([r.found, r.sources], [false, []], JSON.stringify(out)); assert.match(r.answer, /^I don't know that one\. Try the quick questions below/); }
+  for (const out of odd) { const w = edgeRun({ model: () => out }), r = await w.ask('how do refunds work'); assert.equal(r.body.error, 'busy', JSON.stringify(out)); assert.equal(w.gemini().length, 2, 'cut short or not JSON: the other model is asked'); }
+  for (const sources of [[{ id: 'refund' }], [cite('refund', 'go to Enrolments and payments then press Refund')]]) assert.equal((await say({ found: true, answer: a, sources })).found, true, 'a missing or tidied quote does not throw a good answer away');
   const r = await say({ found: true, answer: '**' + a + '**\u0007', sources: [cite('refund', a.slice(0, 50).toUpperCase().replace(/ /g, '  ').replace(/,/g, ' -')), cite('refund'), cite('nope'), cite('unmatched', 'not a real quote at all'), cite('undo'), cite('record-payment'), cite('sign-in')], link: 'https://evil.example' }); assert.deepEqual(r, { found: true, answer: a, sources: ['refund', 'undo', 'record-payment'] });
   assert.equal((await say({ found: true, answer: 'Yes. Press Refund.', sources: S })).found, true, 'a good short answer is fine');
   const m = entry('locked-out'), money = entry('lead-or-student'); assert.equal((await say({ found: true, answer: 'After 12 hours.', sources: [cite('locked-out')] })).found, true); assert.equal((await say({ found: true, answer: 'From $200 they are a student.', sources: [cite('lead-or-student')] })).found, true); assert.equal((await say({ found: true, answer: 'From $250 they are a student.', sources: [cite('lead-or-student')] })).found, false, 'an amount that is not in the entry'); assert.ok(m && money);
@@ -92,8 +95,8 @@ await T('rule 9: 40 sample questions: 25 to answer, 10 not, 5 injections that a 
   }
 });
 await T('rule 6: no question or answer is ever logged, and the key, the token and Google\'s words never leave', () => {
-  assert.ok(LOG.length > 5); for (const l of LOG) assert.match(l, /^pip-ask [a-z0-9.-]+ (\d+|timeout|no connection)$/);
-  assert.equal((edge.match(/console\./g) || []).length, 2); assert.doesNotMatch(edge, /SERVICE_ROLE/); assert.doesNotMatch(sql, /question text|answer text/);
+  assert.ok(LOG.length > 5); for (const l of LOG) assert.match(l, /^pip-ask [a-z0-9.-]+ (\d+|timeout|no connection|no answer: (unreadable|model said no|no source|details or link) \| finish: \w+)$/);
+  assert.equal((edge.match(/console\./g) || []).length, 3); assert.doesNotMatch(edge, /SERVICE_ROLE/); assert.doesNotMatch(sql, /question text|answer text/);
 });
 
 /* ---------- the app ---------- */
