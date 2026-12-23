@@ -290,7 +290,8 @@ function slFilterBar(kind) {
   const yr = '<select class="nx-sel sm" id="slYear" aria-label="Enrolment year">' + selectOpts(slYears(), SL.year, 'Any year') + '</select>';
   const fld = (l, h) => '<label class="nx-fld"><span>' + l + '</span>' + h + '</label>', lead = kind === 'lead', f = lead ? fuControlsHtml() : null;
   const unf = '<select class="nx-sel sm" id="slUnf" aria-label="Unfinished leads"><option value=""' + (SL.unf ? '' : ' selected') + '>All leads</option><option value="mine"' + (SL.unf === 'mine' ? ' selected' : '') + '>Unfinished, flagged to me</option><option value="all"' + (SL.unf === 'all' ? ' selected' : '') + '>Unfinished, anyone</option></select>';
-  const fields = fld('Status', stage) + fld('Qualification', qual) + fld(lead ? 'Year' : 'Enrolment year', yr) + (lead ? fld('Unfinished leads', unf) + '<div class="full">' + fld('Follow-up status', f.fu) + '</div>' + fld('First contact, from', '<input class="nx-in sm" type="date" id="slFrom" value="' + esc(SL.from) + '">') + fld('First contact, to', '<input class="nx-in sm" type="date" id="slTo" value="' + esc(SL.to) + '">') : '');
+  const out = '<select class="nx-sel sm" id="slOut">' + selectOpts([{ id: '1', label: 'Outside Sydney' }], SL.out, 'Anywhere') + '</select>';
+  const fields = fld('Status', stage) + fld('Qualification', qual) + fld(lead ? 'Year' : 'Enrolment year', yr) + (lead ? fld('Unfinished leads', unf) + fld('Location', out) + '<div class="full">' + fld('Follow-up status', f.fu) + '</div>' + fld('First contact, from', '<input class="nx-in sm" type="date" id="slFrom" value="' + esc(SL.from) + '">') + fld('First contact, to', '<input class="nx-in sm" type="date" id="slTo" value="' + esc(SL.to) + '">') : '');
   return (lead ? f.sort : '') + fpBtn('slMore', 'slPanel', slOn(kind).length) + '</div>' + fpBox('slPanel', fields) + (lead ? '<div class="nx-toolbar" id="slChips" role="group" aria-label="Follow-ups due" style="padding-top:0;border-top:0"></div>' : '') +
     '<div class="nx-toolbar nx-pychips" id="slOn" role="group" aria-label="Filters on"></div>';
 }
@@ -300,17 +301,19 @@ function slOn(kind) {
   add('stage', 'Status: ' + statusLabel('enrolment', SL.stage)); add('qual', 'Qualification: ' + (qualShort(SL.qual) || 'one course')); add('year', 'Year: ' + SL.year);
   if (!lead) return out;
   add('unf', SL.unf === 'mine' ? 'Unfinished, flagged to me' : 'Unfinished, anyone');
+  add('out', 'Outside Sydney');
   if (!['due', '1', '2', '3'].includes(SL.fu)) add('fu', ({ upcoming: 'Follow-up coming up', complete: 'Follow-ups finished', none: 'No follow-ups set' })[SL.fu] || 'Follow-up status');
   add('from', 'First contact from ' + fmtDate(SL.from)); add('to', 'First contact up to ' + fmtDate(SL.to));
   return out;
 }
 /* on the Leads list although they have paid $200 or more: they came back for another course */
 const returnPill = () => ' <span class="nx-pill accent" title="Paid $200 or more before, and back for another course. They are on Students too.">Returning</span>';
-const SL = { q: '', stage: '', qual: '', year: '', unf: '', fu: '', from: '', to: '', sort: 'newest', kind: 'student', view: 'all', page: 0, size: 50 };
+const outPill = () => ' <span class="nx-pill warn" title="Lives outside Greater Sydney. Worked out from the postcode, or ticked by hand.">Outside Sydney</span>';
+const SL = { q: '', stage: '', qual: '', year: '', unf: '', out: '', fu: '', from: '', to: '', sort: 'newest', kind: 'student', view: 'all', page: 0, size: 50 };
 route(/^\/(students|leads|search)(?:\?(.*))?$/, async m => {
   const mode = m[1], qs = new URLSearchParams(m[2] || '');
   const kind = mode === 'leads' ? 'lead' : mode === 'students' ? 'student' : 'all';
-  if (SL.kind !== kind) { SL.kind = kind; SL.page = 0; SL.view = 'all'; SL.q = SL.stage = SL.qual = SL.year = SL.unf = SL.fu = SL.from = SL.to = ''; SL.sort = 'newest'; }
+  if (SL.kind !== kind) { SL.kind = kind; SL.page = 0; SL.view = 'all'; SL.q = SL.stage = SL.qual = SL.year = SL.unf = SL.out = SL.fu = SL.from = SL.to = ''; SL.sort = 'newest'; }
   const redraw = typeof lastRouteH !== 'undefined' && lastRouteH === m[0];   /* the page they are already on, drawn again (a live refresh): the tab and filters they have now stay. The address counts only on arrival, or a filter they took off would come back. */
   if (kind === 'lead' && !redraw) { if (qs.get('view') === 'follow') SL.view = 'follow'; else if (![...qs.keys()].length) SL.view = 'all'; }   /* a plain #/leads opens All leads, not the tab left open last time */
   if (qs.get('fu') && kind === 'lead' && !redraw) { SL.fu = qs.get('fu'); SL.view = 'all'; SL.page = 0; if (SL.sort === 'newest') SL.sort = 'due'; }
@@ -338,7 +341,7 @@ route(/^\/(students|leads|search)(?:\?(.*))?$/, async m => {
       if (view === SL.view) drawChips(n);   /* they moved to another tab meanwhile: its own counts are on the way */
     };
     const refreshN = async () => { const n = await leadsFollowupCount(); const c = $('#slFuN'); if (c && n != null) { c.textContent = n; c.hidden = !n; } };
-    const CTL = { stage: '#slStage', qual: '#slQual', year: '#slYear', unf: '#slUnf', fu: '#slFu', from: '#slFrom', to: '#slTo' };
+    const CTL = { stage: '#slStage', qual: '#slQual', year: '#slYear', unf: '#slUnf', out: '#slOut', fu: '#slFu', from: '#slFrom', to: '#slTo' };
     const clearAll = () => { Object.keys(CTL).forEach(k => { SL[k] = ''; const el = $(CTL[k]); if (el) el.value = ''; }); SL.page = 0; load(); };
     const syncMore = () => {   /* the count on the Filters button and the chips of what is on */
       const on = slOn(kind), l = $('#slMore span'), c = $('#slOn'); if (l) l.textContent = fpLabel(on.length); if (!c) return;
@@ -357,9 +360,10 @@ route(/^\/(students|leads|search)(?:\?(.*))?$/, async m => {
         if (kind === 'lead') syncView();   /* the New leads and Returning students buttons show once the check above has answered */
         const q = safeQ(SL.q); const digits = cleanPhone(q); const today = sydToday();
         const fuInner = kind === 'lead' && ['due', '1', '2', '3', 'upcoming', 'complete'].includes(SL.fu);
-        let query = 'select=id,student_no,first_name,last_name,email,phone,agent_id,referred_by,created_at,needs_details,flagged_to,nex_student_paid!inner(paid_total),nex_enrolments' + (SL.stage || SL.qual || SL.year ? '!inner' : '') + '(id,stage,qualification_id,fee,year,enrolled_on)' + (kind === 'lead' ? ',' + (fuInner ? FU_EMBED.replace('nex_lead_followup(', 'nex_lead_followup!inner(') : FU_EMBED) : '') + '&deleted_at=is.null&order=' + (kind === 'lead' ? fuOrder(SL.sort) : 'created_at.desc');
+        let query = 'select=id,student_no,first_name,last_name,email,phone,agent_id,referred_by,outside_sydney,created_at,needs_details,flagged_to,nex_student_paid!inner(paid_total),nex_enrolments' + (SL.stage || SL.qual || SL.year ? '!inner' : '') + '(id,stage,qualification_id,fee,year,enrolled_on)' + (kind === 'lead' ? ',' + (fuInner ? FU_EMBED.replace('nex_lead_followup(', 'nex_lead_followup!inner(') : FU_EMBED) : '') + '&deleted_at=is.null&order=' + (kind === 'lead' ? fuOrder(SL.sort) : 'created_at.desc');
         if (kind !== 'all') query += kindQ(kind);
         if (kind === 'lead') query += leadWho(SL.view);
+        if (kind === 'lead' && SL.out) query += '&outside_sydney=is.true';
         if (kind === 'lead' && SL.unf) query += '&needs_details=eq.true' + (SL.unf === 'mine' ? '&flagged_to=eq.' + encodeURIComponent(ME.name) : '');
         if (kind === 'lead') {
           query += fuFilter(SL.fu, today);
@@ -385,14 +389,14 @@ route(/^\/(students|leads|search)(?:\?(.*))?$/, async m => {
           sel('nex_name_twins', 'select=student_id&student_id=in.' + inList(ids)).then(tw => tw.forEach(t => { twinN[t.student_id] = (twinN[t.student_id] || 0) + 1; })).catch(() => {})
         ]) : [[]];
         const paid = {}; pays.forEach(p => { if (payConfirmed(p)) paid[p.student_id] = (paid[p.student_id] || 0) + Number(p.amount); });
-        const filtered = SL.q || SL.stage || SL.qual || SL.year || SL.fu || (kind === 'lead' && (SL.from || SL.to || SL.unf));
+        const filtered = SL.q || SL.stage || SL.qual || SL.year || SL.fu || (kind === 'lead' && (SL.from || SL.to || SL.unf || SL.out));
         body.innerHTML = rows.length ? '<div class="nx-tablewrap"><table class="nx-table' + (kind === 'lead' ? ' nx-leads' : '') + '"><thead><tr><th class="nx-c-date">Enrolled</th><th class="nx-c-name">' + (kind === 'lead' ? 'Lead' : kind === 'student' ? 'Student' : 'Name') + '</th>' + (kind === 'lead' ? '' : '<th class="nx-c-phone">Phone</th>') + '<th class="nx-c-qual">Qualification</th><th class="nx-c-stage">Status</th><th class="nx-c-class">Class</th><th class="nx-c-fee">Paid and fee</th>' + (kind === 'lead' ? '<th class="nx-c-fu">Follow-up</th>' : '') + (kind === 'lead' ? '' : '<th class="nx-c-agent">Agent</th>') + '</tr></thead><tbody>' +
           rows.map(s => {
             const en = (s.nex_enrolments || []).slice().sort((a, b) => String(b.enrolled_on || '').localeCompare(String(a.enrolled_on || '')))[0] || {};
             const fee = (s.nex_enrolments || []).reduce((t, e) => t + Number(e.fee || 0), 0), pd = paid[s.id] || 0;
             const pct = fee ? Math.min(100, Math.round(pd / fee * 100)) : 0;
             const idx = PATH.indexOf(en.stage), isStu = kindOf(s.nex_student_paid) === 'student';
-            return '<tr class="nx-tr" data-id="' + s.id + '"><td class="nx-c-date">' + esc(fmtDate(en.enrolled_on) || '–') + '</td><td class="nx-c-name"><div class="nx-who"><span class="nx-avatar">' + esc(initials(fullName(s))) + '</span><div><b>' + esc(fullName(s)) + (twinN[s.id] ? ' <span class="nx-pill warn" title="' + twinN[s.id] + ' other ' + (twinN[s.id] === 1 ? 'person' : 'people') + ' in Yatra with the same or a similar name (same letters, any order). Open the profile to compare; it is not always the same person.">Same name' + (twinN[s.id] > 1 ? ' ×' + (twinN[s.id] + 1) : '') + '</span>' : '') + (s.needs_details ? ' <span class="nx-pill warn" title="Started from a call; details still needed. Flagged to ' + esc(s.flagged_to || 'the logger') + '">Unfinished' + (s.flagged_to ? ' · ' + esc(s.flagged_to) : '') + '</span>' : '') + (kind === 'lead' && isStu ? returnPill() : '') + (kind === 'all' ? ' <span class="nx-pill ' + (isStu ? 'accent' : 'info') + '">' + (isStu ? 'Student' : 'Lead') + '</span>' : '') + '</b><span>' + esc(kind === 'lead' ? [s.email || 'No email', fmtPhone(s.phone)].filter(Boolean).join(' · ') : (s.email || 'No email')) + (s.nex_enrolments && s.nex_enrolments.length > 1 ? ' · ' + s.nex_enrolments.length + ' enrolments' : '') + '</span></div></div></td>' +
+            return '<tr class="nx-tr" data-id="' + s.id + '"><td class="nx-c-date">' + esc(fmtDate(en.enrolled_on) || '–') + '</td><td class="nx-c-name"><div class="nx-who"><span class="nx-avatar">' + esc(initials(fullName(s))) + '</span><div><b>' + esc(fullName(s)) + (twinN[s.id] ? ' <span class="nx-pill warn" title="' + twinN[s.id] + ' other ' + (twinN[s.id] === 1 ? 'person' : 'people') + ' in Yatra with the same or a similar name (same letters, any order). Open the profile to compare; it is not always the same person.">Same name' + (twinN[s.id] > 1 ? ' ×' + (twinN[s.id] + 1) : '') + '</span>' : '') + (s.needs_details ? ' <span class="nx-pill warn" title="Started from a call; details still needed. Flagged to ' + esc(s.flagged_to || 'the logger') + '">Unfinished' + (s.flagged_to ? ' · ' + esc(s.flagged_to) : '') + '</span>' : '') + (kind === 'lead' && isStu ? returnPill() : '') + (kind === 'lead' && s.outside_sydney ? outPill() : '') + (kind === 'all' ? ' <span class="nx-pill ' + (isStu ? 'accent' : 'info') + '">' + (isStu ? 'Student' : 'Lead') + '</span>' : '') + '</b><span>' + esc(kind === 'lead' ? [s.email || 'No email', fmtPhone(s.phone)].filter(Boolean).join(' · ') : (s.email || 'No email')) + (s.nex_enrolments && s.nex_enrolments.length > 1 ? ' · ' + s.nex_enrolments.length + ' enrolments' : '') + '</span></div></div></td>' +
               (kind === 'lead' ? '' : '<td class="nx-num nx-c-phone">' + esc(fmtPhone(s.phone)) + '</td>') + '<td class="nx-c-qual"><span class="nx-clamp">' + esc(qualShort(en.qualification_id) || '–') + '</span>' + (kind === 'lead' ? (t => t ? '<div class="nx-sub" title="' + esc(t) + '">' + esc(t) + '</div>' : '')([agentName(s.agent_id), s.referred_by ? 'Referred by ' + s.referred_by : ''].filter(Boolean).join(' · ')) : '') + '</td>' +
               '<td class="nx-c-stage">' + (en.stage ? '<div class="nx-stagecell">' + pill('enrolment', en.stage) + '<div class="nx-mini">' + PATH.map((p, i) => '<i class="' + (idx >= 0 && i <= idx ? 'on' : '') + '"></i>').join('') + '</div></div>' : '<span class="nx-muted">–</span>') + '</td>' +
               '<td class="nx-c-class">' + bkListCell(bkBy[s.id], today) + '</td>' +
@@ -421,6 +425,7 @@ route(/^\/(students|leads|search)(?:\?(.*))?$/, async m => {
     $('#slQual').onchange = e => { SL.qual = e.target.value; SL.page = 0; load(); };
     $('#slYear').onchange = e => { SL.year = e.target.value; SL.page = 0; load(); };
     [['#slFrom', 'from'], ['#slTo', 'to']].forEach(([id, key]) => { const el = $(id); if (el) el.onchange = e => { SL[key] = e.target.value; SL.page = 0; load(); }; });
+    const ou = $('#slOut'); if (ou) ou.onchange = e => { SL.out = e.target.value; SL.page = 0; load(); };
     const un = $('#slUnf'); if (un) un.onchange = e => { SL.unf = e.target.value; SL.page = 0; load(); };
     $$('#slSeg button').forEach(b => b.onclick = () => { SL.view = b.dataset.v; SL.page = 0; load(); if (SL.view !== 'follow') refreshChips(); });
     [['#slFu', 'fu'], ['#slSort', 'sort']].forEach(([id, key]) => { const el = $(id); if (el) el.onchange = e => { SL[key] = e.target.value; SL.page = 0; if (key === 'fu' && SL.fu && SL.sort === 'newest') { SL.sort = 'due'; $('#slSort').value = 'due'; } load(); }; });
@@ -445,7 +450,7 @@ function studentFields(s) {
     ...(CT.ready ? [{ k: 'email2', label: 'Second email', type: 'email', value: s.email2 }] : []),
     { k: 'phone2', label: 'Second phone', type: 'tel', value: s.phone2 }, { k: 'agent_id', label: 'Agent', type: 'select', options: REF.agents.filter(a => a.active), value: s.agent_id, blank: 'Self / no agent' },
     { k: 'referred_by', label: 'Referred by', value: s.referred_by, placeholder: 'Name of the person who sent them to us' },
-    { k: 'outside_sydney', type: 'check', label: 'Outside Sydney', value: s.outside_sydney, full: true, help: 'Counted in the Outside Sydney row of the Conversion report.' },
+    { k: 'outside_sydney', type: 'check', label: 'Outside Sydney', value: s.outside_sydney, full: true, help: 'Set from the postcode. Change it only if that is wrong.' },
     /* Full course or Class only is about the person, so it is here and not on the enrolment (hidden until scripts/sql/placement-status-enrolment.sql has been run) */
     ...(PS.ready ? [{ k: 'course_type', label: 'Course type', type: 'select', options: PS_COURSE, value: s.course_type, blank: 'Not set', help: 'Class only means no placement, so Placement is never prompted for them.' }] : [])
   ];
@@ -543,6 +548,14 @@ function dupeBox(m, d, again) {
   let b = $('.nx-warnbox', m.el); if (!b) { b = document.createElement('div'); b.className = 'nx-warnbox'; b.style.marginBottom = '12px'; $('.modal-b', m.el).prepend(b); }
   b.innerHTML = 'This looks like someone already in Yatra: ' + d.map(x => '<a href="#/students/' + x.id + '">' + esc(fullName(x)) + '</a>' + (x.phone || x.email || x.email2 ? ' (' + esc([fmtPhone(x.phone), x.email, x.email2].filter(Boolean).join(' · ')) + ')' : '')).join(', ') + '. ' + again + ' if this is a different person.';
 }
+/* Phone and email. An Australian number has 10 digits (0… or 1300 / 1800, or +61 and 9); an overseas one starts with + or 00 and has 8 to 15 digits. Checked before tidyStudent, which takes the + off. 00 is saved as +. */
+const EMAIL_OK = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+function checkPhone(raw, m, px) {
+  const v = String(raw || '').trim().replace(/^00/, '+'), d = v.replace(/\D/g, '');
+  if (/[a-z]/i.test(v) || !(/^(0[2-578]\d{8}|1[38]00\d{6})$/.test(cleanPhone(v)) || (v[0] === '+' && !d.startsWith('61') && d.length >= 8 && d.length <= 15))) { const e = new Error('That phone number does not look right. Use 10 digits, or start with + and the country code.'); e.fieldEl = $('#' + (px || 'f') + '_phone', m.el); throw e; }
+  return v;
+}
+function checkEmail(v, m, px) { if (!EMAIL_OK.test(v)) { const e = new Error('That email does not look right. It should look like name@example.com.'); e.fieldEl = $('#' + (px || 'f') + '_email', m.el); throw e; } }
 /* a second email must look like one and differ from the main one; px = the id prefix of the form's fields */
 function checkEmail2(v, m, px) {
   if (!v.email2) return;
@@ -554,9 +567,12 @@ function editContact(s) {
   let warned = false;
   const px = modalStack.length ? 'ec' : 'f';   /* on top of another form the ids must not repeat */
   const fields = studentFields(s);
+  fields.forEach(f => { if ((f.k === 'phone' || f.k === 'email') && f.value) f.required = true; });   /* one that is saved can be changed but not emptied; one that was never there does not stop a save */
   return openModal({ title: 'Edit contact', body: '<div class="nx-form">' + fields.map(f => fieldHtml(f, px)).join('') + '</div>',
     buttons: [{ label: 'Cancel', close: true }, { label: 'Save', primary: true, run: async m => {
       const v = readFields(fields, m.el, px);
+      if (v.phone && cleanPhone(v.phone) !== cleanPhone(s.phone)) v.phone = checkPhone(v.phone, m, px);   /* only when it changed */
+      if (v.email && v.email.toLowerCase() !== String(s.email || '').toLowerCase()) checkEmail(v.email, m, px);
       tidyStudent(v); checkEmail2(v, m, px);
       if ('course_type' in v && (v.course_type || null) === (s.course_type || null)) delete v.course_type;   /* unchanged: do not send it, so a stale form cannot clear a Course type saved at a class booking meanwhile */
       /* a new email or phone that puts this person on someone else's email AND phone is refused, as Add lead does (the database refuses it too). Someone they already shared both with before this edit is left out. */
@@ -599,7 +615,7 @@ function defaultQual() { return (REF.quals || []).find(q => q.active && q.code =
    then a row for Outside Sydney, Placement status, Course type and the care work question, and the enrolment email tick in the footer.
    The fields are the same objects as before (fieldHtml / readFields, ids f_<key>), so the save, the lookup and the standard fee work as they did.
    Below 760px wide everything is one column. Closing it (X, Cancel, Escape, a click outside) asks first once anything has been typed. */
-const NL_CONTACT = ['first_name', 'last_name', 'phone', 'email'], NL_MORE = ['email2', 'phone2'], NL_BOOK = ['class_day'], NL_SOURCE = ['agent_id', 'referred_by', 'qualification_id', 'fee', 'class_needed'];
+const NL_CONTACT = ['first_name', 'last_name', 'phone', 'email'], NL_MORE = ['email2', 'phone2'], NL_BOOK = ['class_day'], NL_ADDR = ['address', 'suburb', 'state', 'postcode'], NL_SOURCE = ['agent_id', 'referred_by', 'qualification_id', 'fee', 'class_needed'];
 /* the words on the main button: who it adds, and the class day when one is picked */
 const nlBtnText = (s, day) => (s ? 'Add to ' + fullName(s) : 'Add lead') + (day ? ' and book ' + bkDayShort(day) : '');
 /* the reason inside a longer message, always ending in a full stop */
@@ -607,7 +623,7 @@ const nlWhy = e => ((e && e.message) || 'Something went wrong').replace(/([^.!?]
 const NL_BOOK_AGAIN = ' Check their record, then press Book class.';
 function newLeadModal(f, save) {
   const by = k => f.find(x => x && x.k === k), put = ks => ks.map(by).filter(Boolean).map(x => fieldHtml(x)).join('');
-  const used = new Set(NL_CONTACT.concat(NL_MORE, NL_BOOK, NL_SOURCE, ['send_welcome']));
+  const used = new Set(NL_CONTACT.concat(NL_MORE, NL_BOOK, NL_ADDR, NL_SOURCE, ['send_welcome']));
   const rest = f.filter(x => x && !used.has(x.k)).map(x => Object.assign({}, x, { full: false }));   /* Outside Sydney, Course type, Placement status */
   const more = NL_MORE.map(by).filter(Boolean), moreWord = more.length > 1 ? 'Add a second phone or email' : 'Add a second phone';
   const cw = CW.ready ? '<div class="nx-nl-cw" id="nlCw" hidden><span class="nx-lbl" id="nlCwL">Worked in aged care or disability care?</span><div class="nx-seg" role="group" aria-labelledby="nlCwL">' +
@@ -620,10 +636,18 @@ function newLeadModal(f, save) {
           '<div class="nx-form nx-nl-morebox" id="nlMoreBox" hidden>' + more.map(x => fieldHtml(x)).join('') + '</div>' : '') + '</section>' +
       '<section aria-labelledby="nlH2"><h4 class="nx-nl-h" id="nlH2">Source and course</h4><div class="nx-form nx-nl-src">' + put(NL_SOURCE) + '</div></section>' +
     '</div>' +
+    '<section class="nx-nl-opts" id="nlAddr" aria-labelledby="nlH5"><h4 class="nx-nl-h" id="nlH5">Address (optional)</h4><div class="nx-form nx-nl-addr">' + put(NL_ADDR) + '</div></section>' +
     '<section class="nx-nl-opts" aria-labelledby="nlH3"><h4 class="nx-nl-h" id="nlH3">Placement and documents</h4><div class="nx-form nx-nl-optgrid">' + rest.map(x => fieldHtml(x)).join('') + '</div>' + cw + '</section>';
   const m = openModal({ title: 'New lead', wide: true, hold: true, body,
     buttons: [{ label: 'Cancel', close: true }, { label: 'Add lead', primary: true, run: async m => save(readFields(f, m.el), m) }] });
   m.el.classList.add('nx-nlm');
+  m.sb = sbBind(m.el);
+  /* someone new needs a phone and an email (checked in save()). Someone already in Yatra needs neither, and their address is on their record, so those fields go. */
+  m.nlNeed = on => {
+    [['phone', 'Phone'], ['email', 'Email']].forEach(([k, l]) => { const i = $('#f_' + k, m.el); $('label[for="f_' + k + '"]', m.el).textContent = on ? l + ' *' : l; if (on) i.setAttribute('aria-required', 'true'); else i.removeAttribute('aria-required'); });
+    $('#nlAddr', m.el).hidden = !on; m.sb.off(!on);
+  };
+  m.nlNeed(true);
   /* the enrolment email tick sits in the footer, on the left of the buttons; it is off until an email is typed */
   const wf = by('send_welcome'), foot = $('.modal-f', m.el);
   if (wf && foot) {
@@ -694,7 +718,7 @@ function newLeadModal(f, save) {
     mine = []; samePaint();
     if (ex && FE.ready) sel('nex_enrolments', 'select=id,qualification_id&student_id=eq.' + s.id + '&deleted_at=is.null').then(r => { if (my === ask) { mine = r; samePaint(); } }).catch(() => {});   /* only the note: saving asks again */
     if (!!m.nlExisting === ex) return;
-    m.nlExisting = ex; clearErr(m);   /* "Choose the course" must not stay up for someone it no longer applies to */
+    m.nlExisting = ex; if (m.nlNeed) m.nlNeed(!ex); clearErr(m);   /* "Choose the course" must not stay up for someone it no longer applies to */
     if (q && q.options[0]) q.options[0].textContent = ex ? 'Choose the course' : blank0;
     if (lbl) lbl.textContent = ex ? lbl0 + ' *' : lbl0;
     if (q) { if (ex) q.setAttribute('aria-required', 'true'); else { q.removeAttribute('aria-required'); q.removeAttribute('aria-invalid'); } }
@@ -733,7 +757,7 @@ function nlOpen(m, id, msg) { m.close(); go('#/students/' + id); setTimeout(() =
 /* loading: a promise of the upcoming class days (bkUpcoming), or of null when they could not be loaded. The form does not wait for it. */
 function newStudentForm(loading) {
   const base = studentFields(), by = k => base.find(x => x.k === k);
-  const f = [by('first_name'), by('last_name'), by('phone'), by('email'), by('email2'), by('phone2'), by('agent_id'), by('referred_by')].filter(Boolean).concat([
+  const f = [by('first_name'), by('last_name'), by('phone'), by('email'), by('email2'), by('phone2'), by('agent_id'), by('referred_by')].filter(Boolean).concat(sbFields({}), [
     { k: 'class_day', label: 'Class day', type: 'select', options: [], blank: 'Loading class days…', help: ' ' },   /* filled by m.nlDays; the help line is written by dayPaint */
     { k: 'qualification_id', label: 'Qualification', type: 'select', options: REF.quals.filter(q => q.active), blank: defaultQual() ? defaultQual().name + ' (if left empty)' : 'Add later' },
     { k: 'fee', label: 'Agreed fee ($)', type: 'number' },
@@ -746,7 +770,7 @@ function newStudentForm(loading) {
   let warned = false, existing = null, lk = null;
   const save = async (v, m) => {
     existing = lk ? lk.get() : null;
-    const { qualification_id, fee, send_welcome, placement_status, class_needed, class_day, ...stu } = v;
+    const { qualification_id, fee, send_welcome, placement_status, class_needed, class_day, address, suburb, state, postcode, ...stu } = v;
     const today = sydToday(), day = class_day ? (m.days || []).find(s => s.id === class_day) || null : null;   /* the enrolment is always dated today */
     const cwAns = nlCareWork(m, qualification_id);   /* the care work answer (true / false), or null when it was not asked or the course has no care work documents */
     const stage = 'checklist_sent';   /* every new lead starts here (the form used to ask; Class needed took that place) */
@@ -785,6 +809,10 @@ function newStudentForm(loading) {
       toast((done ? done + (saved.length ? ' Saved ' + saved.join(', ') + '.' : '') : saved.length ? 'Added to ' + fullName(existing) + ': saved ' + saved.join(', ') + '.' : 'Opened ' + fullName(existing)) + (day ? ' Booked into class on ' + bkDayShort(day) + '.' : '') + mailNote); go('#/students/' + existing.id); return;
     }
     if (!stu.first_name) { const e = $('#f_first_name', m.el); if (e) { e.setAttribute('aria-invalid', 'true'); try { e.focus(); } catch (x) {} } throw new Error('First name is required.'); }
+    if (!stu.phone) throw fieldError('phone', 'Phone is required.');
+    stu.phone = checkPhone(stu.phone, m);
+    if (!stu.email) throw fieldError('email', 'Email is required.');
+    checkEmail(stu.email, m);
     needType(); tidyStudent(stu); checkEmail2(stu, m);
     const same = await findSameContact(stu);
     if (same.length) { sameContactBox(m, same); return false; }   /* same email and phone: no second lead, and pressing the button again does not get past it */
@@ -799,6 +827,14 @@ function newStudentForm(loading) {
     const s = await ins('nex_students', Object.assign(stu, { created_by: ME.name, first_contact_on: today }));
     /* the lead is saved. From here a problem never leaves the form open, because pressing the button again would add them twice: it is told on their record instead */
     const bad = []; let en = null, enOk = true;
+    const addr = Object.fromEntries(Object.entries({ address, suburb, state, postcode }).filter(x => x[1]));
+    if (Object.keys(addr).length) {
+      try {
+        await api('rpc/nex_save_details', { method: 'POST', body: { p_student: s.id, p: addr } });
+        /* the database has just set the tick from the postcode; the one changed by hand wins */
+        if (m.sb && m.sb.hand()) { try { await upd('nex_students', 'id=eq.' + s.id, { outside_sydney: !!stu.outside_sydney }); } catch (e) { bad.push('The lead and the address were saved, but your change to the Outside Sydney tick was not: ' + nlWhy(e) + ' Press Edit on their record to set it.'); } }
+      } catch (e) { bad.push('The lead was added, but the address was not saved: ' + nlWhy(e) + ' Press Edit personal details on their record to add it.'); }
+    }
     /* before followup-per-enrolment.sql has run the database starts nothing for a new lead, so it is asked to here, from today, as before */
     if (!FE.ready) { try { await api('rpc/nex_start_lead_cycle', { method: 'POST', body: { p_student: s.id, p_first: today, p_assignee: ME.name } }); } catch (e) { bad.push('The lead was added, but the follow-ups could not be started: ' + nlWhy(e) + ' Press Start follow-ups on their record.'); } }
     /* a brand-new lead with no qualification chosen gets the AIN course (and its standard fee), so the enrolment is never empty. Someone already in Yatra is not given one: that branch is above. */
@@ -901,7 +937,7 @@ route(/^\/students\/([0-9a-f-]{36})$/, async m => {
     (twins.length ? '<div class="nx-card nx-unfbar"><div class="nx-note">' + ico('bell') + '<span><b>Same or similar name in Yatra.</b> ' + twins.map(x => '<a href="#/students/' + x.id + '">' + esc(fullName(x)) + '</a> (' + (kindOf(x.nex_student_paid) === 'student' ? 'Student' : 'Lead') + ' ' + esc(String(x.student_no || '')) + (x.email || x.phone ? ' · ' + esc([x.email, fmtPhone(x.phone)].filter(Boolean).join(' · ')) : '') + ')').join(', ') + '. Same or similar name does not always mean the same person; check the email and phone before merging or paying anyone.</span></div></div>' : '') +
     courseFlag(ctx) +
     (s.needs_details ? '<div class="nx-card nx-unfbar"><div class="nx-note">' + ico('bell') + '<span><b>Unfinished lead.</b> Started from a call' + (s.flagged_to ? ' logged by <b>' + esc(s.flagged_to) + '</b>' : '') + '. Add their email, course and any other details, then mark it complete.</span> <button class="nx-btn sm primary" data-a="doneDetails">' + ico('check') + 'Mark complete</button></div></div>' : '') +
-    '<div class="nx-card"><div class="nx-hl"><span class="nx-avatar">' + esc(initials(fullName(s))) + '</span><div><div class="nx-eyebrow">' + (isStudent ? 'Student ' : 'Lead ') + esc(String(s.student_no || '')) + '</div><h1 class="nx-title">' + esc(fullName(s)) + ' <span class="nx-pill ' + (isStudent ? 'accent' : 'info') + '">' + (isStudent ? 'Student' : 'Lead') + '</span>' + (isStudent && fuReturning(ctx) ? returnPill() : '') + '</h1></div>' +
+    '<div class="nx-card"><div class="nx-hl"><span class="nx-avatar">' + esc(initials(fullName(s))) + '</span><div><div class="nx-eyebrow">' + (isStudent ? 'Student ' : 'Lead ') + esc(String(s.student_no || '')) + '</div><h1 class="nx-title">' + esc(fullName(s)) + ' <span class="nx-pill ' + (isStudent ? 'accent' : 'info') + '">' + (isStudent ? 'Student' : 'Lead') + '</span>' + (isStudent && fuReturning(ctx) ? returnPill() : '') + (s.outside_sydney ? outPill() : '') + '</h1></div>' +
     '<dl class="nx-facts">' + fact('Email', esc(s.email || '')) + (s.email2 ? fact('Second email', esc(s.email2)) : '') + fact('Phone', esc(fmtPhone(s.phone))) + fact('Agent', esc(agentName(s.agent_id))) + (s.referred_by ? fact('Referred by', esc(s.referred_by)) : '') + fact('Paid and fee', totalFee || totalPaid ? money(totalPaid) + ' of ' + money(totalFee) : '') + fact('Added', esc(fmtDate(s.created_at))) + (!isStudent && s.first_contact_on ? fact('First contact', esc(fmtDate(s.first_contact_on))) : '') + '</dl>' +
     '<div class="nx-btnrow"><button class="nx-btn" data-a="editStu">' + ico('edit') + 'Edit</button><button type="button" class="nx-btn" data-a="copyInfo">' + ico('copy') + 'Copy info</button>' + (isStudent ? '' : '<button class="nx-btn primary" data-a="bookFA">' + ico('aid') + 'Book class</button>') + (isStudent ? (!enr.length || enr.some(e => !e.other_college) ? (ctx.hasForm ? '<button class="nx-btn" data-a="fillForm" data-tool="formcraft" style="display:none">' + ico('notebook') + 'Fill form</button>' : '<button class="nx-btn" disabled aria-disabled="true" data-tool="formcraft" style="display:none" title="The student has not filled in the enrolment form yet.">' + ico('notebook') + 'Fill form</button><span class="nx-muted" data-tool="formcraft" style="display:none">Form not filled</span>') : '<span class="nx-pill info" title="They are doing the course at a different college, so no form is needed.">Form not needed: different college</span>') : '') + '' + '<button class="nx-btn quiet' + lockCls(ME.admin) + '" data-a="archive"' + lockIf(ME.admin, LOCK.admin) + '>' + lockIco(ME.admin, 'archive') + 'Archive</button><button class="nx-btn quiet' + lockCls(ME.admin) + '" data-a="wipe"' + lockIf(ME.admin, LOCK.admin) + '>' + lockIco(ME.admin, 'trash') + 'Delete permanently</button>' + '</div></div>' +
     (main.id ? '<div style="padding:0 16px 16px"><ol class="nx-path">' + PATH.map((p, i) => '<li class="' + (i < idx ? 'done' : i === idx ? 'now' : '') + '" title="' + esc(statusLabel('enrolment', p)) + '">' + (i < idx ? ico('check') : '') + esc(statusLabel('enrolment', p)) + '</li>').join('') + '</ol>' + (idx < 0 && main.stage ? '<div style="margin-top:8px">Current stage: ' + pill('enrolment', main.stage) + '</div>' : '') + '</div>' : '') + '</div>' +
@@ -1522,14 +1558,16 @@ async function studentAction(a, ds, c) {
   if (a === 'editDet') {
     const d = c.d;
     const f = [{ k: 'dob', label: 'Date of birth', type: 'date', value: d.dob }, { k: 'usi', label: 'USI', value: d.usi, help: 'Unique Student Identifier, 10 characters' },
-      { k: 'address', label: 'Street address', value: d.address, full: true }, { k: 'suburb', label: 'Suburb', value: d.suburb }, { k: 'state', label: 'State', value: d.state }, { k: 'postcode', label: 'Postcode', value: d.postcode },
+      ...sbFields(d), studentFields(s).find(x => x.k === 'outside_sydney'),
       { k: 'emergency_name', label: 'Emergency contact', value: d.emergency_name }, { k: 'emergency_phone', label: 'Emergency phone', type: 'tel', value: d.emergency_phone }, { k: 'emergency_relation', label: 'Relationship', value: d.emergency_relation },
       { k: 'disability', label: 'Disability', value: d.disability }, { k: 'indigenous_status', label: 'Indigenous status', value: d.indigenous_status }];
-    return formModal('Edit personal details', f, async v => {
+    const m = formModal('Edit personal details', f, async ({ outside_sydney, ...v }) => {
       if (v.usi) v.usi = v.usi.replace(/\s/g, '').toUpperCase();
       await api('rpc/nex_save_details', { method: 'POST', body: { p_student: s.id, p: v } });
+      if (outside_sydney !== !!s.outside_sydney || sb.hand()) await upd('nex_students', 'id=eq.' + s.id, { outside_sydney });   /* after the details, so a tick changed by hand beats the one worked out from the postcode */
       toast('Saved'); render();
-    });
+    }), sb = sbBind(m.el);
+    return m;
   }
   if (a === 'archive') { if (!ME.admin) return toast('Only admins can archive records.', true); if (await confirmBox(c.isStudent ? 'Archive student' : 'Archive lead', fullName(s) + ' will be hidden from lists. Their records are kept.', 'Archive', true)) { await upd('nex_students', 'id=eq.' + s.id, { deleted_at: new Date().toISOString() }); toast('Archived'); go(c.isStudent ? '#/students' : '#/leads'); } return; }
   if (a === 'wipe') {
