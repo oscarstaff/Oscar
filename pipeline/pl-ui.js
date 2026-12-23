@@ -133,16 +133,18 @@ function openModal(opt) {
   const m = { el: bg, close() { if (m.gone) return; m.gone = true; modalStack = modalStack.filter(x => x !== m); if (!modalStack.length) { const a = $('#app'); if (a) a.inert = HRS.locked; }   /* stays frozen while the opening-hours lock screen is up */ bg.classList.add('is-closing'); setTimeout(() => bg.remove(), 140); if (opener && opener.isConnected && typeof opener.focus === 'function') { try { opener.focus({ preventScroll: true }); } catch (e) {} } if (opt.onClose) opt.onClose(); } };
   modalStack.push(m);
   { const a = $('#app'); if (a) a.inert = true; }
-  bg.addEventListener('mousedown', e => { if (e.target === bg) m.close(); });
-  $('[data-x]', bg).onclick = () => m.close();
+  /* closed by the person (Escape, the cross, Cancel, a press outside). opt.hold: not while a save is running, so a save that fails is never missed (after 12 seconds it can be closed, in case the connection hangs) */
+  m.leave = () => { if (!(opt.hold && m.saving && Date.now() - m.saving < 12000)) m.close(); };
+  bg.addEventListener('mousedown', e => { if (e.target === bg) m.leave(); });
+  $('[data-x]', bg).onclick = () => m.leave();
   const f = $('.modal-f', bg);
   const fillButtons = list => {
     list.forEach(b => {
       const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'nx-btn ' + (b.primary ? 'primary ' : '') + (b.cls || ''); btn.textContent = b.label;   /* b.cls: an extra class, e.g. nx-danger for a destructive main button */
       btn.onclick = async () => {
-        if (b.close) return m.close();
-        btn.disabled = true; btn.classList.add('busy');
-        try { const keep = await b.run(m); if (keep !== false) { if (typeof RENDER_P !== 'undefined') await Promise.race([RENDER_P, new Promise(res => setTimeout(res, 2500))]); m.close(); } } catch (e) { showErr(m, e); } finally { if (!m.gone) { btn.disabled = false; btn.classList.remove('busy'); } }   /* once the dialog has closed, leave the button off: the dialog fades for a moment and a second click must not save again */
+        if (b.close) return m.leave();
+        m.saving = Date.now(); btn.disabled = true; btn.classList.add('busy');
+        try { const keep = await b.run(m); if (keep !== false) { if (typeof RENDER_P !== 'undefined') await Promise.race([RENDER_P, new Promise(res => setTimeout(res, 2500))]); m.close(); } } catch (e) { showErr(m, e); } finally { m.saving = 0; if (!m.gone) { btn.disabled = false; btn.classList.remove('busy'); } }   /* once the dialog has closed, leave the button off: the dialog fades for a moment and a second click must not save again */
       };
       f.appendChild(btn);
     });
@@ -201,7 +203,7 @@ function errorModal(msg, title) {
 document.addEventListener('keydown', e => {
   if (!modalStack.length) return;
   const top = modalStack[modalStack.length - 1];
-  if (e.key === 'Escape') { top.close(); return; }
+  if (e.key === 'Escape') { top.leave ? top.leave() : top.close(); return; }
   if (e.key !== 'Tab') return;
   const f = [...top.el.querySelectorAll('a[href],button:not([disabled]),input:not([type=hidden]):not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])')].filter(x => x.offsetParent !== null);
   if (!f.length) { e.preventDefault(); return; }

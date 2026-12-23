@@ -27,6 +27,7 @@ const ctx = { console, Array, Set, Map, String, Number, Object, Promise, Error, 
   findSameContact: async () => { W.push(['sel', 'same']); return X.same; }, findDupes: async () => { W.push(['sel', 'dupes']); return X.dupes; }, sameContactBox: () => W.push(['box', 'same']), dupeBox: (a, d, t) => W.push(['box', 'dupe', t]), returnNoBox: (...a) => W.push(['box', 'return', a[4]]),
   confirmBox: async t => { W.push(['ask', t]); return X.sayYes; }, toast: t => W.push(['toast', t]), go: h => W.push(['go', h]), showError: e => W.push(['error', e.message, m.gone]), setTimeout: f => X.later.push(f),
   sel: async (t, q) => { W.push(['sel', t, q]); if (/course_type/.test(q)) { fail('course'); return [{ course_type: X.course }]; } if (t === 'nex_class_bookings') { fail('onday'); return X.on; } if (t === 'nex_enrolments') return X.have; return [{ outside_sydney: false }]; },
+  selAll: async (t, q) => { fail('seats'); return Array.from({ length: /cs2/.test(q) ? 30 : X.taken }, () => ({ status: 'booked' })).concat({ status: 'cancelled' }); },
   ins: async (t, r, none) => { W.push(['ins', t, r]); fail(t); return none ? null : { id: { nex_students: 'new1', nex_enrolments: 'enr1' }[t] }; },
   upd: async (t, q, p) => { W.push(['upd', t, p, q]); fail('upd'); },
   api: async (p, o) => { W.push(['rpc', p, o.body]); fail(p); return { json: async () => X.rpc }; } };
@@ -36,7 +37,7 @@ vm.runInContext([line(cls, 'const BK_OFF'), line(cls, 'const bkOff'), line(cls, 
   between(src, 'const save = async (v, m) => {', '  /* first name is checked in save()').replace('const save = ', 'SAVE = ')].join('\n'), ctx);
 const form = { first_name: 'Sita', last_name: 'Example', phone: '0400000099', email: 'sita@example.com', email2: null, phone2: null, agent_id: null, referred_by: null, outside_sydney: false, course_type: 'full', qualification_id: null, fee: null, class_needed: 'full', placement_status: 'plc_interested', send_welcome: false, class_day: 'cs1' };
 /* the main button, as openModal runs it: off while it saves, and off for good once the form has closed */
-const start = (o, person) => { W = []; X = Object.assign({ same: [], dupes: [], on: [], have: [], course: null, sayYes: true, rpc: { ok: true, reason: 'restarted' }, fail: {}, later: [] }, o); ctx.PS.ready = ctx.FE.ready = true; ctx.warned = false; ctx.lk = { get: () => person || null };
+const start = (o, person) => { W = []; X = Object.assign({ same: [], dupes: [], on: [], have: [], course: null, sayYes: true, taken: 3, rpc: { ok: true, reason: 'restarted' }, fail: {}, later: [] }, o); ctx.PS.ready = ctx.FE.ready = true; ctx.warned = false; ctx.lk = { get: () => person || null };
   m = { el: {}, days: [DAY, FULL], cw: '', gone: false, off: false, close() { if (!this.gone) { this.gone = true; W.push(['close']); } } }; };
 async function press(v) {
   if (m.off) return null;
@@ -71,6 +72,13 @@ await T('every check comes before the first write', async () => {
 });
 await T('a full class: Cancel saves nothing and the form stays; Book anyway books', async () => {
   for (const p of [null, OLD]) { start({ sayYes: false }, p); assert.equal(await press({ class_day: 'cs2', qualification_id: 'c3' }), null); assert.equal(wrote().length, 0); assert.equal(m.gone, false); assert.equal(m.off, false); X.sayYes = true; await press({ class_day: 'cs2', qualification_id: 'c3' }); assert.equal(rows('nex_class_bookings')[0].session_id, 'cs2'); }
+});
+await T('the seats are counted again when the button is pressed; if they cannot be, nothing is saved', async () => {
+  start({ taken: 30, sayYes: false }); await press(); assert.ok(W.some(x => x[1] === 'Class is full'), 'the last seat went while the form was open'); assert.equal(wrote().length, 0);
+  start({ fail: { seats: 'Offline' } }); assert.ok(await press()); assert.equal(wrote().length, 0); assert.equal(m.gone, false);
+});
+await T('Escape, the cross, Cancel or a press outside do not close the form while it saves', async () => {
+  const ui = fs.readFileSync('pipeline/pl-ui.js', 'utf8'); assert.match(ui, /m\.leave = \(\) => \{ if \(!\(opt\.hold && m\.saving && Date\.now\(\) - m\.saving < 12000\)\) m\.close\(\); \};/); assert.equal((ui.match(/m\.leave\(\)/g) || []).length, 3); assert.match(ui, /top\.leave \? top\.leave\(\)/); assert.match(src, /title: 'New lead', wide: true, hold: true/);
 });
 await T('the same email and phone, or a likely match: nothing is saved, and the next press runs every check again', async () => {
   start({ same: [OLD] }); await press(); await press(); assert.equal(W.filter(x => x[1] === 'same' && x[0] === 'sel').length, 2); assert.equal(order().length, 0); assert.equal(m.gone, false);

@@ -127,8 +127,9 @@ async function bkOnDay(studentId, sessionId) {
   const r = await sel('nex_class_bookings', 'select=id,status&session_id=eq.' + sessionId + '&student_id=eq.' + studentId + '&limit=5');
   return r.some(x => !bkOff(x.status));
 }
-/* a full day asks first; false = they chose not to */
+/* a full day asks first; false = they chose not to. The seats are counted again here: the form may have been open while someone else took the last one. If they cannot be counted this throws, and nothing is booked. */
 async function bkFullOk(day) {
+  if (day) day.taken = (await selAll('nex_class_bookings', 'select=session_id,status&session_id=eq.' + day.id)).filter(b => !bkOff(b.status)).length;
   return !(day && day.taken >= day.seats) || !!(await confirmBox('Class is full', 'All ' + day.seats + ' seats are taken. Book them on the waiting list anyway?', 'Book anyway'));
 }
 /* o: { enrolmentId, note, second: their second email, when the booking uses that one } */

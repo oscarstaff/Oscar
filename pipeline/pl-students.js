@@ -621,7 +621,7 @@ function newLeadModal(f, save) {
       '<section aria-labelledby="nlH2"><h4 class="nx-nl-h" id="nlH2">Source and course</h4><div class="nx-form nx-nl-src">' + put(NL_SOURCE) + '</div></section>' +
     '</div>' +
     '<section class="nx-nl-opts" aria-labelledby="nlH3"><h4 class="nx-nl-h" id="nlH3">Placement and documents</h4><div class="nx-form nx-nl-optgrid">' + rest.map(x => fieldHtml(x)).join('') + '</div>' + cw + '</section>';
-  const m = openModal({ title: 'New lead', wide: true, body,
+  const m = openModal({ title: 'New lead', wide: true, hold: true, body,
     buttons: [{ label: 'Cancel', close: true }, { label: 'Add lead', primary: true, run: async m => save(readFields(f, m.el), m) }] });
   m.el.classList.add('nx-nlm');
   /* the enrolment email tick sits in the footer, on the left of the buttons; it is off until an email is typed */
