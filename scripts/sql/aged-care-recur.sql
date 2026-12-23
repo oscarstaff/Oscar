@@ -1,4 +1,4 @@
--- NOT APPLIED. Needs Sanny's go-ahead. Additive only. Safe to run twice. One transaction. Changes no rows when it is run.
+-- APPLIED on Sydney 23 Dec 2026. Additive only. Safe to run twice. One transaction. Changes no rows when it is run.
 -- WHAT IT DOES: "Recur aged care" on an aged care card, and Pip's question to the person who added the card, 14 days after its start.
 --   nex_batch_facilities: recur_aged_care (Yes / No), created_by_uid (who added the card; the database sets it, never the browser), recur_snooze_until ("Not yet").
 --   nex_recur_due: the signed-in person's own cards that are due. This view is the one place that says what "due" means. A snoozed card is still in it: the app leaves it out.
