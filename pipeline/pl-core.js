@@ -694,14 +694,14 @@ function ctReady() {
   return (CT.p = Promise.all([sel('nex_students', 'select=email2&limit=1'), sel('nex_class_bookings', 'select=use_email2&limit=1'), sel('call_log', 'select=for_other&limit=1')])
     .then(() => (CT.ready = true), e => { if (!e || e.status !== 400) CT.p = null; return false; }));
 }
-/* ---------- Placement status, First Aid and CPR already held, Full course / Class only ----------
-   Placement status (nex_enrolments.placement_status: Yes, No, Not decided, Done) and First Aid held (has_first_aid) live on the enrolment;
+/* ---------- Placement status, Full course / Class only ----------
+   Placement status (nex_enrolments.placement_status: Yes, No, Not decided, Done) lives on the enrolment;
    Full course / Class only lives on the person (nex_students.course_type). The Yes / No plc_status of PR #274 was replaced by placement_status and is not created any more.
-   They need scripts/sql/placement-status-enrolment.sql (First Aid, course type) and scripts/sql/placement-status-enrolment-move.sql (placement_status).
+   They need scripts/sql/placement-status-enrolment.sql (course type) and scripts/sql/placement-status-enrolment-move.sql (placement_status).
    Until they have been run nothing asks for them, their controls stay hidden and there is no placement prompt, so the app works either way.
    Same pattern as ctReady(): a "not there" answer is asked again after 5 minutes; other failures straight away. */
-/* Two flags, asked together. PS.plc: nex_enrolments.placement_status exists (placement-status-enrolment-move.sql). PS.ready: has_first_aid and course_type exist (placement-status-enrolment.sql).
-   The Placement status control needs only PS.plc; First Aid held, Course type and the placement email prompt need PS.ready (the prompt needs both). */
+/* Two flags, asked together. PS.plc: nex_enrolments.placement_status exists (placement-status-enrolment-move.sql). PS.ready: nex_students.course_type exists (placement-status-enrolment.sql).
+   The Placement status control needs only PS.plc; Course type and the placement email prompt need PS.ready (the prompt needs both). */
 const PS = { ready: false, plc: false, p: null, at: 0 };
 function psReady() {
   if (PS.ready && PS.plc) return Promise.resolve(true);
@@ -710,7 +710,7 @@ function psReady() {
   const probe = (set, ...qs) => Promise.all(qs).then(() => { set(); return true; }, e => { if (!e || e.status !== 400) throw e; return false; });   /* a 400 = the column is not there; anything else is asked again at once */
   return (PS.p = Promise.all([
     probe(() => { PS.plc = true; }, sel('nex_enrolments', 'select=placement_status&limit=1')),
-    probe(() => { PS.ready = true; }, sel('nex_enrolments', 'select=id,has_first_aid&limit=1'), sel('nex_students', 'select=id,course_type&limit=1'))
+    probe(() => { PS.ready = true; }, sel('nex_students', 'select=id,course_type&limit=1'))
   ]).then(() => PS.ready, () => { PS.p = null; return PS.ready; }));
 }
 /* Placement status: four values, fixed in code (the words are not read from the Admin list). The stored keys are the old ones, so no data was rewritten:

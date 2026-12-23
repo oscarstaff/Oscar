@@ -267,10 +267,10 @@ function bindPlacementMail(rows) {
      Yes (plc_interested) = yes; Not decided (plc_nyc), No (confirmed_no_plc), Done (plc_done) = no; blank = unknown.
    Sydney (not outside Sydney): ready only when ALL of these are true, and then the student is on the "Ready to send" list:
      Placement status is Yes, paid at least the placement minimum (nex_student_paid.paid_total, the same figure as paid_ok in nex_placement_queue; rejected payments do not count),
-     they attended a class (a non-renewal booking marked attended) or already have First Aid and CPR, and no placement email has been sent or skipped for them.
+     they attended a class (a non-renewal booking marked attended) or are set to No class needed, and no placement email has been sent or skipped for them.
    Outside Sydney: Placement status is whatever staff chose. At the minimum paid (and not No) the Placement team gets a hint to send the email. Class is not needed.
    Class only students (they are not doing placement), archived students, deleted enrolments and ended stages are never listed.
-   The needed columns come from scripts/sql/placement-status-enrolment.sql (First Aid held, course type) and placement-status-enrolment-move.sql (placement_status). Until both are run, PS.ready and PS.plc are not both true and none of this shows. */
+   The needed columns come from scripts/sql/placement-status-enrolment.sql (course type) and placement-status-enrolment-move.sql (placement_status). Until both are run, PS.ready and PS.plc are not both true and none of this shows. */
 function psPlacementState(o) {
   if (!o || o.sent || o.course === 'class_only') return '';
   if (!(Number(o.paid) >= Number(o.min))) return '';   /* also covers a payment that was rejected or refunded since */
@@ -289,13 +289,13 @@ async function psChunks(ids, fn) {
    Nothing is cut off: the people are read with selAll (every page, newest first), already limited by the database to those who have paid the minimum, whose
    enrolment is live and not at an ended stage, and (Sydney) whose Placement status is Yes. "Already emailed" and "attended" are then looked up for every one of them.
    It returns [] until the SQL has been run. Any failure throws (the Overview shows "Could not load" with Try again), so a failed check never lists someone twice. */
-/* The list is kept off (23 Dec 2026). First Aid held and Course type are on, but this list would start with every past student who was never emailed from Yatra, thousands of them, with one button
+/* The list is kept off (23 Dec 2026). Course type is on, but this list would start with every past student who was never emailed from Yatra, thousands of them, with one button
    to email them all and a very slow Overview. Turn it on only once it has a start date. The hint on one student's own record is not affected. */
 const PS_LIST = false;
 async function psMailLoad() {   /* everyone can see the list; only the Placement team and admins can send (locked below) */
   if (!PS_LIST || !(await psReady()) || !PS.plc) return [];
   const [min, two] = await Promise.all([btMin(), ctReady()]);
-  const S = 'id,first_name,last_name,email,outside_sydney,course_type' + (two ? ',email2' : ''), E = 'id,stage,placement_status,has_first_aid,deleted_at';
+  const S = 'id,first_name,last_name,email,outside_sydney,course_type' + (two ? ',email2' : ''), E = 'id,stage,placement_status,class_needed,deleted_at';
   const live = 'nex_enrolments.deleted_at=is.null&nex_enrolments.or=(stage.is.null,stage.not.in.(' + PP_ENDED + '))';   /* the ended stages are left out by the database, a missing stage is not an ended one */
   const base = '&deleted_at=is.null&nex_student_paid.paid_total=gte.' + min + '&order=created_at.desc,id.asc';
   const [syd, out] = await Promise.all([
@@ -317,7 +317,7 @@ async function psMailLoad() {   /* everyone can see the list; only the Placement
   cand.forEach(s => {
     const outside = !!s.outside_sydney, paid = Number((psOne(s.nex_student_paid) || {}).paid_total || 0);
     let best = null;
-    (s.nex_enrolments || []).filter(psLive).forEach(e => { const kind = psPlacementState({ outside, plc: psPlcOf(e.placement_status), aid: e.has_first_aid, course: s.course_type, attended: attended.has(s.id), paid, min, sent: mailed.has(s.id) }); if (kind && (!best || kind === 'ready')) best = { kind, plc: e.placement_status || '', aid: !!e.has_first_aid }; });
+    (s.nex_enrolments || []).filter(psLive).forEach(e => { const kind = psPlacementState({ outside, plc: psPlcOf(e.placement_status), aid: e.class_needed === 'none', course: s.course_type, attended: attended.has(s.id), paid, min, sent: mailed.has(s.id) }); if (kind && (!best || kind === 'ready')) best = { kind, plc: e.placement_status || '', aid: e.class_needed === 'none' }; });
     if (best) rows.push({ id: s.id, name: fullName(s), email: ctTxt(s.email) || ctTxt(s.email2), kind: best.kind, plc: best.plc, aid: best.aid, paid, min });
   });
   return rows.sort((a, b) => a.name.localeCompare(b.name));
@@ -337,8 +337,8 @@ function psMailCard(rows) {
   const mail = r => r.email || 'No email address';
   const sub = a => '<small class="nx-muted" style="display:block;overflow-wrap:anywhere">' + esc(a.join(' · ')) + '</small>';
   return '<div class="nx-card" id="psBox">' + plcFoldHead('ps', 'Placement email: who to send to', rows.length + (rows.length === 1 ? ' student' : ' students')) + plcFoldBody('ps') +
-    (ready.length ? '<div class="nx-card-b" style="padding-bottom:6px"><b>Ready to send</b><div class="nx-muted">Placement status is ' + esc(statusLabel('placement_queue', 'plc_interested')) + ', they have paid ' + esc(money(ready[0].min)) + ' or more and finished class (or already have First Aid and CPR).</div></div><ul class="nx-list">' +
-      ready.map(r => '<li><span style="min-width:0">' + who(r) + sub([money(r.paid) + ' paid', r.aid ? 'Already has First Aid and CPR' : 'Class done', mail(r)]) + '</span></li>').join('') +
+    (ready.length ? '<div class="nx-card-b" style="padding-bottom:6px"><b>Ready to send</b><div class="nx-muted">Placement status is ' + esc(statusLabel('placement_queue', 'plc_interested')) + ', they have paid ' + esc(money(ready[0].min)) + ' or more and finished class (or are set to No class needed).</div></div><ul class="nx-list">' +
+      ready.map(r => '<li><span style="min-width:0">' + who(r) + sub([money(r.paid) + ' paid', r.aid ? 'No class needed' : 'Class done', mail(r)]) + '</span></li>').join('') +
       '</ul><div class="nx-card-b nx-btnrow"><button type="button" class="nx-btn primary' + lockCls(canPlacementMail()) + '" id="psSend"' + lockIf(canPlacementMail(), LOCK.placement) + '>' + lockIco(canPlacementMail(), 'mail') + 'Review and send</button></div>' : '') +
     (hint.length ? '<div class="nx-card-b" style="padding-bottom:6px"><b>Outside Sydney: send the placement email</b><div class="nx-muted">They have paid ' + esc(money(hint[0].min)) + ' or more. No class is needed.</div></div><ul class="nx-list">' +
       hint.map(r => '<li><span style="min-width:0">' + who(r) + sub([money(r.paid) + ' paid', 'Placement status: ' + (r.plc ? statusLabel('placement_queue', r.plc) : 'Not decided'), mail(r)]) + '</span>' +
@@ -364,6 +364,6 @@ function psRecordState(c) {
   const i = c.psInfo; if (!i || !PS.ready || !PS.plc || c.s.deleted_at || i.skipped || lastPlacementMail(c)) return '';
   const attended = (c.books || []).some(b => b.status === 'attended' && (b.nex_class_sessions || {}).kind !== 'renewal');
   let best = '';
-  (c.enr || []).filter(psLive).forEach(e => { const k = psPlacementState({ outside: !!c.s.outside_sydney, plc: psPlcOf(e.placement_status), aid: e.has_first_aid, course: c.s.course_type, attended, paid: i.paid, min: i.min, sent: false }); if (k && (!best || k === 'ready')) best = k; });
+  (c.enr || []).filter(psLive).forEach(e => { const k = psPlacementState({ outside: !!c.s.outside_sydney, plc: psPlcOf(e.placement_status), aid: e.class_needed === 'none', course: c.s.course_type, attended, paid: i.paid, min: i.min, sent: false }); if (k && (!best || k === 'ready')) best = k; });
   return best;
 }

@@ -230,7 +230,7 @@
 .nx-reqs{min-width:0}.nx-reqs td{height:auto;padding-top:9px;padding-bottom:9px;vertical-align:top}.nx-reqs td:last-child{text-align:right;white-space:nowrap}
 .nx-reqs td:nth-child(2){max-width:380px}.nx-reqs td:nth-child(3){width:190px}
 .nx-reqs .nx-sub{white-space:nowrap;text-wrap:nowrap}
-.nx-leads{min-width:0}   /* the leads table has fewer columns, so it fits without the 1040px floor and the Book class button stays in view */
+.nx-leads{min-width:0}   /* the leads table has fewer columns, so it fits without the 1040px floor */
 #slBody .nx-c-qual .nx-sub{font-size:12px;margin-top:2px;white-space:nowrap;text-wrap:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:190px}   /* text-wrap:pretty on .nx-sub further down would otherwise switch wrapping back on */
 .nx-btn[hidden],.nx-sel[hidden]{display:none}
 .nx-fld{display:flex;flex-direction:column;gap:4px;min-width:0}.nx-fld span{font-size:12px;font-weight:600;color:var(--nx-ink-2)}
@@ -1245,8 +1245,16 @@ body.nx-busy::before{opacity:1;animation:nxbar 1s linear infinite}
 .nx-nl-h{margin:0 0 10px;font-family:var(--nx-font);font-size:11.5px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--nx-ink-3)}
 .nx-nl-cols{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:18px 0}
 .nx-nl-cols>section:last-child{border-left:1px solid var(--nx-line);padding-left:22px;margin-left:22px}
-.nx-nl-src{grid-template-columns:repeat(3,minmax(0,1fr))}
-.nx-nl-src>div:has(#f_qualification_id),.nx-nl-src>div:has(#f_class_needed){grid-column:span 2}
+.nx-nl-src{grid-template-columns:repeat(6,minmax(0,1fr))}   /* Agent and Referred by, then Qualification and fee, then Class needed */
+.nx-nl-src>div{grid-column:span 3}
+.nx-nl-src>div:has(#f_qualification_id){grid-column:span 4}
+.nx-nl-src>div:has(#f_fee){grid-column:span 2}
+.nx-nl-src>div:has(#f_class_needed){grid-column:1/-1}
+.nx-nl-book{margin-top:18px}
+.nx-nl-book .nx-note.nx-note-in{margin:8px 0 0;animation:nlIn .16s var(--nx-ease)}
+.nx-nlm .nx-lbl.is-need{animation:nlNeed .3s var(--nx-ease)}
+@keyframes nlIn{from{opacity:0;transform:translateY(-3px)}}
+@keyframes nlNeed{from{color:var(--nx-accent)}}
 .nx-nl-more{display:inline-flex;align-items:center;gap:6px;margin-top:10px;padding:4px 2px;border:0;background:none;color:var(--nx-accent);font:inherit;font-size:13px;font-weight:500;cursor:pointer}
 .nx-nl-more .nx-ico{width:14px;height:14px;transition:transform .16s var(--nx-ease)}
 .nx-nl-more.is-open .nx-ico{transform:rotate(45deg)}
@@ -1265,11 +1273,13 @@ body.nx-busy::before{opacity:1;animation:nxbar 1s linear infinite}
   .nx-nl-cols{grid-template-columns:1fr}
   .nx-nl-cols>section:last-child{border-left:0;padding-left:0;margin-left:0;padding-top:14px;border-top:1px solid var(--nx-line)}
   .nx-nl-src,.nx-nl-optgrid{grid-template-columns:1fr}
-  .nx-nl-src>div:has(#f_qualification_id),.nx-nl-src>div:has(#f_class_needed){grid-column:auto}
+  .nx-nl-src>div:is(*,:has(#f_fee)){grid-column:auto}   /* :has(#f_fee) only makes this as strong as the rules above */
   .nx-nlm .modal-f{flex-wrap:wrap}
+  .nx-nlm .modal-f .nx-btn.primary{flex:1 1 0;min-width:0;height:auto;padding-top:8px;padding-bottom:8px;line-height:1.3;white-space:normal}   /* "Add to (name) and book Thu 24 Dec" takes two or three lines beside Cancel */
+  html[data-theme] .modal-bg.nx-nlm .modal .modal-b{max-height:calc(var(--q-vh,100dvh) - 256px)}   /* room for that taller footer, so the button is never below the screen */
   .nx-nl-mail{flex:1 1 100%;margin:0 0 4px}
 }
-@media (prefers-reduced-motion:reduce){.nx-nl-more .nx-ico{transition:none}}
+@media (prefers-reduced-motion:reduce){.nx-nl-more .nx-ico{transition:none}.nx-nl-book .nx-note,.nx-nlm .nx-lbl.is-need{animation:none}}
 .nx-doclist li>.nx-muted{white-space:nowrap;font-size:12px}
 /* Missing, Received, Problem on a document (docStateRow in pl-students.js). Every row: the name and one line under it, then three buttons of one width, so the states line up down the list.
    The list measures itself (not the screen), so it stacks in a narrow card too. */
@@ -2136,8 +2146,6 @@ html[data-theme^="pro"] .nx-btn.quiet[data-a="wipe"]:not([aria-disabled="true"])
 html[data-theme^="pro"] .nx-btn:not(.primary).busy::after{border-color:var(--nx-line-strong);border-top-color:var(--nx-ink-2)}
 html[data-theme^="pro"] .nx-bulk{background:var(--nx-accent-fill)}
 html[data-theme^="pro"] .nx-objico,html[data-theme^="pro"] .nx-seat.here{background-color:var(--nx-accent-fill);border-color:var(--nx-accent-fill);color:#fff}
-html[data-theme^="pro"] .nx-table .nx-btn[data-bk]:not(.primary):not(.quiet){border-color:transparent;background:transparent;color:var(--nx-ink-2);box-shadow:none}   /* Book class in the Leads list: quiet, small */
-html[data-theme^="pro"] .nx-table .nx-btn[data-bk]:not(.primary):not(.quiet):hover:not(:disabled):where(:not([aria-disabled="true"])){background:var(--nx-mute-weak);border-color:transparent;color:var(--nx-ink)}
 html[data-theme^="pro"] .nx-seg{border-radius:var(--nx-r)}
 html[data-theme^="pro"] .nx-chip[aria-pressed="true"]{background:var(--nx-accent-weak);border-color:var(--nx-accent-line);color:var(--nx-accent)}
 

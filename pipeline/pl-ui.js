@@ -13,7 +13,7 @@ async function loadRef(force) {
     sel('nex_doc_types', 'select=*&order=group_key,position').catch(() => []),
     sel('nex_trainers', 'select=*&order=name').catch(() => []),
     ctReady(),   /* so the forms know whether the second email exists */
-    psReady()    /* ...and whether Placement status (on the enrolment), First Aid held and Full course / Class only exist */
+    psReady()    /* ...and whether Placement status (on the enrolment) and Full course / Class only exist */
   ]);
   REF.status = {}; st.forEach(o => { (REF.status[o.context] = REF.status[o.context] || []).push(o); });
   REF.status.placement_queue = PLC_STATUS.map((o, i) => ({ id: 'plc' + i, context: 'placement_queue', key: o.key, label: o.label, active: true, position: i + 1, meaning: '', is_closed: false }));   /* Placement status: four fixed words (see PLC_STATUS), whatever the Admin list holds */
