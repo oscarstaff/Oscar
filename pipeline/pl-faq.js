@@ -10,17 +10,35 @@ const PIPQ = { on: false, p: null, at: 0, busy: false, log: [], draft: '', gen: 
 const PIP_SAYS = ['bad_question', 'refused', 'off', 'no_key', 'user', 'all', 'minute', 'busy', 'timeout'];   /* the function's own messages; any other failure gets PIP_FAIL */
 const PIP_AGAIN = ['minute', 'busy', 'timeout', 'other'];   /* the failures worth a Retry button */
 const PIP_FAIL = 'Pip could not answer. Check your connection and try again. The quick questions below still work.';
+const PIP_UNKNOWN = "I don't know that one. Try the quick questions below, or ask your team lead.";   /* as in the function */
+const PIP_HID = /\[(link|email|date|address|USI|number)\]/;
 const PIP_WAIT_MS = 30000;
-/* hides links, emails, dates, USIs, phone numbers and any number of 6 or more digits before the question leaves the page. $200 stays.
+/* hides links, emails, dates, street addresses, USIs, phone numbers and any number of 6 or more digits before the question leaves the page. Money and years stay.
    The same function is in scripts/edge/pip-ask.ts, which does it again; scripts/test-pipask.mjs keeps the two the same. */
 function pipMask(s) {
-  return String(s == null ? '' : s).normalize('NFKC').replace(/[\u00ad\u200b-\u200f\u2060\ufeff]/g, '')
+  const N = '\\p{Nd}', EDGE = '(^|[^\\p{L}\\p{Nd}])', END = '(?![\\p{L}\\p{Nd}])', re = (x, f) => new RegExp(x, f || 'giu');
+  const MON = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)', TH = '(?:st|nd|rd|th)?', YEAR = "(?:[ ,./'-]*" + N + '{4}|[/\'-]' + N + '{2})';
+  const AT = '(?: at | ?[(\\[{]at[)\\]}] ?|@)', DOT = '(?: dot | ?[(\\[{]dot[)\\]}] ?|\\.)';
+  const usi = (m, before) => { const t = m.slice(before.length); return /[a-z]/i.test(t) && (t.match(/\d/g) || []).length > 1 ? before + '[USI]' : m; };
+  return String(s == null ? '' : s).normalize('NFKC').replace(/[\u00ad\u200b-\u200f\u2060\ufeff]/g, '').replace(/\s+/g, ' ')
     .replace(/\S*(?:https?:\/\/|www\.|#\/)\S*/gi, '[link]')
     .replace(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi, '[link]')
     .replace(/\S+ ?@ ?\S+\.\S+|\S+@\S+/g, '[email]')
-    .replace(/(?<!\p{Nd})(?:\p{Nd}{1,2} ?[/.-] ?\p{Nd}{1,2} ?[/.-] ?\p{Nd}{2,4}|\p{Nd}{4}[/.-]\p{Nd}{1,2}[/.-]\p{Nd}{1,2})(?!\p{Nd})/gu, '[date]')
-    .replace(/(?<![\p{L}\p{Nd}])(?=[a-z]*\d)(?=\d*[a-z])[a-z0-9]{10}(?![\p{L}\p{Nd}])/giu, '[USI]')
-    .replace(/[+(]*\p{Nd}(?:(?:[\s()._/\u2010-\u2015-]{0,3}|,)\p{Nd}){5,}/gu, '[number]')
+    .replace(re('(?:[^\\s]+ dot )*[^\\s]+?' + AT + '(?:[\\w-]+(?:' + DOT + '[\\w-]+)*' + DOT + '(?:com|net|org|edu|gov|au|co|io|local)|gmail|hotmail|yahoo|icloud)' + END), '[email]')
+    /* dates: 3/4/1999, 1999-04-03, 3 April (1999), April 3 (1999). May needs its year, as "2 may" is mostly not a date */
+    .replace(re('(^|[^' + N + '])(?:' + N + '{1,2} ?[/.-] ?' + N + '{1,2} ?[/.-] ?' + N + '{2,4}|' + N + '{4}[/.-]' + N + '{1,2}[/.-]' + N + '{1,2})(?!' + N + ')'), '$1[date]')
+    .replace(re('(^|[^' + N + '])' + N + '{1,2}' + TH + '(?: of)?[ ,./-]*(?:' + MON + '(?!\\p{L})\\.?' + YEAR + '?|may' + YEAR + ')(?!' + N + ')'), '$1[date]')
+    .replace(re('(^|[^\\p{L}])(?:' + MON + '\\.?[ -]?' + N + '{1,2}' + TH + '(?![\\p{L}' + N + ':])(?:,? ?' + N + '{4})?|may ' + N + '{1,2}' + TH + ',? ' + N + '{4})(?!' + N + ')'), '$1[date]')
+    /* street addresses. Words that are also plain English (place, close, way) count only with capitals */
+    .replace(re(EDGE + '(?:' + N + '+[a-z]? ?/ ?)?' + N + "+[a-z]?,? (?:(?!(?:at|in|on|to|of|for|from|by|and|the|days?|weeks?|students?) )[\\p{L}'’.-]+ ){1,3}(?:st|street|rd|road|ave?|avenue|cres|crescent|pde|parade|hwy|highway|blvd|boulevard|tce|terrace|lane|ln|cct|circuit|grove)" + END), '$1[address]')
+    .replace(re(EDGE + '(?:' + N + '+[A-Za-z]? ?/ ?)?' + N + "+[A-Za-z]?,? (?:\\p{Lu}[\\p{L}'’.-]* ){1,3}(?:Drive|Dr|Place|Pl|Close|Cl|Court|Ct|Way|Square|Sq)" + END, 'gu'), '$1[address]')
+    /* USIs: 10 letters and digits, whole; in groups that each hold a digit; in groups of capitals; or in any groups after the word USI */
+    .replace(re(EDGE + '(?=[a-z]*\\d)(?=\\d*[a-z])[a-z0-9]{10}' + END), '$1[USI]')
+    .replace(re('(^|[^\\p{L}\\p{Nd}])(?![\\d]+(?:st|nd|rd|th)(?![a-z]))(?=(?:[a-z0-9][ -]?){9}[a-z0-9]' + END + ')(?:[a-z]*\\d[a-z0-9]*)(?:[ -][a-z]*\\d[a-z0-9]*)+' + END), usi)
+    .replace(re(EDGE + '(?:[A-Z0-9][ -]?){9}[A-Z0-9]' + END, 'gu'), usi)
+    .replace(re('((?:^|[^\\p{L}])usi(?:[ :]+(?:is|no|number|code))*[ :#-]+)(?:[a-z0-9][ -]?){9}[a-z0-9]' + END), usi)
+    /* 6 or more digits, whatever stands between them. Money, clock times and years are stepped over */
+    .replace(re('\\$ ?(?:' + N + '{1,3}(?:,' + N + '{3})+|' + N + '{1,6})(?:\\.' + N + '{1,2})?(?!' + N + ')|' + N + '{1,2}:' + N + '{2}(?![:' + N + '])|(?:19|20)' + N + '{2}(?: ?[/\u2010-\u2015-] ?' + N + '{2})?(?!' + N + ')|([+(]*' + N + '(?:[^\\p{L}' + N + '$]{0,3}' + N + '){5,})|' + N + '+'), (m, long) => long ? '[number]' : m)
     .replace(/\s+/g, ' ').trim();
 }
 /* may this person type a question? The answer is kept 5 minutes; a failed check is asked again the next time Pip opens */
@@ -33,6 +51,8 @@ function pipReady() {
   const gen = PIPQ.gen;
   return (PIPQ.p = ask.then(r => r.json()).then(v => { if (gen === PIPQ.gen) PIPQ.on = v === true; }, e => { if (gen !== PIPQ.gen) return; PIPQ.on = false; if (!e || e.status !== 404) PIPQ.p = null; }));
 }
+/* would a reload lose something of Pip's? A question being answered, or one half typed in the open panel (pl-live.js asks) */
+function pipHolds() { const p = $('#nexiPanel'); return PIPQ.busy || !!(PIPQ.draft.trim() && p && !p.hidden); }
 /* signing out: nothing of the chat stays for the next person */
 function pipForget() {
   Object.assign(PIPQ, { on: false, p: null, at: 0, busy: false, log: [], draft: '', gen: PIPQ.gen + 1 });
@@ -43,8 +63,8 @@ function pipItemHtml(x) {
   const src = (x.src || []).map(id => PIP_HELP.find(h => h.id === id)).filter(Boolean), link = src.map(h => h.link).filter((l, i, a) => l && a.findIndex(o => o && o[0] === l[0]) === i).slice(0, 2);
   return '<div class="nx-nexiq"><span class="nx-sr">You asked: </span>' + esc(x.q) + '</div>' + (x.hid ? '<div class="nx-help">Personal details were hidden before this was sent.</div>' : '') +
     (x.st === 'wait' ? '<div class="nx-nexia nx-pipwait">Pip is thinking…</div>' : '<div class="nx-nexia' + (x.st === 'err' ? ' nx-piperr' : '') + '">' + esc(x.a) + '</div>') +
+    (src.length ? '<div class="nx-help">From Yatra’s help:</div><div class="nx-nexiqs">' + src.map(h => '<button type="button" class="nx-chip" data-q="' + esc(h.id) + '">' + esc(h.q) + '</button>').join('') + '</div>' : '') +
     (link.length ? '<div class="nx-btnrow">' + link.map(l => '<a class="nx-btn sm" data-go href="' + esc(l[0]) + '">' + esc(l[1]) + '</a>').join('') + '</div>' : '') +
-    (src.length ? '<div class="nx-help">From the help:</div><div class="nx-nexiqs">' + src.map(h => '<button type="button" class="nx-chip" data-q="' + esc(h.id) + '">' + esc(h.q) + '</button>').join('') + '</div>' : '') +
     (x.st === 'err' && PIP_AGAIN.includes(x.code) ? '<div class="nx-btnrow"><button type="button" class="nx-btn sm" data-again>Retry</button></div>' : '');
 }
 /* send one question; fills x in and never throws */
@@ -54,7 +74,8 @@ async function pipSend(x) {
   try {
     const r = await Promise.race([fn('pip-ask', { question: x.q }, { read: true }), new Promise((_, no) => { t = setTimeout(() => no(new Error('slow')), PIP_WAIT_MS); })]);
     if (!r || typeof r.answer !== 'string' || !r.answer) throw new Error('empty');
-    x.st = 'ok'; x.a = r.answer; x.src = r.found === true && Array.isArray(r.sources) ? r.sources.slice(0, 3) : [];
+    x.st = 'ok'; x.src = r.found === true && Array.isArray(r.sources) ? r.sources.filter(id => PIP_HELP.some(h => h.id === id)).slice(0, 3) : [];
+    x.a = x.src.length ? r.answer : PIP_UNKNOWN;   /* an answer is never shown without the help entry to check it by */
   } catch (e) {
     const own = !!e && PIP_SAYS.includes(e.code);
     x.st = 'err'; x.code = own ? e.code : 'other'; x.a = own ? e.message : PIP_FAIL;
@@ -83,9 +104,10 @@ function nexiInit() {
     atHome = true;
     panel.innerHTML = '<header>' + pipSVG('pip-mini') + '<div><b>Hi' + (first ? ' ' + esc(first) : '') + ', I’m Pip</b><span>' + (PIPQ.on ? 'Type a question or pick one below.' : 'Pick a question about using Yatra.') + '</span></div><button class="nx-btn icon quiet" data-x aria-label="Close help">' + ico('x') + '</button></header>' +
       (PIPQ.on ? '<form class="nx-pipform" id="pipForm"><label class="nx-sr" for="pipQ">Your question about using Yatra</label><div><input class="nx-in" id="pipQ" maxlength="400" autocomplete="off" enterkeyhint="send" placeholder="Type your question…" value="' + esc(PIPQ.draft) + '" aria-describedby="pipHint pipErr"><button class="nx-btn primary">Ask</button></div>' +
-        '<div class="nx-piphint"><div class="nx-help" id="pipHint">Don’t type student names or details. Pip is an AI and can be wrong.</div><button type="button" class="nx-btn quiet sm" data-picks hidden>Quick questions</button></div><div class="nx-err" id="pipErr" role="alert"></div></form>' : '') +
+        '<div class="nx-piphint"><div class="nx-help" id="pipHint">Questions go to Google. Don’t type student names or details.</div><button type="button" class="nx-btn quiet sm" data-picks hidden>Quick questions</button></div><div class="nx-err" id="pipErr" role="alert"></div></form>' : '') +
       '<div class="nx-nexibody">' + (PIPQ.on ? '<div id="pipLog" role="log" aria-label="Your questions to Pip">' + PIPQ.log.map(x => '<div class="nx-pipx">' + pipItemHtml(x) + '</div>').join('') + '</div><h3 class="nx-nexiq" id="pipPicks">Quick questions</h3>' : '') +
-      groups.map(g => '<h4>' + esc(g) + '</h4><div class="nx-nexiqs">' + PIP_HELP.filter(h => h.group === g).map(h => '<button type="button" class="nx-chip" data-q="' + esc(h.id) + '">' + esc(h.q) + '</button>').join('') + '</div>').join('') + '</div>';
+      groups.map(g => '<h4>' + esc(g) + '</h4><div class="nx-nexiqs">' + PIP_HELP.filter(h => h.group === g).map(h => '<button type="button" class="nx-chip" data-q="' + esc(h.id) + '">' + esc(h.q) + '</button>').join('') + '</div>').join('') + '</div>' +
+      (PIPQ.on ? '<div class="nx-help nx-pipfoot">Pip can get things wrong. Check the help page under each answer.</div>' : '');
     bind(); state(); top($('.nx-pipx:last-child', panel));
   };
   const answer = id => {
@@ -121,8 +143,9 @@ function nexiInit() {
     const q = $('#pipQ', panel), err = $('#pipErr', panel); err.textContent = '';
     if (waiting()) return;
     const raw = q.value.trim(), text = pipMask(raw);
-    if (text.replace(/\[\w+\]/g, '').trim().length < 3) { err.textContent = raw ? 'Type a question about using Yatra, without student details.' : 'Type a question first.'; boxFocus(); return; }
-    const x = { q: text, hid: /\[(link|email|date|USI|number)\]/.test(text) };
+    if (text.replace(/\[\w+\]/g, '').trim().length < 3) { err.textContent = raw ? 'Type a question about using Yatra, without personal details.' : 'Type a question first.'; boxFocus(); return; }
+    if (text.length > 600) { err.textContent = 'That is too long. Leave out the personal details and try again.'; boxFocus(); return; }   /* hiding details can make it longer than what was typed */
+    const x = { q: text, hid: PIP_HID.test(text) };
     PIPQ.log.push(x); q.value = PIPQ.draft = ''; run(x);
   };
   /* on a phone the keyboard covers the bottom of the page: keep the panel in the part that is left */

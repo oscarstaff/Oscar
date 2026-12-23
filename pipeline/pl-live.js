@@ -135,7 +135,7 @@ const VR = { mine: 311,   /* the version of this code: the same number again (ch
 const VR_KEY = 'nx_ver_try';
 /* text typed into the page itself (a dialog is covered by lvBusy) that a reload would lose */
 function vrTyped() {
-  return $$('main.nx-main input, main.nx-main textarea, #pipQ').some(e => !/^(search|checkbox|radio|date|hidden|button|submit)$/.test(e.type) && e.id !== 'slQ' && String(e.value || '').trim() !== String(e.defaultValue || '').trim());
+  return $$('main.nx-main input, main.nx-main textarea').some(e => !/^(search|checkbox|radio|date|hidden|button|submit)$/.test(e.type) && e.id !== 'slQ' && String(e.value || '').trim() !== String(e.defaultValue || '').trim());
 }
 function vrReload() {
   ss.set(VR_KEY, String(VR.next));
@@ -152,7 +152,7 @@ function vrTry() {
   clearTimeout(VR.t);
   if (!VR.next || locked) return;
   if (ss.get(VR_KEY) === String(VR.next)) return vrBar();   /* it already reloaded for this version and still opened the old one: never loop, leave the button */
-  if (!lvBusy() && !vrTyped()) return vrReload();
+  if (!lvBusy() && !vrTyped() && !(typeof pipHolds === 'function' && pipHolds())) return vrReload();
   vrBar(); VR.t = setTimeout(vrTry, 5000);
 }
 async function vrCheck() {
