@@ -238,7 +238,8 @@ function acFields(c, adding) {
     { k: 'quota_am', label: 'AM places', type: 'number', value: c.quota_am || 0 }, { k: 'quota_pm', label: 'PM places', type: 'number', value: c.quota_pm || 0 }, { k: 'quota_night', label: 'Night places', type: 'number', value: c.quota_night || 0 },
     { k: 'shift_note', label: 'Shift times', value: c.shift_note, placeholder: 'e.g. AM 7–3, PM 2–10' },
     { k: 'orientation_note', label: 'Orientation notes', value: c.orientation_note, placeholder: 'e.g. bring ID, meet at reception', full: true }
-  ].concat(adding ? [] : [
+  ].concat('recur_aged_care' in c ? [{ k: 'recur_aged_care', label: 'Recur aged care', type: 'yesno', value: c.recur_aged_care, full: true, help: 'Yes: Pip asks the person who added this card about a new intake, 2 weeks after the start.' }] : [],
+    adding ? [] : [
     { k: 'docs_sent_on', label: 'Documents sent to the aged care on', type: 'date', value: c.docs_sent_on, cls: 'ac-half' }, { k: 'info_sent_on', label: 'Information sent to students on', type: 'date', value: c.info_sent_on, cls: 'ac-half' },
     { k: 'logbook', label: 'Logbook', type: 'select', options: BT_LOGBOOK, value: c.logbook, blank: 'Not set', cls: 'ac-half' },
     { k: 'note', label: 'Note', type: 'textarea', value: c.note, cls: 'ac-half' }]);
@@ -257,9 +258,9 @@ async function acDayFree(facilityId, day, except) {
 }
 
 async function agedCareNew() {
-  const fac = await facilityOptions();
+  const [fac, recur] = await Promise.all([facilityOptions(), recurReady()]);
   if (!fac.length) { toast('There are no aged cares yet. Add one on the Facilities tab first.', true); return; }
-  const f = [{ k: 'facility_id', label: 'Aged care', type: 'select', options: fac, blank: 'Choose one', required: true, full: true }].concat(acFields({}, true));
+  const f = [{ k: 'facility_id', label: 'Aged care', type: 'select', options: fac, blank: 'Choose one', required: true, full: true }].concat(acFields(recur ? { recur_aged_care: false } : {}, true));
   const m = formModal('Add an aged care', f, async v => {
     btQuotas(v);
     const day = acStartFrom(v);
@@ -275,6 +276,53 @@ async function agedCareNew() {
   fs.insertAdjacentHTML('afterend', '<div class="nx-help"><button type="button" class="nx-linkbtn" id="acNewFac">Not in the list? Add a new aged care</button></div>');
   $('#acNewFac', m.el).onclick = () => { if (fs.focus) fs.focus({ preventScroll: true });   /* so the cursor comes back to the Aged care field, not to this link */
     facilityForm(null, row => { fs.add(new Option(row.name, row.id)); fs.value = row.id; clearErr(m); }); };
+}
+
+/* ---------- Recur aged care: Pip asks about the next intake (scripts/sql/aged-care-recur.sql) ----------
+   A card set to Yes is due 14 days after its start. The view nex_recur_due holds the signed-in person's own due cards and decides everything except "Not yet" (recur_snooze_until), which is left out here.
+   The words are fixed: nothing here uses an AI service. Until the SQL is run there is no toggle and no question. Same pattern as ctReady(): a "not there" answer is asked again after 5 minutes. */
+const RECUR = { ready: false, p: null, at: 0 };
+const RECUR_WAIT = 7;   /* days that Not yet hides the question */
+function recurReady() {
+  if (RECUR.ready) return Promise.resolve(true);
+  if (RECUR.p && Date.now() - RECUR.at < 5 * 60000) return RECUR.p;
+  RECUR.at = Date.now();
+  return (RECUR.p = sel('nex_batch_facilities', 'select=recur_aged_care&limit=1').then(() => (RECUR.ready = true), e => { if (!e || e.status !== 400) RECUR.p = null; return false; }));
+}
+async function recurLoad() {
+  if (ME.viewOnly || !await recurReady()) return [];
+  return sel('nex_recur_due', 'select=id,facility,start&or=(recur_snooze_until.is.null,recur_snooze_until.lte.' + sydToday() + ')&order=start.asc,id.asc').catch(() => []);
+}
+/* one question at a time, the oldest first */
+function recurHtml(rows) {
+  if (!rows.length) return '';
+  const first = (ME.name || '').split(' ')[0], more = rows.length - 1;
+  return '<div class="nx-card nx-pipask">' + pipSVG() + '<div><p id="pipAskT">Hi' + (first ? ' ' + esc(first) : '') + ', your recurring placement at <b>' + esc(rows[0].facility) + '</b> is coming up again. Would you like to start a new intake?</p><small>' + (more ? more + ' more after this · ' : '') + '<a href="#/placement/aged-care/' + esc(rows[0].id) + '">Open this aged care</a> to change it or turn this off</small></div>' +
+    '<div class="nx-btnrow"><button type="button" class="nx-btn primary nx-touch44" id="pipYes" aria-describedby="pipAskT">Yes, start a new intake</button><button type="button" class="nx-btn nx-touch44" id="pipNo" aria-describedby="pipAskT">Not yet</button></div></div>';
+}
+function recurDraw(box, rows) {
+  box.innerHTML = recurHtml(rows); if (!rows.length) return;
+  $('#pipYes', box).onclick = () => { if (Date.now() >= (BT.rowLock || 0)) recurAsk(rows[0]); };
+  $('#pipNo', box).onclick = async () => {
+    if (Date.now() < (BT.rowLock || 0)) return;   /* the second press of a double click, now on the next question */
+    const bs = $$('button', box); bs.forEach(b => { b.disabled = true; });
+    try { await recurSnooze(rows[0]); } catch (e) { bs.forEach(b => { b.disabled = false; }); showError(e, 'Could not save that'); return; }
+    BT.rowLock = Date.now() + 600; recurDraw(box, rows.slice(1));
+    recurFocus(box);
+  };
+}
+/* the button that had the focus is gone: go to the next question, or to the open tab */
+function recurFocus(box) { const f = $('#pipYes', box || document) || $('#plSeg [aria-pressed="true"]'); if (f) f.focus({ preventScroll: true }); }
+async function recurSnooze(r) {
+  const until = btAddDays(sydToday(), RECUR_WAIT);
+  await upd('nex_batch_facilities', 'id=eq.' + r.id, { recur_snooze_until: until }); toast('Pip will ask again on ' + btShort(until));
+}
+function recurAsk(r) {
+  formModal('Start a new intake', [{ k: 'start_on', label: 'New start date', type: 'date', required: true, full: true, help: 'This is also the new orientation date.' }], async v => {
+    try { await api('rpc/nex_aged_care_rollover', { method: 'POST', body: { p_card: r.id, p_start: v.start_on } }); }
+    catch (e) { if (e && e.status === 404) throw new Error('Starting a new intake is not switched on yet. Nothing was changed.'); throw e; }
+    toast('New intake added for ' + btDate(v.start_on)); Promise.resolve(render()).then(() => setTimeout(recurFocus, 50), () => {});   /* once the dialog has closed: the page cannot take the focus before that */
+  }, 'Start new intake', '<div class="nx-pipask in">' + pipSVG() + '<p>When does the next intake at <b>' + esc(r.facility) + '</b> start? I will copy the places, shift times and orientation time. It starts with 0 students.</p></div>');
 }
 
 /* ---------- one aged care: its own page ---------- */

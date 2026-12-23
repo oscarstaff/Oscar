@@ -376,7 +376,7 @@ function mailDialog(cfg) {
   })();
   return m;
 }
-/* field: {k,label,type:text|email|tel|date|number|select|textarea|check|time|help|head,options,value,full,help,required,placeholder,locked,noBlank (a select with no empty choice),cls (an extra class on the field's box)}
+/* field: {k,label,type:text|email|tel|date|number|select|textarea|check|yesno|time|help|head,options,value,full,help,required,placeholder,locked,noBlank (a select with no empty choice),cls (an extra class on the field's box)}
    locked: the reason this person's role cannot change the field. It shows disabled with the reason under it, and readFields never sends it. */
 function fieldHtml(f, prefix) {
   const id = (prefix || 'f') + '_' + f.k, v = f.value == null ? '' : f.value;
@@ -388,17 +388,23 @@ function fieldHtml(f, prefix) {
   if (f.type === 'help') return '<div class="full"><div class="nx-help" style="margin-top:-4px">' + esc(f.text) + '</div></div>';
   if (f.type === 'select') c = '<select class="nx-sel" id="' + id + '"' + dis + '>' + selectOpts(f.options || [], v, f.noBlank ? null : f.blank != null ? f.blank : '') + '</select>';
   else if (f.type === 'textarea') c = '<textarea class="nx-ta" id="' + id + '" placeholder="' + esc(f.placeholder || '') + '"' + dis + '>' + esc(v) + '</textarea>';
+  else if (f.type === 'yesno') return '<div class="' + ['nx-yn', f.full ? 'full' : '', f.cls || ''].filter(Boolean).join(' ') + '"><span class="nx-lbl" id="' + id + '_lb">' + esc(f.label) + '</span><div class="nx-seg" role="group" aria-labelledby="' + id + '_lb"' + (f.help ? ' aria-describedby="' + id + '_hp"' : '') + '>' +
+    [[true, 'Yes'], [false, 'No']].map(([k, l]) => '<button type="button" data-yn="' + id + '" value="' + k + '" aria-pressed="' + (!!v === k) + '">' + l + '</button>').join('') + '</div><input type="hidden" id="' + id + '" value="' + !!v + '">' + (f.help ? '<div class="nx-help" id="' + id + '_hp">' + esc(f.help) + '</div>' : '') + '</div>';
   else if (f.type === 'check') return '<div class="' + (f.full ? 'full' : '') + '"><label class="nx-check' + (f.locked ? ' is-locked' : '') + '"><input type="checkbox" id="' + id + '"' + (v ? ' checked' : '') + dis + '> ' + esc(f.label) + '</label>' + help + '</div>';
   else c = '<input class="nx-in" id="' + id + '" type="' + (f.type || 'text') + '" value="' + esc(v) + '" placeholder="' + esc(f.placeholder || '') + '"' + (f.type === 'number' ? ' step="any"' : '') + (f.required ? ' aria-required="true"' : '') + dis + '>';
   return '<div class="' + [f.full ? 'full' : '', f.cls || ''].filter(Boolean).join(' ') + '"><label class="nx-lbl" for="' + id + '">' + esc(f.label) + (f.required ? ' *' : '') + '</label>' + c + help + '</div>';
 }
+/* yesno: the pressed button writes its value to the hidden input that readFields reads */
+document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-yn]'); if (!b) return;
+  $$('button', b.parentElement).forEach(x => x.setAttribute('aria-pressed', String(x === b))); b.parentElement.nextElementSibling.value = b.value; });
 function readFields(fields, root, prefix) {
   const out = {};
   for (const f of fields) {
     if (f.locked) continue;   /* a field the role cannot change is never sent */
     const el = $('#' + (prefix || 'f') + '_' + f.k, root); if (!el) continue;
     let v = f.type === 'check' ? el.checked : el.value.trim();
-    if (f.type === 'number') v = v === '' ? null : Number(v);
+    if (f.type === 'yesno') v = v === 'true';
+    else if (f.type === 'number') v = v === '' ? null : Number(v);
     else if (f.type !== 'check' && v === '') v = null;
     if (f.required && (v == null || v === '')) { const err = new Error(f.label + ' is required.'); err.fieldEl = el; throw err; }
     el.removeAttribute('aria-invalid');

@@ -50,7 +50,7 @@ const T = async (name, f) => {
 
 await T('readiness: asks for the three columns once; a missing column means not ready, asked again after 5 minutes; another failure is asked again at once', async () => {
   const FE = R('FE'); FE.ready = false;
-  assert.equal(await R('feReady')(), true); assert.deepEqual(LOG.sel, [['nex_students', 'select=lead_on,relead_at&limit=1'], ['nex_student_paid', 'select=on_leads&limit=1']]);
+  assert.equal(await R('feReady')(), true); assert.deepEqual(LOG.sel, [['nex_students', 'select=lead_on,lead_top_at&limit=1'], ['nex_student_paid', 'select=on_leads&limit=1']]);
   await R('feReady')(); assert.equal(LOG.sel.length, 2, 'not asked again');
   Object.assign(FE, { ready: false, p: null, at: 0 }); X.selFail = 400; LOG.sel.length = 0;
   assert.equal(await R('feReady')(), false); assert.equal(await R('feReady')(), false); assert.equal(LOG.sel.length, 2);
@@ -65,13 +65,13 @@ await T('the Leads count uses on_leads; Students stays paid $200 or more; before
   R('FE').ready = false; X.selFail = 400; await R('countKind')('lead'); assert.ok(LOG.api[3][0].endsWith('&nex_student_paid.paid_total=lt.200'));
   assert.equal(R('leadWho')('back'), '', 'before the SQL the two extra tabs do nothing');
 });
-await T('newest first: lead_on, then who came back last, then the newest row, so someone added again today is above today\'s other leads', () => {
-  const o = R('fuOrder'); assert.equal(o('newest'), 'lead_on.desc.nullslast,relead_at.desc.nullslast,created_at.desc'); assert.equal(o('nonsense'), o('newest'));
+await T('newest first: the day, then the time, for new and returning leads alike: a lead added later today goes above someone who came back earlier', () => {
+  const o = R('fuOrder'); assert.equal(o('newest'), 'lead_on.desc.nullslast,lead_top_at.desc.nullslast'); assert.equal(o('nonsense'), o('newest'));
   assert.equal(o('name'), 'first_name.asc,last_name.asc'); assert.match(o('due'), /^nex_lead_followup\(due_day\)/);
-  const rows = [{ n: 'new, later today', lead_on: TODAY, relead_at: null, created_at: '3' }, { n: 'back today', lead_on: TODAY, relead_at: '2', created_at: '1' }, { n: 'yesterday', lead_on: '2026-12-21', relead_at: '1', created_at: '0' }];
+  const rows = [{ n: 'back today', lead_on: TODAY, lead_top_at: '2' }, { n: 'new, later today', lead_on: TODAY, lead_top_at: '3' }, { n: 'new, earlier today', lead_on: TODAY, lead_top_at: '1' }, { n: 'yesterday', lead_on: '2026-12-21', lead_top_at: '9' }, { n: 'no date', lead_on: null, lead_top_at: '5' }];
   const keys = o('newest').split(',').map(k => k.split('.')[0]);
   rows.sort((a, b) => { for (const k of keys) { if (a[k] === b[k]) continue; if (a[k] == null) return 1; if (b[k] == null) return -1; return a[k] < b[k] ? 1 : -1; } return 0; });
-  assert.deepEqual(rows.map(r => r.n), ['back today', 'new, later today', 'yesterday']);
+  assert.deepEqual(rows.map(r => r.n), ['new, later today', 'back today', 'new, earlier today', 'yesterday', 'no date']);
   R('FE').ready = false; assert.equal(o('newest'), 'first_contact_on.desc.nullslast,created_at.desc');
 });
 await T('the Leads list is wired to both, waits for the answer first, and shows the Returning pill only on Leads for someone at $200 or more', () => {
