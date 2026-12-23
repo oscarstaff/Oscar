@@ -1,0 +1,430 @@
+'use strict';
+/* pl-pipplay.js · Yatra · the pets that come out to play when nobody has touched Yatra for 10 minutes (Pip, Yognose, Nekky and Ibby).
+   One of the Yatra files loaded by nex.html (list and order: PL_FILES in the loader). All of them share one global scope.
+   It is an extra: if this file does not load, Yatra opens as normal and everyone simply has Pip as the helper (petHas in pl-pip.js).
+   The drawings and moves come from Sanny's preview (23 Dec 2026). Each frame is a 72 x 58 grid of colour letters, painted as SVG rects;
+   a pose is a strip of frames stepped through with a transform. Pip's round button picture stays pipSVG() in pl-pip.js: its bottom rows are
+   his front paws on the rim, not his head, so the full-body Pip below has a head of his own (PP_HEAD) inside a big mane. */
+/* Full-body Pip, a black and tan Tibetan mastiff. In PIP_MAP (his button) the bottom rows are his front PAWS holding the rim, not his head.
+   So the face here is rows 0-14 of that map with a chin of its own, set inside a big mane. Same colours as the button, outlined by rule. */
+const PP_W = 72, PP_H = 58, PP_COL = Object.assign({ D: '#8a5a2c', W: '#ffffff', S: '#1b1613', H: '#3a2f29', w: '#e9e2d8' }, PIP_COL);
+const PP_HEAD = ['............', '............', '.....BBBBBBB', '...SBBBBBBBB', '.SMSBBBBBBBB', 'SMMSBBBBBBBB', 'SMMSBBBBBBBB', 'SMMSBBTTBBBB', 'SMMSBBTTBBBB', 'SMMSBBEEBBBB', 'SMMSBBEEBBBB', 'SMMSBTBBLLNN', 'SMMSTTBLLLNN', '.SMSTTLLLLLN', '..SSTTLLLLLL', '...BTTLLLLPP', '...BTTTLLTPP', '....TTTTTTTT', '.....TTTTTTT', '......T.TT.T'];
+function ppDog(o) {
+  const g = Array.from({ length: PP_H }, () => Array(PP_W).fill('.')), G = 56, toes = [];
+  const put = (x, y, c) => { x = Math.round(x); y = Math.round(y); if (x >= 0 && y >= 0 && x < PP_W && y < PP_H) g[y][x] = c; };
+  const box = (x, y, w, h, c) => { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) put(x + i, y + j, c); };
+  /* a furry blob: an oval whose edge is cut into n locks */
+  const fur = (cx, cy, rx, ry, c, n, amp) => { for (let y = Math.floor(cy - ry * 1.3); y <= cy + ry * 1.3; y++) for (let x = Math.floor(cx - rx * 1.3); x <= cx + rx * 1.3; x++) { const dx = (x - cx) / rx, dy = (y - cy) / ry, t = ((Math.atan2(dy, dx) / (2 * Math.PI) + 1) * (n || 14)) % 1; if (Math.hypot(dx, dy) <= 1 - (amp == null ? .12 : amp) + (amp == null ? .2 : amp * 1.7) * t) put(x, y, c); } };
+  /* short strands of lighter hair */
+  const locks = (list, c, dx, dy) => list.forEach(p => { for (let i = 0; i < (p[2] || 3); i++) if ('BSHM'.includes((g[Math.round(p[1] + dy + i)] || [])[Math.round(p[0] + dx - (i >> 1))])) put(p[0] + dx - (i >> 1), p[1] + dy + i, c); });
+  const paw = (x, foot, far) => { box(x - 1, foot - 3, 8, 1, far ? 'D' : 'T'); box(x - 1, foot - 2, 9, 3, far ? 'D' : 'L'); if (!far) toes.push([x + 3, foot], [x + 5, foot], [x + 3, foot - 1], [x + 5, foot - 1]); };
+  const leg = (l, top, far) => { const foot = G - l[2], n = foot - top; for (let j = 0; j <= n; j++) { const k = j / n, w = k < .4 ? 8 : 6; box(l[0] + l[1] * k - (w === 8 ? 1 : 0), top + j, w, 1, k < .42 ? (far ? 'S' : 'B') : (far ? 'D' : 'T')); } paw(Math.round(l[0] + l[1]), foot, far); };
+  const tail = (x, y, w) => { fur(x, y, 9, 9, 'B', 13, .16); fur(x + 2 + w, y + 1, 5.5, 5.5, 'M', 9, .2); fur(x + 3 + w, y + 2, 2.4, 2.4, 'S', 6, .1); locks([[x - 6, y - 3, 4], [x - 3, y - 7, 3], [x + 4, y - 7, 3], [x - 5, y + 3, 4]], 'H', 0, 0); };
+  const b = o.b || 0, W = o.w || 0; let hx = 41, hy = 11, chest = 1;
+  if (o.far) o.far.forEach(l => leg(l, 38 + b, true));
+  if (o.pose === 'sit') {
+    hx = 28; hy = 9; fur(10 + W, 50, 9, 6, 'B', 11, .16); fur(9 + W, 50, 4, 3, 'M', 8, .2);
+    leg([42, 0, 0], 38, true); fur(25, 44, 15, 13, 'B', 18); fur(36, 36, 13, 15, 'B', 16); locks([[16, 40, 5], [21, 36, 4], [24, 43, 5], [18, 47, 4], [28, 48, 4]], 'H', 0, 0); leg([35, 0, 0], 39); box(20, 52, 9, 2, 'T'); paw(23, G);
+  } else if (o.pose === 'bow') {
+    hx = 40; hy = 25; tail(12, 16, W); leg([18, 0, 0], 36, true); fur(21, 33, 15, 12, 'B', 18); fur(36, 43, 17, 10, 'B', 18); locks([[14, 28, 5], [20, 25, 4], [22, 33, 5], [28, 36, 5], [16, 37, 4]], 'H', 0, 0); leg([11, 0, 0], 38); fur(47, 47, 13, 9, 'B', 14); box(48, 52, 12, 5, 'T'); paw(59, G); chest = 0;
+  } else if (o.pose === 'lie') {
+    hx = 38; hy = 24 + (o.low || 0); fur(8, 49, 9, 6, 'B', 11, .16); fur(8 + W, 49, 4, 3, 'M', 8, .2); fur(27, 45 - b, 21, 11 + b, 'B', 22); locks([[14, 42, 4], [20, 37, 4], [24, 43, 5], [30, 38, 4], [18, 48, 4], [32, 46, 4]], 'H', 0, 0); box(17, 52, 7, 3, 'T'); paw(20, G); fur(46, 48, 13, 8, 'B', 14); box(46, 52, 14, 5, 'T'); paw(57, G); chest = 0;
+  } else {
+    tail(o.tx || 11, (o.ty || 17) + b, W); fur(26, 32 + b, 19, 11.5, 'B', 22); fur(41, 33 + b, 12, 13, 'B', 16);
+    locks([[14, 27, 4], [19, 24, 4], [25, 23, 4], [18, 33, 5], [25, 30, 5], [31, 34, 5], [22, 38, 4], [29, 40, 3], [12, 34, 4]], 'H', 0, b);
+  }
+  if (o.near) o.near.forEach(l => leg(l, 39 + b));
+  hy += o.pose ? (o.dip || 0) : b;
+  /* tan chest with a white patch, under the mane */
+  if (chest) { fur(hx + 12, hy + 24, 8, 5, 'T', 9, .25); box(hx + 9, hy + 24, 6, 1, 'w'); box(hx + 10, hy + 25, 4, 2, 'w'); box(hx + 11, hy + 27, 2, 1, 'w'); }
+  /* the mane */
+  fur(hx + 11.5, hy + 9, 17, 14.5, 'B', 23, .13);
+  locks([[-4, 3, 5], [-2, 9, 5], [-3, 14, 4], [2, -3, 4], [7, -4, 3], [12, -5, 3], [17, -4, 4], [21, -2, 4], [27, 4, 5], [27, 10, 5], [25, 15, 4], [1, 18, 3], [22, 18, 3]], 'M', hx, hy);
+  locks([[-1, 1, 4], [4, -1, 3], [14, -2, 3], [24, 2, 4], [0, 14, 4], [25, 7, 4]], 'H', hx, hy);
+  const add = []; for (let y = 0; y < PP_H; y++) for (let x = 0; x < PP_W; x++) if (g[y][x] === '.' && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(d => { const c = (g[y + d[1]] || [])[x + d[0]]; return c && c !== '.'; })) add.push([x, y]);
+  add.forEach(p => { g[p[1]][p[0]] = 'K'; }); toes.forEach(p => put(p[0], p[1], 'K'));
+  PP_HEAD.forEach((r, y) => { for (let x = 0; x < 24; x++) { let c = r[x < 12 ? x : 23 - x]; if (c === '.') continue; if (c === 'E') c = o.shut ? (y === 10 ? 'K' : 'B') : o.fright ? (y === 10 && (x === 7 || x === 16) ? 'E' : 'W') : 'E'; if (c === 'P' && !o.tongue) c = 'T'; put(hx + x, hy + y, c); } });
+  if (!o.tongue) [[11, 14], [12, 14], [11, 15], [12, 15], [10, 16], [13, 16], [9, 15], [14, 15]].forEach(p => put(hx + p[0], hy + p[1], p[1] === 14 || p[0] === 11 || p[0] === 12 ? (p[1] === 14 ? 'K' : 'T') : 'K'));
+  if (!o.shut && !o.fright) { put(hx + 7, hy + 9, 'W'); put(hx + 17, hy + 9, 'W'); }
+  if (o.fright) {   /* caught: brows up, eyes wide with small pupils, mouth open */
+    for (let x = 5; x <= 8; x++) { put(hx + x, hy + 6, 'T'); put(hx + 23 - x, hy + 6, 'T'); for (let y = 8; y <= 10; y++) { put(hx + x, hy + y, 'W'); put(hx + 23 - x, hy + y, 'W'); } }
+    [[7, 9], [7, 10], [16, 9], [16, 10]].forEach(p => put(hx + p[0], hy + p[1], 'E'));
+    for (let x = 10; x <= 13; x++) { put(hx + x, hy + 14, 'K'); put(hx + x, hy + 15, 'K'); } put(hx + 11, hy + 16, 'P'); put(hx + 12, hy + 16, 'P');
+  }
+  return g;
+}
+const ppFlip = g => g.map(r => r.slice().reverse());
+const ppN = (a, b) => [[12, a[0], a[1]], [35, b[0], b[1]]], ppF = (a, b) => [[20, a[0], a[1]], [43, b[0], b[1]]], ppO = [0, 0];
+const ppRun = () => [
+  { near: ppN([-6, 4], [9, 5]), far: ppF([-7, 6], [9, 8]), tongue: 1, ty: 19 }, { near: ppN([-1, 0], [2, 0]), far: ppF([1, 3], [1, 2]), b: 2, tongue: 1, ty: 18, w: 1 },
+  { near: ppN([9, 4], [-6, 4]), far: ppF([8, 6], [-5, 6]), b: -1, tongue: 1, ty: 17 }, { near: ppN([2, 0], ppO), far: ppF([1, 2], [2, 3]), b: 1, tongue: 1, ty: 18, w: -1 }].map(ppDog);
+const PP_POSE = {
+  walk: () => [{ near: ppN([-4, 0], [4, 0]), far: ppF([4, 0], [-4, 0]) }, { near: ppN(ppO, [0, 4]), far: ppF([0, 4], ppO), b: -1, w: 1 }, { near: ppN([4, 0], [-4, 0]), far: ppF([-4, 0], [4, 0]) }, { near: ppN([0, 4], ppO), far: ppF(ppO, [0, 4]), b: -1, w: 1 }].map(ppDog),
+  run: ppRun,
+  stand: () => [{ near: ppN(ppO, ppO), far: ppF(ppO, ppO) }, { near: ppN(ppO, ppO), far: ppF(ppO, ppO), w: 1, tongue: 1 }].map(ppDog),
+  sit: () => [{ pose: 'sit', tongue: 1 }, { pose: 'sit', w: 2, tongue: 1 }].map(ppDog),
+  bow: () => [{ pose: 'bow', tongue: 1 }, { pose: 'bow', w: 2, dip: 1, tongue: 1 }].map(ppDog),
+  chase: () => { const r = ppRun(); return [r[0], r[2], ppFlip(r[0]), ppFlip(r[2])]; },
+  lie: () => [{ pose: 'lie' }].map(ppDog),
+  sleep: () => [{ pose: 'lie', low: 4, shut: 1 }, { pose: 'lie', low: 4, b: 1, shut: 1 }].map(ppDog),
+  fright: () => [{ near: ppN(ppO, ppO), far: ppF(ppO, ppO), fright: 1, tongue: 1, b: -1, ty: 15 }, { near: ppN(ppO, ppO), far: ppF(ppO, ppO), fright: 1, tongue: 1, ty: 16, w: 1 }].map(ppDog)   /* caught: eyes wide, tail up */
+};
+const PP_BALL = ['..KKK..', '.KRRRK.', 'KRWRRRK', 'KRRRRRK', 'KRRRRrK', '.KRrrK.', '..KKK..'];
+
+/* Yognose, a western hognose snake. Painted from a spine (tail to head) in cream and orange with saddle blotches and an upturned nose. */
+const YG_COL = { o: '#4a2412', C: '#f4dcb0', B: '#c96f2b', b: '#a3521d', L: '#fdf1d8', Y: '#f0bf6a', S: '#fbe3a6', e: '#7c1c18', E: '#3b0a0a', W: '#ffffff', P: '#e0425a', d: '#b98a55', D: '#8f6539', m: '#e59aa0' };
+const YG_HEAD = ['.....ooooo.....o.', '...ooBBBBBoo..oSo', '..oBBYYYYBBBooSSo', '.oBYYYYYeeYYYSSSo', '.oBBYYYeEWeYYYSo.', '.oYBBYYeEEeYYYYo.', '.oYYBBYYeeYYYYo..', '..oYYYYYYYoooo...', '..ooLLLLLLLLo....', '....oooooooo.....'];
+function ygDraw(o) {
+  const H = 58, W = 72, g = Array.from({ length: H }, () => Array(W).fill('.'));
+  const put = (x, y, c) => { x = Math.round(x); y = Math.round(y); if (x >= 0 && y >= 0 && x < W && y < H && !(o.ground && y > o.ground)) g[y][x] = c; };
+  /* even samples along the spine */
+  const raw = o.pts, S = []; let s = 0;
+  for (let i = 1; i < raw.length; i++) { const a = raw[i - 1], c = raw[i], d = Math.hypot(c[0] - a[0], c[1] - a[1]), n = Math.max(1, Math.ceil(d / .7)); for (let j = 0; j < n; j++) { const k = j / n; S.push({ x: a[0] + (c[0] - a[0]) * k, y: a[1] + (c[1] - a[1]) * k, r: a[2] + (c[2] - a[2]) * k, tx: (c[0] - a[0]) / (d || 1), ty: (c[1] - a[1]) / (d || 1), s: s + d * k }); } s += d; }
+  const fill = p => { for (let y = Math.floor(p.y - p.r); y <= p.y + p.r + 1; y++) for (let x = Math.floor(p.x - p.r); x <= p.x + p.r + 1; x++) { const dx = x - p.x, dy = y - p.y; if (dx * dx + dy * dy > p.r * p.r + .4) continue; let v = (-dx * p.ty + dy * p.tx) / p.r; if (p.tx < 0 && !o.top) v = -v; const q = p.s + dx * p.tx + dy * p.ty, a = ((q % 10) + 10) % 10, h = (((q + 5) % 10) + 10) % 10; let c = 'C';
+    if (o.belly) c = a < 1 ? 'm' : 'L'; else if (a < 6 && v < .25 && v > -.95) c = (a < 1 || a >= 5 || v > .02) ? 'b' : 'B'; else if (h < 2.6 && v > .3 && v < .72) c = 'B'; else if (v > .72 && p.r > 2) c = 'L'; put(x, y, c); } };
+  S.forEach((p, i) => { const r = p.r + 1.1; for (let y = Math.floor(p.y - r); y <= p.y + r + 1; y++) for (let x = Math.floor(p.x - r); x <= p.x + r + 1; x++) { const dx = x - p.x, dy = y - p.y; if (dx * dx + dy * dy <= r * r) put(x, y, 'o'); } for (let j = Math.max(0, i - 9); j <= i; j++) fill(S[j]); });
+  if (o.head) { const [hx, hy] = o.head; const rows = o.dead ? YG_HEAD.slice().reverse() : YG_HEAD;
+    if (o.tongue) { const ty = hy + (o.dead ? 2 : 7), l = o.tongue; for (let i = 0; i < l; i++) put(hx + 15 + i, ty + (o.dead ? Math.floor(i / 2) : 0), 'P'); if (l > 2) { put(hx + 15 + l, ty - 1 + (o.dead ? 2 : 0), 'P'); put(hx + 15 + l, ty + 1 + (o.dead ? 2 : 0), 'P'); } }
+    rows.forEach((r, y) => [...r].forEach((c, x) => { if (c === '.') return; if (o.shut && 'eEW'.includes(c)) c = y === 5 ? 'o' : 'Y'; if (o.dead && 'eEW'.includes(c)) c = (x + y) % 2 ? 'o' : 'Y'; if (o.fright && c === 'e') c = 'W'; put(hx + x, hy + y, c); })); }
+  if (o.sand) { const [sx, sy, sr] = o.sand; o.ground = 0; for (let x = -sr; x <= sr; x++) { const h = Math.round(Math.sqrt(1 - (x / (sr + 1)) ** 2) * 6 + ((x * 7 + (o.f || 0) * 5) % 3 + 3) % 3 * .6); for (let y = 0; y < h; y++) put(sx + x, sy - y, y === h - 1 ? 'o' : (x * 3 + y * 5) % 7 < 2 ? 'D' : 'd'); put(sx + x, sy + 1, 'o'); }
+    if (o.spray) [[-9, -13], [-4, -17], [5, -16], [10, -12], [13, -9], [-13, -8]].forEach((p, i) => { if ((i + o.f) % 2) { put(sx + p[0], sy + p[1] + o.f, 'd'); put(sx + p[0] + 1, sy + p[1] + o.f, 'D'); } }); }
+  return g;
+}
+const ygTaper = k => k < .5 ? 1.2 + k * 8.4 : k > .88 ? 5.4 - (k - .88) * 14 : 5.4;
+const ygCrawl = (ph, amp, lift, x0) => { const p = []; for (let i = 0; i <= 40; i++) { const k = i / 40, a = amp * Math.min(1, (1 - k) * 4) * Math.min(1, .35 + k * 2); p.push([(x0 || 3) + k * 47, 44.5 + Math.sin(k * Math.PI * 3.4 - ph) * a - (k > .8 ? (k - .8) * 5 * lift : 0), ygTaper(k)]); } return p; };
+const ygSlither = (n, amp, t) => Array.from({ length: n }, (_, f) => { const p = ygCrawl(f / n * Math.PI * 2, amp, 5), e = p[p.length - 1]; return ygDraw({ pts: p, top: 1, head: [e[0] - 2, e[1] - 6], tongue: f % 3 === t ? 4 : 0 }); });
+const ygCoil = (hood, hx, hy, more) => { const p = []; for (let i = 0; i <= 90; i++) { const k = i / 90, a = k * Math.PI * 5 + 2.6, rx = 25 - k * 13, ry = 7.5 - k * 3; p.push([33 + Math.cos(a) * rx, 49 - k * 11 + Math.sin(a) * ry, Math.min(5.2, 1.4 + k * 14)]); }
+  const l = p[p.length - 1], nx = hx + 5, ny = hy + 6; for (let i = 1; i <= 14; i++) { const k = i / 14, u = 1 - k; p.push([u * u * l[0] + 2 * u * k * (l[0] - 6) + k * k * nx, u * u * l[1] + 2 * u * k * (l[1] - 12) + k * k * ny, 4.6 + (hood ? Math.sin(k * Math.PI) * 4.5 : -k)]); } return ygDraw(Object.assign({ pts: p, head: [hx, hy] }, more || {})); };
+const ygDead = f => { const p = []; for (let i = 0; i <= 40; i++) { const k = i / 40; p.push([5 + k * 45, 48 + Math.sin(k * Math.PI * 2.2 + .6) * 4, ygTaper(k)]); } return ygDraw({ pts: p, belly: 1, head: [47, 40], dead: 1, tongue: f ? 5 : 4 }); };
+const YG_POSE = {
+  walk: () => ygSlither(6, 5, 1),
+  run: () => ygSlither(6, 7, 9),
+  stand: () => [0, 0, 1].map((t, f) => { const p = ygCrawl(1, 5, 14), e = p[p.length - 1]; return ygDraw({ pts: p, top: 1, head: [e[0] - 2, e[1] - 6], tongue: t ? 5 : 0 }); }),
+  coil: () => [ygCoil(0, 34, 17), ygCoil(0, 34, 17, { tongue: 5 }), ygCoil(0, 34, 16)],
+  hiss: () => [ygCoil(1, 34, 13, { tongue: 5 }), ygCoil(1, 36, 14)],
+  strike: () => [ygCoil(1, 31, 14), ygCoil(1, 47, 20, { tongue: 6 }), ygCoil(1, 40, 17)],
+  roll: () => { const p = ygCrawl(1, 4, 0), e = p[p.length - 1]; return [ygDraw({ pts: p, top: 1, head: [e[0] - 2, e[1] - 6], tongue: 4 }), ygDraw({ pts: p.map(q => [q[0], q[1] - 5, q[2]]), belly: 1, head: [e[0] - 2, e[1] - 11], shut: 1 }), ygDead(0)]; },
+  dead: () => [ygDead(0), ygDead(1)],
+  dig: () => [0, 1].map(f => { const p = []; for (let i = 0; i <= 30; i++) { const k = i / 30; p.push([12 + k * 32, 46 - Math.sin(k * Math.PI) * 14 + (1 - k) * (f ? -6 : 0) + (k > .9 ? 4 : 0), ygTaper(k)]); } return ygDraw({ pts: p, ground: 53, sand: [45, 53, 15], spray: 1, f }); }),
+  sand: () => [0, 1].map(f => ygDraw({ pts: [[45, 60, 1], [45, 61, 1]], sand: [45, 53, 13 - f], spray: 1, f })),
+  pop: () => [0, 1, 2].map(f => ygDraw({ pts: Array.from({ length: 20 }, (_, i) => [42 + Math.sin(i / 19 * 3) * 3, 57 - i * 1.4, 4.8 - i * .03]), head: [38, 21 - (f === 2 ? 1 : 0)], tongue: f === 1 ? 5 : 0, ground: 53, sand: [44, 53, 14], f: 0 })),
+  sleep: () => [ygCoil(0, 31, 27, { shut: 1 }), ygCoil(0, 31, 28, { shut: 1 })],
+  fright: () => [ygCoil(1, 34, 12, { fright: 1, tongue: 5 }), ygCoil(1, 35, 13, { fright: 1 })]
+};
+
+/* Nekky, an African fat-tailed gecko: chocolate bands, a white stripe down the back, pinkish legs and a fat ringed tail that stores his snacks. */
+const NK_COL = { o: '#2c1610', D: '#55301f', d: '#7a4a2c', T: '#d8984f', t: '#b87437', W: '#fbf0dc', L: '#f6ddd0', p: '#d99c80', q: '#b07459', c: '#f3dfb8', e: '#3a3335', E: '#0d0c0e', w: '#ffffff', n: '#e58f8f', P: '#ea6f8c' };
+const NK_HEAD = ['.....oooooo.........', '...ooWWWWDDoo.......', '..oDDDWWDDcccoo.....', '.oDDDDDDDceeeecoo...', 'oDDTDDDDceEEEEecToo.', 'oDTTTDDTceEwEEecTTTo', 'oTTdTDTTceEEEEecTTno', 'oTDTTTdTTceeeecTTTTo', 'oTTTdTTTTTccccTTTTTo', 'oTTTTTTTTToooooooooo', '.oLLLTTLooLLLLLLLLo.', '..oLLLLLLLLLLLLLoo..', '...oooooooooooo.....'];
+function nkDraw(o) {
+  const H = 58, W = 72, G = 55, g = Array.from({ length: H }, () => Array(W).fill('.'));
+  const put = (x, y, c) => { x = Math.round(x); y = Math.round(y); if (x >= 0 && y >= 0 && x < W && y < H) g[y][x] = c; };
+  const S = []; let s = 0; const raw = o.pts;
+  for (let i = 1; i < raw.length; i++) { const a = raw[i - 1], c = raw[i], d = Math.hypot(c[0] - a[0], c[1] - a[1]), n = Math.max(1, Math.ceil(d / .7)); for (let j = 0; j < n; j++) { const k = j / n; S.push({ x: a[0] + (c[0] - a[0]) * k, y: a[1] + (c[1] - a[1]) * k, r: a[2] + (c[2] - a[2]) * k, tx: (c[0] - a[0]) / (d || 1), ty: (c[1] - a[1]) / (d || 1), s: s + d * k, k: (i - 1 + k) / (raw.length - 1) }); } s += d; }
+  const fill = p => { for (let y = Math.floor(p.y - p.r); y <= p.y + p.r + 1; y++) for (let x = Math.floor(p.x - p.r); x <= p.x + p.r + 1; x++) { const dx = x - p.x, dy = y - p.y; if (dx * dx + dy * dy > p.r * p.r + .4) continue; let v = (-dx * p.ty + dy * p.tx) / p.r; if (p.tx < 0) v = -v; const q = p.s + dx * p.tx + dy * p.ty, dot = (x * 7 + y * 5) % 6 === 0; let c;
+    if (p.k < .4) { const a = ((q % 5) + 5) % 5; c = a < 1 ? 'o' : v > .62 ? 'L' : a < 3.4 ? (dot ? 'd' : 'D') : v < -.35 ? 'W' : 'T'; if (c === 'o' && Math.abs(v) > .6) c = 'D'; }
+    else { const a = (((q - 4) % 13) + 13) % 13; c = v < -.38 && v > -.72 ? 'W' : v > .68 ? 'L' : v > .3 ? (dot ? 'D' : (x + y) % 3 ? 'T' : 'W') : a < 8 ? (dot ? 'd' : 'D') : (dot ? 'D' : a < 9 || a > 12 ? 't' : 'T'); }
+    put(x, y, c); } };
+  const leg = (hx, hy, dx, lift, far) => { const c = far ? 'q' : 'p', fx = hx + dx, fy = G - lift, ex = (hx + fx) / 2 - 3, ey = (hy + fy) / 2 - 1, P = []; for (let i = 0; i <= 16; i++) { const k = i / 16, u = 1 - k; P.push([u * u * hx + 2 * u * k * ex + k * k * fx, u * u * hy + 2 * u * k * ey + k * k * fy, 2.6 - k * 1.1]); }
+    const D = (e, col) => P.forEach(p => { for (let y = -4; y <= 4; y++) for (let x = -4; x <= 4; x++) if (x * x + y * y <= (p[2] + e) ** 2) put(p[0] + x, p[1] + y, col); });
+    D(1, 'o'); [[0, 1], [1, 1], [2, 1], [3, 1], [4, 1], [5, 0], [4, -1], [2, 0], [3, 0], [-1, 1]].forEach(t => { [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(z => put(fx + t[0] + z[0], fy + t[1] + z[1] - 1, 'o')); }); D(0, c); [[0, 0], [1, 0], [2, 0], [3, 0], [4, 0], [5, -1], [4, -2], [3, -1]].forEach(t => put(fx + t[0], fy + t[1], c)); put(fx + 3, fy, far ? 'q' : 'L'); put(fx + 5, fy - 1, far ? 'q' : 'L'); };
+  (o.far || []).forEach(l => leg(l[0], l[1], l[2], l[3], true));
+  S.forEach((p, i) => { const r = p.r + 1.1; for (let y = Math.floor(p.y - r); y <= p.y + r + 1; y++) for (let x = Math.floor(p.x - r); x <= p.x + r + 1; x++) if ((x - p.x) ** 2 + (y - p.y) ** 2 <= r * r) put(x, y, 'o'); for (let j = Math.max(0, i - 10); j <= i; j++) fill(S[j]); });
+  (o.near || []).forEach(l => leg(l[0], l[1], l[2], l[3]));
+  const [hx, hy] = o.head;
+  NK_HEAD.forEach((r, y) => [...r].forEach((c, x) => { if (c === '.') return; if (o.shut && 'eEw'.includes(c)) c = y === 6 ? 'o' : 'T'; if (o.fright && c === 'e') c = 'w'; if (o.open && y === 9 && c === 'o' && x > 9 && x < 19) c = 'n'; put(hx + x, hy + y, c); }));
+  if (o.lick === 1) { for (let i = 0; i < 4; i++) { put(hx + 16 + i, hy + 9, 'P'); put(hx + 16 + i, hy + 8, 'P'); } }
+  if (o.lick === 2) [[17, 9], [18, 8], [18, 7], [17, 6], [16, 5], [15, 4], [14, 4], [13, 4], [18, 9], [19, 7], [19, 8], [17, 5], [16, 4], [15, 3], [14, 5]].forEach(p => put(hx + p[0], hy + p[1], 'P'));
+  return g;
+}
+/* spine: a fat tail, a waist, a round belly, a neck. t = tail lift, w = tail tip swing, d = how low he crouches, b = body wiggle */
+const nkSpine = (t, w, d, b) => [[3, 47 - t + (w || 0), 1.4], [7, 47.5 - t * .9 + (w || 0) * .5, 4.4], [12, 47 - t * .7, 6.6], [17, 46.5 - t * .5, 6.8], [22, 46 - t * .2, 4.8], [26, 45, 3.8], [31, 43 + d + (b || 0), 6], [37, 42 + d - (b || 0), 6.8], [43, 41.5 + d, 6.2], [48, 40 + d, 4.6], [52, 38 + d, 4.4]];
+const nkPose = o => { const d = o.d || 0; return nkDraw(Object.assign({ pts: nkSpine(o.t || 0, o.w, d, o.b), head: [48 + (o.hx || 0), 29 + d + (o.hy || 0)], near: [[30, 46 + d * .6, o.n ? o.n[0] : 0, o.n ? o.n[1] : 0], [46, 46 + d * .6, o.n ? o.n[2] : 2, o.n ? o.n[3] : 0]], far: [[34, 46 + d * .6, o.f ? o.f[0] : 1, o.f ? o.f[1] : 0], [50, 45 + d * .6, o.f ? o.f[2] : 3, o.f ? o.f[3] : 0]] }, o.x || {})); };
+const nkCurl = b => { const p = []; for (let i = 0; i <= 60; i++) { const k = i / 60, a = 1.9 + k * Math.PI * 1.75; p.push([33 + Math.cos(a) * 18, 45 + Math.sin(a) * 6.5 - b, k < .4 ? 1.5 + Math.sin(k / .4 * Math.PI) * 3.8 + k * 4 : 4 + Math.sin((k - .4) / .6 * Math.PI) * 2.6 + b * .4]); } return nkDraw({ pts: p, head: [35, 41], shut: 1 }); };
+const NK_WALK = (d, l, b, open) => [{ n: [-4, 0, 6, 0], f: [6, 0, -2, 0], w: -2, b }, { n: [0, l, 2, 0], f: [2, 0, 2, l], w: 0 }, { n: [5, 0, -2, 0], f: [-3, 0, 7, 0], w: 2, b: -b }, { n: [1, 0, 2, l], f: [2, l, 3, 0], w: 0 }].map(q => nkPose(Object.assign(q, { d, t: 2, x: open ? { open: 1 } : 0 })));
+const NK_POSE = {
+  walk: () => NK_WALK(0, 3, 1), run: () => NK_WALK(-1, 5, 2, 1),
+  stand: () => [nkPose({ hy: -1 }), nkPose({ hy: -1, w: 2 }), nkPose({ hy: -2, x: { shut: 1 } })],
+  look: () => [nkPose({ hy: -3, t: 5 }), nkPose({ hy: -4, t: 7, hx: 1 })],
+  creep: () => NK_WALK(5, 1, 0),
+  wiggle: () => [nkPose({ d: 6, t: 12, w: -5 }), nkPose({ d: 6, t: 12, w: 5, b: 1 })],
+  leap: () => [nkPose({ d: -6, t: 0, n: [-9, 9, 9, 13], f: [-6, 11, 10, 14], x: { open: 1 } })],
+  munch: () => [nkPose({ d: 3, x: { open: 1 } }), nkPose({ d: 3, hy: 1 })],
+  lick: () => [nkPose({ hy: -1 }), nkPose({ hy: -1, x: { lick: 1 } }), nkPose({ hy: -1, x: { lick: 2 } }), nkPose({ hy: -1, x: { lick: 2, shut: 1 } })],
+  wave: () => [nkPose({ t: 14, w: -4 }), nkPose({ t: 16, w: 0 }), nkPose({ t: 14, w: 5 }), nkPose({ t: 16, w: 0 })],
+  sleep: () => [nkCurl(0), nkCurl(.6)],
+  fright: () => [nkPose({ hy: -4, t: 9, x: { open: 1, fright: 1 } }), nkPose({ hy: -5, t: 10, hx: 1, x: { open: 1, fright: 1 } })]
+};
+const NK_BUG = ['..o....o.', '...o..o..', '.oooggoo.', 'ogggggGgo', '.ooooooo.', '.o.o..o.o'];
+const NK_BUGCOL = { o: '#24301a', g: '#7fa23c', G: '#111' };
+
+/* Ibby, an Australian white ibis (bin chicken): white body, bare black head and neck, long curved bill, black tail plumes, rusty legs. */
+const IB_COL = { o: '#2b3138', W: '#fbfaf5', g: '#d9dcd9', G: '#b9c0c2', K: '#1c1d21', k: '#3d3f46', b: '#4a4038', B: '#7a675a', r: '#8a4636', R: '#5f2f26', e: '#f4efe4', E: '#0a0a0a', n: '#d98f86', y: '#f7c948', Y: '#d99a1e' };
+function ibDraw(o) {
+  const H = 58, W = 72, GR = 56, g = Array.from({ length: H }, () => Array(W).fill('.'));
+  const put = (x, y, c) => { x = Math.round(x); y = Math.round(y); if (x >= 0 && y >= 0 && x < W && y < H) g[y][x] = c; };
+  const disc = (cx, cy, r, c) => { for (let y = Math.floor(cy - r); y <= cy + r + 1; y++) for (let x = Math.floor(cx - r); x <= cx + r + 1; x++) if ((x - cx) ** 2 + (y - cy) ** 2 <= r * r + .3) put(x, y, c); };
+  const curve = (P, n) => Array.from({ length: n + 1 }, (_, i) => { const k = i / n, u = 1 - k; return P.length === 3 ? [u * u * P[0][0] + 2 * u * k * P[1][0] + k * k * P[2][0], u * u * P[0][1] + 2 * u * k * P[1][1] + k * k * P[2][1], k] : [u ** 3 * P[0][0] + 3 * u * u * k * P[1][0] + 3 * u * k * k * P[2][0] + k ** 3 * P[3][0], u ** 3 * P[0][1] + 3 * u * u * k * P[1][1] + 3 * u * k * k * P[2][1] + k ** 3 * P[3][1], k]; });
+  const b = o.b || 0, bx = 28, by = 29 + b;
+  const leg = (l, far) => { const hx = bx + l[0], kx = hx + l[1], ky = 44 + b * .5 - (l[3] || 0) * .7, fx = hx + l[2], fy = GR - (l[3] || 0), c = far ? 'R' : 'r'; [[[hx, by + 8], [kx, ky]], [[kx, ky], [fx, fy]]].forEach(q => { for (let i = 0; i <= 24; i++) { const x = q[0][0] + (q[1][0] - q[0][0]) * i / 24, y = q[0][1] + (q[1][1] - q[0][1]) * i / 24; put(x, y, c); put(x + 1, y, c); } }); disc(kx + .5, ky, 1.2, c); for (let i = -2; i < 6; i++) put(fx + i, fy, c); put(fx + 5, fy - 1, c); };
+  const legs = o.legs || [[3, 0, 0, 0], [-1, 0, 0, 0]];
+  if (o.fly) { for (let i = 0; i < 16; i++) { put(16 - i, by + 5 + i * .25, 'r'); put(16 - i, by + 6 + i * .25, 'R'); } } else leg(legs[0], true);
+  if (o.wing != null) wing(true);
+  /* body: a tilted egg, black plumes behind */
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const dx = x - bx, dy = y - by, u = dx * .94 - dy * .34, v = dx * .34 + dy * .94; if ((u / 16) ** 2 + (v / (u > 0 ? 9.5 : 8.2)) ** 2 <= 1) put(x, y, v > 5.2 ? 'g' : 'W'); const s = dx + 14, t = dy - 5; if (s > -13 && s < 6 && Math.abs(t + s * .3 + 1) < 5 + s * .22 && u < -7) put(x, y, (y + (s >> 2)) % 3 === 0 ? 'k' : 'K'); }
+  if (o.wing == null) [[14, 27, 14], [16, 30, 13], [19, 33, 11]].forEach(q => { for (let i = 0; i < q[2]; i++) if (g[Math.round(q[1] + b - i * .32)][q[0] + i] === 'W') put(q[0] + i, q[1] + b - i * .32, 'G'); });
+  /* neck, head, bill */
+  const hx = o.hx, hy = o.hy + b, N = curve([[bx + 11, by - 4], o.c1 ? [o.c1[0], o.c1[1] + b] : [bx + 20, by - 6], o.c2 ? [o.c2[0], o.c2[1] + b] : [hx - 6, hy + 10], [hx, hy]], 30);
+  N.forEach(p => disc(p[0], p[1], 5.2 - p[2] * 2.6, p[2] < .55 ? 'W' : 'K')); N.forEach(p => { if (p[2] > .4 && p[2] < .6 && Math.round(p[2] * 60) % 3 === 0) put(p[0] - 1, p[1], 'K'); });
+  disc(hx + .5, hy, 4.1, 'K'); put(hx - 2, hy - 2, 'k'); put(hx - 1, hy - 3, 'k'); put(hx - 2, hy + 2, 'n');
+  const a = o.a || 0, rot = (x, y) => [hx + x * Math.cos(a) - y * Math.sin(a), hy + x * Math.sin(a) + y * Math.cos(a)], beak = curve([rot(3, 1), rot(14, 0), rot(17, 14)], 26);
+  beak.forEach(p => { if (o.cut && p[1] > o.cut) return; const w = 1.7 - p[2] * 1; for (let i = -w; i <= w; i++) put(p[0] + i * .5, p[1] + i, i < 0 ? 'B' : 'b'); });
+  if (o.fright) { for (let j = -3; j <= 0; j++) for (let i = 0; i <= 3; i++) put(hx + i, hy + j, 'e'); put(hx + 2, hy - 2, 'E'); } else if (o.shut) { put(hx + 1, hy - 1, 'k'); put(hx + 2, hy - 1, 'k'); } else { put(hx + 1, hy - 1, 'e'); put(hx + 2, hy - 1, 'E'); put(hx + 1, hy - 2, 'e'); put(hx + 2, hy - 2, 'e'); }
+  if (!o.fly) leg(legs[1]); if (o.wing != null) wing(false);
+  function wing(far) { const q = o.wing, X = bx + (far ? 5 : 0), L = 24; for (let i = 0; i <= L; i++) { const k = i / L, wx = X - 3 - k * 9, wy = by - 3 - q * k * 24, wd = 12 * (1 - k * .55); for (let j = -wd / 2; j <= wd / 2; j += .5) { const tip = k > .8 || (j < -wd / 2 + 1.5 && k > .35); for (let z = 0; z < 2; z++) put(wx + j, wy + z, tip ? 'K' : far ? 'G' : (Math.round(j) % 4 === 0 && k > .25 ? 'g' : 'W')); } } }
+  const add = []; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (g[y][x] === '.' && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(d => 'WgGK'.includes((g[y + d[1]] || [])[x + d[0]] || '!'))) add.push([x, y]); add.forEach(p => { g[p[1]][p[0]] = 'o'; });
+  if (o.chip) { const t = beak[beak.length - 1]; for (let i = -3; i <= 3; i++) { put(t[0] + i, t[1] - i * .4, 'y'); put(t[0] + i, t[1] + 1 - i * .4, 'Y'); } }
+  if (o.spray) [[52, 14], [66, 12], [58, 8], [69, 19], [49, 22]].forEach((p, i) => { if ((i + o.spray) % 2) { for (let j = 0; j < 4; j++) { put(p[0] + j * (i % 2 ? 1 : .5), p[1] + j * (i % 2 ? .4 : 1) + o.spray, 'y'); put(p[0] + 1 + j * (i % 2 ? 1 : .5), p[1] + j * (i % 2 ? .4 : 1) + o.spray, 'Y'); } } });
+  return g;
+}
+const IBU = { hx: 47, hy: 10 }, ibStep = (a, b2, r) => [{ hx: 50, legs: [[3, -2, -6, 0], [-1, 1, 6, 0]] }, { hx: 47, b: -1, legs: [[3, 0, -1, 0], [-1, 5, 3, a]] }, { hx: 50, legs: [[3, 1, 6, 0], [-1, -2, -6, 0]] }, { hx: 47, b: -1, legs: [[3, 5, 3, a], [-1, 0, -1, 0]] }].map(q => ibDraw(Object.assign({ hy: r ? 13 : 10 }, q)));
+const IB_POSE = {
+  walk: () => ibStep(7), run: () => ibStep(10, 0, 1),
+  stand: () => [IBU, { hx: 47, hy: 10, a: -.12 }, { hx: 48, hy: 10, a: .1, shut: 1 }].map(ibDraw),
+  look: () => [{ hx: 49, hy: 9, a: -.2 }, { hx: 44, hy: 9, a: .15 }].map(ibDraw),
+  peck: () => [{ hx: 52, hy: 30, a: .25, c1: [50, 20], c2: [54, 20] }, { hx: 53, hy: 38, a: .3, c1: [50, 22], c2: [55, 26] }].map(ibDraw),
+  rummage: () => [1, 2].map(f => ibDraw({ hx: 56, hy: f === 1 ? 23 : 26, a: 1.0, c1: [46, 12], c2: [56, 10], cut: 31, spray: f, wing: null })),
+  chip: () => [{ hx: 48, hy: 11, chip: 1 }, { hx: 47, hy: 10, a: -.5, chip: 1 }, { hx: 46, hy: 10, a: -.9, chip: 1 }, { hx: 47, hy: 10, a: -.6, shut: 1 }].map(ibDraw),
+  preen: () => [{ hx: 34, hy: 15, a: 1.7, c1: [52, 16], c2: [44, 6] }, { hx: 35, hy: 17, a: 1.75, c1: [52, 17], c2: [45, 8], shut: 1 }].map(ibDraw),
+  fly: () => [1, .4, -.9, .1].map((w, i) => ibDraw({ hx: 52, hy: 22, a: -.35, c1: [46, 24], c2: [48, 22], wing: w, fly: 1, b: i === 2 ? -1 : 0 })),
+  sleep: () => [0, 1].map(b => ibDraw({ hx: 36, hy: 18, a: 1.9, c1: [50, 17], c2: [44, 9], shut: 1, b, legs: [[2, 3, 2, 13], [0, 0, 0, 0]] })),
+  fright: () => [{ hx: 47, hy: 8, a: -.3, wing: .9, fright: 1 }, { hx: 48, hy: 7, a: -.35, wing: 1.1, fright: 1, b: -1 }].map(ibDraw)
+};
+const IB_BIN = ['...rrrrrrrrrrrrrr...', '..rRRRRRRRRRRRRRRr..', '.rrrrrrrrrrrrrrrrrr.', '.oooooooooooooooooo.', '.oggggggggggggggggo.', '.oghggggggggggggggo.', '..oghgggggggggggGo..', '..oghggggwwggggGGo..', '..oghgggwwwwgggGGo..', '..oghgggwwwwgggGGo..', '..oghggggwwggggGGo..', '..oghgggggggggGGGo..', '...oghggggggggGGo...', '...oghggggggggGGo...', '...oghggggggggGGo...', '...oghggggggggGGo...', '...oghggggggggGGo...', '...oghggggggggGGo...', '...oghggggggggGGo...', '...oggggggggggGGo...', '...okkoggggggokko...', '...okkkooooookkko...', '....ooo......ooo....'];
+const IB_BINCOL = { o: '#1d2b22', g: '#2f6b43', G: '#235234', h: '#4a8f60', r: '#7d1f1f', R: '#c23a34', w: '#dfe9e1', k: '#3a3f42' };
+
+const PET_ART = {
+  pip: { name: 'Pip', kind: 'Tibetan mastiff', col: PP_COL, pose: PP_POSE, fps: { walk: 7, run: 11, stand: 2, sit: 3, bow: 5, chase: 9, lie: 1, sleep: .8, fright: 12 }, sp: [95, 430], order: ['wander', 'fetch', 'wander', 'zoom', 'chase', 'wander', 'nap'],
+    acts: {
+      wander: async a => { await a.go(a.spot(), 0); await a.pose('stand', 1100); },
+      zoom: async a => { for (let i = 0; i < 3; i++) await a.go([a.side(), a.spot()[1]], 1); await a.pose('sit', 1900); },
+      chase: async a => { await a.pose('chase', 2600); await a.pose('sit', 1500); },
+      fetch: async a => { await a.pose('bow', 1300); for (let i = 0; i < 2; i++) { const bx = a.away(); a.toss(bx); await a.wait(260); await a.go([a.beside(bx), a.y], 1); await a.pose('bow', 1000); } a.drop(); await a.pose('sit', 1400); },
+      nap: async a => { await a.pose('lie', 900); await a.pose('sleep', 5200); } }, prop: [PP_BALL, { K: '#14110f', R: '#e5484d', r: '#b4292f', W: '#fff' }] },
+  yognose: { name: 'Yognose', kind: 'hognose snake', col: YG_COL, pose: YG_POSE, fps: { walk: 9, run: 14, stand: 3, coil: 2.5, hiss: 5, strike: 5, roll: 5, dead: .8, dig: 8, sand: 8, pop: 2.5, sleep: .8, fright: 12 }, sp: [80, 230], order: ['wander', 'drama', 'wander', 'burrow', 'coil', 'nap'],
+    acts: {
+      wander: async a => { await a.go(a.spot(), 0); await a.pose('stand', 1500); },
+      drama: async a => { await a.pose('coil', 900); await a.pose('hiss', 1600); await a.pose('strike', 1200); await a.pose('hiss', 700); await a.pose('roll', 590); await a.pose('dead', 3800); await a.pose('stand', 1700); await a.go(a.spot(), 1); },
+      burrow: async a => { await a.pose('dig', 1700); await a.pose('sand', 700); a.hide(true); await a.wait(700); a.jump(a.spot()); a.hide(false); await a.pose('sand', 800); await a.pose('pop', 2600); },
+      coil: async a => { await a.pose('coil', 3000); }, nap: async a => { await a.pose('sleep', 5600); } } },
+  nekky: { name: 'Nekky', kind: 'fat-tailed gecko', col: NK_COL, pose: NK_POSE, fps: { walk: 7, run: 13, stand: 1.4, look: 2, creep: 3.5, wiggle: 9, leap: 1, munch: 6, lick: 3, wave: 5, sleep: .8, fright: 12 }, sp: [65, 300], order: ['wander', 'hunt', 'lick', 'wander', 'wave', 'hunt', 'nap'],
+    acts: {
+      wander: async a => { await a.go(a.spot(), 0); await a.pose('stand', 1600); },
+      hunt: async a => { const bx = a.away(); a.toss(bx, 1); await a.pose('look', 1500); await a.go([a.beside(bx) + (bx > a.x ? -110 : 110), a.y], 0, 'creep', 60); a.face(bx); await a.pose('wiggle', 1500); a.show('leap'); await a.leap(a.beside(bx)); a.drop(1); await a.pose('munch', 1300); await a.pose('lick', 2700); },
+      lick: async a => { await a.pose('lick', 2700); }, wave: async a => { await a.pose('wave', 2400); await a.go([a.side(), a.spot()[1]], 1); }, nap: async a => { await a.pose('sleep', 5600); } }, prop: [NK_BUG, NK_BUGCOL] },
+  ibby: { name: 'Ibby', kind: 'ibis (bin chicken)', col: IB_COL, pose: IB_POSE, fps: { walk: 6, run: 11, stand: 1.2, look: 2, peck: 4, rummage: 5, chip: 2, preen: 2.5, fly: 9, sleep: .8, fright: 12 }, sp: [75, 260], home: 'fly', order: ['wander', 'bin', 'wander', 'fly', 'preen', 'bin', 'nap'],
+    acts: {
+      wander: async a => { await a.go(a.spot(), 0); await a.pose('peck', 1500); await a.pose('stand', 1200); },
+      bin: async a => { const bx = a.away(); await a.pose('look', 700); a.place(bx); await a.pose('look', 900); await a.go([a.beside(bx), a.y], 1); await a.pose('rummage', 2800); await a.pose('chip', 1950); await a.pose('rummage', 1600); a.drop(); a.face(a.x + (a.x > a.W() / 2 ? -999 : 999)); await a.go(a.spot(), 1, 'fly', 330); await a.pose('stand', 900); },
+      fly: async a => { await a.go([a.side(), 70], 1, 'fly', 340); await a.go([a.side(), a.spot()[1]], 1, 'fly', 340); await a.pose('look', 1300); },
+      preen: async a => { await a.pose('preen', 3000); }, nap: async a => { await a.pose('sleep', 5600); } }, prop: [IB_BIN, IB_BINCOL] }
+};
+const ppRects = (rows, col, ox) => rows.map((row, y) => { let r = ''; for (let x = 0; x < row.length;) { const c = row[x]; let e = x + 1; while (e < row.length && row[e] === c) e++; if (c !== '.') r += '<rect x="' + (x + (ox || 0)) + '" y="' + y + '" width="' + (e - x) + '" height="1" fill="' + (col[c] || c) + '"/>'; x = e; } return r; }).join('');
+const ppCache = {};
+function ppStrip(id, pose) {
+  const k = id + pose; if (ppCache[k]) return ppCache[k]; const fr = PET_ART[id].pose[pose]();
+  return ppCache[k] = { n: fr.length, svg: '<svg viewBox="0 0 ' + 72 * fr.length + ' 58" shape-rendering="crispEdges" style="width:' + fr.length * 100 + '%">' + fr.map((g, i) => ppRects(g, PET_ART[id].col, i * 72)).join('') + '</svg>' };
+}
+
+/* how long being caught takes: the frightened jump, then the dash home. Sanny asked (23 Dec) for a fright and a real run home instead of a quick fade,
+   so this is about 0.9 seconds at most rather than the half second first planned. The click or key itself is never held up. */
+const PET_MS = { fright: 260, dash: 620, dashMin: 300, speed: 1.9 };
+/* the "!" over a caught pet */
+const PET_BANG_SVG = '<svg viewBox="0 0 7 9" shape-rendering="crispEdges">' + (typeof ppRects === 'function' ? ppRects(['.KKKKK.', 'KWWRWWK', 'KWWRWWK', 'KWWRWWK', 'KWWWWWK', 'KWWRWWK', '.KKKKK.', '..KK...', '..K....'], { K: '#14110f', W: '#ffffff', R: '#e5484d' }) : '') + '</svg>';
+/* the round button for each pet (Pip keeps his own, with blinking, ears and tongue) */
+const PET_FACE_BOX = { yognose: '6 9 52 52', nekky: '43 21 32 32', ibby: '33 1 34 34' }, PET_FACE_POSE = { yognose: 'coil', nekky: 'look', ibby: 'stand' };
+const petFaceCache = {};
+Object.keys(PET_FACE_BOX).forEach(id => {
+  PET_ART[id].face = extra => {
+    if (!petFaceCache[id]) petFaceCache[id] = ppRects(PET_ART[id].pose[PET_FACE_POSE[id]]()[0], PET_ART[id].col);
+    return '<svg class="pip pet-face ' + (extra || '') + '" viewBox="' + PET_FACE_BOX[id] + '" aria-hidden="true" focusable="false" shape-rendering="crispEdges">' + petFaceCache[id] + '</svg>';
+  };
+});
+
+/* ---------- one pet out on the screen ----------
+   From the preview, with two changes: the screen is the layer's size (the page is zoomed, so the layer is sized in page pixels and the button's
+   place is divided by bodyZoom()), and the engine below can send the pet for a nap (rest) and wake it again (wake).
+   Movement is transform only, with the Web Animations API. stop(fast, done): fast = gone at once; otherwise it runs back into the button. */
+function playMake(layer, btn, id, o) {
+  const P = PET_ART[id], W = () => o.size()[0], H = () => o.size()[1], z = () => o.size()[2];
+  layer.innerHTML = '<div class="pet-prop"></div><div class="pet-me"><div class="pet-face"></div><i class="pet-z">z</i><span class="pet-bang">' + PET_BANG_SVG + '</span></div>';
+  const dog = layer.querySelector('.pet-me'), face = layer.querySelector('.pet-face'), ball = layer.querySelector('.pet-prop'), px = innerWidth <= 760 ? 1.5 : 2.5, w = 72 * px, h = 58 * px;
+  dog.style.width = w + 'px'; dog.style.height = h + 'px'; let bw = 0, bh = 0;
+  if (P.prop) { bw = P.prop[0][0].length * px; bh = P.prop[0].length * px; ball.innerHTML = '<svg viewBox="0 0 ' + P.prop[0][0].length + ' ' + P.prop[0].length + '" shape-rendering="crispEdges">' + ppRects(P.prop[0], P.prop[1]) + '</svg>'; }
+  ball.style.width = bw + 'px'; ball.style.height = bh + 'px'; ball.style.opacity = '0';
+  let dead = false, mode = 'play', napping = false, an = null, ban = null, fan = null, tm = 0, rej = null, wakeUp = null;
+  const stopErr = { stop: 1 }, restErr = { rest: 1 }, why = () => dead ? stopErr : restErr;
+  const at = (X, Y, s) => 'translate(' + Math.round(X) + 'px,' + Math.round(Y) + 'px)' + (s == null ? '' : ' scale(' + s + ')');
+  const home = () => { const r = btn.getBoundingClientRect(), k = z(); return [(r.left + r.width / 2) / k - w / 2, (r.top + r.height / 2) / k - h / 2]; };
+  const live = () => { if (dead) throw stopErr; if (mode === 'rest' && !napping) throw restErr; };
+  const move = async (k, opt) => { an = dog.animate(k, Object.assign({ fill: 'forwards' }, opt)); try { await an.finished; } catch (e) { throw why(); } live(); };
+  const a = {
+    x: 0, y: 0, W, H,
+    wait: ms => new Promise((r, j) => { rej = j; tm = setTimeout(() => { tm = 0; rej = null; r(); }, ms); }),
+    show(p, quick) { const s = ppStrip(id, p); face.innerHTML = s.svg; dog.classList.toggle('zz', p === 'sleep'); if (fan) fan.cancel(); fan = null; if (s.n > 1) fan = face.firstChild.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(-100%)' }], { duration: s.n / P.fps[p] * 1000 / (quick || 1), iterations: Infinity, easing: 'steps(' + s.n + ')' }); },
+    async pose(p, ms) { live(); a.show(p); await a.wait(ms); live(); },
+    face(X) { face.style.transform = X < a.x + w / 2 ? 'scaleX(-1)' : ''; },
+    async go(t, fast, p, sp) { live(); const d = Math.hypot(t[0] - a.x, t[1] - a.y); if (d < 6) return; a.show(p || (fast ? 'run' : 'walk')); face.style.transform = t[0] < a.x ? 'scaleX(-1)' : ''; await move([{ transform: at(a.x, a.y) }, { transform: at(t[0], t[1]) }], { duration: d / (sp || P.sp[fast ? 1 : 0]) * 1000 }); a.x = t[0]; a.y = t[1]; },
+    async leap(X) { const x0 = a.x; await move([{ transform: at(x0, a.y) }, { transform: at((x0 + X) / 2, a.y - 46), offset: .5 }, { transform: at(X, a.y) }], { duration: 380 }); a.x = X; },
+    jump(t) { a.x = t[0]; a.y = t[1]; if (an) an.cancel(); an = dog.animate([{ transform: at(a.x, a.y) }, { transform: at(a.x, a.y) }], { duration: 1, fill: 'forwards' }); },
+    hide(on) { face.style.visibility = on ? 'hidden' : ''; },
+    spot: () => [16 + Math.random() * Math.max(1, W() - w - 32), 60 + Math.random() * Math.max(1, H() - h - 76)],
+    side: () => a.x > W() / 2 - w / 2 ? 20 : Math.max(20, W() - w - 20),
+    away: () => { const c = a.x + w / 2, l = c > W() / 2; return Math.max(40, Math.min(W() - 40, c + (l ? -1 : 1) * (240 + Math.random() * W() * .28))); },
+    beside: bx => Math.max(4, Math.min(W() - w - 4, bx > a.x + w / 2 ? bx - w + 22 : bx - 22)),
+    toss(bx, bug) { const x0 = bug ? bx + (bx > a.x ? 160 : -160) : a.x + w / 2, gy = a.y + h - bh - 3 * px, K = []; for (let t = 0; t <= 30; t++) { const q = t / 30, u = bug ? Math.abs(Math.sin(q * 3 * Math.PI)) * 34 : q < .5 ? Math.sin(q * 2 * Math.PI) * 120 : q < .8 ? Math.sin((q - .5) / .3 * Math.PI) * 46 : Math.sin((q - .8) / .2 * Math.PI) * 16; K.push({ transform: at(x0 + (bx - x0) * q - bw / 2, gy - u) + (bug ? '' : ' rotate(' + Math.round(q * 4) * 90 + 'deg)'), opacity: 1 }); } if (ban) ban.cancel(); ban = ball.animate(K, { duration: bug ? 1400 : 1300, fill: 'forwards' }); },
+    place(bx) { const X = bx - bw / 2, Y = a.y + h - bh - 2 * px; if (ban) ban.cancel(); ban = ball.animate([{ transform: at(X, Y - 26), opacity: 0 }, { transform: at(X, Y), opacity: 1 }], { duration: 260, fill: 'forwards', easing: 'cubic-bezier(.3,0,.3,1)' }); },
+    drop(now) { if (ban) { const m = getComputedStyle(ball).transform; ban.cancel(); ball.style.transform = m; ban = ball.animate([{ opacity: now ? 0 : 1 }, { opacity: 0 }], { duration: 250, fill: 'forwards' }); } }
+  };
+  /* the nap between plays: back beside the button, asleep, until wake() */
+  const nap = async () => {
+    napping = true; a.hide(false); a.drop(1); const [hx, hy] = home(), x1 = Math.max(8, hx - w * .8), y1 = Math.min(H() - h - 8, hy);
+    if (Math.hypot(x1 - a.x, y1 - a.y) > 6) await a.go([x1, y1], 0);
+    if (mode === 'rest') { a.show('sleep'); await new Promise((r, j) => { wakeUp = r; rej = j; }); }
+    wakeUp = null; rej = null; napping = false; live();
+  };
+  (async () => {
+    [a.x, a.y] = home(); btn.classList.add('pet-out');
+    if (o.reduce) { a.x = Math.max(8, a.x - w * .75); a.y = Math.min(H() - h - 8, a.y); dog.style.transform = at(a.x, a.y); a.show('sleep'); if (fan) fan.cancel(); fan = null; return; }   /* asleep and still */
+    try {
+      a.show('stand'); const x1 = Math.max(16, a.x - w * .8), y1 = Math.min(H() - h - 12, a.y);
+      await move([{ transform: at(a.x, a.y, .35), opacity: 0 }, { transform: at((a.x + x1) / 2, y1 - 60, .8), opacity: 1, offset: .55 }, { transform: at(x1, y1, 1), opacity: 1 }], { duration: 620, easing: 'cubic-bezier(.2,.7,.2,1)' });
+      a.x = x1; a.y = y1; await a.wait(700); live();
+      for (let i = 0; ; i++) { try { await P.acts[P.order[i % P.order.length]](a); } catch (e) { if (e !== restErr) throw e; await nap(); } }
+    } catch (e) { if (e !== stopErr && e !== restErr) o.fail(e); }
+  })();
+  return {
+    rest() { if (dead || o.reduce || mode === 'rest') return; mode = 'rest'; if (napping) return; clearTimeout(tm); tm = 0; if (an) an.cancel(); if (rej) { const j = rej; rej = null; j(restErr); } },
+    wake() { if (dead || mode === 'play') return; mode = 'play'; if (wakeUp) wakeUp(); },
+    stop(fast, done) {
+      if (dead) return; dead = true; clearTimeout(tm); tm = 0; const r = dog.getBoundingClientRect(), k = z(), [hx, hy] = home(), rx = r.left / k, ry = r.top / k;
+      if (an) an.cancel(); if (ban) ban.cancel(); ball.remove(); if (rej) { const j = rej; rej = null; j(stopErr); }
+      let ended = false; const end = () => { if (ended) return; ended = true; if (fan) fan.cancel(); fan = null; btn.classList.remove('pet-out'); if (done) done(); };
+      if (fast || o.reduce) return end();
+      /* caught: a frightened jump on the spot with a "!" (PET_MS.fright), then a dash home in its own way of moving (PET_MS.dash at most) */
+      a.hide(false); a.show('fright'); dog.classList.add('pet-caught'); face.style.transform = hx < rx ? 'scaleX(-1)' : '';
+      an = dog.animate([{ transform: at(rx, ry) }, { transform: at(rx, ry - 16), offset: .35 }, { transform: at(rx, ry) }], { duration: PET_MS.fright, fill: 'forwards', easing: 'cubic-bezier(.2,.8,.4,1)' });
+      an.finished.then(() => {
+        if (ended) return; dog.classList.remove('pet-caught'); a.show(P.home || 'run', 1.8);
+        const d = Math.hypot(hx - rx, hy - ry), ms = Math.max(PET_MS.dashMin, Math.min(PET_MS.dash, d / PET_MS.speed));
+        an = dog.animate([{ transform: at(rx, ry, 1), opacity: 1 }, { transform: at(rx + (hx - rx) * .85, ry + (hy - ry) * .85, 1), opacity: 1, offset: .82 }, { transform: at(hx, hy, .4), opacity: .1 }], { duration: ms, fill: 'forwards' });
+        an.finished.then(end, end);
+      }, end);
+    }
+  };
+}
+
+/* ---------- when the pet comes out ----------
+   After 10 minutes with nothing touched in this tab or any other Nexus or Yatra tab (the shared stamp oscars_idle_last, read only; idleguard.js writes it).
+   One timer: it waits for the 10 minutes, then while the pet is out it looks every 750 ms for anything it must never cover. Any input sends it home.
+   It plays about 75 seconds, naps 2 to 4 minutes beside the button, and plays again; once it has been out 30 minutes it plays once every 10. */
+const PLAY_MS = { idle: 600000, play: 75000, restMin: 120000, restMax: 240000, late: 1800000, gap: 600000, skew: 60000, look: 750, home: PET_MS.fright + PET_MS.dash + 100, busy: 15000 };
+const PLAY = { bound: false, fab: null, panel: null, last: 0, sx: null, sy: null, t: 0, due: 0, stage: 'off', out: 0, playAt: 0, next: 0, layer: null, actor: null, dead: false };
+const PLAY_INPUT = ['pointermove', 'pointerdown', 'keydown', 'touchstart', 'touchmove', 'wheel'];
+const PLAY_BLOCK = ['mfa', 'lock', 'hrsLock', '__gate', 'ogPanel', 'ogCover'];
+
+function playNow() { return Date.now(); }
+/* the last activity in any tab. A stamp more than 60 seconds ahead (a clock moved back) is not believed */
+function playStamp() { let v = 0; try { v = parseInt(localStorage.getItem('oscars_idle_last'), 10) || 0; } catch (e) { v = 0; } return v > playNow() + PLAY_MS.skew ? 0 : v; }
+function playLast() { return Math.max(PLAY.last, playStamp()); }
+function playSeen(id) { const e = document.getElementById(id); return !!(e && !e.hidden && e.getClientRects().length); }
+/* never over a dialog, the open help panel, the tour, the sign-in, lock and sign-out screens, or a hidden app; never when switched off or the tab is hidden */
+function playBlocked() {
+  if (PLAY.dead || document.hidden || !petOn()) return true;
+  if (typeof locked !== 'undefined' && locked) return true;
+  if (typeof HRS !== 'undefined' && HRS && HRS.locked) return true;
+  if (typeof modalStack !== 'undefined' && modalStack.length) return true;
+  if ((typeof TOUR_ST !== 'undefined' && TOUR_ST && TOUR_ST.el) || document.querySelector('.nx-tour')) return true;
+  const app = document.getElementById('app'); if (!app || app.hidden) return true;
+  if (PLAY.panel && !PLAY.panel.hidden) return true;
+  return PLAY_BLOCK.some(playSeen);
+}
+function playArm(at) { clearTimeout(PLAY.t); PLAY.due = at; PLAY.t = setTimeout(playTick, Math.max(0, at - playNow())); }
+function playSize() { const k = bodyZoom() || 1; return [innerWidth / k, innerHeight / k, k]; }
+function playFit() { if (!PLAY.layer) return; const s = playSize(); PLAY.layer.style.width = s[0] + 'px'; PLAY.layer.style.height = s[1] + 'px'; }
+/* take the pet away at once: no animation, nothing left behind */
+function playDrop() {
+  const L = PLAY.layer, act = PLAY.actor; PLAY.layer = null; PLAY.actor = null;
+  if (act) { try { act.stop(true); } catch (e) { } }
+  if (L) L.remove();
+  if (PLAY.fab) PLAY.fab.classList.remove('pet-out');
+  window.removeEventListener('resize', playFit);
+}
+/* wait for the next 10 quiet minutes (counted from the last activity anywhere) */
+function playWait() {
+  playDrop();
+  if (PLAY.dead) { PLAY.stage = 'off'; clearTimeout(PLAY.t); return; }
+  PLAY.stage = 'wait'; playArm(playLast() + PLAY_MS.idle);
+}
+function playRestFor(n) { return n - PLAY.out >= PLAY_MS.late ? Math.max(PLAY_MS.restMin, PLAY.playAt + PLAY_MS.gap - n) : PLAY_MS.restMin + Math.random() * (PLAY_MS.restMax - PLAY_MS.restMin); }
+function playOut() {
+  const pet = petPick(), art = PET_ART[pet.id];
+  if (!art || !PLAY.fab) return playWait();
+  const n = playNow(), L = document.createElement('div'); L.id = 'petLayer'; L.className = 'nx-noprint'; L.setAttribute('aria-hidden', 'true'); L.dataset.pet = pet.id;
+  document.body.appendChild(L); PLAY.layer = L; playFit(); window.addEventListener('resize', playFit);
+  const reduce = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const tok = PLAY.tok = {};   /* an old pet's late error must not take away a new one */
+  try { PLAY.actor = playMake(L, PLAY.fab, pet.id, { reduce, size: playSize, fail: e => { if (PLAY.tok === tok) playFail(e); } }); } catch (e) { return playFail(e); }
+  PLAY.out = PLAY.playAt = n; PLAY.stage = reduce ? 'still' : 'play'; PLAY.next = reduce ? Infinity : n + PLAY_MS.play;
+  playArm(n + PLAY_MS.look);
+}
+/* something went wrong in the drawing: the pet goes, Yatra carries on, and it tries again after the next quiet 10 minutes */
+function playFail(e) { try { console.warn('[pets]', e); } catch (x) { } PLAY.last = playNow(); playWait(); }
+function playTick() {
+  PLAY.t = 0; const n = playNow(), late = n - PLAY.due > PLAY_MS.skew;
+  if (PLAY.stage === 'off' || PLAY.stage === 'home') return;
+  if (late) { PLAY.last = n; return playWait(); }   /* the computer was asleep: that does not count as 10 quiet minutes */
+  if (PLAY.stage === 'wait') {
+    const due = playLast() + PLAY_MS.idle;
+    if (n < due) return playArm(due);
+    if (playBlocked()) return playArm(n + PLAY_MS.busy);   /* a dialog or lock screen is up: look again shortly, still without showing */
+    return playOut();
+  }
+  if (playBlocked()) return playWait();   /* out, and something it must not cover came up: gone at once */
+  if (playStamp() > PLAY.out) return playHome();   /* someone used another tab */
+  if (PLAY.stage === 'play' && n >= PLAY.next) { PLAY.stage = 'rest'; PLAY.next = n + playRestFor(n); try { PLAY.actor.rest(); } catch (e) { return playFail(e); } }
+  else if (PLAY.stage === 'rest' && n >= PLAY.next) { PLAY.stage = 'play'; PLAY.playAt = n; PLAY.next = n + PLAY_MS.play; try { PLAY.actor.wake(); } catch (e) { return playFail(e); } }
+  playArm(n + PLAY_MS.look);
+}
+/* the frightened jump and the dash back into the button (under a second), then a fresh 10 minutes */
+function playHome() {
+  if (!PLAY.actor) return playWait();
+  PLAY.stage = 'home'; clearTimeout(PLAY.t);
+  const act = PLAY.actor; PLAY.actor = null;
+  let gone = false; const done = () => { if (gone) return; gone = true; if (PLAY.stage !== 'home') return; clearTimeout(PLAY.t); playWait(); };   /* hidden, stopped or changed meanwhile: that already cleaned up */
+  try { act.stop(false, done); } catch (e) { return done(); }
+  PLAY.t = setTimeout(done, PLAY_MS.home);   /* the same one timer, as a backstop */
+}
+/* any trusted input. Nothing is stopped or changed: the click or key still does its normal job */
+function playInput(e) {
+  if (!e || e.isTrusted === false) return;
+  if (e.type === 'pointermove') { if (e.screenX === PLAY.sx && e.screenY === PLAY.sy) return; PLAY.sx = e.screenX; PLAY.sy = e.screenY; }
+  PLAY.last = playNow();
+  if (PLAY.stage === 'play' || PLAY.stage === 'rest' || PLAY.stage === 'still') playHome();
+}
+function playSeenTab() { if (document.hidden) { clearTimeout(PLAY.t); playDrop(); PLAY.stage = 'off'; } else { PLAY.last = playNow(); playWait(); } }
+function playStorage(e) { if (e && e.key === 'oscars_idle_last' && playStamp() > PLAY.last) { PLAY.last = playStamp(); if (PLAY.stage !== 'wait' && PLAY.stage !== 'off' && PLAY.stage !== 'home') playHome(); } }
+
+/* nexiInit (pl-faq.js), once the helper button exists */
+function petPlayInit(fab, panel) {
+  PLAY.fab = fab; PLAY.panel = panel;
+  if (PLAY.bound) return; PLAY.bound = true;
+  PLAY_INPUT.forEach(t => window.addEventListener(t, playInput, { capture: true, passive: true }));
+  document.addEventListener('visibilitychange', playSeenTab);
+  window.addEventListener('storage', playStorage);
+  PLAY.last = playNow();
+  if (!document.hidden) playWait(); else PLAY.stage = 'off';
+}
+/* signing out, or the opening-hours lock: gone at once. After sign-out it never comes back on this page */
+function petStop() { clearTimeout(PLAY.t); playDrop(); if (typeof locked !== 'undefined' && locked) { PLAY.dead = true; PLAY.stage = 'off'; return; } PLAY.last = playNow(); if (PLAY.bound && !document.hidden) playWait(); else PLAY.stage = 'off'; }
+/* the pet was changed or switched off in My view */
+function petPlayChanged() { if (!PLAY.bound || PLAY.dead) return; if (PLAY.stage === 'off') return; playWait(); }

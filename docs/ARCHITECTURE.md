@@ -42,7 +42,8 @@ In load order.
 | `pl-calls` | Call Log (copied from Nexus) |
 | `pl-logbooks` | Logbook receipts |
 | `pl-classes` | Class attendance, booking a lead into a class, no-show follow-ups |
-| `pl-pip` | Pip, the pixel Tibetan mastiff |
+| `pl-pip` | Pip, the pixel Tibetan mastiff, and the list of pets each person can pick (`PETS`, `petName`, `petFace`) |
+| `pl-pipplay` | The pets (Pip, Yognose, Nekky, Ibby) that come out to play after 10 quiet minutes and run home on any input. An extra: Yatra opens without it. Picked and switched off in My view (`pl-view`) |
 | `pl-motion` | Sliding tabs and page arrivals (the v32 motion pass in `nex.html` sets the timings: pages arrive over 360ms, Glass pages also materialise, a placeholder stays at least 450ms, `SK_MIN` in `pl-router.js`) |
 | `pl-security` | Two-step login check, the code card (`stepUpCode`) and the Admin security card |
 | `pl-signin` | Yatra's own sign-in page (name, password, authenticator code or set-up) and Sign Out |

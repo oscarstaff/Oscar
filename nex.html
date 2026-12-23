@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#ffffff">
 <meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-kuUDs3udYXfaO4Ajtg+/halg93Gsg4l7XiHVtr5UbXA=' 'sha256-VjuMYCQE7PJbTWPdX8ZGszPLHNB1/gSZNbk3/tSlzaY='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data: https://kokvtrlhdbxwtbcppzuo.supabase.co https://oscarstaff.github.io https://tile.openstreetmap.org; frame-src https://oscarstaff.github.io; connect-src 'self' https://kokvtrlhdbxwtbcppzuo.supabase.co wss://kokvtrlhdbxwtbcppzuo.supabase.co https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-kuUDs3udYXfaO4Ajtg+/halg93Gsg4l7XiHVtr5UbXA=' 'sha256-+sY19sFTvaBJpOlwISJtYt+rmbJFPu+Ozq2d+8w/NxU='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data: https://kokvtrlhdbxwtbcppzuo.supabase.co https://oscarstaff.github.io https://tile.openstreetmap.org; frame-src https://oscarstaff.github.io; connect-src 'self' https://kokvtrlhdbxwtbcppzuo.supabase.co wss://kokvtrlhdbxwtbcppzuo.supabase.co https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>Yatra · Student management</title>
 <script src="pipeline/theme.js?v=9"></script>
 <script src="oldsession.js?v=1"></script>
@@ -1808,6 +1808,25 @@ html[data-theme$="-dark"] #faBook tr.nx-conf .nx-flag{box-shadow:0 0 0 1.5px rgb
 @keyframes pipSay{from{opacity:0;transform:translateX(8px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.pip-b,.nx-nexifab.bark,.nx-nexifab:hover .pip-earL,.nx-nexifab:hover .pip-earR,.nx-nexi .pip.nod .pip-earL,.nx-nexi .pip.nod .pip-earR,#pipSay,.pip-heart{animation:none}.pip-heart{opacity:1}}
 @media print{#pipFx,#pipSay{display:none}}
+/* v316: the pets come out to play after 10 quiet minutes (pl-pipplay.js). The layer never takes a click, never scrolls the page and never prints */
+#petLayer{position:fixed;left:0;top:0;z-index:8001;overflow:hidden;pointer-events:none;contain:strict}
+#petLayer *{pointer-events:none}
+#petLayer .pet-me,#petLayer .pet-prop{position:absolute;left:0;top:0;will-change:transform}
+#petLayer .pet-prop svg{width:100%;display:block}
+#petLayer .pet-face{width:100%;height:100%;overflow:hidden}
+#petLayer .pet-face svg{display:block;height:100%}
+#petLayer .pet-z{display:none;position:absolute;right:0;top:20%;font:700 18px/1 monospace;font-style:normal;color:var(--nx-ink-3)}
+#petLayer .zz .pet-z{display:block;animation:petZ 2.4s infinite}
+#petLayer .pet-bang{display:none;position:absolute;left:46%;top:-14%;width:21px;height:27px}
+#petLayer .pet-bang svg{width:100%;height:100%;display:block}
+#petLayer .pet-caught .pet-bang{display:block;animation:petBang .26s cubic-bezier(.2,.8,.4,1) both}
+@keyframes petZ{0%{transform:none;opacity:0}30%{opacity:1}100%{transform:translate(12px,-34px);opacity:0}}
+@keyframes petBang{0%{transform:scale(.3);opacity:0}60%{transform:scale(1.15);opacity:1}100%{transform:scale(1)}}
+.nx-nexifab.pet-out svg{opacity:0}
+.nx-nexifab .pet-face{width:100%;height:100%;display:block}
+html[data-theme$="-dark"] #petLayer .pet-me,html[data-theme$="-dark"] #petLayer .pet-prop{filter:drop-shadow(0 0 1px rgba(205,218,232,.95))}   /* one soft rim, so a black dog shows on a dark page */
+@media (prefers-reduced-motion:reduce){#petLayer .zz .pet-z,#petLayer .pet-caught .pet-bang{animation:none}}
+@media print{#petLayer{display:none!important}}
 
 /* ---------- type details (17 Nov 2026) ----------
    - headline scales with the screen instead of jumping at breakpoints
@@ -2866,6 +2885,16 @@ html:not([data-myview]) [data-view-open][data-view-open]{display:none!important}
 .vw-ctl .nx-check{height:auto}
 .vw-none{margin:0;padding:10px}
 .vw-add{display:flex;gap:8px;margin-top:10px}.vw-add .nx-in{max-width:260px}
+.vw-pets{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px}
+.vw-pet{display:flex;align-items:center;gap:10px;min-height:56px;padding:8px 10px;text-align:left;font:inherit;color:var(--nx-ink);background:var(--nx-surface);border:1px solid var(--nx-line-strong);border-radius:var(--nx-r);cursor:pointer}
+.vw-pet:hover{border-color:var(--nx-accent)}
+.vw-pet:focus-visible{outline:2px solid var(--nx-accent);outline-offset:2px}
+.vw-pet[aria-pressed="true"]{border-color:var(--nx-accent);box-shadow:inset 0 0 0 1px var(--nx-accent)}
+.vw-pet .pip{width:40px;height:40px;flex:none;border-radius:50%;background:#eaf2ff;border:1px solid var(--nx-line)}
+html[data-theme$="-dark"] .vw-pet .pip{background:var(--nx-sunken)}
+.vw-pet span{display:flex;flex-direction:column;min-width:0}
+.vw-pet small{font-size:12px;color:var(--nx-ink-3)}
+.vw .vw-play{margin-top:10px;height:auto}
 @media (max-width:760px){
   .vw-row:not(.vw-fixed){flex-wrap:wrap;padding:8px 10px}
   .vw #vwSize small{display:none}   /* one line on a small phone */
@@ -3034,7 +3063,7 @@ html .hrs-adm .hrs-lk.is-armed{background:var(--nx-warn-weak);border-color:var(-
    The cache-busting number is this page's own ?v= (the Nexus Nodes card opens nex.html?v=N), so bumping that one number in index.html
    refreshes every file. */
 (function(){
-  var PL_FILES=['pl-core','pl-ui','pl-router','pl-suburb','pl-students','pl-payments','pl-firstaid','pl-placement','pl-map','pl-batches','pl-readyq','pl-tasks','pl-admin','pl-staff','pl-quizzes','pl-profile','pl-teamreport','pl-help','pl-piplook','pl-faq','pl-convreport','pl-calls','pl-logbooks','pl-classes','pl-pip','pl-motion','pl-security','pl-signin','pl-lock','pl-view','pl-live','pl-teamact','pl-start'];
+  var PL_FILES=['pl-core','pl-ui','pl-router','pl-suburb','pl-students','pl-payments','pl-firstaid','pl-placement','pl-map','pl-batches','pl-readyq','pl-tasks','pl-admin','pl-staff','pl-quizzes','pl-profile','pl-teamreport','pl-help','pl-piplook','pl-faq','pl-convreport','pl-calls','pl-logbooks','pl-classes','pl-pip','pl-pipplay','pl-motion','pl-security','pl-signin','pl-lock','pl-view','pl-live','pl-teamact','pl-start'];
   var m=(location.search||'').match(/[?&]v=([^&]*)/), v=m?m[1]:'0';
   function broke(n){
     try{console.error('Yatra: could not load pipeline/'+n+'.js');}catch(e){}
@@ -3046,7 +3075,7 @@ html .hrs-adm .hrs-lk.is-armed{background:var(--nx-warn-weak);border-color:var(-
     var s=document.createElement('script');
     s.src='pipeline/'+n+'.js?v='+encodeURIComponent(v);
     s.async=false;   /* download together, run in this order */
-    s.onerror=function(){ if(n==='pl-view'){try{console.warn('Yatra: My view did not load. Everything else works.');}catch(e){} return;} broke(n); };   /* My view is an extra: Yatra runs without it */
+    s.onerror=function(){ if(n==='pl-view'){try{console.warn('Yatra: My view did not load. Everything else works.');}catch(e){} return;} if(n==='pl-pipplay'){try{console.warn('Yatra: the pets did not load. Everything else works.');}catch(e){} return;} broke(n); };   /* My view and the pets are extras: Yatra runs without them */
     document.body.appendChild(s);
   });
 })();

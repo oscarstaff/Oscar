@@ -10,7 +10,7 @@ const doc = { hidden: false, activeElement: null, addEventListener() {}, querySe
 const ctx = vm.createContext({ console, document: doc, window: stub(), navigator: {}, sessionStorage: { getItem() { return null; }, setItem() {} }, localStorage: { getItem() { return null; }, setItem() {}, removeItem() {} },
   setTimeout, clearTimeout, setInterval() {}, route: (re, f) => ROUTES.push([re, f]), fetch: async () => { throw new Error('network is stubbed'); }, Element: { prototype: {} }, location: { hash: '' }, history: { state: null, replaceState() {} },
   URLSearchParams, AbortController, HRS: { locked: false }, BroadcastChannel: class { addEventListener() {} postMessage() {} close() {} }, Option: class { constructor(l, v) { this.label = l; this.value = v; } } });
-['pl-core', 'pl-ui', 'pl-placement', 'pl-batches', 'pl-readyq'].forEach(f => vm.runInContext(read('pipeline/' + f + '.js'), ctx, { filename: f }));
+['pl-core', 'pl-ui', 'pl-placement', 'pl-batches', 'pl-readyq', 'pl-pip'].forEach(f => vm.runInContext(read('pipeline/' + f + '.js'), ctx, { filename: f }));
 const R = s => vm.runInContext(s, ctx), J = x => JSON.parse(JSON.stringify(x));
 R(`
   var W, DB, HTTP, REPLY, AFTER;

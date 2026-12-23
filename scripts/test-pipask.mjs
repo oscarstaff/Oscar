@@ -106,7 +106,7 @@ await T('rule 6: no question or answer is ever logged, and the key, the token an
 const stub = () => new Proxy(function () {}, { get: (t, k) => k === Symbol.toPrimitive ? () => '' : stub(), apply: () => stub(), set: () => true });
 const ctx = vm.createContext({ console, document: { hidden: false, addEventListener() {}, querySelector: () => null, querySelectorAll: () => [], getElementById: () => null, createElement: () => stub(), body: stub(), documentElement: stub() }, window: stub(), navigator: {}, sessionStorage: { getItem() { return null; }, setItem() {}, removeItem() {} }, localStorage: { getItem() { return null; }, setItem() {}, removeItem() {} },
   setTimeout, clearTimeout, setInterval() {}, fetch: async (u, o) => ctx.NET(u, o), location: { hash: '' }, URLSearchParams, AbortController, HRS: { locked: false }, hrsRefusal: () => Object.assign(new Error('locked'), { hrs: true }), BroadcastChannel: class { addEventListener() {} postMessage() {} close() {} } });
-['pl-core', 'pl-ui', 'pl-help', 'pl-piplook', 'pl-faq'].forEach(f => vm.runInContext(read('pipeline/' + f + '.js'), ctx, { filename: f }));
+['pl-core', 'pl-ui', 'pl-help', 'pl-piplook', 'pl-faq', 'pl-pip'].forEach(f => vm.runInContext(read('pipeline/' + f + '.js'), ctx, { filename: f }));
 const R = s => vm.runInContext(s, ctx), P = R('PIPQ'); R('bearer = async () => "jwt"');
 const net = (status, body) => { ctx.CALLS = []; ctx.NET = async (u, o) => { ctx.CALLS.push([u, o]); if (!status) throw new TypeError('offline'); return { ok: status < 300, status, json: async () => body, headers: { get: () => '' } }; }; };
 const fresh = () => { R('pipForget()'); R('ME').viewOnly = false; };
@@ -153,7 +153,7 @@ await T('the help text: status words filled in, the lock-out answer names the op
 });
 await T('wiring: the box, the page, the workflow, the SQL', () => {
   const html = read('nex.html'); assert.match(html, /'pl-help','pl-piplook','pl-faq'/); assert.match(html, /#pipQ\{[^}]*font-size:16px/); assert.match(html, /prefers-reduced-motion:reduce\)\{\.nx-pipwait\{animation:none\}/);
-  assert.match(faq, /How-to questions go to Google\. Student lookups stay in Yatra\./); assert.match(faq, /Pip can get things wrong\. Check the help above\./); assert.match(faq, /value="' \+ esc\(PIPQ\.draft\)/); assert.doesNotMatch(faq, /\(\?<[!=]/, 'older Safari cannot read a lookbehind, and the whole file would fail'); assert.match(faq, /role="log"/); assert.match(faq, /maxlength="400"/); assert.match(faq, /visualViewport/); assert.match(read('.github/workflows/check.yml'), /test-pipask\.mjs/);
+  assert.match(faq, /How-to questions go to Google\. Student lookups stay in Yatra\./); assert.match(faq, / can get things wrong\. Check the help above\./); assert.match(faq, /value="' \+ esc\(PIPQ\.draft\)/); assert.doesNotMatch(faq, /\(\?<[!=]/, 'older Safari cannot read a lookbehind, and the whole file would fail'); assert.match(faq, /role="log"/); assert.match(faq, /maxlength="400"/); assert.match(faq, /visualViewport/); assert.match(read('.github/workflows/check.yml'), /test-pipask\.mjs/);
   assert.match(sql, /^-- (NOT APPLIED|APPLIED)/); assert.equal((sql.match(/^begin;$/gm) || []).length, 1); assert.equal((sql.match(/^commit;$/gm) || []).length, 1); assert.match(sql, /mode text not null default 'off'/); assert.equal((sql.match(/security definer set search_path to 'public', 'pg_temp'/g) || []).length, 2);
 });
 console.log(n + ' passed');

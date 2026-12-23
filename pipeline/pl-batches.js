@@ -238,7 +238,7 @@ function acFields(c, adding) {
     { k: 'quota_am', label: 'AM places', type: 'number', value: c.quota_am || 0 }, { k: 'quota_pm', label: 'PM places', type: 'number', value: c.quota_pm || 0 }, { k: 'quota_night', label: 'Night places', type: 'number', value: c.quota_night || 0 },
     { k: 'shift_note', label: 'Shift times', value: c.shift_note, placeholder: 'e.g. AM 7–3, PM 2–10' },
     { k: 'orientation_note', label: 'Orientation notes', value: c.orientation_note, placeholder: 'e.g. bring ID, meet at reception', full: true }
-  ].concat('recur_aged_care' in c ? [{ k: 'recur_aged_care', label: 'Recur aged care', type: 'yesno', value: c.recur_aged_care, full: true, help: 'Yes: Pip asks the person who added this card about a new intake, 2 weeks after the start.' }] : [],
+  ].concat('recur_aged_care' in c ? [{ k: 'recur_aged_care', label: 'Recur aged care', type: 'yesno', value: c.recur_aged_care, full: true, help: petWords('Yes: Pip asks the person who added this card about a new intake, 2 weeks after the start.') }] : [],
     adding ? [] : [
     { k: 'docs_sent_on', label: 'Documents sent to the aged care on', type: 'date', value: c.docs_sent_on, cls: 'ac-half' }, { k: 'info_sent_on', label: 'Information sent to students on', type: 'date', value: c.info_sent_on, cls: 'ac-half' },
     { k: 'logbook', label: 'Logbook', type: 'select', options: BT_LOGBOOK, value: c.logbook, blank: 'Not set', cls: 'ac-half' },
@@ -297,7 +297,7 @@ async function recurLoad() {
 function recurHtml(rows) {
   if (!rows.length) return '';
   const first = (ME.name || '').split(' ')[0], more = rows.length - 1;
-  return '<div class="nx-card nx-pipask">' + pipSVG() + '<div><p id="pipAskT">Hi' + (first ? ' ' + esc(first) : '') + ', your recurring placement at <b>' + esc(rows[0].facility) + '</b> is coming up again. Would you like to start a new intake?</p><small>' + (more ? more + ' more after this · ' : '') + '<a href="#/placement/aged-care/' + esc(rows[0].id) + '">Open this aged care</a> to change it or turn this off</small></div>' +
+  return '<div class="nx-card nx-pipask">' + petFace() + '<div><p id="pipAskT">Hi' + (first ? ' ' + esc(first) : '') + ', your recurring placement at <b>' + esc(rows[0].facility) + '</b> is coming up again. Would you like to start a new intake?</p><small>' + (more ? more + ' more after this · ' : '') + '<a href="#/placement/aged-care/' + esc(rows[0].id) + '">Open this aged care</a> to change it or turn this off</small></div>' +
     '<div class="nx-btnrow"><button type="button" class="nx-btn primary nx-touch44" id="pipYes" aria-describedby="pipAskT">Yes, start a new intake</button><button type="button" class="nx-btn nx-touch44" id="pipNo" aria-describedby="pipAskT">Not yet</button></div></div>';
 }
 function recurDraw(box, rows) {
@@ -315,14 +315,14 @@ function recurDraw(box, rows) {
 function recurFocus(box) { const f = $('#pipYes', box || document) || $('#plSeg [aria-pressed="true"]'); if (f) f.focus({ preventScroll: true }); }
 async function recurSnooze(r) {
   const until = btAddDays(sydToday(), RECUR_WAIT);
-  await upd('nex_batch_facilities', 'id=eq.' + r.id, { recur_snooze_until: until }); toast('Pip will ask again on ' + btShort(until));
+  await upd('nex_batch_facilities', 'id=eq.' + r.id, { recur_snooze_until: until }); toast(petName() + ' will ask again on ' + btShort(until));
 }
 function recurAsk(r) {
   formModal('Start a new intake', [{ k: 'start_on', label: 'New start date', type: 'date', required: true, full: true, help: 'This is also the new orientation date.' }], async v => {
     try { await api('rpc/nex_aged_care_rollover', { method: 'POST', body: { p_card: r.id, p_start: v.start_on } }); }
     catch (e) { if (e && e.status === 404) throw new Error('Starting a new intake is not switched on yet. Nothing was changed.'); throw e; }
     toast('New intake added for ' + btDate(v.start_on)); Promise.resolve(render()).then(() => setTimeout(recurFocus, 50), () => {});   /* once the dialog has closed: the page cannot take the focus before that */
-  }, 'Start new intake', '<div class="nx-pipask in">' + pipSVG() + '<p>When does the next intake at <b>' + esc(r.facility) + '</b> start? I will copy the places, shift times and orientation time. It starts with 0 students.</p></div>');
+  }, 'Start new intake', '<div class="nx-pipask in">' + petFace() + '<p>When does the next intake at <b>' + esc(r.facility) + '</b> start? I will copy the places, shift times and orientation time. It starts with 0 students.</p></div>');
 }
 
 /* ---------- one aged care: its own page ---------- */

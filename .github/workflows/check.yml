@@ -45,4 +45,5 @@ jobs:
       - run: node scripts/test-recur.mjs
       - run: node scripts/test-pipask.mjs
       - run: node scripts/test-piplook.mjs
+      - run: node scripts/test-pipplay.mjs
       - run: node scripts/test-leadaddress.mjs
