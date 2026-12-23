@@ -186,6 +186,6 @@ await T('wiring: the page, the loader, the size rules (computers only) and the h
   const h = read('nex.html'); assert.match(h, /id="viewBtn"[^>]*data-view-open/); assert.match(h, /'pl-view',/);
   assert.match(h, /@media screen and \(min-width:761px\)\{\n  html\[data-size="small"\]\[data-size\] body\.nx\{zoom:\.7\}html\[data-size="medium"\]\[data-size\] body\.nx\{zoom:\.85\}html\[data-size="large"\]\[data-size\] body\.nx\{zoom:1\}/);
   assert.match(h, /html\[data-rows="compact"\]\[data-look="quiet"\]\[data-theme\^="pro"\] #slBody \.nx-table td\{height:40px;padding-top:4px/, 'the New look sizes list rows by padding, so compact has to change that');
-  const f = read('pipeline/pl-faq.js'); assert.ok(!f.includes('Press More in the tab bar')); assert.ok(f.includes('Press My view at the top of the page'));
+  const f = read('pipeline/pl-help.js'); assert.ok(!f.includes('Press More in the tab bar')); assert.ok(f.includes('Press My view at the top of the page'));
 });
 console.log('\ntest-myview: all ' + n + ' tests passed');

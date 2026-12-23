@@ -385,7 +385,7 @@ t('Overview row, student page, nav dot and tab are wired for hub admins only and
 t('the cache-buster was bumped, the help entry and docs are in, and the workflow runs this file', () => {
   const v = /nex\.html\?v=(\d+)/.exec(read('index.html'))[1]; assert.ok(Number(v) >= 263, 'now ' + v);
   assert.match(read('.github/workflows/check.yml'), /test-paytransfer\.mjs/); assert.match(read('.github/workflows/check.yml'), /test-paymoves\.mjs/);
-  assert.match(read('pipeline/pl-faq.js'), /How do I move a payment to a different student\?/); const d = read('docs/ARCHITECTURE.md');
+  assert.match(read('pipeline/pl-help.js'), /How do I move a payment to a different student\?/); const d = read('docs/ARCHITECTURE.md');
   assert.match(d, /### Moving a payment to another student/); assert.ok(!/\*\*Not built:\*\* moving a payment to a different student/.test(d), 'the old "not built" bullet is gone'); assert.match(d, /No undo\.\*\* An approved transfer cannot be undone/);
 });
 

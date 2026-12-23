@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#ffffff">
 <meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-kuUDs3udYXfaO4Ajtg+/halg93Gsg4l7XiHVtr5UbXA=' 'sha256-CJVfwB40tuS6bBQBTgkkfuuT2UxY+4MSv+/laVd8l0U='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data: https://kokvtrlhdbxwtbcppzuo.supabase.co https://oscarstaff.github.io https://tile.openstreetmap.org; frame-src https://oscarstaff.github.io; connect-src 'self' https://kokvtrlhdbxwtbcppzuo.supabase.co wss://kokvtrlhdbxwtbcppzuo.supabase.co https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-kuUDs3udYXfaO4Ajtg+/halg93Gsg4l7XiHVtr5UbXA=' 'sha256-SB32R1OxVhcXAepZSv6jk2a1qyfSoUqD7G+aXyJepNk='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data: https://kokvtrlhdbxwtbcppzuo.supabase.co https://oscarstaff.github.io https://tile.openstreetmap.org; frame-src https://oscarstaff.github.io; connect-src 'self' https://kokvtrlhdbxwtbcppzuo.supabase.co wss://kokvtrlhdbxwtbcppzuo.supabase.co https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>Yatra · Student management</title>
 <script src="pipeline/theme.js?v=9"></script>
 <script src="oldsession.js?v=1"></script>
@@ -1120,6 +1120,32 @@ body.nx-busy::before{opacity:1;animation:nxbar 1s linear infinite}
 .nx-nexiq{margin:14px 0 10px;font-weight:600}
 .nx-nexia{padding:12px 14px;border-radius:var(--nx-r);background:var(--nx-accent-weak);color:var(--nx-ink);line-height:1.55;text-wrap:pretty}
 .nx-nexia:focus{outline:0}
+/* typed questions (v311): the box stays put under the header, the answers and the quick questions scroll under it */
+.nx-pipform{flex:none;padding:12px 16px;border-bottom:1px solid var(--nx-line)}
+.nx-pipform>div:first-of-type{display:flex;gap:8px}
+.nx-piphint{display:flex;align-items:center;gap:8px;margin-top:6px}
+.nx-piphint .nx-help{flex:1;min-width:0;margin:0;hyphens:none}
+#pipForm .nx-piphint .nx-btn{flex:none;height:auto;min-height:32px}
+#pipForm .nx-btn[aria-disabled="true"]{opacity:.55}
+.nx-nexibody h3.nx-nexiq{font-family:var(--nx-font);font-size:inherit;letter-spacing:0}
+#nexiPanel #pipPicks{margin:16px 0 0}
+#pipPicks+h4{margin-top:10px}
+#nexiPanel .nx-nexibody{overflow-anchor:none}
+.nx-pipx:focus{outline:0}
+.nx-pipform #pipQ{flex:1;min-width:0;height:44px;font-size:16px}
+#pipForm .nx-btn{height:44px}
+.nx-pipform .nx-err:empty{display:none}
+.nx-pipx{display:flow-root;padding-bottom:14px;border-bottom:1px solid var(--nx-line);overflow-wrap:anywhere}
+.nx-pipx .nx-nexia{white-space:pre-line}
+.nx-pipx .nx-nexiq+.nx-help{margin:-4px 0 8px}
+.nx-pipx .nx-btnrow{margin-top:10px}
+.nx-pipx .nx-nexia+.nx-help,.nx-pipx .nx-btnrow+.nx-help{margin:10px 0 6px}
+.nx-piperr{background:var(--nx-warn-weak)}   /* calm: nothing is lost, the quick questions still work */
+.nx-help.nx-pipfoot{flex:none;margin:0;padding:8px 16px;border-top:1px solid var(--nx-line)}
+.nx-pipwait{animation:nxpipwait 1.2s ease-in-out infinite alternate}
+@keyframes nxpipwait{from{opacity:1}to{opacity:.7}}
+@media (prefers-reduced-motion:reduce){.nx-pipwait{animation:none}}
+@media (pointer:coarse){#pipForm .nx-piphint .nx-btn,.nx-pipx .nx-btn,.nx-pipx .nx-nexiqs .nx-chip{min-height:40px}}
 
 /* printing the weekly team report: only the report leaves the screen */
 @media print{
@@ -2990,7 +3016,7 @@ html .hrs-adm .hrs-lk.is-armed{background:var(--nx-warn-weak);border-color:var(-
    The cache-busting number is this page's own ?v= (the Nexus Nodes card opens nex.html?v=N), so bumping that one number in index.html
    refreshes every file. */
 (function(){
-  var PL_FILES=['pl-core','pl-ui','pl-router','pl-suburb','pl-students','pl-payments','pl-firstaid','pl-placement','pl-map','pl-batches','pl-readyq','pl-tasks','pl-admin','pl-staff','pl-quizzes','pl-profile','pl-teamreport','pl-faq','pl-convreport','pl-calls','pl-logbooks','pl-classes','pl-pip','pl-motion','pl-security','pl-signin','pl-lock','pl-view','pl-live','pl-teamact','pl-start'];
+  var PL_FILES=['pl-core','pl-ui','pl-router','pl-suburb','pl-students','pl-payments','pl-firstaid','pl-placement','pl-map','pl-batches','pl-readyq','pl-tasks','pl-admin','pl-staff','pl-quizzes','pl-profile','pl-teamreport','pl-help','pl-faq','pl-convreport','pl-calls','pl-logbooks','pl-classes','pl-pip','pl-motion','pl-security','pl-signin','pl-lock','pl-view','pl-live','pl-teamact','pl-start'];
   var m=(location.search||'').match(/[?&]v=([^&]*)/), v=m?m[1]:'0';
   function broke(n){
     try{console.error('Yatra: could not load pipeline/'+n+'.js');}catch(e){}

@@ -177,7 +177,7 @@ await ok('wiring: loader, live refresh, action, no stage change', () => {
   assert.equal((live.match(/'nex_enrolment_docs', 'nex_doc_problems'/g) || []).length, (live.match(/'nex_enrolment_docs'/g) || []).length);
   assert.match(stu, /if \(a === 'docState'\) return pressDocState\(ds, c\);/); assert.match(stu, /cwReady\(\), dsReady\(\)/); assert.match(stu, /docs, problems: problems \|\| \[\], probsBad: !problems, readAt, calls,/);
   assert.doesNotMatch(between(stu, 'async function pressDocState', 'function field(k, v)'), /stage|toast\(|upd\(/);
-  assert.doesNotMatch(read('pipeline/pl-faq.js'), /Tick a document/);
+  assert.doesNotMatch(read('pipeline/pl-help.js'), /Tick a document/);
 });
 await ok('SQL: one transaction, locked down, runs as the person, and no form can wipe a problem (proved in scripts/scratch-pg/run-doc-states.sh)', () => {
   assert.equal((sql.match(/^begin;$/gm) || []).length, 1); assert.equal((sql.match(/^commit;$/gm) || []).length, 1);

@@ -79,7 +79,7 @@ await t('Yes: asks only for an empty, required start date, then makes the intake
 });
 await t('the page: above the tabs card, in place before the page shows', () => {
   const p = read('pipeline/pl-placement.js'); assert.match(p, /<div id="plPip" aria-live="polite"><\/div><div class="nx-card">/); assert.match(p, /viewWait\(recurLoad\(\)/); const css = read('nex.html'); assert.match(css, /#plPip:empty\{display:none\}/); assert.match(css, /\.nx-btn\.nx-touch44\{min-height:44px\}/);
-  assert.match(read('pipeline/pl-faq.js'), /What does Recur aged care do\?/); assert.match(read('.github/workflows/check.yml'), /test-recur\.mjs/);
+  assert.match(read('pipeline/pl-help.js'), /What does Recur aged care do\?/); assert.match(read('.github/workflows/check.yml'), /test-recur\.mjs/);
 });
 await t('the SQL: says whether it was applied, only adds, signed-in staff only, the reader\'s own rows', () => {
   const s = read('scripts/sql/aged-care-recur.sql'), code = s.replace(/--.*$/gm, ''); assert.match(s, /^-- (NOT )?APPLIED/); assert.match(code, /with \(security_invoker = true\)/); assert.match(code, /created_by_uid = \(select auth\.uid\(\)\)/); assert.match(code, /'Australia\/Sydney'\)::date - 14/);

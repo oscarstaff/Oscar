@@ -35,7 +35,8 @@ In load order.
 | `pl-quizzes` | Quizzes: taking them, and admin Manage (access, results, retakes, CSV report, edit questions, publish, delete) plus the quiz builder (manual or AI via the generate-quiz edge function). "Make quiz" is on Documents |
 | `pl-profile` | Documents (admins upload and delete; files live in private Google Drive via the Apps Script web app, so the CSP allows `script.google.com`), Profile, Team achievements, Staff profile view |
 | `pl-teamreport` | Team report |
-| `pl-faq` | Pip FAQ questions and help panel |
+| `pl-help` | `PIP_HELP`: the only copy of the help text, as strict JSON (`id`, `group`, `q`, `a`, `link`; status words as `{{list.key}}`). `check.mjs` checks it. Change what Yatra does, change its entry here |
+| `pl-faq` | Pip's help panel: quick questions from `PIP_HELP`, and typed questions (see "Pip answers typed questions") |
 | `pl-convreport` | Conversion report |
 | `pl-calls` | Call Log (copied from Nexus) |
 | `pl-logbooks` | Logbook receipts |
@@ -66,6 +67,18 @@ Opened from **My view** in the top bar (every look, phones too) and at the foot 
 - **It can fail without harm.** The router reads the menu only through `navMenu()`, `navIsHid()` and `navIsStd()`, and runs `navViewBoot()` and `viewStart()` behind `navTry()`: any error, or a `pl-view.js` that did not load, gives the standard menu and size. The loader does not put up its "could not load" screen for `pl-view`, and the My view buttons stay hidden until `html[data-myview]` is set. Never call a `view*` function from another file without that guard.
 - **Two tabs:** a change arrives by the `storage` event. The menu follows at once; an open panel waits while a name is being typed.
 - Test: `scripts/test-myview.mjs`.
+
+### Pip answers typed questions (v311, 23 Dec 2026)
+
+`pl-faq.js` -> edge function `pip-ask` (`scripts/edge/pip-ask.ts`) -> Google Gemini. **Off until** `scripts/sql/pip-ask.sql` is run, the function is deployed (verify_jwt on), the secret `PIP_GEMINI_KEY` is set and `nex_pip_config.mode` is `admins` or `on`. Until `nex_pip_state()` says yes there is no box and the quick questions work on their own, also when anything fails.
+
+- **Scope:** it answers only from `PIP_HELP`, which the function downloads from the live site (kept 10 minutes). It reads no student records and changes nothing. Each question stands alone: no page, record or earlier question is sent.
+- **Privacy:** `pipMask` hides links, emails, dates, street addresses, USIs and numbers of 6 or more digits (money and years stay) in the browser and again in the function (same function in both files; cases in `scripts/pip-mask-cases.json`). Names cannot be spotted, so the box asks people not to type them. Questions and answers are never stored or logged. The chat is in memory and `pipForget()` clears it on sign-out.
+- **Limits:** `nex_pip_take()` is the gate, called with the person's own token: `nex_open()`, the mode, 5 a minute, `per_user` 30 and `per_day` 300 a Sydney day. It counts first, so a failed answer counts. View-only accounts may ask (`fn(..., { read: true })`).
+- **The answer is checked** (`checked()`): each source needs an exact quote that really is in that help entry, and the answer may hold no link, web address or phone-like number. If not, Pip says it does not know. This cannot prove every word, so every answer shows the source entries right under it as buttons. Links on screen come from `PIP_HELP` by id.
+- `PIP_GEMINI_MODELS` (optional) changes the models: the first is used, the second is the only fallback, so 300 questions is at most 600 calls.
+- An automatic update waits while Pip is answering or a question is half typed in the open panel (`pipHolds()`), not for a closed panel.
+- Tests: `scripts/test-pipask.mjs`, `scripts/scratch-pg/run-pip-ask.sh`; `scripts/pip-ask-live.mjs` asks the 40 questions in `scripts/pip-questions.json` for real.
 
 Training (quizzes) and Documents no longer exist in Nexus (`index.html`, `nexus-*.js`). They live only in Yatra (`pl-quizzes`, `pl-profile`). Old Nexus links to them land on Home. Staff need Yatra access to take quizzes.
 

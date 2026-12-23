@@ -105,6 +105,26 @@ function checkSharedScope(label, files) {
   }
 }
 const inDir = (d, re) => fs.existsSync(path.join(root, d)) ? fs.readdirSync(path.join(root, d)).filter(n => re.test(n)).map(n => path.join(d, n)) : [];
+// The help text (pipeline/pl-help.js) is downloaded and read as JSON by the edge function pip-ask, so it must be strict JSON and nothing may follow it.
+// Every id is used once, every {{list.key}} is a status the code knows, and every link opens a real page.
+function checkHelp() {
+  const src = fs.readFileSync(path.join(root, 'pipeline', 'pl-help.js'), 'utf8'), m = /\nconst PIP_HELP = (\[\n[\s\S]*\n\]);\n$/.exec(src);
+  if (!m) return fail('pipeline/pl-help.js: PIP_HELP must be the last thing in the file and end with "];"');
+  let list; try { list = JSON.parse(m[1]); } catch (e) { return fail(`pipeline/pl-help.js: not strict JSON, so Pip cannot read it: ${e.message}`); }
+  const code = inDir('pipeline', /^pl-.*\.js$/).filter(f => !f.endsWith('pl-help.js')).map(f => fs.readFileSync(path.join(root, f), 'utf8')).join('\n');
+  const routes = [...code.matchAll(/^route\(\/(.+?)\/, async/gm)].map(x => new RegExp(x[1])), seen = new Set(), lists = ['enrolment', 'placement_queue', 'payment_queue'];
+  let group = ''; const groups = new Set();
+  for (const h of list) {
+    const at = `pipeline/pl-help.js (${h && h.id})`;
+    if (!h || Object.keys(h).join() !== 'id,group,q,a,link' || !/^[a-z0-9-]+$/.test(h.id) || ![h.group, h.q, h.a].every(x => typeof x === 'string' && x.trim())) { fail(`${at}: needs id, group, q, a and link, in that order`); continue; }
+    if (seen.has(h.id)) fail(`${at}: this id is used twice`); seen.add(h.id);
+    if (h.group !== group && groups.has(h.group)) fail(`${at}: keep the entries of "${h.group}" together`); group = h.group; groups.add(group);
+    for (const t of h.a.match(/\{\{.*?\}\}|[{}]/g) || []) { const k = /^\{\{(\w+)\.(\w+)\}\}$/.exec(t); if (!k || !lists.includes(k[1]) || !new RegExp(`\\b${k[2]}\\b`).test(code)) fail(`${at}: ${t} is not a status Yatra knows`); }
+    if (/[{}]/.test(h.q)) fail(`${at}: a question cannot hold a status`);
+    if (h.link !== null && !(Array.isArray(h.link) && h.link.length === 2 && typeof h.link[1] === 'string' && /^#\//.test(h.link[0]) && routes.some(r => r.test(h.link[0].slice(1))))) fail(`${at}: the link does not open a page`);
+  }
+}
+checkHelp();
 checkSharedScope('Yatra', inDir('pipeline', /^pl-.*\.js$/));
 checkSharedScope('Nexus', inDir('.', /^nexus-.*\.js$/));
 checkIdleGuard();

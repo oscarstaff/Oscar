@@ -43,4 +43,5 @@ jobs:
       - run: node scripts/test-myview.mjs
       - run: node scripts/test-agedcare.mjs
       - run: node scripts/test-recur.mjs
+      - run: node scripts/test-pipask.mjs
       - run: node scripts/test-leadaddress.mjs
