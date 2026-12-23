@@ -95,6 +95,11 @@ await t('Edit details: not onto a day that aged care already has; saving the sam
   let [, e] = await edit({}, { orientation_on: '2027-01-18' }, other); assert.equal(e.field, 'orientation_on'); assert.equal(W().upd.length, 0);
   [, e] = await edit({}, {}, other); assert.equal(e, null); assert.equal(W().upd.length, 1);
 });
+await t('students are grouped by shift, in the order of the day; an empty shift is left out and a student without one still shows', async () => {
+  const h = await page({}, [P('1', { shift: 'night' }), P('2'), P('3', { shift: null }), P('4'), P('5', { shift: 'pm', confirmation: 'confirmed' }), P('6', { shift: 'pm', status: 'withdrawn' })]), g = h.split('<section class="ac-shift"').slice(1);
+  assert.deepEqual(g.map(x => /aria-label="([^"]+)"/.exec(x)[1]), ['AM', 'Night', 'No shift']); assert.deepEqual(g.map(x => (x.split('</section>')[0].match(/Student\d/g) || []).filter((v, i, a) => a.indexOf(v) === i).join()), ['Student2,Student4', 'Student1', 'Student3']);
+  assert.match(g[0], /AM <span class="nx-muted">2 students</); assert.match(g[1], />1 student</); assert.match(h, /Withdrawn or closed \(1\)[^]*Student6[^]*>PM</, 'a closed row says its own shift');
+});
 await t('Remove shows on live Not Confirmed and Confirmed rows, and nowhere else', async () => {
   const has = async (o, tab, c, h) => /data-rm="1"/.test(await page(c, [P('1', o)], tab, h));
   assert.equal(await has({}), true); assert.equal(await has({ confirmation: 'confirmed' }, 'confirmed'), true); assert.equal(await has({ start_date: '2026-12-23' }), true, 'on the start day'); assert.equal(await has({ status: null }), true);
