@@ -57,6 +57,26 @@ function btWithdraw(p, who, done, noGate) {
     } }] });
 }
 
+/* Remove: the student was put on this card by mistake. It is not a withdrawal and not "Didn't agree": the placement goes and they are back on the unassigned list.
+   Not offered once the placement is under way (started, past its start day, or a logbook was handed over): that is Withdraw. nex_placement_unassign checks all of it again. */
+function btCanRemove(p, card, start, today, handout) {
+  return btLive(p) && !card.is_others && btConf(p) !== 'didnt_agree' && !['started', 'completed'].includes(p.status) && !p.archived_at && (p.start_date || start) >= today && !handout;
+}
+function btRemove(p, card, who, done) {
+  if (!p) return;
+  const name = who || 'this student', lost = [btConf(p) === 'confirmed' ? 'Confirmed mark' : '', (p.note || '').trim() ? 'note' : ''].filter(Boolean).join(' and ');
+  const m = openModal({ title: 'Remove ' + name, hold: true, noFocus: true,
+    body: '<p style="margin:0">Remove ' + esc(name) + ' from ' + esc(btCardName(card)) + '? Use this if they were added by mistake. They go back to the unassigned list. This is not a withdrawal.</p>' +
+      (lost ? '<p style="margin:10px 0 0"><b>Their ' + lost + ' on this card will be lost.</b></p>' : ''),
+    buttons: [{ label: 'Cancel', close: true }, { label: 'Remove', primary: true, run: async () => {
+      let r;
+      try { r = await (await api('rpc/nex_placement_unassign', { method: 'POST', body: { p_id: p.id, p_card: card.id, p_confirmation: p.confirmation, p_status: p.status } })).json(); }
+      catch (e) { if (e && e.status === 404) throw new Error('Remove is not switched on yet. Nothing was changed.'); throw e; }   /* the message shows in this dialog and the row stays */
+      toast((who || 'Student') + ' removed' + (r && r.still_placed ? '. They still have another placement.' : '')); await done();
+    } }] });
+  setTimeout(() => { const c = $('.modal-f .nx-btn', m.el); if (c && !m.gone) c.focus(); }, 30);   /* start on Cancel, so the keyboard and screen readers are in the dialog */
+}
+
 const btLive = p => !BT_OFF.includes(p.status);
 function btDate(d) { return d ? new Date(d + 'T12:00:00').toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: TZ }) : ''; }
 function btAddDays(d, n) { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); }
@@ -74,7 +94,7 @@ function btStudent(p) { return (p.nex_enrolments || {}).nex_students || null; }
 function btRefresh() { const b = $('#plBody'); if (b && PL.tab === 'batches') return renderBatches(b, null).catch(e => { b.innerHTML = empty('Could not load', e.message); }); }
 
 /* ---------- the Batches tab: one card per aged care, soonest start first ----------
-   Nobody makes a batch by hand any more. "Add aged care" picks an aged care and its target start date; the batch for that day
+   Nobody makes a batch by hand any more. "Add aged care" picks an aged care and its orientation date, which is also the placement start; the batch for that day
    (the thing placements and the database rules hang on) is found or created behind the scenes. */
 function btTime(t) { const m = /^(\d{1,2}):(\d{2})/.exec(t || ''); if (!m) return ''; const h = +m[1]; return (h % 12 || 12) + (m[2] === '00' ? '' : ':' + m[2]) + ' ' + (h >= 12 ? 'PM' : 'AM'); }
 function btShort(d) { return d ? new Date(d + 'T12:00:00').toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', timeZone: TZ }) : ''; }
@@ -145,7 +165,7 @@ async function renderBatches(body, stale) {
     '<span class="nx-btnrow" style="margin-left:auto">' +
     '<button class="nx-btn sm primary" id="btAdd">' + ico('plus') + 'Add aged care</button></span></div>';
   const grid = '<div class="nx-bgrid">' + othersCardHtml(othersPlaces, today) + upcoming.map(c => acCardHtml(c, places, today, asked)).join('') + '</div>' + (upcoming.length ? ''
-    : '<div class="nx-card-b">' + empty('Nothing coming up', 'Add an aged care and the date you want students to start. Each one gets its own card, and you add students inside it.', '<button class="nx-btn primary" id="btAdd2">' + ico('plus') + 'Add aged care</button>') + '</div>');
+    : '<div class="nx-card-b">' + empty('Nothing coming up', 'Add an aged care and its orientation date. Each one gets its own card, and you add students inside it.', '<button class="nx-btn primary" id="btAdd2">' + ico('plus') + 'Add aged care</button>') + '</div>');
   body.innerHTML = head + grid;
   $('#btAdd').onclick = () => agedCareNew();
   if ($('#btAdd2')) $('#btAdd2').onclick = () => agedCareNew();
@@ -207,36 +227,54 @@ route(/^\/placement\/aged-care\/others$/, async () => {
     (gone.length ? '<details style="margin-top:10px"><summary class="nx-muted">Withdrawn or closed (' + gone.length + ')</summary><ul class="nx-list">' + gone.map(row).join('') + '</ul></details>' : '') + '</div></div>';
 });
 
-/* the fields of an aged care: used by Add (pick the aged care first) and by Edit details on its own page */
+/* the fields of an aged care: used by Add (pick the aged care first) and by Edit details on its own page. One date and one time: orientation, which is also the placement start (acStartFrom on save).
+   On a wide screen the form is four columns (.ac-form in nex.html); ac-half takes two of them. */
 function acFields(c, adding) {
   c = c || {};
   return [
-    { k: 'starts_on', label: 'Target placement start date', type: 'date', value: c.starts_on, required: true },
-    { k: 'start_time', label: 'Start time', type: 'time', value: c.start_time },
-    { k: 'orientation_on', label: 'Orientation date', type: 'date', value: c.orientation_on },
-    { k: 'orientation_time', label: 'Orientation time', type: 'time', value: c.orientation_time },
-    { k: 'orientation_note', label: 'Orientation notes', value: c.orientation_note, placeholder: 'e.g. bring ID, meet at reception', full: true },
+    { k: 'orientation_on', label: 'Orientation date', type: 'date', value: c.orientation_on || c.starts_on, required: true, cls: 'ac-half' },
+    { k: 'orientation_time', label: 'Orientation time', type: 'time', value: c.orientation_time || c.start_time, cls: 'ac-half' },
+    { type: 'help', text: 'Orientation date and time also set the placement start.' },
     { k: 'quota_am', label: 'AM places', type: 'number', value: c.quota_am || 0 }, { k: 'quota_pm', label: 'PM places', type: 'number', value: c.quota_pm || 0 }, { k: 'quota_night', label: 'Night places', type: 'number', value: c.quota_night || 0 },
-    { k: 'shift_note', label: 'Shift times', value: c.shift_note, placeholder: 'e.g. AM 7-3, PM 2-10', full: true }
+    { k: 'shift_note', label: 'Shift times', value: c.shift_note, placeholder: 'e.g. AM 7–3, PM 2–10' },
+    { k: 'orientation_note', label: 'Orientation notes', value: c.orientation_note, placeholder: 'e.g. bring ID, meet at reception', full: true }
   ].concat(adding ? [] : [
-    { k: 'docs_sent_on', label: 'Documents sent to the aged care on', type: 'date', value: c.docs_sent_on }, { k: 'info_sent_on', label: 'Information sent to students on', type: 'date', value: c.info_sent_on },
-    { k: 'logbook', label: 'Logbook', type: 'select', options: BT_LOGBOOK, value: c.logbook, blank: 'Not set' },
-    { k: 'note', label: 'Note', type: 'textarea', value: c.note, full: true }]);
+    { k: 'docs_sent_on', label: 'Documents sent to the aged care on', type: 'date', value: c.docs_sent_on, cls: 'ac-half' }, { k: 'info_sent_on', label: 'Information sent to students on', type: 'date', value: c.info_sent_on, cls: 'ac-half' },
+    { k: 'logbook', label: 'Logbook', type: 'select', options: BT_LOGBOOK, value: c.logbook, blank: 'Not set', cls: 'ac-half' },
+    { k: 'note', label: 'Note', type: 'textarea', value: c.note, cls: 'ac-half' }]);
 }
 const btQuotas = v => { for (const k of ['quota_am', 'quota_pm', 'quota_night']) if (k in v) v[k] = Math.max(0, Math.round(v[k] || 0)); return v; };
 
-async function agedCareNew(facilityId) {
+const AC_FORM = { wide: true, cls: 'ac-form' };
+const AC_SAME_DAY = 'This aged care already has a card for that date. Open it from the list.';
+const AC_TAKEN = 'This aged care already has a card that was first made for that date, and it may have been moved since. Open that card and change its date instead.';   /* the database keeps one card per aged care per batch */
+/* the day students start here comes from the orientation date; the start time is the orientation time */
+function acStartFrom(v) { v.start_time = v.orientation_time; return v.orientation_on; }
+/* one card per aged care per day: the day a card really starts, its own date when it was moved. except: the card being edited */
+async function acDayFree(facilityId, day, except) {
+  const cards = await sel('nex_batch_facilities', 'select=id,starts_on,nex_batches(starts_on)&facility_id=eq.' + facilityId + '&limit=1000');
+  if (cards.some(c => c.id !== except && btStart(c.nex_batches || {}, c) === day)) throw fieldError('orientation_on', AC_SAME_DAY);
+}
+
+async function agedCareNew() {
   const fac = await facilityOptions();
   if (!fac.length) { toast('There are no aged cares yet. Add one on the Facilities tab first.', true); return; }
-  const f = [{ k: 'facility_id', label: 'Aged care', type: 'select', options: fac, value: facilityId || '', blank: 'Choose one', required: true, full: true }].concat(acFields({ starts_on: sydToday() }, true));
+  const f = [{ k: 'facility_id', label: 'Aged care', type: 'select', options: fac, blank: 'Choose one', required: true, full: true }].concat(acFields({}, true));
   const m = formModal('Add an aged care', f, async v => {
     btQuotas(v);
-    const b = await btBatchFor(v.starts_on);
-    if ((await sel('nex_batch_facilities', 'select=id&batch_id=eq.' + b.id + '&facility_id=eq.' + v.facility_id)).length) throw new Error('This aged care already has a card for that start date. Open it from the list.');
-    const { starts_on, ...rest } = v;   /* the day is the batch's own; a card only keeps a date of its own when it is changed later */
-    await ins('nex_batch_facilities', Object.assign({ batch_id: b.id }, rest), true); toast('Aged care added'); btRefresh();
-  }, 'Add aged care', '<div class="nx-help" style="margin:0 0 10px">Pick the aged care and the day you want students to start. You add the students inside its card afterwards. <button type="button" class="nx-linkbtn" id="acNewFac">Not in the list? Add a new aged care</button></div>');
-  const nf = $('#acNewFac', m.el); if (nf) nf.onclick = () => { m.close(); facilityForm(null, row => agedCareNew(row.id)); };
+    const day = acStartFrom(v);
+    await acDayFree(v.facility_id, day);   /* before the batch is made, so a refusal leaves nothing behind */
+    const b = await btBatchFor(day);
+    /* the day is the batch's own; a card only keeps a date of its own when it is changed later */
+    try { await ins('nex_batch_facilities', Object.assign({ batch_id: b.id }, v), true); }
+    catch (e) { throw e.status === 409 ? fieldError('orientation_on', AC_TAKEN) : e; }   /* someone added the same one a moment ago */
+    toast('Aged care added'); btRefresh();
+  }, 'Add aged care', '<div class="nx-help" style="margin:0 0 16px">You add the students afterwards, inside the card.</div>', AC_FORM);
+  /* the link sits under the Aged care field. The new-facility dialog opens on top, so what was typed here is still here after Save or Cancel. */
+  const fs = $('#f_facility_id', m.el); if (!fs) return;
+  fs.insertAdjacentHTML('afterend', '<div class="nx-help"><button type="button" class="nx-linkbtn" id="acNewFac">Not in the list? Add a new aged care</button></div>');
+  $('#acNewFac', m.el).onclick = () => { if (fs.focus) fs.focus({ preventScroll: true });   /* so the cursor comes back to the Aged care field, not to this link */
+    facilityForm(null, row => { fs.add(new Option(row.name, row.id)); fs.value = row.id; clearErr(m); }); };
 }
 
 /* ---------- one aged care: its own page ---------- */
@@ -252,7 +290,7 @@ route(/^\/placement\/aged-care\/([0-9a-f-]{36})$/, async m => {
   ]);
   const asked = card.is_others ? [] : ppAskedFor(batch, card, askedAll);
   const live = places.filter(btLive), gone = places.filter(p => !btLive(p));
-  const handouts = card.is_others ? {} : await btHandouts(live.filter(p => btConf(p) === 'confirmed').map(p => p.id));   /* newest logbook handed out, by placement */
+  const handouts = card.is_others ? {} : await btHandouts(live.filter(p => btConf(p) !== 'didnt_agree').map(p => p.id));   /* newest logbook handed out, by placement */
   const fact =(k, v) => '<div><dt>' + esc(k) + '</dt><dd>' + (v ? esc(v) : '<span class="nx-muted">Not set</span>') + '</dd></div>';
   const where = [fac.suburb, fac.address].filter(Boolean).join(' · '), who = [fac.contact_name, fac.phone].filter(Boolean).join(' · ');
   const shiftsLine = card.is_others ? '' : '<div class="nx-help ac-quota">' + BT_SHIFTS.map(([k, l]) => l + ' ' + live.filter(p => p.shift === k).length + ' of ' + (card['quota_' + k] || 0)).join(' · ') + '</div>';
@@ -265,11 +303,12 @@ route(/^\/placement\/aged-care\/([0-9a-f-]{36})$/, async m => {
     const lg = (on && !card.is_others && c === 'confirmed' && s && p.enrolment_id) ? btLogbookState(p, handouts[p.id]) : null;
     const lb = lg ? '<button type="button" class="nx-btn sm' + (lg.given ? '' : ' primary') + '" data-lb="' + p.id + '">' + (lg.given ? 'Change logbook' : 'Logbook collected') + '</button>' : '';   /* not given yet: it is the next step, so it is the filled button */
     const post = (on && (card.is_others || c === 'confirmed')) ? '<span class="ac-sep" aria-hidden="true"></span><button type="button" class="nx-btn sm quiet ac-wd" data-wd="' + p.id + '">Withdraw</button>' : '';   /* Withdraw only shows once the student is Confirmed */
+    const rm = btCanRemove(p, card, start, today, handouts[p.id]) ? '<button type="button" class="nx-btn sm quiet ac-rm" data-rm="' + p.id + '" aria-label="' + esc('Remove ' + (who || 'this student')) + '">Remove</button>' : '';   /* added by mistake: takes them off the card, back to the unassigned list */
     const rest = [card.is_others ? p.facility_text : '', statusLabel('placement_stage', p.status), p.status === 'withdrawn' && p.withdrawn_reason ? 'Reason: ' + p.withdrawn_reason : '', p.start_date && p.start_date !== start ? 'Starts ' + btDate(p.start_date) : '', p.note].filter(Boolean);
     const sub = (lg ? [lg.line] : []).concat(rest).map((t, i) => (lg && i === 0 ? '<span class="ac-course">' + esc(t) + '</span>' : esc(t))).join(' · ');
     return '<li class="ac-row"><div class="ac-who"><div class="ac-top">' + (s ? '<a class="ac-name" href="#/students/' + s.id + '"><b>' + esc(who) + '</b></a>' : '–') + '<span class="nx-pill info">' + esc(BT_SHIFT_L[p.shift] || '') + '</span>' + (lg && lg.pill ? lg.pill : '') + '</div>' +
     (sub ? '<small class="ac-sub">' + sub + '</small>' : '') + '</div>' +
-    '<span class="nx-btnrow ac-acts" role="group" aria-label="' + esc(who ? 'Actions for ' + who : 'Actions') + '">' + lb + pre + '<button type="button" class="nx-btn sm quiet" data-ed="' + p.id + '">Edit</button>' + post + '</span></li>'; };
+    '<span class="nx-btnrow ac-acts" role="group" aria-label="' + esc(who ? 'Actions for ' + who : 'Actions') + '">' + lb + pre + '<button type="button" class="nx-btn sm quiet" data-ed="' + p.id + '">Edit</button>' + rm + post + '</span></li>'; };
   const tab = card.is_others ? '' : (BT.tab || 'not_confirmed'), shown = card.is_others ? live : live.filter(p => btConf(p) === tab);
   const tabsHtml = card.is_others ? '' : '<div class="nx-toolbar ac-tabs"><div class="nx-seg" id="acTabs">' + BT_CONF.map(([k, l]) => '<button type="button" data-ct="' + k + '" aria-pressed="' + (tab === k) + '">' + l + ' <span class="nx-count"><span class="nx-tabn">' + live.filter(p => btConf(p) === k).length + '</span></span></button>').join('') + '</div></div>';   /* one count pill per tab: a bare "(1)" in a flex button split into three boxes with gaps */
   const stu = '<div class="nx-card-h"><h3>Students (' + live.length + ')</h3><button type="button" class="nx-btn sm primary" id="acAdd">' + ico('plus') + 'Add student</button></div>' + shiftsLine + tabsHtml +
@@ -282,12 +321,16 @@ route(/^\/placement\/aged-care\/([0-9a-f-]{36})$/, async m => {
   afterRender(() => {
     $('#acAdd').onclick = () => batchAddStudent(batch, card, places, async () => { render(); });
     $('#acEdit').onclick = () => {
-      const F = card.is_others ? [{ k: 'note', label: 'Note', type: 'textarea', value: card.note, full: true }] : acFields(Object.assign({}, card, { starts_on: start }));
+      const oth = card.is_others, F = card.is_others ? [{ k: 'note', label: 'Note', type: 'textarea', value: card.note, full: true }] : acFields(Object.assign({}, card, { starts_on: start }));
       formModal('Edit ' + btCardName(card), F, async v => {
         btQuotas(v);
-        if ('starts_on' in v) v.starts_on = v.starts_on && v.starts_on !== batch.starts_on ? v.starts_on : null;   /* the batch's own day is stored as "no date of its own" */
+        if (!oth) {
+          const day = acStartFrom(v);
+          if (day !== start) await acDayFree(card.facility_id, day, card.id);
+          v.starts_on = day !== batch.starts_on ? day : null;   /* the batch's own day is stored as "no date of its own" */
+        }
         await upd('nex_batch_facilities', 'id=eq.' + card.id, v); toast('Saved'); render();
-      });
+      }, '', '', oth ? null : AC_FORM);
     };
     $$('[data-aadd]').forEach(b => b.onclick = async () => {
       const r = asked.find(x => x.enrolment_id === b.dataset.aadd); if (!r) return;
@@ -304,6 +347,14 @@ route(/^\/placement\/aged-care\/([0-9a-f-]{36})$/, async m => {
       let lv = null; try { lv = typeof rowLeave === 'function' ? rowLeave(b.closest('li'), 'down', { delay: 60 }) : null; } catch (e) { lv = null; }
       if (lv) lv.done.then(() => render(), () => render()); else render();
     }, card.is_others); });
+    /* remove: the same way out as Withdraw, and the count of the tab goes down */
+    $$('#acStu [data-rm]').forEach(b => b.onclick = () => { const li = b.closest('li'); if ((li && li.dataset.leaving) || Date.now() < (BT.rowLock || 0)) return;
+      const p = places.find(x => x.id === b.dataset.rm), s = btStudent(p); btRemove(p, card, s ? fullName(s) : '', async () => {
+      BT.rowLock = Date.now() + 600;
+      let lv = null; try { lv = typeof rowLeave === 'function' ? rowLeave(li, 0, { delay: 60 }) : null; } catch (e) { lv = null; }
+      const redraw = () => render().then(() => { try { if (typeof countTick === 'function') countTick($('#acTabs [data-ct="' + btConf(p) + '"] .nx-tabn'), -1); } catch (e) {} }, () => {});
+      if (lv) lv.done.then(redraw, redraw); else redraw();
+    }); });
     /* confirmation: on press the row slides toward its new tab and closes up while the save runs; the new tab then gets a short tint.
        The save is never held back. If it fails the row comes back. */
     const ci = k => BT_CONF.findIndex(x => x[0] === k);
