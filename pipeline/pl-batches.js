@@ -65,7 +65,7 @@ function btCanRemove(p, card, start, today, handout) {
 function btRemove(p, card, who, done) {
   if (!p) return;
   const name = who || 'this student', lost = [btConf(p) === 'confirmed' ? 'Confirmed mark' : '', (p.note || '').trim() ? 'note' : ''].filter(Boolean).join(' and ');
-  openModal({ title: 'Remove ' + name, hold: true, noFocus: true,
+  const m = openModal({ title: 'Remove ' + name, hold: true, noFocus: true,
     body: '<p style="margin:0">Remove ' + esc(name) + ' from ' + esc(btCardName(card)) + '? Use this if they were added by mistake. They go back to the unassigned list. This is not a withdrawal.</p>' +
       (lost ? '<p style="margin:10px 0 0"><b>Their ' + lost + ' on this card will be lost.</b></p>' : ''),
     buttons: [{ label: 'Cancel', close: true }, { label: 'Remove', primary: true, run: async () => {
@@ -74,6 +74,7 @@ function btRemove(p, card, who, done) {
       catch (e) { if (e && e.status === 404) throw new Error('Remove is not switched on yet. Nothing was changed.'); throw e; }   /* the message shows in this dialog and the row stays */
       toast((who || 'Student') + ' removed' + (r && r.still_placed ? '. They still have another placement.' : '')); await done();
     } }] });
+  setTimeout(() => { const c = $('.modal-f .nx-btn', m.el); if (c && !m.gone) c.focus(); }, 30);   /* start on Cancel, so the keyboard and screen readers are in the dialog */
 }
 
 const btLive = p => !BT_OFF.includes(p.status);
@@ -267,11 +268,12 @@ async function agedCareNew() {
     try { await ins('nex_batch_facilities', Object.assign({ batch_id: b.id }, v), true); }
     catch (e) { throw e.status === 409 ? fieldError('orientation_on', AC_SAME_DAY) : e; }   /* someone added the same one a moment ago */
     toast('Aged care added'); btRefresh();
-  }, 'Add aged care', '<div class="nx-help" style="margin:0 0 10px">You add the students inside its card afterwards.</div>', AC_FORM);
+  }, 'Add aged care', '<div class="nx-help" style="margin:0 0 16px">You add the students afterwards, inside the card.</div>', AC_FORM);
   /* the link sits under the Aged care field. The new-facility dialog opens on top, so what was typed here is still here after Save or Cancel. */
   const fs = $('#f_facility_id', m.el); if (!fs) return;
   fs.insertAdjacentHTML('afterend', '<div class="nx-help"><button type="button" class="nx-linkbtn" id="acNewFac">Not in the list? Add a new aged care</button></div>');
-  $('#acNewFac', m.el).onclick = () => facilityForm(null, row => { fs.add(new Option(row.name, row.id)); fs.value = row.id; clearErr(m); });
+  $('#acNewFac', m.el).onclick = () => { if (fs.focus) fs.focus({ preventScroll: true });   /* so the cursor comes back to the Aged care field, not to this link */
+    facilityForm(null, row => { fs.add(new Option(row.name, row.id)); fs.value = row.id; clearErr(m); }); };
 }
 
 /* ---------- one aged care: its own page ---------- */

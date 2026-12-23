@@ -708,6 +708,9 @@ html[data-theme^="pro"] .rd-legend,html[data-theme^="pro"] .rd-sum{padding-left:
 .nx-diff ins{color:var(--nx-ok);text-decoration:none;font-weight:600}
 @media (max-width:760px){.nx-form{grid-template-columns:1fr}.nx-search{display:none}}
 @media (min-width:761px){.nx-form.ac-form{grid-template-columns:repeat(4,minmax(0,1fr))}.ac-form .ac-half{grid-column:span 2}}   /* Add an aged care and Edit details: four columns (pl-batches.js acFields); on a phone every field is on its own line */
+.ac-form .full>.nx-help:only-child{margin-top:-10px!important}   /* the orientation note sits with the date and time above it (the base margin is inline) */
+.ac-form .nx-linkbtn{position:relative}
+@media (max-width:760px),(pointer:coarse){.ac-form .nx-linkbtn::before{content:"";position:absolute;inset:-6px -8px -18px}}   /* a thumb-sized press area that stays off the fields above and below */
 
 .nx-who .nx-avatar{display:grid;flex:none;color:var(--nx-accent);font-size:12px;font-weight:600}
 .nx-who{align-items:center}
