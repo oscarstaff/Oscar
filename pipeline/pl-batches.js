@@ -247,6 +247,7 @@ const btQuotas = v => { for (const k of ['quota_am', 'quota_pm', 'quota_night'])
 
 const AC_FORM = { wide: true, cls: 'ac-form' };
 const AC_SAME_DAY = 'This aged care already has a card for that date. Open it from the list.';
+const AC_TAKEN = 'This aged care already has a card that was first made for that date, and it may have been moved since. Open that card and change its date instead.';   /* the database keeps one card per aged care per batch */
 /* the day students start here comes from the orientation date; the start time is the orientation time */
 function acStartFrom(v) { v.start_time = v.orientation_time; return v.orientation_on; }
 /* one card per aged care per day: the day a card really starts, its own date when it was moved. except: the card being edited */
@@ -266,7 +267,7 @@ async function agedCareNew() {
     const b = await btBatchFor(day);
     /* the day is the batch's own; a card only keeps a date of its own when it is changed later */
     try { await ins('nex_batch_facilities', Object.assign({ batch_id: b.id }, v), true); }
-    catch (e) { throw e.status === 409 ? fieldError('orientation_on', AC_SAME_DAY) : e; }   /* someone added the same one a moment ago */
+    catch (e) { throw e.status === 409 ? fieldError('orientation_on', AC_TAKEN) : e; }   /* someone added the same one a moment ago */
     toast('Aged care added'); btRefresh();
   }, 'Add aged care', '<div class="nx-help" style="margin:0 0 16px">You add the students afterwards, inside the card.</div>', AC_FORM);
   /* the link sits under the Aged care field. The new-facility dialog opens on top, so what was typed here is still here after Save or Cancel. */

@@ -43,6 +43,7 @@ begin
   select coalesce(c.is_others, false), coalesce(pl.start_date, c.starts_on, b.starts_on) into others, starts
     from public.nex_batch_facilities c left join public.nex_batches b on b.id = c.batch_id where c.id = pl.batch_facility_id;
   if others then raise exception 'Students in Others confirmed cannot be removed here. Use Withdraw instead.' using errcode = 'P0001'; end if;
+  if starts is null then raise exception 'This placement has no start date, so it cannot be removed here. Set the date first.' using errcode = 'P0001'; end if;
   if starts < (now() at time zone 'Australia/Sydney')::date then raise exception 'The start date has passed. Use Withdraw instead.' using errcode = 'P0001'; end if;
   if exists (select 1 from public.nex_logbook_handouts h where h.placement_id = pl.id) then
     raise exception 'A logbook was already given for this placement. Use Withdraw instead.' using errcode = 'P0001';
