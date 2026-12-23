@@ -44,7 +44,7 @@ await t('Add: the fields, their order, the note and the wide four-column layout'
   assert.deepEqual(labels(o.body), ['Aged care *', 'Orientation date *', 'Orientation time', 'AM places', 'PM places', 'Night places', 'Shift times', 'Orientation notes']);
   assert.doesNotMatch(o.body, /Target placement|Start time|f_starts_on|f_start_time/);
   assert.match(o.body, /id="f_orientation_time"[^]*Orientation date and time also set the placement start\.[^]*id="f_quota_am"/); assert.match(o.body, /placeholder="e\.g\. AM 7–3, PM 2–10"/);
-  assert.equal(o.wide, true); assert.match(o.body, /class="nx-form ac-form"/); assert.equal((o.body.match(/<div class="ac-half">/g) || []).length, 2);
+  assert.equal(o.wide, true); assert.match(o.body, /class="nx-form ac-form"/); assert.equal((o.body.match(/<div class="ac-half">/g) || []).length, 3);
   assert.match(o.body, /id="f_orientation_on" type="date" value=""/, 'the date starts empty');
   assert.match(ctx.ROOT['#f_facility_id'].after, /Not in the list\? Add a new aged care/, 'the link is under the Aged care field');
   const css = read('nex.html'); assert.match(css, /@media \(min-width:761px\)\{\.nx-form\.ac-form\{grid-template-columns:repeat\(4,minmax\(0,1fr\)\)\}\.ac-form \.ac-half\{grid-column:span 2\}\}/);

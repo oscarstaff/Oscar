@@ -711,12 +711,16 @@ html[data-theme^="pro"] .rd-legend,html[data-theme^="pro"] .rd-sum{padding-left:
 .ac-form .full>.nx-help:only-child{margin-top:-10px!important}   /* the orientation note sits with the date and time above it (the base margin is inline) */
 .ac-form .nx-linkbtn{position:relative}
 @media (max-width:760px),(pointer:coarse){.ac-form .nx-linkbtn::before{content:"";position:absolute;inset:-6px -8px -18px}}   /* a thumb-sized press area that stays off the fields above and below */
+/* Recur aged care: shares a row with Orientation notes, its help beside the toggle, so the form is no taller; bigger buttons on a phone */
+.ac-form .nx-yn .nx-seg button{min-width:52px;justify-content:center}
+@media (min-width:761px){.ac-form .nx-yn{display:grid;grid-template-columns:auto 1fr;column-gap:12px;align-content:start;align-items:center}.ac-form .nx-yn .nx-lbl{grid-column:1/-1}.ac-form .nx-yn .nx-help{margin:0}}
+@media (max-width:760px),(pointer:coarse){.ac-form .nx-yn .nx-seg button{min-width:72px;min-height:40px}}
 /* Pip's question above the Placement tabs, and its date step (pl-batches.js recurHtml, recurAsk) */
 #plPip:empty{display:none}
 .nx-pipask{display:flex;align-items:center;gap:12px;padding:12px 16px}
 .nx-pipask .pip{width:40px;height:40px;flex:none;border-radius:50%;border:1px solid var(--nx-line);background:#eaf2ff}
 .nx-pipask>div:not(.nx-btnrow){flex:1;min-width:0}
-.nx-pipask p{margin:0;overflow-wrap:anywhere}
+.nx-pipask p,.modal-b .nx-pipask p{margin:0;overflow-wrap:anywhere;-webkit-hyphens:manual;hyphens:manual}
 .nx-pipask small{color:var(--nx-ink-3)}
 .nx-pipask.in{padding:0 0 16px}
 @media (max-width:760px){.nx-pipask:not(.in){flex-wrap:wrap}.nx-pipask .nx-btnrow{flex:1 0 100%}.nx-pipask .nx-btnrow .nx-btn{flex:1 1 auto}}
