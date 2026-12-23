@@ -21,7 +21,8 @@ async function bkUpcoming(excludeSession, kind) {
   const n = {}; rows.forEach(b => { if (!bkOff(b.status)) n[b.session_id] = (n[b.session_id] || 0) + 1; });
   return ss.filter(s => s.id !== excludeSession).map(s => Object.assign({ taken: n[s.id] || 0 }, s));
 }
-function bkDayLabel(s) { const d = fmtDay(s.class_date); return d.wd + ' ' + d.dm + ' · ' + (s.kind === 'renewal' ? 'Renewal' : 'Full class') + ' · ' + Math.max(0, s.seats - s.taken) + ' seats left'; }
+const bkDayShort = s => { const d = fmtDay(s.class_date); return d.wd + ' ' + d.dm; };
+function bkDayLabel(s) { return bkDayShort(s) + ' · ' + (s.kind === 'renewal' ? 'Renewal' : 'Full class') + ' · ' + Math.max(0, s.seats - s.taken) + ' seats left'; }
 function bkMark(b, status, newSession, note) {
   return api('rpc/nex_mark_attendance', { method: 'POST', body: { p_booking: b.id, p_status: status, p_new_session: newSession || null, p_note: note || null } });
 }
@@ -121,6 +122,23 @@ async function psCourseLock(m, sid, id) {
   else { if (el.disabled) el.value = ''; el.disabled = false; el.removeAttribute('aria-describedby'); }
 }
 
+/* The three steps of a booking, shared by Book class and the New lead form. Is this person already on that day? */
+async function bkOnDay(studentId, sessionId) {
+  const r = await sel('nex_class_bookings', 'select=id,status&session_id=eq.' + sessionId + '&student_id=eq.' + studentId + '&limit=5');
+  return r.some(x => !bkOff(x.status));
+}
+/* a full day asks first; false = they chose not to. The seats are counted again here: the form may have been open while someone else took the last one. If they cannot be counted this throws, and nothing is booked. */
+async function bkFullOk(day) {
+  if (day) day.taken = (await selAll('nex_class_bookings', 'select=session_id,status&session_id=eq.' + day.id)).filter(b => !bkOff(b.status)).length;
+  return !(day && day.taken >= day.seats) || !!(await confirmBox('Class is full', 'All ' + day.seats + ' seats are taken. Book them on the waiting list anyway?', 'Book anyway'));
+}
+/* o: { enrolmentId, note, second: their second email, when the booking uses that one } */
+async function bkInsert(p, sessionId, o) {
+  const row = { session_id: sessionId, student_id: p.id, name: fullName(p), phone: p.phone || null, email: p.email || null, booking_type: 'student', status: 'booked', note: o.note || null, created_by: ME.name };
+  if (o.enrolmentId) row.enrolment_id = o.enrolmentId;
+  if (o.second) { row.use_email2 = true; row.email = o.second; }
+  await ins('nex_class_bookings', row, true);
+}
 /* Put a person into a class day. Leads become students on their own once they pay $200 or more. */
 async function bookClassModal(p, enrolmentId, after) {
   let days = []; try { days = await bkUpcoming(null); } catch (e) { days = []; }
@@ -151,14 +169,10 @@ async function bookClassModal(p, enrolmentId, after) {
     const sid = $('#bkDay', mm.el).value; if (!sid) throw fieldError('#bkDay', 'Choose a class day.');
     const ctype = course && !course.type ? $('#bkCourse', mm.el).value : '';
     if (course && !course.type && !ctype) throw fieldError('#bkCourse', 'Choose Full course or Class only.');
-    const dup = await sel('nex_class_bookings', 'select=id,status&session_id=eq.' + sid + '&student_id=eq.' + p.id + '&limit=5');
-    if (dup.some(x => !bkOff(x.status))) throw fieldError('#bkDay', fullName(p) + ' is already booked on that day.');
-    const day = days.find(s => s.id === sid); if (day && day.taken >= day.seats && !(await confirmBox('Class is full', 'All ' + day.seats + ' seats are taken. Book them on the waiting list anyway?', 'Book anyway'))) return false;
-    const row = { session_id: sid, student_id: p.id, name: fullName(p), phone: p.phone || null, email: p.email || null, booking_type: 'student', status: 'booked', note: $('#bkNote', mm.el).value.trim() || null, created_by: ME.name };
+    if (await bkOnDay(p.id, sid)) throw fieldError('#bkDay', fullName(p) + ' is already booked on that day.');
+    if (!(await bkFullOk(days.find(s => s.id === sid)))) return false;
     if (ctype) await psSaveCourse(p.id, ctype);   /* on the person, only when their record has none; no enrolment is made or changed */
-    if (enrolmentId) row.enrolment_id = enrolmentId;
-    if (second && $('#bkMail', mm.el).value === '2') { row.use_email2 = true; row.email = second; }
-    await ins('nex_class_bookings', row, true);
+    await bkInsert(p, sid, { enrolmentId, note: $('#bkNote', mm.el).value.trim(), second: second && $('#bkMail', mm.el).value === '2' ? second : '' });
     toast('Booked into class'); if (after) after(); else render();
   } }] });
   if (courseErr) { const bk = $('.modal-f .nx-btn.primary', bm.el); if (bk) bk.disabled = true; }

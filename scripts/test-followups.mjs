@@ -18,7 +18,7 @@ const between = (s, a, b) => { const i = s.indexOf(a), j = s.indexOf(b, i); asse
 
 const TODAY = '2026-12-22', LOG = { api: [], sel: [], ins: [], upd: [], toast: [], fn: [], err: [], modal: null, go: [], render: 0 };
 const X = { selFail: null, rpc: 3, fnFail: null, done: [], rows: [] };
-const ctx = { console, Array, Set, Map, String, Number, Math, Date, Object, Promise, Error, JSON, encodeURIComponent, isNaN, parseInt, LOG, X, TZ: 'Australia/Sydney', ME: { name: 'Test Staff' }, PS: { ready: true, plc: true }, CW: { ready: false },
+const ctx = { console, setTimeout: f => X.done.push(f), Array, Set, Map, String, Number, Math, Date, Object, Promise, Error, JSON, encodeURIComponent, isNaN, parseInt, LOG, X, TZ: 'Australia/Sydney', ME: { name: 'Test Staff' }, PS: { ready: true, plc: true }, CW: { ready: false },
   REF: { quals: [{ id: 'c3', code: 'CERT3-IS', name: 'Certificate III' }, { id: 'fa', code: 'FA-CPR', name: 'First Aid' }] },
   sydToday: () => TODAY, esc: v => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), ico: () => '', fmtDate: d => 'D:' + String(d).slice(0, 10), money: n => '$' + n, empty: t => '[' + t + ']', pill: () => '',
   qualName: id => (ctx.REF.quals.find(q => q.id === id) || {}).name || '', qualShort: id => ({ c3: 'Cert III', fa: 'First Aid' }[id] || ''), fullName: s => s.first_name + ' ' + s.last_name,
@@ -26,7 +26,7 @@ const ctx = { console, Array, Set, Map, String, Number, Math, Date, Object, Prom
   canFlag: () => false, BK_WORD: {}, tkLabel: () => '', TK_PRI: [], fmtPhone: p => p,
   fieldError: (key, msg) => { const e = new Error(msg); e.field = key; return e; },
   sel: async (t, q) => { LOG.sel.push([t, q]); if (X.selFail) throw Object.assign(new Error('x'), { status: X.selFail }); return X.rows; },
-  ins: async (t, r) => { LOG.ins.push([t, r]); return { id: 'new1' }; }, upd: async (t, m, p) => { LOG.upd.push([t, m, p]); },
+  ins: async (t, r) => { LOG.ins.push([t, r]); return { id: t === 'nex_students' ? 'new1' : t === 'nex_enrolments' ? 'enr1' : 'bk1' }; }, upd: async (t, m, p) => { LOG.upd.push([t, m, p]); },
   api: async (p, o) => { LOG.api.push([p, o]); return { json: async () => X.rpc, headers: { get: () => '0-0/7' } }; },
   formModal: (title, fields, save, label) => (LOG.modal = { title, fields, save, label }) };
 vm.createContext(ctx);
@@ -35,7 +35,7 @@ vm.runInContext([
   line(src, 'const FU_NTH'), between(src, 'const FU_SORT = {', '/* the status tag for one lead').replace(/^const /gm, 'var '), lift(src, 'fuFilter'), line(src, 'const leadWho'), lift(src, 'leadFuCount'),
   line(src, 'const FU_AUTO'), line(src, 'const fuLead'), lift(src, 'fuCourseTag'), line(src, 'const fuReturning'), line(src, 'const FU_STAGE_OFF'), lift(src, 'fuPaidStop'), line(src, 'const fuStopped'), lift(src, 'fuStartable'), line(src, 'const fuCanStart'),
   lift(src, 'fuNextSlot'), line(src, 'const fuEnrOpts'), lift(src, 'startFollowups'), lift(src, 'fuDocsDone'), line(src, 'const fuMin'), lift(src, 'fuPayDue'), lift(src, 'fuDueAt'), lift(src, 'addFollowup'), lift(src, 'sideCards'),
-  line(src, 'const returnPill'), lift(rep, 'crReturning')
+  line(src, 'const nlBtnText'), line(src, 'const nlWhy'), lift(src, 'nlOpen'), line(src, 'const returnPill'), lift(rep, 'crReturning')
 ].join('\n'), ctx);
 const R = n => vm.runInContext(n, ctx), plain = v => JSON.parse(JSON.stringify(v));
 const fu = o => Object.assign({ id: 'f' + (o.cycle || 1) + o.step, kind: 'lead_cycle', cycle: 1, note: o.step + 'th follow-up', due_at: '2026-12-24T09:00:00+11:00', done_at: null, enrolment_id: null }, o);
@@ -82,21 +82,21 @@ await T('the Leads list is wired to both, waits for the answer first, and shows 
 });
 
 /* the New lead form */
-const nlx = between(src, "  const on = $('#f_enrolled_on', m.el)", '  /* ask before throwing away');
+const nlx = between(src, "  const blank0 = q && q.options[0]", '  /* ask before throwing away');
 function form(rows) {
-  const el = v => ({ value: v, disabled: false, parentElement: 'date', dataset: {}, attrs: {}, html: '', setAttribute(k, x) { this.attrs[k] = x; }, removeAttribute(k) { delete this.attrs[k]; }, insertAdjacentHTML(w, h) { this.html = h; note = { remove() { note = null; } }; } });
-  let note = null; const on = el('2026-12-10'), q = Object.assign(el(''), { options: [{ textContent: 'AIN course (if left empty)' }] }), lbl = { textContent: 'Qualification' }, m = { el: {} }, help = { hidden: false }; let paints = 0, cleared = 0, box = null, same = null; const asked = [], change = [];
+  const el = v => ({ value: v, disabled: false, parentElement: 'date', dataset: {}, attrs: {}, html: '', setAttribute(k, x) { this.attrs[k] = x; }, removeAttribute(k) { delete this.attrs[k]; }, insertAdjacentHTML(w, h) { this.html = h; } });
+  const q = Object.assign(el(''), { options: [{ textContent: 'AIN course (if left empty)' }] }), lbl = { textContent: 'Qualification' }, m = { el: {}, close() {} }; let paints = 0, cleared = 0, box = null, same = null; const asked = [], change = [];
   Object.assign(q, { addEventListener: (k, h) => change.push(h), insertAdjacentElement: (w, e) => { same = e; } });
-  const $ = (s, root) => root === 'date' ? help : s === '.nx-returnbox' ? box : s === '#f_enrolled_on' ? on : s === '#nlOnLk' ? note : lbl;
+  const $ = s => s === '.nx-returnbox' ? box : lbl;
   new Function('$', 'm', 'q', 'cwPaint', 'sydToday', 'ico', 'clearErr', 'document', 'sel', 'FE', nlx)($, m, q, () => { paints++; }, () => TODAY, () => '', () => { cleared++; }, { createElement: () => el('') }, async (tb, qs) => { asked.push(qs); return typeof rows === 'function' ? rows(qs) : rows || []; }, R('FE'));
-  return { asked, same: () => same, pick: v => { q.value = v; change.forEach(h => h()); }, refuse: () => { box = { remove() { box = null; } }; }, box: () => box, m, on, q, lbl, help, cleared: () => cleared, note: () => note, paints: () => paints };
+  return { asked, same: () => same, pick: v => { q.value = v; change.forEach(h => h()); }, refuse: () => { box = { remove() { box = null; } }; }, box: () => box, m, q, lbl, cleared: () => cleared, paints: () => paints };
 }
-await T('New lead, someone already in Yatra picked: Choose the course, required, dated today and locked; unpicked puts everything back', () => {
+await T('New lead, someone already in Yatra picked: Choose the course, required; unpicked puts everything back', () => {
   const f = form(); f.m.nlExist(null); assert.equal(f.paints(), 0, 'nothing to undo');
-  f.m.nlExist({ id: 's9' }); assert.equal(f.q.options[0].textContent, 'Choose the course'); assert.equal(f.lbl.textContent, 'Qualification *'); assert.equal(f.q.attrs['aria-required'], 'true'); assert.equal(f.on.value, TODAY); assert.equal(f.on.disabled, true); assert.match(f.on.html, /starts today/); assert.equal(f.help.hidden, true, 'the help about a date they can change is hidden');
-  f.m.nlExist({ id: 's9' }); assert.equal(f.lbl.textContent, 'Qualification *', 'picking someone else does not add a second star'); assert.equal(f.on.dataset.typed, '2026-12-10');
-  f.q.attrs['aria-invalid'] = 'true'; f.m.nlExist(null); assert.equal(f.cleared(), 2, 'an old error goes when the person changes'); assert.equal(f.help.hidden, false);
-  assert.equal(f.q.options[0].textContent, 'AIN course (if left empty)'); assert.equal(f.lbl.textContent, 'Qualification'); assert.deepEqual(f.q.attrs, {}); assert.equal(f.on.value, '2026-12-10'); assert.equal(f.on.disabled, false); assert.equal(f.note(), null);
+  f.m.nlExist({ id: 's9' }); assert.equal(f.q.options[0].textContent, 'Choose the course'); assert.equal(f.lbl.textContent, 'Qualification *'); assert.equal(f.q.attrs['aria-required'], 'true');
+  f.m.nlExist({ id: 's9' }); assert.equal(f.lbl.textContent, 'Qualification *', 'picking someone else does not add a second star');
+  f.q.attrs['aria-invalid'] = 'true'; f.m.nlExist(null); assert.equal(f.cleared(), 2, 'an old error goes when the person changes');
+  assert.equal(f.q.options[0].textContent, 'AIN course (if left empty)'); assert.equal(f.lbl.textContent, 'Qualification'); assert.deepEqual(f.q.attrs, {});
   assert.ok(/onChange: s => \{[^\n]*if \(m\.nlExist\) m\.nlExist\(s\);/.test(src)); assert.ok(src.includes("m.nlExisting && !(q && q.value) ? [] : careWorkDocs"));
 });
 const tick = () => new Promise(r => setImmediate(r));
@@ -110,15 +110,15 @@ await T('A. New lead says before saving that a course they already have will be 
 });
 const saveSrc = between(src, 'const save = async (v, m) => {', '  /* first name is checked in save()').replace('const save = ', 'SAVE = ');
 function saver(existing, extra) {
-  const c = vm.createContext(Object.assign({}, ctx, { SAVE: null, existing, warned: false, lk: { get: () => existing }, nlCareWork: () => null, defaultQual: () => ({ id: 'ain', name: 'AIN course', default_fee: '1500' }), tidyStudent() {}, checkEmail2() {}, findSameContact: async () => [], findDupes: async () => [], qualPrompt() {}, setTimeout: f => X.done.push(f), $: () => null }, extra));
+  const c = vm.createContext(Object.assign({}, ctx, { SAVE: null, existing, warned: false, lk: { get: () => existing }, nlCareWork: () => null, defaultQual: () => ({ id: 'ain', name: 'AIN course', default_fee: '1500' }), tidyStudent() {}, checkEmail2() {}, bkFullOk: async () => true, psCourseOf: async () => ({ type: null }), findSameContact: async () => [], findDupes: async () => [], qualPrompt() {}, setTimeout: f => X.done.push(f), $: () => null }, extra));
   vm.runInContext(saveSrc, c); return c.SAVE;
 }
-const form0 = { first_name: 'Test', last_name: 'Person', qualification_id: null, fee: null, enrolled_on: '2026-12-01', send_welcome: false, class_needed: 'full', placement_status: 'plc_interested' };
+const form0 = { first_name: 'Test', last_name: 'Person', qualification_id: null, fee: null, send_welcome: false, class_needed: 'full', placement_status: 'plc_interested' };
 await T('saving for someone already in Yatra: refused without a course, and nothing is written', async () => {
   await assert.rejects(saver({ id: 's9', first_name: 'Old', last_name: 'Lead' })(Object.assign({}, form0, { fee: 100, class_needed: 'none' }), {}), e => e.field === '#f_qualification_id' && /Choose the course/.test(e.message));
   assert.equal(LOG.ins.length + LOG.upd.length + LOG.api.length, 0);
 });
-await T('saving with a course always adds an enrolment dated today, whatever the date field says, and never touches first contact', async () => {
+await T('saving with a course always adds an enrolment dated today, and never touches first contact', async () => {
   await saver({ id: 's9', first_name: 'Old', last_name: 'Lead' })(Object.assign({}, form0, { qualification_id: 'fa' }), {});
   assert.equal(LOG.sel.length, 1); assert.match(LOG.sel[0][1], /student_id=eq\.s9&qualification_id=eq\.fa&deleted_at=is\.null/, 'it looks for the same course first');
   assert.equal(LOG.ins.length, 1); assert.equal(LOG.ins[0][0], 'nex_enrolments');
@@ -139,33 +139,33 @@ await T('A. when it is refused the form stays open with the reason and a link, n
   const want = { paid: /has been paid for/, class_booked: /class is already booked/, docs_completed: /documents for it are already complete/, stage: /already at the status Placement &lt;b>/, removed: /just been removed/ };
   for (const [reason, re] of Object.entries(want)) {
     X.rows = [{ id: 'e7', stage: 'placement' }]; X.rpc = { ok: false, reason }; made.length = 0;
-    assert.equal(await saver({ id: 's9', first_name: 'Old', last_name: 'Lead' }, { returnNoBox: box })(Object.assign({}, form0, { qualification_id: 'c3', outside_sydney: true }), { el: {} }), false);
+    assert.equal(await saver({ id: 's9', first_name: 'Old', last_name: 'Lead' }, { returnNoBox: box })(Object.assign({}, form0, { qualification_id: 'c3', outside_sydney: true }), { el: {}, close() {} }), false);
     assert.match(made[0].innerHTML, /^<b>Nothing was changed\.<\/b>/); assert.match(made[0].innerHTML, re); assert.match(made[0].innerHTML, /<a href="#\/students\/s9">Open Old Lead<\/a>/); assert.equal(made[0].role, 'alert');
   }
   assert.equal(LOG.ins.length + LOG.upd.length + LOG.toast.length + LOG.go.length, 0);
 });
 await T('H. before the SQL has run a new lead starts its follow-ups from the app, as before; a failure is an error box, not a toast', async () => {
-  R('FE').ready = false; await saver(null)(Object.assign({}, form0), { el: {} });
+  R('FE').ready = false; await saver(null)(Object.assign({}, form0), { el: {}, close() {} });
   assert.deepEqual(plain(LOG.api), [['rpc/nex_start_lead_cycle', { method: 'POST', body: { p_student: 'new1', p_first: TODAY, p_assignee: 'Test Staff' } }]]); assert.equal(LOG.ins.length, 2);
   const was = ctx.api; LOG.toast.length = 0; X.done.length = 0;
-  await saver(null, { api: async () => { throw new Error('no answer.'); } })(Object.assign({}, form0), { el: {} }); X.done.forEach(f => f());
+  await saver(null, { api: async () => { throw new Error('no answer.'); } })(Object.assign({}, form0), { el: {}, close() {} }); X.done.forEach(f => f());
   assert.equal(LOG.ins.length, 4, 'the enrolment is still added'); assert.match(LOG.err[0], /lead was added, but the follow-ups could not be started: no answer\./); assert.ok(!/follow-ups/.test(LOG.toast[0][0])); assert.equal(ctx.api, was);
-  assert.match(src, /async function newStudent\(\) \{ await Promise\.all\(\[[^\]]*feReady\(\)\]\);/);
+  assert.match(src, /async function newStudent\(\) \{[\s\S]{0,400}?await Promise\.all\(\[[^\n]*feReady\(\)/);
   LOG.ins.length = LOG.sel.length = 0; X.rows = [{ id: 'e7' }]; await saver({ id: 's9', first_name: 'Old', last_name: 'Lead' })(Object.assign({}, form0, { qualification_id: 'c3' }), {}); assert.equal(LOG.ins.length, 1, 'no nex_return_lead yet: the insert, and the database answers');
 });
 await T('B and M. Edit enrolment never dates an undated enrolment by itself; a new one starts on today with the help line', async () => {
-  const c = vm.createContext(Object.assign({}, ctx, { selectOpts() {}, stageOpts: () => [], classPlacementFields: () => [], firstAidField: () => ({}), plcSame: () => true, standardFee() {} })); vm.runInContext(lift(src, 'enrolmentForm'), c); ctx.REF.agents = []; ctx.REF.staff = [];
+  const c = vm.createContext(Object.assign({}, ctx, { selectOpts() {}, stageOpts: () => [], classPlacementFields: () => [], plcSame: () => true, standardFee() {} })); vm.runInContext(lift(src, 'enrolmentForm'), c); ctx.REF.agents = []; ctx.REF.staff = [];
   const field = () => LOG.modal.fields.find(f => f.k === 'enrolled_on'), S = { id: 's1' };
   c.enrolmentForm(S, { id: 'e1' }, false); assert.equal(field().value, ''); assert.equal(field().help, ''); await LOG.modal.save({ enrolled_on: null, notes: 'x' }, {}); assert.ok(!('enrolled_on' in LOG.upd[0][2]));
   await LOG.modal.save({ enrolled_on: TODAY }, {}); assert.equal(LOG.upd[1][2].enrolled_on, TODAY, 'picked by staff: saved');
   c.enrolmentForm(S, { id: 'e1', enrolled_on: '2026-01-05' }, false); await LOG.modal.save({ enrolled_on: '2026-01-05' }, {}); assert.ok(!('enrolled_on' in LOG.upd[2][2])); await LOG.modal.save({ enrolled_on: null }, {}); assert.equal(LOG.upd[3][2].enrolled_on, null, 'cleared by staff: saved');
   c.enrolmentForm(S, null, false); assert.equal(field().value, TODAY); assert.equal(field().help, 'A date in the last 7 days starts follow-ups.'); await LOG.modal.save({ enrolled_on: TODAY }, {}); assert.equal(LOG.ins[0][1].enrolled_on, TODAY);
 });
-await T('a brand-new lead: the person, then the enrolment with the enquiry date; the app starts no follow-ups itself (the database does, if the date is recent)', async () => {
-  await saver(null)(Object.assign({}, form0), { el: {} });
-  assert.deepEqual(LOG.ins.map(x => x[0]), ['nex_students', 'nex_enrolments']); assert.equal(LOG.ins[0][1].first_contact_on, TODAY); assert.equal(LOG.ins[1][1].enrolled_on, '2026-12-01'); assert.equal(LOG.ins[1][1].qualification_id, 'ain');
+await T('a brand-new lead: the person, then the enrolment dated today; the app starts no follow-ups itself (the database does)', async () => {
+  await saver(null)(Object.assign({}, form0), { el: {}, close() {} });
+  assert.deepEqual(LOG.ins.map(x => x[0]), ['nex_students', 'nex_enrolments']); assert.equal(LOG.ins[0][1].first_contact_on, TODAY); assert.equal(LOG.ins[1][1].enrolled_on, TODAY); assert.equal(LOG.ins[1][1].year, 2026); assert.equal(LOG.ins[1][1].qualification_id, 'ain');
   assert.equal(LOG.api.filter(a => /nex_start_lead_cycle/.test(a[0])).length, 0);
-  LOG.ins.length = 0; await saver(null)(Object.assign({}, form0, { enrolled_on: null }), { el: {} }); assert.equal(LOG.ins[1][1].enrolled_on, TODAY, 'a cleared date is today');
+  assert.ok(!/k: 'enrolled_on', label: 'Enquiry date'/.test(src), 'New lead has no date field');
 });
 
 /* the record page */

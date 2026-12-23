@@ -65,7 +65,7 @@ const SKIP_KEYS = new Set(['updated_at', 'created_at', 'created_by', 'id', 'upda
 /* The Activity feed is read by staff, so it never shows a column name, an id or a code. Each change reads as "course: Cert III → Cert IV".
    An id that cannot be turned into a name is not shown; the line just says that the field changed. */
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const AUD_LABEL = { qualification_id: 'course', class_needed: 'class needed', other_college: 'doing the course at a different college', agent_id: 'agent', doc_type_id: 'document type', session_id: 'class', facility_id: 'facility', want_facility_id: 'wanted facility', batch_id: 'batch', batch_facility_id: 'batch facility', enrolment_id: 'enrolment', student_id: 'student', payment_id: 'payment', booking_id: 'booking', rescheduled_to: 'rescheduled to', rescheduled_from: 'rescheduled from', usi: 'USI', dob: 'date of birth', phone2: 'second phone', email2: 'second email', use_email2: 'use the second email', for_other: 'calling for someone else', student_no: 'student number', outside_sydney: 'outside Sydney', stage: 'status', queue_status: 'payment tag', processing_step: 'processing step', placement_status: 'placement status', has_first_aid: 'already has First Aid and CPR', course_type: 'course type', verify_status: 'verification', handover_status: 'handover', deleted_at: 'deleted on', archived_at: 'archived on', fee_note: 'fee note', pref_shifts: 'preferred shifts', english_check: 'English check', english_note: 'English note', english_by: 'English checked by', english_on: 'English checked on', is_others: 'others confirmed', geo_exact: 'exact location', form_url: 'form link', form_info: 'form answers', storage_path: 'file', size_bytes: 'file size', content_type: 'file type', to_email: 'email to', last_error: 'last error', quota_am: 'morning places', quota_pm: 'afternoon places', quota_night: 'night places', sent_qualification_id: 'logbook given', enrolled_qualification_id: 'enrolled course', qualification_mismatch: 'not the logbook given', sent_source: 'logbook checked against' };
+const AUD_LABEL = { qualification_id: 'course', class_needed: 'class needed', other_college: 'doing the course at a different college', agent_id: 'agent', doc_type_id: 'document type', session_id: 'class', facility_id: 'facility', want_facility_id: 'wanted facility', batch_id: 'batch', batch_facility_id: 'batch facility', enrolment_id: 'enrolment', student_id: 'student', payment_id: 'payment', booking_id: 'booking', rescheduled_to: 'rescheduled to', rescheduled_from: 'rescheduled from', usi: 'USI', dob: 'date of birth', phone2: 'second phone', email2: 'second email', use_email2: 'use the second email', for_other: 'calling for someone else', student_no: 'student number', outside_sydney: 'outside Sydney', stage: 'status', queue_status: 'payment tag', processing_step: 'processing step', placement_status: 'placement status', course_type: 'course type', verify_status: 'verification', handover_status: 'handover', deleted_at: 'deleted on', archived_at: 'archived on', fee_note: 'fee note', pref_shifts: 'preferred shifts', english_check: 'English check', english_note: 'English note', english_by: 'English checked by', english_on: 'English checked on', is_others: 'others confirmed', geo_exact: 'exact location', form_url: 'form link', form_info: 'form answers', storage_path: 'file', size_bytes: 'file size', content_type: 'file type', to_email: 'email to', last_error: 'last error', quota_am: 'morning places', quota_pm: 'afternoon places', quota_night: 'night places', sent_qualification_id: 'logbook given', enrolled_qualification_id: 'enrolled course', qualification_mismatch: 'not the logbook given', sent_source: 'logbook checked against' };
 const AUD_STATUS = { stage: 'enrolment', queue_status: 'payment_queue', processing_step: 'processing', placement_status: 'placement_queue', 'nex_placement_requests.status': 'placement', 'nex_placements.status': 'placement_stage', 'nex_class_bookings.status': 'booking' };
 function audWords(t) { const x = String(t).replace(/_/g, ' ').trim(); return x ? x.charAt(0).toUpperCase() + x.slice(1) : x; }
 /* on a logbook receipt the course is the logbook it is for, not an enrolment's course */
@@ -386,7 +386,7 @@ route(/^\/(students|leads|search)(?:\?(.*))?$/, async m => {
         ]) : [[]];
         const paid = {}; pays.forEach(p => { if (payConfirmed(p)) paid[p.student_id] = (paid[p.student_id] || 0) + Number(p.amount); });
         const filtered = SL.q || SL.stage || SL.qual || SL.year || SL.fu || (kind === 'lead' && (SL.from || SL.to || SL.unf));
-        body.innerHTML = rows.length ? '<div class="nx-tablewrap"><table class="nx-table' + (kind === 'lead' ? ' nx-leads' : '') + '"><thead><tr><th class="nx-c-date">Enrolled</th><th class="nx-c-name">' + (kind === 'lead' ? 'Lead' : kind === 'student' ? 'Student' : 'Name') + '</th>' + (kind === 'lead' ? '' : '<th class="nx-c-phone">Phone</th>') + '<th class="nx-c-qual">Qualification</th><th class="nx-c-stage">Status</th><th class="nx-c-class">Class</th><th class="nx-c-fee">Paid and fee</th>' + (kind === 'lead' ? '<th class="nx-c-fu">Follow-up</th>' : '') + (kind === 'lead' ? '<th></th>' : '<th class="nx-c-agent">Agent</th>') + '</tr></thead><tbody>' +
+        body.innerHTML = rows.length ? '<div class="nx-tablewrap"><table class="nx-table' + (kind === 'lead' ? ' nx-leads' : '') + '"><thead><tr><th class="nx-c-date">Enrolled</th><th class="nx-c-name">' + (kind === 'lead' ? 'Lead' : kind === 'student' ? 'Student' : 'Name') + '</th>' + (kind === 'lead' ? '' : '<th class="nx-c-phone">Phone</th>') + '<th class="nx-c-qual">Qualification</th><th class="nx-c-stage">Status</th><th class="nx-c-class">Class</th><th class="nx-c-fee">Paid and fee</th>' + (kind === 'lead' ? '<th class="nx-c-fu">Follow-up</th>' : '') + (kind === 'lead' ? '' : '<th class="nx-c-agent">Agent</th>') + '</tr></thead><tbody>' +
           rows.map(s => {
             const en = (s.nex_enrolments || []).slice().sort((a, b) => String(b.enrolled_on || '').localeCompare(String(a.enrolled_on || '')))[0] || {};
             const fee = (s.nex_enrolments || []).reduce((t, e) => t + Number(e.fee || 0), 0), pd = paid[s.id] || 0;
@@ -398,7 +398,7 @@ route(/^\/(students|leads|search)(?:\?(.*))?$/, async m => {
               '<td class="nx-c-class">' + bkListCell(bkBy[s.id], today) + '</td>' +
               '<td class="nx-c-fee">' + (fee || pd ? '<div class="nx-meter"><div class="nx-meter-bar"><i class="' + (pd < fee ? 'warn' : '') + '" style="width:' + pct + '%"></i></div><small>' + money(pd) + ' of ' + money(fee) + '</small></div>' : '<span class="nx-muted">–</span>') + '</td>' +
               (kind === 'lead' ? '<td class="nx-c-fu">' + fuCellHtml(s.nex_lead_followup, today) + '</td>' : '') +
-              (kind === 'lead' ? '' : '<td class="nx-c-agent">' + esc(agentName(s.agent_id) || '–') + '</td>') + (kind === 'lead' ? '<td><button class="nx-btn sm" data-bk="' + s.id + '">Book class</button></td>' : '') + '</tr>';
+              (kind === 'lead' ? '' : '<td class="nx-c-agent">' + esc(agentName(s.agent_id) || '–') + '</td>') + '</tr>';
           }).join('') + '</tbody></table></div>' :
           empty('No ' + noun + ' found', filtered ? 'Try a different search or clear the filters.' : kind === 'lead' && SL.view === 'back' ? 'Nobody who has paid before is back for another course right now.' : kind === 'lead' && SL.view === 'new' ? 'There is nobody who has paid less than $200.' : kind === 'lead' ? 'Everyone in Yatra has paid $200 or more, and nobody is back for another course.' : kind === 'student' ? 'Nobody has paid $200 yet. New people start as leads.' : 'Nobody is in Yatra yet.', kind === 'lead' && !filtered ? '<a class="nx-btn primary" href="#/leads?new=1">' + ico('plus') + 'New lead</a>' : '');
         const from = total ? SL.page * SL.size + 1 : 0, to = SL.page * SL.size + rows.length;
@@ -411,7 +411,6 @@ route(/^\/(students|leads|search)(?:\?(.*))?$/, async m => {
           tr.tabIndex = 0;   /* reachable by keyboard: Enter or Space opens it (the row keeps its table-row role for screen readers) */
           tr.onkeydown = e => { if (e.target === tr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); go('#/students/' + tr.dataset.id); } };
         });
-        $$('[data-bk]', body).forEach(b => b.onclick = e => { e.stopPropagation(); const p = rows.find(x => x.id === b.dataset.bk); const en = ((p && p.nex_enrolments) || []).slice().sort((a, c) => String(c.enrolled_on || '').localeCompare(String(a.enrolled_on || '')))[0]; if (p) bookClassModal(p, en ? en.id : null, () => { refreshN(); refreshChips(); load(); }); });
         if (kind === 'lead') refreshN();
         if (kind === 'lead') { $$('[data-fu]', $('#slChips')).forEach(x => x.setAttribute('aria-pressed', String(x.dataset.fu === SL.fu))); }
       } catch (e) { body.innerHTML = empty('Could not load ' + noun, e.message); }
@@ -450,15 +449,6 @@ function studentFields(s) {
     /* Full course or Class only is about the person, so it is here and not on the enrolment (hidden until scripts/sql/placement-status-enrolment.sql has been run) */
     ...(PS.ready ? [{ k: 'course_type', label: 'Course type', type: 'select', options: PS_COURSE, value: s.course_type, blank: 'Not set', help: 'Class only means no placement, so Placement is never prompted for them.' }] : [])
   ];
-}
-/* The enrolment's placement fields on New lead: Placement status (once placement_status exists, PS.plc) and First Aid held (once the First Aid SQL has been run, PS.ready).
-   Edit enrolment shows the Placement status in its Class and placement block (classPlacementFields) and only the First Aid field here (firstAidField). */
-function psFields(e) {
-  e = e || {};
-  return [...(PS.plc ? [placementStatusField(e, true)] : []), ...(PS.ready ? [firstAidField(e)] : [])];
-}
-function firstAidField(e) {
-  return { k: 'has_first_aid', type: 'check', label: 'Already has First Aid and CPR', value: !!(e && e.has_first_aid), full: true, help: 'They do not need to come to a class.' };
 }
 /* Placement status on an enrolment (nex_enrolments.placement_status). Anyone with Yatra access may change it: no team check, only view-only and the opening-hours lock apply.
    Only the four words (Not decided, Yes, No, Done), no empty choice. A blank status is shown as Not decided and STAYS blank unless someone picks something else:
@@ -542,10 +532,10 @@ function sameContactBox(m, d, edit) {
 }
 /* New lead, a course they already have that cannot be restarted (nex_return_lead said no): why, and a link to the student. Nothing was saved. */
 const RETURN_NO = { paid: 'It has been paid for, so it does not need follow-ups.', class_booked: 'A class is already booked or attended for it.', docs_completed: 'Their documents for it are already complete.', removed: 'That enrolment has just been removed. Refresh the page and try again.' };
-function returnNoBox(m, s, reason, stage) {
+function returnNoBox(m, s, reason, stage, book) {
   let b = $('.nx-returnbox', m.el); if (!b) { b = document.createElement('div'); b.className = 'nx-err nx-returnbox'; b.style.marginBottom = '12px'; $('.modal-b', m.el).prepend(b); }
   b.setAttribute('role', 'alert');
-  b.innerHTML = '<b>Nothing was changed.</b> ' + esc(fullName(s)) + ' already has this course and it cannot be restarted. ' + esc(RETURN_NO[reason] || 'It is already at the status ' + (statusLabel('enrolment', stage) || stage || 'after enrolment') + '.') + ' <a href="#/students/' + s.id + '">Open ' + esc(fullName(s)) + '</a>, or choose another course.';
+  b.innerHTML = '<b>Nothing was changed.</b> ' + esc(fullName(s)) + ' already has this course and it cannot be restarted. ' + esc(RETURN_NO[reason] || 'It is already at the status ' + (statusLabel('enrolment', stage) || stage || 'after enrolment') + '.') + ' <a href="#/students/' + s.id + '">Open ' + esc(fullName(s)) + '</a>, or choose another course.' + (book ? ' To book a class, open them and press Book class.' : '');
   try { b.scrollIntoView({ block: 'nearest' }); } catch (x) {}
 }
 /* the yellow "this looks like someone already in Yatra" box inside a form; the person presses Save again if it really is someone new */
@@ -580,7 +570,12 @@ function editContact(s) {
     } }] });
 }
 /* the readiness probe is asked again first, so a one-off failure of the first probe does not hide the Placement status field */
-async function newStudent() { await Promise.all([psReady(), cwReady(), feReady()]); return newStudentForm(); }
+let NL_OPENING = false;
+async function newStudent() {
+  if (NL_OPENING) return; NL_OPENING = true;   /* a fast second press must not open a second form */
+  const days = bkUpcoming(null).catch(() => null);   /* the class days fill in after the form has opened; null = could not load, and the lead can still be added */
+  try { await Promise.all([psReady(), cwReady(), feReady()]); return newStudentForm(days); } finally { NL_OPENING = false; }
+}
 /* Right after a lead is added without a qualification: ask which one. Without it the enrolment is only called "Enrolment" and has no document list.
    Cancel means "choose later". The fee follows the qualification's standard fee unless the enrolment already has one. */
 function qualPrompt(s) {
@@ -600,27 +595,33 @@ function qualPrompt(s) {
 /* the qualification a new lead gets when staff leave it empty: the AIN course */
 function defaultQual() { return (REF.quals || []).find(q => q.active && q.code === 'AIN-PLACEHOLDER') || (REF.quals || []).find(q => q.active && /^AIN course/i.test(q.name || '')) || null; }
 /* ---------- the New lead dialog ----------
-   One wide card, laid out in groups so it fits a laptop screen without scrolling: Contact details on the left, Source and course on the right,
-   then a row for Outside Sydney, Placement status, Course type, First Aid and the care work question, and the enrolment email tick in the footer.
+   One wide card, laid out in groups so it fits a laptop screen without scrolling: Contact details and Book a class on the left, Source and course on the right,
+   then a row for Outside Sydney, Placement status, Course type and the care work question, and the enrolment email tick in the footer.
    The fields are the same objects as before (fieldHtml / readFields, ids f_<key>), so the save, the lookup and the standard fee work as they did.
    Below 760px wide everything is one column. Closing it (X, Cancel, Escape, a click outside) asks first once anything has been typed. */
-const NL_CONTACT = ['first_name', 'last_name', 'phone', 'email'], NL_MORE = ['email2', 'phone2'], NL_SOURCE = ['agent_id', 'referred_by', 'enrolled_on', 'qualification_id', 'fee', 'class_needed'];
+const NL_CONTACT = ['first_name', 'last_name', 'phone', 'email'], NL_MORE = ['email2', 'phone2'], NL_BOOK = ['class_day'], NL_SOURCE = ['agent_id', 'referred_by', 'qualification_id', 'fee', 'class_needed'];
+/* the words on the main button: who it adds, and the class day when one is picked */
+const nlBtnText = (s, day) => (s ? 'Add to ' + fullName(s) : 'Add lead') + (day ? ' and book ' + bkDayShort(day) : '');
+/* the reason inside a longer message, always ending in a full stop */
+const nlWhy = e => ((e && e.message) || 'Something went wrong').replace(/([^.!?])$/, '$1.');
+const NL_BOOK_AGAIN = ' Check their record, then press Book class.';
 function newLeadModal(f, save) {
   const by = k => f.find(x => x && x.k === k), put = ks => ks.map(by).filter(Boolean).map(x => fieldHtml(x)).join('');
-  const used = new Set(NL_CONTACT.concat(NL_MORE, NL_SOURCE, ['send_welcome']));
-  const rest = f.filter(x => x && !used.has(x.k)).map(x => Object.assign({}, x, { full: false }));   /* Outside Sydney, Course type, Placement status, First Aid */
+  const used = new Set(NL_CONTACT.concat(NL_MORE, NL_BOOK, NL_SOURCE, ['send_welcome']));
+  const rest = f.filter(x => x && !used.has(x.k)).map(x => Object.assign({}, x, { full: false }));   /* Outside Sydney, Course type, Placement status */
   const more = NL_MORE.map(by).filter(Boolean), moreWord = more.length > 1 ? 'Add a second phone or email' : 'Add a second phone';
   const cw = CW.ready ? '<div class="nx-nl-cw" id="nlCw" hidden><span class="nx-lbl" id="nlCwL">Worked in aged care or disability care?</span><div class="nx-seg" role="group" aria-labelledby="nlCwL">' +
     CARE_WORK.map(o => '<button type="button" data-cw="' + o.key + '" aria-pressed="' + String(o.key === '') + '">' + esc(o.label) + '</button>').join('') + '</div><div class="nx-help" id="nlCwHelp" aria-live="polite"></div></div>' : '';
   const body = idBoxHtml('Type the name, phone and email. If they are already in Yatra, they show up here and their details fill in.') +
     '<div class="nx-nl-cols">' +
       '<section aria-labelledby="nlH1"><h4 class="nx-nl-h" id="nlH1">Contact details</h4><div class="nx-form">' + put(NL_CONTACT) + '</div>' +
+        '<div class="nx-nl-book" role="group" aria-labelledby="nlH4"><h4 class="nx-nl-h" id="nlH4">Book a class</h4>' + put(NL_BOOK) + '<div aria-live="polite"><div class="nx-note nx-note-in" id="nlDayNote" hidden>' + ico('info') + '<span>Class needed is set to No class needed. You can still book them.</span></div></div></div>' +
         (more.length ? '<button type="button" class="nx-nl-more" id="nlMore" aria-expanded="false" aria-controls="nlMoreBox">' + ico('plus') + '<span>' + esc(moreWord) + '</span></button>' +
           '<div class="nx-form nx-nl-morebox" id="nlMoreBox" hidden>' + more.map(x => fieldHtml(x)).join('') + '</div>' : '') + '</section>' +
       '<section aria-labelledby="nlH2"><h4 class="nx-nl-h" id="nlH2">Source and course</h4><div class="nx-form nx-nl-src">' + put(NL_SOURCE) + '</div></section>' +
     '</div>' +
     '<section class="nx-nl-opts" aria-labelledby="nlH3"><h4 class="nx-nl-h" id="nlH3">Placement and documents</h4><div class="nx-form nx-nl-optgrid">' + rest.map(x => fieldHtml(x)).join('') + '</div>' + cw + '</section>';
-  const m = openModal({ title: 'New lead', wide: true, body,
+  const m = openModal({ title: 'New lead', wide: true, hold: true, body,
     buttons: [{ label: 'Cancel', close: true }, { label: 'Add lead', primary: true, run: async m => save(readFields(f, m.el), m) }] });
   m.el.classList.add('nx-nlm');
   /* the enrolment email tick sits in the footer, on the left of the buttons; it is off until an email is typed */
@@ -645,6 +646,26 @@ function newLeadModal(f, save) {
     if (open) { const i = $('input', box); if (i) i.focus(); }
     else { $$('input', box).forEach(i => { i.value = ''; i.removeAttribute('aria-invalid'); }); $$('.nx-ferr', box).forEach(x => x.remove()); }
   };
+  /* a class day is picked: how many seats, a note when no class is needed, and Course type becomes required (dataset.txt is the label psCourseLock puts back) */
+  const dy = $('#f_class_day', m.el), cn = $('#f_class_needed', m.el), ct = $('#f_course_type', m.el), ctL = ct && $('label', ct.parentElement), ctL0 = ctL ? ctL.textContent : '';
+  const dayPaint = () => {
+    const days = m.days, d = (days || []).find(x => x.id === dy.value), left = d ? d.seats - d.taken : 0;
+    $('.nx-help', dy.parentElement).textContent = days === undefined ? 'Optional. You can add the lead without waiting for these.' : !days ? 'Could not load the class days. You can still add the lead and book them from their record.' : !days.length ? 'No upcoming class days yet. Add one on the First Aid and CPR page.'
+      : !d ? 'Optional. Pick a day to book them in when you add the lead.' : left > 0 ? 'They take ' + (left === 1 ? 'the last seat' : 'one of the ' + left + ' seats left') + ' when you press the button.' : 'This class is full. You will be asked before they go on the waiting list.';
+    $('#nlDayNote', m.el).hidden = !(d && cn && cn.value === 'none');
+    if (!ctL) return;
+    ctL.dataset.txt = ctL0 + (d ? ' *' : ''); if (!ct.disabled) ctL.textContent = ctL.dataset.txt;
+    ctL.classList.toggle('is-need', !!d);
+    if (d) ct.setAttribute('aria-required', 'true'); else { ct.removeAttribute('aria-required'); ct.removeAttribute('aria-invalid'); $$('.nx-ferr', ct.parentElement).forEach(x => x.remove()); }
+  };
+  if (dy) { dy.addEventListener('change', dayPaint); if (cn) cn.addEventListener('change', dayPaint); dayPaint(); }
+  /* m.days: undefined while they load, then the upcoming class days, or null when they could not be loaded. The list stays reachable while loading (so focus is never lost), with nothing to pick in it.
+     Only this list and its help line change when they arrive: nothing typed is touched. */
+  m.nlDays = v => {
+    if (m.gone || !dy) return;
+    m.days = v; dy.removeAttribute('aria-busy');
+    dy.innerHTML = selectOpts((v || []).map(s => ({ id: s.id, label: bkDayLabel(s) })), '', 'Not yet'); dayPaint();
+  };
   /* the care work question shows for a course whose document list has care work documents (an empty choice means the AIN course) */
   const q = $('#f_qualification_id', m.el), cwBox = $('#nlCw', m.el);
   m.cw = '';
@@ -657,8 +678,8 @@ function newLeadModal(f, save) {
     $('#nlCwHelp', cwBox).textContent = !docs.length ? '' : m.cw === 'yes' ? 'Also needed: ' + names + '.' : m.cw === 'no' ? names + ' will not be asked for.' : names + ' stay optional until someone asks.';
   };
   if (cwBox) { cwBox.onclick = e => { const b = e.target.closest('[data-cw]'); if (!b) return; m.cw = b.dataset.cw; cwPaint(); }; if (q) q.addEventListener('change', cwPaint); cwPaint(); }
-  /* someone already in Yatra was picked (or unpicked): the course has to be chosen, and the new enrolment is dated today. Unpicking puts the form back as it was. */
-  const on = $('#f_enrolled_on', m.el), blank0 = q && q.options[0] ? q.options[0].textContent : '', lbl = q && $('label[for="f_qualification_id"]', m.el), lbl0 = lbl ? lbl.textContent : '';
+  /* someone already in Yatra was picked (or unpicked): the course has to be chosen. Unpicking puts the form back as it was. */
+  const blank0 = q && q.options[0] ? q.options[0].textContent : '', lbl = q && $('label[for="f_qualification_id"]', m.el), lbl0 = lbl ? lbl.textContent : '';
   /* the course picked is one they already have: that enrolment is restarted, not doubled, and the form says so before saving */
   let mine = [], ask = 0;
   const same = document.createElement('div'); same.className = 'nx-help'; same.id = 'nlSame'; same.setAttribute('aria-live', 'polite'); same.hidden = true; if (q) q.insertAdjacentElement('afterend', same);
@@ -677,11 +698,6 @@ function newLeadModal(f, save) {
     if (q && q.options[0]) q.options[0].textContent = ex ? 'Choose the course' : blank0;
     if (lbl) lbl.textContent = ex ? lbl0 + ' *' : lbl0;
     if (q) { if (ex) q.setAttribute('aria-required', 'true'); else { q.removeAttribute('aria-required'); q.removeAttribute('aria-invalid'); } }
-    if (on) {
-      const h = $('.nx-help:not(.nx-lockhelp)', on.parentElement); if (h) h.hidden = ex;   /* the usual help is about a date they can change */
-      if (ex) { on.dataset.typed = on.value; on.value = sydToday(); on.disabled = true; on.insertAdjacentHTML('afterend', '<div class="nx-help nx-lockhelp" id="nlOnLk">' + ico('calendar') + 'For someone already in Yatra the enrolment starts today.</div>'); on.setAttribute('aria-describedby', 'nlOnLk'); }
-      else { on.value = on.dataset.typed || sydToday(); delete on.dataset.typed; on.disabled = false; on.removeAttribute('aria-describedby'); const n = $('#nlOnLk', m.el); if (n) n.remove(); }
-    }
     cwPaint();
   };
   /* ask before throwing away what was typed. A close that comes from a save (the Add lead button is busy then) goes straight through. */
@@ -707,79 +723,109 @@ async function queueWelcomeNote(id, email) {
   if (!email) return ' No email address, so the enrolment email was not sent.';
   try { await api('rpc/nex_queue_welcome', { method: 'POST', body: { p_student: id } }); return ' The enrolment email is queued to send.'; } catch (e) { return ' The enrolment email could not be queued: ' + e.message; }
 }
-function newStudentForm() {
+/* book the person New lead just saved, against that enrolment. Their second email is used only when it is their only one. */
+async function nlBook(p, day, enrolmentId) {
+  if (!enrolmentId) throw new Error('The new enrolment could not be read back.');
+  await bkInsert(p, day.id, { enrolmentId, second: ctTxt(p.email) ? '' : ctTxt(p.email2) });
+}
+/* something after the save failed: close the form first (an error shown in it would close with it), open their record, then say it */
+function nlOpen(m, id, msg) { m.close(); go('#/students/' + id); setTimeout(() => showError(new Error(msg)), 350); }
+/* loading: a promise of the upcoming class days (bkUpcoming), or of null when they could not be loaded. The form does not wait for it. */
+function newStudentForm(loading) {
   const base = studentFields(), by = k => base.find(x => x.k === k);
   const f = [by('first_name'), by('last_name'), by('phone'), by('email'), by('email2'), by('phone2'), by('agent_id'), by('referred_by')].filter(Boolean).concat([
+    { k: 'class_day', label: 'Class day', type: 'select', options: [], blank: 'Loading class days…', help: ' ' },   /* filled by m.nlDays; the help line is written by dayPaint */
     { k: 'qualification_id', label: 'Qualification', type: 'select', options: REF.quals.filter(q => q.active), blank: defaultQual() ? defaultQual().name + ' (if left empty)' : 'Add later' },
     { k: 'fee', label: 'Agreed fee ($)', type: 'number' },
     { k: 'class_needed', label: 'Class needed', type: 'select', options: CLASS_NEED, value: 'full', blank: 'Choose', required: true, help: 'Any class booking they already have stays as it is.' },
-    { k: 'enrolled_on', label: 'Enquiry date', type: 'date', value: sydToday(), help: 'Saved as the enrolment date. Follow-ups start if it is within the last 7 days.' },
     by('outside_sydney'),
     ...[by('course_type')].filter(Boolean),
-    ...psFields(),
+    ...(PS.plc ? [placementStatusField({}, true)] : []),
     { k: 'send_welcome', label: 'Send the enrolment email', type: 'check', value: false, full: true, help: 'Emails the steps and documents list once the lead is added. Needs an email address.', locked: canWelcomeMail() ? '' : LOCK.welcome }
   ]);
   let warned = false, existing = null, lk = null;
   const save = async (v, m) => {
     existing = lk ? lk.get() : null;
-    const { qualification_id, fee, enrolled_on, send_welcome, placement_status, has_first_aid, class_needed, ...stu } = v;
+    const { qualification_id, fee, send_welcome, placement_status, class_needed, class_day, ...stu } = v;
+    const today = sydToday(), day = class_day ? (m.days || []).find(s => s.id === class_day) || null : null;   /* the enrolment is always dated today */
     const cwAns = nlCareWork(m, qualification_id);   /* the care work answer (true / false), or null when it was not asked or the course has no care work documents */
     const stage = 'checklist_sent';   /* every new lead starts here (the form used to ask; Class needed took that place) */
-    /* Placement status and First Aid held belong to the enrolment. Outside Sydney and Course type (Full course / Class only) stay on the person, so they are in stu.
+    /* Placement status belongs to the enrolment. Outside Sydney and Course type (Full course / Class only) stay on the person, so they are in stu.
        Saving any of them sends and queues no email: the placement email is only ever offered later, once the student has paid (see psPlacementState in pl-placement.js). */
-    const psx = {}; if (placement_status !== undefined) psx.placement_status = placement_status || 'plc_interested';   /* nothing chosen = Yes */ if (has_first_aid !== undefined) psx.has_first_aid = !!has_first_aid;
+    const psx = {}; if (placement_status !== undefined) psx.placement_status = placement_status || 'plc_interested';   /* nothing chosen = Yes */
     if (class_needed && class_needed !== 'full') psx.class_needed = class_needed;   /* 'full' is the database default */
     if (cwAns != null) psx.care_work = cwAns;   /* only Yes or No is sent: Not asked yet is the database default (null) */
-    const psAny = !!((psx.placement_status && psx.placement_status !== 'plc_interested') || psx.has_first_aid || psx.class_needed || psx.care_work != null);
+    const psAny = !!((psx.placement_status && psx.placement_status !== 'plc_interested') || psx.class_needed || psx.care_work != null);
     if (stu.course_type == null) delete stu.course_type;
+    const needType = () => { if (day && PS.ready && !stu.course_type) throw fieldError('course_type', 'Choose Full course or Class only.'); };   /* asked only when booking, as Book class does */
     if (existing) {
       /* they are already in Yatra: a new enrolment for the course staff picked, dated today, or the one they already have in that course, restarted (a person has one live enrolment per course). The database starts its follow-ups and puts them at the top of Leads (nex_enrolment_new_cycle). */
       if (!qualification_id) throw fieldError('#f_qualification_id', 'Choose the course they are enrolling in.');
-      const today = sydToday(), have = FE.ready ? (await sel('nex_enrolments', 'select=id,stage&student_id=eq.' + existing.id + '&qualification_id=eq.' + qualification_id + '&deleted_at=is.null&limit=1'))[0] : null, saved = [];
-      let done = '';
+      /* with a class day, every check comes before the first write */
+      let had = null;   /* their Course type on record, once it has been read */
+      if (day) {
+        if (PS.ready) { try { had = await psCourseOf(existing.id); } catch (e) { throw new Error('Could not check Course type. Try again.'); } if (!had.type) needType(); }
+        if (await bkOnDay(existing.id, day.id)) throw fieldError('class_day', fullName(existing) + ' is already booked on that day.');
+        if (!(await bkFullOk(day))) return false;
+      }
+      const have = FE.ready ? (await sel('nex_enrolments', 'select=id,stage&student_id=eq.' + existing.id + '&qualification_id=eq.' + qualification_id + '&deleted_at=is.null&limit=1'))[0] : null, saved = [];
+      let done = '', eid = have && have.id, miss = '';
       if (have) {   /* its fee, placement status and class needed are not touched */
         const r = await (await api('rpc/nex_return_lead', { method: 'POST', body: { p_enrolment: have.id } })).json();
-        if (!r || !r.ok) { returnNoBox(m, existing, r && r.reason, have.stage); return false; }
-        done = r.reason === 'already' ? fullName(existing) + ' was already started on this course today, so nothing new was made.' : 'Restarted the enrolment ' + fullName(existing) + ' already had. ' + (r.reason === 'same_day' ? 'The follow-ups are on the other course added today.' : r.reason === 'same_day_none' ? 'No follow-ups were started, because the main course added today has none open.' : 'New follow-ups have started.');
-      } else { saved.push('a new enrolment'); await ins('nex_enrolments', Object.assign({ student_id: existing.id, qualification_id, fee, stage, enrolled_on: today, year: Number(today.slice(0, 4)), created_by: ME.name }, psx), true); }
-      const pf = []; if (stu.outside_sydney) pf.push('outside_sydney'); if (stu.course_type) pf.push('course_type');
-      if (pf.length) {
-        const cur = (await sel('nex_students', 'select=outside_sydney' + (PS.ready ? ',course_type' : '') + '&id=eq.' + existing.id))[0] || {}, patch = {};
-        if (stu.outside_sydney && !cur.outside_sydney) { patch.outside_sydney = true; saved.push('Outside Sydney'); }
-        if (stu.course_type && !cur.course_type) { patch.course_type = stu.course_type; saved.push('Course type'); }   /* a Course type already on their record is kept */
-        if (Object.keys(patch).length) await upd('nex_students', 'id=eq.' + existing.id, patch);
-      }
+        if (!r || !r.ok) { returnNoBox(m, existing, r && r.reason, have.stage, !!day); return false; }
+        done = r.reason === 'already' ? fullName(existing) + ' was already started on this course today, so nothing new was made.' : 'Restarted the enrolment ' + fullName(existing) + ' already had.' + (day ? '' : r.reason === 'same_day' ? ' The follow-ups are on the other course added today.' : r.reason === 'same_day_none' ? ' No follow-ups were started, because the main course added today has none open.' : ' New follow-ups have started.');   /* booking a class stops them, so then they are not mentioned */
+      } else { saved.push('a new enrolment'); const en = await ins('nex_enrolments', Object.assign({ student_id: existing.id, qualification_id, fee, stage, enrolled_on: today, year: Number(today.slice(0, 4)), created_by: ME.name }, psx), !day); eid = en && en.id; }
+      try {
+        if (stu.outside_sydney && !((await sel('nex_students', 'select=outside_sydney&id=eq.' + existing.id))[0] || {}).outside_sydney) { await upd('nex_students', 'id=eq.' + existing.id, { outside_sydney: true }); saved.push('Outside Sydney'); }
+        if (stu.course_type && !(had || await psCourseOf(existing.id)).type) { await psSaveCourse(existing.id, stu.course_type); saved.push('Course type'); }   /* a Course type already on their record is kept */
+        if (day) await nlBook(existing, day, eid);   /* the details on their record, not what was typed */
+      } catch (e) { if (!day) throw e; miss = 'The enrolment was saved, but the class was not booked: ' + nlWhy(e) + NL_BOOK_AGAIN; }
       const mailNote = send_welcome ? await queueWelcomeNote(existing.id, existing.email) : '';   /* someone already in Yatra: it goes to the address on their record */
-      toast((done ? done + (saved.length ? ' Saved ' + saved.join(', ') + '.' : '') : saved.length ? 'Added to ' + fullName(existing) + ': saved ' + saved.join(', ') + '.' : 'Opened ' + fullName(existing)) + mailNote); go('#/students/' + existing.id); return;
+      if (miss) return nlOpen(m, existing.id, miss + mailNote);
+      toast((done ? done + (saved.length ? ' Saved ' + saved.join(', ') + '.' : '') : saved.length ? 'Added to ' + fullName(existing) + ': saved ' + saved.join(', ') + '.' : 'Opened ' + fullName(existing)) + (day ? ' Booked into class on ' + bkDayShort(day) + '.' : '') + mailNote); go('#/students/' + existing.id); return;
     }
     if (!stu.first_name) { const e = $('#f_first_name', m.el); if (e) { e.setAttribute('aria-invalid', 'true'); try { e.focus(); } catch (x) {} } throw new Error('First name is required.'); }
-    tidyStudent(stu); checkEmail2(stu, m);
+    needType(); tidyStudent(stu); checkEmail2(stu, m);
     const same = await findSameContact(stu);
     if (same.length) { sameContactBox(m, same); return false; }   /* same email and phone: no second lead, and pressing the button again does not get past it */
     if (!warned) {
       const d = await findDupes(stu);
-      if (d.length) { warned = true; dupeBox(m, d, 'Press Add lead again'); return false; }
+      if (d.length) { warned = true; dupeBox(m, d, 'Press ' + nlBtnText(null, day) + ' again'); return false; }
     }
-    /* the first contact date is the day the lead is added. The follow-ups (1st, 2nd, 3rd, due 2, 4 and 6 days after the enquiry date) are started by the database when the enrolment below is saved,
-       for whoever added it. An enquiry date more than 7 days old starts none: staff can press Start follow-ups on the record. */
-    const s = await ins('nex_students', Object.assign(stu, { created_by: ME.name, first_contact_on: sydToday() }));
+    if (!(await bkFullOk(day))) return false;   /* someone new cannot be on that day already */
+    warned = false;   /* if the insert fails, the next press runs every check again */
+    /* the first contact date is the day the lead is added. The follow-ups (1st, 2nd, 3rd, due 2, 4 and 6 days after today) are started by the database when the enrolment below is saved,
+       for whoever added it; a class booking stops them again. */
+    const s = await ins('nex_students', Object.assign(stu, { created_by: ME.name, first_contact_on: today }));
+    /* the lead is saved. From here a problem never leaves the form open, because pressing the button again would add them twice: it is told on their record instead */
+    const bad = []; let en = null, enOk = true;
     /* before followup-per-enrolment.sql has run the database starts nothing for a new lead, so it is asked to here, from today, as before */
-    let fuErr = null;
-    if (!FE.ready) { try { await api('rpc/nex_start_lead_cycle', { method: 'POST', body: { p_student: s.id, p_first: sydToday(), p_assignee: ME.name } }); } catch (e) { fuErr = new Error('The lead was added, but the follow-ups could not be started: ' + e.message + ' Press Start follow-ups on their record.'); } }
+    if (!FE.ready) { try { await api('rpc/nex_start_lead_cycle', { method: 'POST', body: { p_student: s.id, p_first: today, p_assignee: ME.name } }); } catch (e) { bad.push('The lead was added, but the follow-ups could not be started: ' + nlWhy(e) + ' Press Start follow-ups on their record.'); } }
     /* a brand-new lead with no qualification chosen gets the AIN course (and its standard fee), so the enrolment is never empty. Someone already in Yatra is not given one: that branch is above. */
     const dq = !qualification_id ? defaultQual() : null, qid = qualification_id || (dq && dq.id) || null, efee = (fee == null && dq && dq.default_fee != null) ? Number(dq.default_fee) : fee;
-    if (qid || efee != null || stage || psAny) await ins('nex_enrolments', Object.assign({ student_id: s.id, qualification_id: qid, fee: efee, stage, enrolled_on: enrolled_on || sydToday(), year: new Date().getFullYear(), created_by: ME.name }, psx), true);
-    const mailNote = send_welcome ? await queueWelcomeNote(s.id, stu.email) : '';
-    toast('Lead added' + (dq ? ' with the ' + dq.name + '. Change it on the enrolment if it is a different course.' : '.') + mailNote);
+    if (qid || efee != null || stage || psAny) {
+      try { en = await ins('nex_enrolments', Object.assign({ student_id: s.id, qualification_id: qid, fee: efee, stage, enrolled_on: today, year: Number(today.slice(0, 4)), created_by: ME.name }, psx), !day); }
+      catch (e) { enOk = false; bad.push('The lead was added, but the enrolment was not saved' + (day ? ' and the class was not booked' : '') + ': ' + nlWhy(e) + ' Check their record, then press Enrolment to add it' + (day ? ' and Book class.' : '.') + (send_welcome ? ' The enrolment email was not sent.' : '')); }
+    }
+    let booked = false;
+    if (day && enOk) { try { await nlBook(Object.assign({}, stu, { id: s.id }), day, en && en.id); booked = true; } catch (e) { bad.push('The lead was added, but the class was not booked: ' + nlWhy(e) + NL_BOOK_AGAIN); } }
+    const mailNote = send_welcome && enOk ? await queueWelcomeNote(s.id, stu.email) : '';
+    if (!enOk || (day && !booked)) return nlOpen(m, s.id, bad.join(' ') + mailNote);
+    toast('Lead added' + (dq ? ' with the ' + dq.name + '. Change it on the enrolment if it is a different course.' : '.') + (booked ? ' Booked into class on ' + bkDayShort(day) + '.' : '') + mailNote);
+    if (bad.length) return nlOpen(m, s.id, bad.join(' '));
     go('#/students/' + s.id);
-    if (fuErr) setTimeout(() => showError(fuErr), 350);
-    else if (!qid) setTimeout(() => qualPrompt(s), 350);   /* no qualification at all (the AIN course is missing from the list): ask for it straight away */
+    if (!qid) setTimeout(() => qualPrompt(s), 350);   /* no qualification at all (the AIN course is missing from the list): ask for it straight away */
   };
   /* first name is checked in save() so that picking an existing person does not need it */
   f.find(x => x.k === 'first_name').required = false; f.find(x => x.k === 'first_name').label = 'First name *';
   const m = newLeadModal(f, save);
+  /* the one place the main button gets its words */
+  const dy = $('#f_class_day', m.el), btn = () => { const b = $('.modal-f .nx-btn.primary', m.el); if (b) b.textContent = nlBtnText(lk && lk.get(), (m.days || []).find(s => s.id === (dy && dy.value))); };
+  if (dy) dy.addEventListener('change', btn);
   standardFee(m, 'f_qualification_id', 'f_fee');
-  lk = identityLookup(m, { ids: { phone: 'f_phone', email: 'f_email', first: 'f_first_name', last: 'f_last_name' }, onChange: s => { if (m.nlSync) m.nlSync(); if (m.nlExist) m.nlExist(s); const b = $('.modal-f .nx-btn.primary', m.el); if (b) b.textContent = s ? 'Add to ' + fullName(s) : 'Add lead'; } });
+  lk = identityLookup(m, { ids: { phone: 'f_phone', email: 'f_email', first: 'f_first_name', last: 'f_last_name' }, onChange: s => { if (m.nlSync) m.nlSync(); if (m.nlExist) m.nlExist(s); psCourseLock(m, s ? s.id : null, 'f_course_type'); btn(); } });
+  if (dy) dy.setAttribute('aria-busy', 'true');
+  Promise.resolve(loading).then(m.nlDays);
   return m;
 }
 
@@ -1278,7 +1324,7 @@ function placementMailSection(c) {
   /* Placement status: a prompt for the Placement team only (psRecordState is empty for everyone else, before the SQL has been run, and once the email is sent) */
   const ps = psRecordState(c), pm = c.psInfo ? money(c.psInfo.min) : '';
   const noMail = s.email ? '' : ' Add an email address first.';
-  const prompt = ps === 'ready' ? '<div class="nx-note">' + ico('bell') + '<span><b>Ready to send.</b> Placement status is ' + esc(statusLabel('placement_queue', 'plc_interested')) + ', they have paid ' + esc(pm) + ' or more and finished class (or already have First Aid and CPR).' + noMail + '</span></div>'
+  const prompt = ps === 'ready' ? '<div class="nx-note">' + ico('bell') + '<span><b>Ready to send.</b> Placement status is ' + esc(statusLabel('placement_queue', 'plc_interested')) + ', they have paid ' + esc(pm) + ' or more and finished class (or are set to No class needed).' + noMail + '</span></div>'
     : ps === 'hint' ? '<div class="nx-note">' + ico('bell') + '<span><b>Paid ' + esc(pm) + ' or more: send the placement email.</b> They are outside Sydney, so no class is needed.' + noMail + '</span></div>' : '';
   return mailBlock('Placement email', prompt + '<div style="padding:16px">' + state + '</div>' +
     (s.email ? '<div style="padding:0 16px 16px"><button class="nx-btn sm' + lockCls(mine) + '" data-a="plcSend"' + lockIf(mine, LOCK.placement) + '>' + lockIco(mine, 'mail') + (last ? 'Send again' : 'Send placement email') + '</button></div>' : ''));
@@ -1415,7 +1461,6 @@ function tabMoney(c) {
       (e.other_college ? '<div style="padding:0 16px 8px"><span class="nx-pill info">Course at a different college</span> <span class="nx-muted">No form needed.</span></div>' : '') +
       (enrClosed(e) ? '<div style="padding:0 16px 8px"><span class="nx-pill">Closed</span> <span class="nx-muted">' + esc(statusLabel('enrolment', e.stage)) + '</span></div>' : '') +
       classPlacementBlock(c, e) +
-      (PS.ready && e.has_first_aid ? '<div style="padding:0 16px 8px"><span class="nx-pill">Already has First Aid and CPR</span></div>' : '') +
       (e.notes || e.follow_up_note ? '<div style="padding:0 16px 12px" class="nx-muted">' + esc(e.notes || '') + '</div>' : '') +
       (ps.length || rf.length ? '<div class="nx-tablewrap"><table class="nx-table auto tight nx-paytbl"><thead><tr><th>Date</th><th>Amount</th><th>Instalment</th><th>Method</th><th>Reference</th><th>Payment check</th><th>Application</th><th></th></tr></thead><tbody>' +
         ps.map(p => { const q = c.queue.find(x => x.payment_id === p.id); return '<tr' + (p.voided_at ? ' class="nx-voided"' : '') + '><td>' + esc(fmtDate(p.paid_on)) + '</td><td class="nx-money">' + money(p.amount) + (q && q.queue_status && !p.voided_at ? ' ' + payTagPill(q.queue_status) : '') + '</td><td>' + (x => x ? esc(x.label) : '–')(instalmentOf(e.fee, ps, p.id)) + '</td><td>' + esc(p.method || '–') + '</td><td>' + esc(p.reference || p.payer_name || '–') + '</td><td>' + payStatusHtml(p) + payVoidNote(p) + '</td><td>' + (p.voided_at ? '<span class="nx-muted">Voided</span>' : q && q.processing_step ? pill('processing', q.processing_step) : '<span class="nx-muted">–</span>') + '</td><td><div class="nx-btnrow nx-pmacts">' + (p.voided_at || pmPendingFor(p.id) ? '' : '<button class="nx-btn sm' + lockCls(canEditPay()) + '" data-a="editPay" data-id="' + p.id + '"' + lockIf(canEditPay(), payLockWhy(LOCK.pay)) + '>' + lockIco(canEditPay(), 'edit') + 'Edit</button>') + pmButtons(p, pev[p.id]) + '</div></td></tr>'; }).join('') +
@@ -1633,7 +1678,6 @@ function enrolmentForm(s, e, isStudent) {
     { k: 'owner', label: 'Looked after by', type: 'select', options: REF.staff, value: e.owner, blank: 'Nobody yet' }, { k: 'fee_note', label: 'Fee note', value: e.fee_note },
     { k: 'other_college', label: 'Doing the course at a different college (no form needed)', type: 'check', value: !!e.other_college, full: true },
     ...classPlacementFields(e),
-    ...(PS.ready ? [firstAidField(e)] : []),
     { k: 'notes', label: 'Notes', type: 'textarea', value: e.notes, full: true }];
   let warned = false;
   const em = formModal(e.id ? 'Edit enrolment' : 'New enrolment', f, async (v, m) => {

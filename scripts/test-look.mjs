@@ -20,6 +20,17 @@ const go = (last, path, SL) => { new Function('lastRouteH', 'm', 'kind', 'qs', '
 assert.equal(go('/leads', '/leads', { view: 'follow' }).view, 'follow', 'No Show stays open'); assert.equal(go('/tasks', '/leads', { view: 'follow' }).view, 'all', 'arriving opens All leads');
 assert.equal(go('/tasks', '/leads?unf=mine', { unf: '' }).unf, 'mine'); assert.equal(go('/leads?unf=mine', '/leads?unf=mine', { unf: '' }).unf, '', 'a filter taken off does not come back');
 console.log('ok  Leads keeps its tab and filters on a refresh');
-/* First Aid held and Course type can be switched on without the Overview list of everyone never emailed */
+/* Course type can be switched on without the Overview list of everyone never emailed */
 const plc = fs.readFileSync('pipeline/pl-placement.js', 'utf8'); assert.match(plc, /const PS_LIST = false;/); assert.match(plc, /async function psMailLoad\(\) \{[^\n]*\n  if \(!PS_LIST \|\|/);
 console.log('ok  the placement email list stays off');
+/* the First Aid tick is gone (0 rows used it): No class needed counts instead, First Aid, CPR and Manual Handling only does not */
+for (const f of fs.readdirSync('pipeline')) assert.ok(!/has_first_aid|firstAidField/.test(fs.readFileSync('pipeline/' + f, 'utf8')), f + ' still uses the First Aid tick');
+assert.equal((plc.match(/aid: e\.class_needed === 'none'/g) || []).length, 3, 'the list (twice) and the hint on the record');
+const state = new Function(plc.slice(plc.indexOf('function psPlacementState'), plc.indexOf('const psLive')) + 'return psPlacementState;')(), kind = need => state({ plc: 'yes', paid: 500, min: 500, aid: need === 'none' });
+assert.equal(kind('none'), 'ready'); assert.equal(kind('fcpr_mh'), ''); assert.equal(kind('full'), '');
+assert.match(fs.readFileSync('pipeline/pl-core.js', 'utf8'), /PS\.ready = true; \}, sel\('nex_students', 'select=id,course_type&limit=1'\)\)/, 'only the course type column is asked for');
+console.log('ok  No class needed counts as ready, the First Aid tick is gone');
+/* Book class is on the record and the No Show list, not on the rows of the Leads list */
+const list = stu.slice(stu.indexOf('const load = async'), stu.indexOf("$('#slQ').addEventListener"));
+assert.ok(list.length > 1000 && !/data-bk=|\[data-bk\]/.test(list) && !/<th><\/th>/.test(list) && !/\.nx-btn\[data-bk\]/.test(css)); assert.match(stu, /data-a="bookFA"/);
+console.log('ok  no Book class button on the rows of Leads');
