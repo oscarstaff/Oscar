@@ -10,7 +10,7 @@ route(/^\/placement$/, async () => {
   afterRender(() => bindPlacement());
   const seg = [['ready', 'Ready'], ['batches', 'Batches'], ['requests', 'Self-Requests'], ['placements', 'Started placement'], ['hold', 'On hold'], ['facilities', 'Facilities'], ['blacklist', 'Blacklist']];
   return pageHead('pin', 'Ready students, batches and placements', 'Placement', '<button class="nx-btn primary" id="plAdd">' + ico('plus') + '<span id="plAddL">New self-request</span></button>') +
-    '<div class="nx-card"><div class="nx-toolbar" style="border-top:0"><div class="nx-seg" id="plSeg">' + seg.map(([k, l]) => '<button data-v="' + k + '" aria-pressed="' + (PL.tab === k) + '">' + l + (k === 'ready' ? ' <span class="nx-count" id="plReadyN"></span>' : '') + '</button>').join('') + '</div><select class="nx-sel sm" id="plStatus"></select><input class="nx-in sm" id="plQ" style="min-width:220px" placeholder="Search" value="' + esc(PL.q) + '"></div><div id="plBody"></div><div class="nx-foot" id="plFoot"><span></span></div></div>';
+    '<div id="plPip" aria-live="polite"></div><div class="nx-card"><div class="nx-toolbar" style="border-top:0"><div class="nx-seg" id="plSeg">' + seg.map(([k, l]) => '<button data-v="' + k + '" aria-pressed="' + (PL.tab === k) + '">' + l + (k === 'ready' ? ' <span class="nx-count" id="plReadyN"></span>' : '') + '</button>').join('') + '</div><select class="nx-sel sm" id="plStatus"></select><input class="nx-in sm" id="plQ" style="min-width:220px" placeholder="Search" value="' + esc(PL.q) + '"></div><div id="plBody"></div><div class="nx-foot" id="plFoot"><span></span></div></div>';
 });
 
 function bindPlacement() {
@@ -110,6 +110,7 @@ function bindPlacement() {
     if (PL.tab === 'facilities') return facilityForm(null);
     return blacklistForm();
   };
+  const pip = $('#plPip'); viewWait(recurLoad().then(rows => recurDraw(pip, rows)));   /* Pip's question about a recurring aged care (pl-batches.js), in place before the page shows so nothing jumps */
   viewWait(load());
 }
 
