@@ -490,6 +490,7 @@ function endSession(why, quiet) {
   if (typeof lockClear === 'function') lockClear();   /* the opening-hours lock screen gives way to this one */
   ['nex_sb_at', 'nex_sb_rt', 'ngate_nex', 'nex_user', 'nex_is_admin', 'nex_is_hub', 'nex_t0', 'nex_mode'].forEach(k => { try { sessionStorage.removeItem(k); } catch (e) {} });
   if (own && !quiet && !keep) { ytWipe(); ownPost({ t: 'out' }); if (revokeAt) ownRevoke(revokeAt, revokeRt); }   /* quiet = another tab already ended it and wiped: do not wipe a newer sign-in */
+  if (typeof pipForget === 'function') pipForget();   /* what they asked Pip goes too */
   const v = $('#view'); if (v) v.innerHTML = '';
   const m = $('#modalRoot'); if (m) m.innerHTML = '';
   const d = $('#drawerRoot'); if (d) d.innerHTML = '';
@@ -549,11 +550,13 @@ async function api(path, opt) {
   }
   return r;
 }
-/* call a Yatra edge function as the signed-in person; failures keep the function's own message and code */
-async function fn(name, body) {
+/* call a Yatra edge function as the signed-in person; failures keep the function's own message and code.
+   opt.read: it only answers and changes nothing (Pip's typed questions), so a view-only account may use it and an Undo on screen stays */
+async function fn(name, body, opt) {
+  const read = !!(opt && opt.read);
   if (typeof HRS !== 'undefined' && HRS.locked) throw hrsRefusal();   /* opening-hours lock screen is up */
-  if (ME.viewOnly && !(body && (body.preview || body.quota))) throw new Error(VIEW_ONLY_MSG);
-  undoBad();   /* an edge function sends emails and the like: that cannot be undone */
+  if (ME.viewOnly && !read && !(body && (body.preview || body.quota))) throw new Error(VIEW_ONLY_MSG);
+  if (!read) undoBad();   /* an edge function sends emails and the like: that cannot be undone */
   const doFetch = async () => fetch(SB + '/functions/v1/' + name, { method: 'POST', headers: { apikey: KEY, Authorization: 'Bearer ' + await bearer(), 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
   let r;
   try { r = await doFetch(); } catch (e) { if (e && e.message === 'session') throw e; throw offlineError(); }

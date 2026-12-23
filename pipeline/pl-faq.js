@@ -1,105 +1,129 @@
 'use strict';
-/* pl-faq.js · Yatra · Pip FAQ questions and the help panel.
+/* pl-faq.js · Yatra · Pip's help panel: the quick questions, and typed questions once they are switched on.
    One of the Yatra files loaded by nex.html (list and order: PL_FILES in the loader). All of them share one global scope. */
-/* ---------- Pip: fixed questions about using Yatra. No typing, no AI, nothing about Nexus rosters or hours. ---------- */
-const stL = k => statusLabel('enrolment', k);
-const plcL = k => statusLabel('placement_queue', k);   /* the Placement status words come from the Admin list, so the answers below never go out of date */
-const NEXI_FAQ = [
-  ['Getting around', [
-    ['What is Yatra?', 'Yatra is where Oscars keeps track of leads and students: their enrolments, payments, First Aid bookings and placements. Rosters, clock-ins and leave are still in Nexus.', null],
-    ['How do I find someone?', 'Type a name, email or phone number in the bar at the top and press Enter. Search covers leads and students together and labels each result.', ['#/search', 'Open search']],
-    ['Where is the Admin tab?', 'Admin is only shown to Yatra admins. It holds the status lists, qualifications, agents and the two-step sign-in settings.', null],
-    ['How do I sign in to Yatra?', 'Sign in with the same name and password you use for Nexus. If two-step login is on, Yatra then asks for your passkey (fingerprint, face or screen lock) or the code from your authenticator app each time you sign in. The Yatra card on the Nodes page in Nexus opens this same sign-in page, so you type your password again there. Nexus itself does not ask for a code or a passkey.', null],
-    ['How do I add a passkey?', 'Open Nexus, go to Profile, then Passkeys, and press Add a passkey. You need your authenticator app set up first. After that Yatra offers your passkey once you have typed your password, and you can always press Use code instead. On a shared computer, use your phone or the code, and never add a fingerprint or PIN that other people can use.', null],
-    ['Why did Yatra lock me out?', 'Yatra signs you out after 12 hours with no activity, and after 12 hours in a row. Sign in again with your Nexus name and password.', null],
-    ['How do I change the size, menu or start page?', 'Press My view at the top of the page (in the New look it is also at the foot of the menu). You can choose Small, Medium or Large, make table rows more compact, reorder and rename your menu groups, hide pages you do not use and pick the page Yatra opens on. Hidden pages stay under Hidden pages at the foot of the menu (under More in the older looks). It is saved for you on this device only. Press Reset to default to go back.', null]
-  ]],
-  ['Leads and students', [
-    ['What is the difference between a lead and a student?', 'Someone is a lead until their payments add up to $200. From $200 they are a student. Yatra moves them between the Leads and Students tabs by itself when a payment is added, matched or removed.', ['#/leads', 'Open Leads']],
-    ['How do I add a new person?', 'Open Leads and press New lead. Everyone starts as a lead. Start with their phone number or email: if they are already in Yatra, their details fill in and you add to that person instead of making a duplicate.', ['#/leads?new=1', 'Add a lead']],
-    ['How do I add an enrolment?', 'Open the person, go to Enrolments and payments and press + Enrolment (it reads Add enrolment if they have none yet). If they already have an enrolment, a yellow check asks whether you meant to edit the last one instead; choose Edit last enrolment to change it, or Yes, add new for a second enrolment. One person can have several enrolments, each with its own qualification, fee and status.', null],
-    ['How do I change contact or personal details?', 'Open the person and use Edit at the top of their page (name, phone, email), or Edit personal details under Personal and sensitive. Every look at the sensitive details and every change is logged.', null],
-    ['Which name, phone and email does Yatra use?', 'The ones on the person\u2019s record. A class booking, logbook receipt or call linked to them shows, searches and emails with what the record says now, so fix a mistake once on their profile (press Edit at the top). Booking and receipt forms show these details locked. What was typed on the booking or receipt is kept, and is used only where the record is blank or archived. A call always shows the number that was actually used, and says if it is not on their record.', null],
-    ['What is the second email for?', 'A record can hold two emails (New lead, or Edit on their profile). The main one is used unless a class booking is set to use the second one: choose it in the booking. If the address is changed on the record later, the booking follows it.', null],
-    ['Can I change who a booking, receipt or call belongs to?', 'Anyone can choose the person when first saving it. After that only an admin can use Change link or Remove link, on the booking or receipt itself, or the link button on a call.', null],
-    ['How do I send a person\u2019s details to another team?', 'Open the person and press Copy info at the top of their page. Paste it into Google Chat and type your message after Note.', null],
-    ['How do I remove someone?', 'Only admins can archive or delete anything. If someone needs to go, ask an admin; archived people disappear from the lists but their records are kept.', null],
-    ['Who can change a class booking?', 'Anyone can book a person into a class and mark Attended, No show, Cancelled or Rescheduled. Only the Evershine team (and admins) can change the flags on a booking: quiz sent, quiz done, paid, placement plan and signature.', null],
-    ['What is Class needed?', 'A setting on each enrolment: Full class, First Aid, CPR and Manual Handling only, or No class needed. It is Full class unless someone changes it. Open the person, go to Enrolments and payments and press Change on the enrolment. The setting is saved and shows on the enrolment card. A booking they already have stays as it is. In the Conversion report, people set to No class needed are not counted in Without First Aid and CPR; they have their own line. People set to First Aid, CPR and Manual Handling only count as without until they have attended all three.', null],
-    ['Who can change Class needed?', 'Anyone with Yatra access, except view-only accounts.', null],
-    ['Where do I set the Placement status?', () => 'Open the person, go to Enrolments and payments and press Change next to Placement status on the enrolment. You can also use Edit on the enrolment. The choices are ' + plcL('plc_nyc') + ', ' + plcL('plc_interested') + ', ' + plcL('confirmed_no_plc') + ' and ' + plcL('plc_done') + '. It belongs to the enrolment, not to a payment, and you can set it before they pay. A new lead starts on ' + plcL('plc_interested') + '. Anyone with Yatra access can change it. Saving it sends no email. When a person enters a class, the Placement plan flag the Evershine team sets on the booking also sets the Placement status (Yes, No or Done) and wins over what was there before.', null],
-    ['What happens if I choose No or Not decided?', () => 'If you choose ' + plcL('confirmed_no_plc') + ' or ' + plcL('plc_nyc') + ', placement documents are no longer asked for and the student leaves the Placement Ready list. If they already have a placement, Yatra warns you first and you press Save anyway; the placement itself stays as it is. Choosing ' + plcL('plc_interested') + ' or ' + plcL('plc_done') + ' brings the documents back.', null],
-    ['Who can add or change payments?', 'Only the Processing and Accounts teams (and admins) can record a payment, link it to a student, move it to another enrolment of the same student, or work the payment queue. Only admins can void, restore or delete a payment. Void and Delete for good are inside Edit. Everyone else can see them.', null]
-  ]],
-  ['Payments', [
-    ['How do I mark documents someone has sent?', 'Open the person and go to the Enrolments and payments tab. The documents its course needs are listed right under each enrolment. Press Received when a document has come in. If you cannot use it (blurry, expired, wrong name), press Problem and say why: it counts as not received until a good one comes in. Press Problem again to change the note. Press Missing to take either back (it asks first). The tab title shows how many are still missing. Placement documents are on the Placement tab, and are not needed while the Placement status on the enrolment is No or Not decided.', ['#/students', 'Open Students']],
-    ['How do I record a payment?', 'Open Payments and press Record payment. Type the phone or email of the student and their details and enrolment fill in. Or open the person, go to Enrolments and payments, and press Payment on the right enrolment.', ['#/payments', 'Open Payments']],
-    ['What is an unmatched payment?', 'A payment that is not linked to a person yet. It does not count towards anyone’s $200 until you match it. The Unmatched view in Payments lists them.', ['#/payments?view=unmatched', 'Show unmatched']],
-    ['How do refunds work?', 'Open the person, go to Enrolments and payments, and press Refund on the enrolment. The refund is recorded against that enrolment and shows in their history.', null],
-    ['How do I move a payment to another enrolment?', 'Open the person, go to Enrolments and payments and press Move on the payment (or press Move on its row in Payments). Choose the student\u2019s other enrolment, check the preview, give a reason and press Move payment. The Processing and Accounts teams (and admins) can do this. Move payment at once only moves it within the same student. To move it to a different student, see the next question. If Processing had already processed the payment, it goes back to Drafts so Processing checks it again. A refund linked to the payment moves with it. If the new enrolment is closed, Yatra warns you and you tick the box to continue. If it had no enrolment yet, Processing gets a new draft on the new enrolment. If you moved it by mistake, press Move back on the payment. Move back stops working once Processing has worked on the payment again.', null],
-    ['How do I move a payment to a different student?', 'Press Move on the payment and choose Another student (it shows once an admin has switched it on). Pick the student and their enrolment, check the before and after for both students, give a reason and press Send for checking. Nothing moves yet: the payment is frozen, and a different admin approves or declines it (declining needs a reason). You can press Cancel request while it waits. When it is approved the payment moves and Processing checks it again if it had been processed. An approved transfer cannot be undone: to put it back, ask again the other way. Admins see waiting requests under Payments > To check (a small dot shows on the Payments tab, and there is a row on the Overview). They press Review, look at the before and after for both students, then press Approve and move or Decline. A request that has waited a week turns amber.', null],
-    ['How do I void a wrong payment?', 'Only admins can void. Press Void on the payment (Payments, or the person\u2019s Enrolments and payments tab), read what it will change, give a reason (5 to 500 characters) and tick the box. The payment stays on record, greyed out and marked Voided, and it no longer counts as received, so the person\u2019s total paid can drop (under $200 they become a Lead again). An admin can press Restore to put it back (Yatra checks again that it is not a duplicate). If a refund is recorded against the payment, the refund stays on record and you tick a box to say you have read that.', null],
-    ['Can a payment be deleted for good?', 'Only admins (open Edit on the payment), and only when Void is not enough. Delete erases the payment. Yatra first keeps a copy of it, with who deleted it, when and why, in the person\u2019s Activity tab. Delete cannot be undone from the app. A refund linked to it stays on the enrolment\u2019s record.', null],
-    ['Where can I see what was moved, voided or deleted?', 'On the person\u2019s Activity tab. Each move, void, restore and delete shows who did it, when and why.', null],
-    ['Why is there only one status now?', () => 'The status belongs to the enrolment. The student page and every list in Payments show the same one, so nobody has to change it twice. In Payments, the Processing and Accounts teams (and admins) can set ' + stL('checklist_sent') + ', ' + stL('incomplete_docs') + ', ' + stL('docs_completed') + ' or ' + stL('evershine') + '. ' + stL('incomplete_docs') + ' and ' + stL('evershine') + ' need $200 paid. Placement and the closed ones are not changed from Payments. Marking documents received does not change the status.', ['#/payments', 'Open Payments']],
-    ['What happens when I set Application to Processed?', () => 'If the status is ' + stL('docs_completed') + ', ' + stL('evershine') + ' or blank, it moves to Processed at once. If it is ' + stL('checklist_sent') + ' or ' + stL('incomplete_docs') + ', Yatra warns you and the status stays. It moves to Processed by itself when it becomes ' + stL('docs_completed') + '. The student must have paid $200.', null],
-    ['What is a payment tag?', () => 'A short note about the payment itself, under the amount in Payments: ' + ['not_found', 'less_payment', 'instalment'].map(k => statusLabel('payment_queue', k)).join(', ') + '. It never changes the status. An older payment can still show a tag marked (old), from before there was one status.', null]
-  ]],
-  ['First Aid and placement', [
-    ['When does Yatra tell Placement to send the placement email?', () => 'Setting the Placement status when a lead is added sends nothing. In Sydney the Placement team is prompted on the Overview (and on the person\u2019s page) once the Placement status is ' + plcL('plc_interested') + ', they have paid the placement minimum, and they have attended a class or are set to No class needed. Outside Sydney the prompt comes once they have paid the minimum, unless the Placement status is ' + plcL('plc_nyc') + ', ' + plcL('confirmed_no_plc') + ' or ' + plcL('plc_done') + '. Class only students are never prompted. Yatra does not send it: the Placement team presses Review and send.', ['#/', 'Open Overview']],
-    ['What is Full course or Class only?', 'It is about the person. When you book someone into a class, Yatra asks whether they are doing the full course or the class only, unless their record already has it. It is saved on the person and shown locked after that. Change it any time with Edit on their page (Edit contact), where it is called Course type.', null],
-    ['How do I book a First Aid seat?', 'Open First Aid, pick the class day, then press a free seat and choose the student. You can also press Book on the First Aid card on a person’s page.', ['#/firstaid', 'Open First Aid']],
-    ['Where did the Follow-ups page go?', 'It is now the Task Manager tab, for general jobs: internal tasks and tasks about a student or lead. Give each task a priority, a due date and someone to do it. The 1st, 2nd and 3rd lead follow-ups moved to the Leads tab.', ['#/tasks', 'Open Task Manager']],
-    ['How do I see which leads need their 1st, 2nd or 3rd follow-up?', 'Open Leads. Each lead has a Follow-up tag such as 2nd Follow Up Due (red when overdue). After the 3rd follow-up, a lead who has not booked a class and is not on hold or not interested stays in the cycle: when you press Done you pick the date of the next follow-up. Press 1st, 2nd or 3rd (or later) Follow Up Due above the list to show only those, or use the follow-up status and sort boxes. Sorting by follow-up due puts the most overdue first.', ['#/leads?fu=due', 'Open leads due a follow-up']],
-    ['Where do no shows and cancellations go?', 'They go to the No Show tab in Leads. It lists everyone marked No show, Cancelled or Rescheduled without a new class day, each with their status. You can also open it from the No Show button at the top of the Class page, even when the class day has none.', ['#/leads?view=follow', 'Open No Show']],
-    ['What do QS and PP mean?', 'They are the booking flags. QS quiz sent, PP placement plan (yes or done). The Evershine team can press a flag in the Class list to change it (it asks first), or tick several bookings and use the Mass flag setter.', null],
-    ['How do I add a placement request or facility?', 'Open Placement, choose Self-Requests, Placements, Facilities or Blacklist, and press the New button at the top right. It changes to match the list you are on.', ['#/placement', 'Open Placement']],
-    ['How do I add an aged care for placement?', 'Open Placement, Batches, and press Add aged care. Choose the aged care, then the orientation date and time. They also set the placement start. Add the places for each shift and type the shift times yourself. If the aged care is not in the list, press Add a new aged care under the field. What you typed stays.', ['#/placement', 'Open Placement']],
-    ['What does Recur aged care do?', 'It is for an aged care you send students to again and again. Choose Yes when you add it, or later in Edit details. Two weeks after its start, Pip asks the person who added the card if they want a new intake, at the top of Placement. Press Yes, start a new intake, and choose the new start date. The places, shift times and orientation time are copied, with no students. Press Not yet and Pip asks again in 7 days. To stop it, press Open this aged care, then Edit details, and choose No.', ['#/placement', 'Open Placement']],
-    ['I added a student to the wrong aged care. How do I take them off?', 'Open the aged care in Placement and press Remove on the student\u2019s row. They go back to the unassigned list. It is not a withdrawal and does not count as Didn\u2019t Agree. Remove is there until their start day has passed, they have started, or a logbook was given. After that, use Withdraw on the Confirmed tab.', ['#/placement', 'Open Placement']],
-    ['Where do the self-sought Google Form answers go?', 'Straight into Placement, Self-Requests, as a Not applied request tagged Google Form with the aged care details. If the student is not in Yatra yet, the name from the form shows with Not linked yet: press Link student once they are. Change the status from the list itself.', ['#/placement', 'Open Placement']]
-  ]],
-  ['Staff pages', [
-    ['Where are my quizzes and documents?', 'Choose Quizzes or Documents in the menu (in the older looks it is under More). They show the same quizzes and documents as Nexus. Quiz building and document upload are still done in Nexus.', ['#/quizzes', 'Open Quizzes']],
-    ['How do I log a call?', 'Choose Calls in the menu (in the older looks it is under More). Type the phone number first. If the person is already in Yatra their details fill in and the call is added to their Activity. If Yatra has never seen the number, logging the call starts an unfinished lead flagged to you. Tick “Not a student” for agents or facilities so no lead is made.', ['#/calls', 'Open Calls']],
-    ['Someone is calling for a student. How do I log that?', 'On Calls, tick Calling for someone else, choose the student, then type the caller\u2019s own name and number. The call goes on the student\u2019s record and reads “caller called for student”. No lead is made for the caller.', ['#/calls', 'Open Calls']],
-    ['What is an unfinished lead?', 'A lead that was started from a call, so Yatra only has a name and a phone number. It shows an Unfinished tag in the Leads list and a banner on the record. Add the missing details, then press Mark complete.', ['#/leads?unf=mine', 'Leads flagged to me']],
-    ['How do I record a logbook I received?', 'Choose Logbook receipts in the menu (in the older looks it is under More). Type the student\u2019s name or email, check the date (the receiver is you, set from your sign-in), choose which logbook it is for, add a comment if needed, and press Save receipt. If it is not the logbook they were given or enrolled in, it is flagged, but you can still save it. Someone already in Yatra gets it on their Activity tab. A name Yatra does not know is saved by name only and cannot be checked.', ['#/logbooks', 'Open Logbook receipts']],
-    ['How do I record the logbook I gave a student?', 'Open the aged care in Placement and go to the Confirmed tab. Press Logbook collected on the student\u2019s row, choose the logbook you gave them and save. Their enrolled course is shown on the row. If you pick a different logbook you see a warning at once and the row shows Wrong logbook given, but you can still save. Press Change logbook if you chose the wrong one.', ['#/placement', 'Open Placement']],
-    ['Where are the weekly conversion numbers?', 'Choose Conversion report in the menu (in the older looks it is under More). Pick the dates (or This week, Last week) and Yatra works out the status counts, the pie chart, the follow-ups done by step and the class numbers. Use Print or save as PDF to share it. Outside Sydney comes from the tick on each person’s record.', ['#/convreport', 'Open Conversion report']],
-    ['How do I fill in the team report?', 'Choose Team report in the menu (in the older looks it is under More). Enter your numbers or tasks for the day and press Save entry. Team leads and admins can generate the weekly report and press Download PDF.', ['#/teamreport', 'Open Team report']],
-    ['Where do I see team achievements?', 'Choose Achievements in the menu (in the older looks it is under More). It lists who passed a training quiz, who earned Glow for a perfect fortnight and who reached a call milestone, the same feed as Nexus.', ['#/achievements', 'Open Achievements']],
-    ['How do I change my photo, nickname or bio?', 'Press your name at the top right to open Profile. Your password, themes and notification settings are changed in Nexus.', ['#/profile', 'Open Profile']],
-    ['How do I change how my name glows?', 'If you earned Glow (a perfect fortnight, or 1,000 logged calls), your name shimmers everywhere in Yatra. Open Profile and pick a style under Name glow. Nexus uses the same choice, so changing it in either place changes both.', ['#/profile', 'Open Profile']],
-    ['How do I see someone else’s profile?', 'Press a name in Achievements (in the menu), or pick someone from the Team directory at the bottom of your Profile page. You see their team, what they are known for, their stats, bio and achievements.', ['#/achievements', 'Open Achievements']]
-  ]]
-];
+/* ---------- Pip: help with using Yatra, nothing about Nexus rosters or hours ----------
+   The words are all in pl-help.js (PIP_HELP). Quick questions show them as they are. A typed question goes to the edge function pip-ask
+   (scripts/edge/pip-ask.ts), which answers from the same words. Only the question is sent: no page, no record, nothing asked before.
+   The box shows only while nex_pip_state() says yes (scripts/sql/pip-ask.sql). Without it the quick questions work on their own. */
+const pipFill = t => t.replace(/\{\{(\w+)\.(\w+)\}\}/g, (m, c, k) => statusLabel(c, k));   /* the status words come from the lists, so the answers never go out of date */
+const PIPQ = { on: false, p: null, at: 0, busy: false, log: [], gen: 0 };   /* log: this visit's questions and answers, in memory only */
+const PIP_SAYS = ['bad_question', 'refused', 'off', 'no_key', 'user', 'all', 'minute', 'busy', 'timeout'];   /* the function's own messages; any other failure gets PIP_FAIL */
+const PIP_AGAIN = ['minute', 'busy', 'timeout', 'other'];   /* the failures worth a Retry button */
+const PIP_FAIL = 'Pip could not answer. Check your connection and try again. The quick questions below still work.';
+const PIP_WAIT_MS = 30000;
+/* hides links, emails, dates, USIs, phone numbers and any number of 6 or more digits before the question leaves the page. $200 stays.
+   The same function is in scripts/edge/pip-ask.ts, which does it again; scripts/test-pipask.mjs keeps the two the same. */
+function pipMask(s) {
+  return String(s == null ? '' : s).normalize('NFKC').replace(/[\u00ad\u200b-\u200f\u2060\ufeff]/g, '')
+    .replace(/\S*(?:https?:\/\/|www\.|#\/)\S*/gi, '[link]')
+    .replace(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi, '[link]')
+    .replace(/\S+ ?@ ?\S+\.\S+|\S+@\S+/g, '[email]')
+    .replace(/(?<!\p{Nd})(?:\p{Nd}{1,2} ?[/.-] ?\p{Nd}{1,2} ?[/.-] ?\p{Nd}{2,4}|\p{Nd}{4}[/.-]\p{Nd}{1,2}[/.-]\p{Nd}{1,2})(?!\p{Nd})/gu, '[date]')
+    .replace(/(?<![\p{L}\p{Nd}])(?=[a-z]*\d)(?=\d*[a-z])[a-z0-9]{10}(?![\p{L}\p{Nd}])/giu, '[USI]')
+    .replace(/[+(]*\p{Nd}(?:(?:[\s()._/\u2010-\u2015-]{0,3}|,)\p{Nd}){5,}/gu, '[number]')
+    .replace(/\s+/g, ' ').trim();
+}
+/* may this person type a question? The answer is kept 5 minutes; a failed check is asked again the next time Pip opens */
+function pipReady() {
+  if (PIPQ.p && Date.now() - PIPQ.at < 5 * 60000) return PIPQ.p;
+  PIPQ.at = Date.now();
+  UNDO.mute++;   /* a check, not an action: it must not stop an Undo that is on screen */
+  const ask = api('rpc/nex_pip_state');   /* a plain read (the function is stable), so view-only accounts can ask too */
+  UNDO.mute--;
+  const gen = PIPQ.gen;
+  return (PIPQ.p = ask.then(r => r.json()).then(v => { if (gen === PIPQ.gen) PIPQ.on = v === true; }, e => { if (gen !== PIPQ.gen) return; PIPQ.on = false; if (!e || e.status !== 404) PIPQ.p = null; }));
+}
+/* signing out: nothing of the chat stays for the next person */
+function pipForget() {
+  Object.assign(PIPQ, { on: false, p: null, at: 0, busy: false, log: [], gen: PIPQ.gen + 1 });
+  const p = $('#nexiPanel'), f = $('#nexiFab'); if (p) { p.hidden = true; p.innerHTML = ''; } if (f) f.setAttribute('aria-expanded', 'false');
+}
+/* one question and what came back. Links and source questions come from PIP_HELP by id, never from the answer */
+function pipItemHtml(x) {
+  const src = (x.src || []).map(id => PIP_HELP.find(h => h.id === id)).filter(Boolean), link = src.map(h => h.link).filter((l, i, a) => l && a.findIndex(o => o && o[0] === l[0]) === i).slice(0, 2);
+  return '<div class="nx-nexiq">' + esc(x.q) + '</div>' + (x.hid ? '<div class="nx-help">Personal details were hidden before this was sent.</div>' : '') +
+    (x.st === 'wait' ? '<div class="nx-nexia nx-pipwait">Pip is thinking…</div>' : '<div class="nx-nexia' + (x.st === 'err' ? ' nx-piperr' : '') + '">' + esc(x.a) + '</div>') +
+    (link.length ? '<div class="nx-btnrow">' + link.map(l => '<a class="nx-btn sm" data-go href="' + esc(l[0]) + '">' + esc(l[1]) + '</a>').join('') + '</div>' : '') +
+    (src.length ? '<div class="nx-help">From the help:</div><div class="nx-nexiqs">' + src.map(h => '<button type="button" class="nx-chip" data-q="' + esc(h.id) + '">' + esc(h.q) + '</button>').join('') + '</div>' : '') +
+    (x.st === 'err' && PIP_AGAIN.includes(x.code) ? '<div class="nx-btnrow"><button type="button" class="nx-btn sm" data-again>Retry</button></div>' : '');
+}
+/* send one question; fills x in and never throws */
+async function pipSend(x) {
+  const gen = PIPQ.gen; let t = 0;
+  PIPQ.busy = true; x.st = 'wait'; x.a = ''; x.src = []; x.code = '';
+  try {
+    const r = await Promise.race([fn('pip-ask', { question: x.q }, { read: true }), new Promise((_, no) => { t = setTimeout(() => no(new Error('slow')), PIP_WAIT_MS); })]);
+    if (!r || typeof r.answer !== 'string' || !r.answer) throw new Error('empty');
+    x.st = 'ok'; x.a = r.answer; x.src = r.found === true && Array.isArray(r.sources) ? r.sources.slice(0, 3) : [];
+  } catch (e) {
+    const own = !!e && PIP_SAYS.includes(e.code);
+    x.st = 'err'; x.code = own ? e.code : 'other'; x.a = own ? e.message : PIP_FAIL;
+    if (x.code === 'off' && gen === PIPQ.gen) PIPQ.p = null;   /* switched off meanwhile: ask again the next time Pip opens */
+  } finally { clearTimeout(t); if (gen === PIPQ.gen) PIPQ.busy = false; }
+  return gen === PIPQ.gen;   /* false: they signed out meanwhile */
+}
 function nexiInit() {
   if ($('#nexiFab')) return;
   const fab = document.createElement('button'); fab.id = 'nexiFab'; fab.type = 'button'; fab.className = 'nx-nexifab nx-noprint'; fab.setAttribute('aria-label', 'Ask Pip how to use Yatra'); fab.setAttribute('aria-expanded', 'false');
   fab.innerHTML = pipSVG();
   const panel = document.createElement('section'); panel.id = 'nexiPanel'; panel.className = 'nx-nexi nx-noprint'; panel.hidden = true; panel.setAttribute('aria-label', 'Pip help');
   document.body.appendChild(fab); document.body.appendChild(panel);
-  const first = (ME.name || '').split(' ')[0];
+  const first = (ME.name || '').split(' ')[0], groups = [...new Set(PIP_HELP.map(h => h.group))];
+  let atHome = false;
   const home = () => {
-    panel.innerHTML = '<header>' + pipSVG('pip-mini') + '<div><b>Hi' + (first ? ' ' + esc(first) : '') + ', I’m Pip</b><span>Pick a question about using Yatra.</span></div><button class="nx-btn icon quiet" data-x aria-label="Close help">' + ico('x') + '</button></header><div class="nx-nexibody">' +
-      NEXI_FAQ.map((g, gi) => '<h4>' + esc(g[0]) + '</h4><div class="nx-nexiqs">' + g[1].map((q, qi) => '<button type="button" class="nx-chip" data-q="' + gi + '.' + qi + '">' + esc(q[0]) + '</button>').join('') + '</div>').join('') + '</div>';
+    atHome = true;
+    panel.innerHTML = '<header>' + pipSVG('pip-mini') + '<div><b>Hi' + (first ? ' ' + esc(first) : '') + ', I’m Pip</b><span>' + (PIPQ.on ? 'Ask or pick a question about using Yatra.' : 'Pick a question about using Yatra.') + '</span></div><button class="nx-btn icon quiet" data-x aria-label="Close help">' + ico('x') + '</button></header>' +
+      (PIPQ.on ? '<form class="nx-pipform" id="pipForm"><label class="nx-sr" for="pipQ">Your question about using Yatra</label><div><input class="nx-in" id="pipQ" maxlength="400" autocomplete="off" enterkeyhint="send" placeholder="How do I…" aria-describedby="pipHint pipErr"><button class="nx-btn primary">Ask</button></div>' +
+        '<div class="nx-help" id="pipHint">Don’t type student names or details. Pip is an AI and can be wrong.</div><div class="nx-err" id="pipErr" role="alert"></div></form>' : '') +
+      '<div class="nx-nexibody">' + (PIPQ.on ? '<div id="pipLog" role="log" aria-label="Your questions to Pip">' + PIPQ.log.map(x => '<div class="nx-pipx">' + pipItemHtml(x) + '</div>').join('') + '</div>' : '') +
+      groups.map(g => '<h4>' + esc(g) + '</h4><div class="nx-nexiqs">' + PIP_HELP.filter(h => h.group === g).map(h => '<button type="button" class="nx-chip" data-q="' + esc(h.id) + '">' + esc(h.q) + '</button>').join('') + '</div>').join('') + '</div>';
     bind();
   };
-  const answer = (gi, qi) => {
-    const q = NEXI_FAQ[gi][1][qi];
-    panel.innerHTML = '<header>' + pipSVG('pip-mini') + '<div><b>Pip</b><span>' + esc(NEXI_FAQ[gi][0]) + '</span></div><button class="nx-btn icon quiet" data-x aria-label="Close help">' + ico('x') + '</button></header><div class="nx-nexibody"><div class="nx-nexiq">' + esc(q[0]) + '</div><div class="nx-nexia" tabindex="-1">' + esc(typeof q[1] === 'function' ? q[1]() : q[1]) + '</div><div class="nx-btnrow" style="margin-top:14px">' + (q[2] ? '<a class="nx-btn primary sm" data-go href="' + esc(q[2][0]) + '">' + esc(q[2][1]) + '</a>' : '') + '<button type="button" class="nx-btn sm" data-back>All questions</button></div></div>';
+  const answer = id => {
+    const h = PIP_HELP.find(x => x.id === id); if (!h) return;
+    atHome = false;
+    panel.innerHTML = '<header>' + pipSVG('pip-mini') + '<div><b>Pip</b><span>' + esc(h.group) + '</span></div><button class="nx-btn icon quiet" data-x aria-label="Close help">' + ico('x') + '</button></header><div class="nx-nexibody"><div class="nx-nexiq">' + esc(h.q) + '</div><div class="nx-nexia" tabindex="-1">' + esc(pipFill(h.a)) + '</div><div class="nx-btnrow" style="margin-top:14px">' + (h.link ? '<a class="nx-btn primary sm" data-go href="' + esc(h.link[0]) + '">' + esc(h.link[1]) + '</a>' : '') + '<button type="button" class="nx-btn sm" data-back>All questions</button></div></div>';
     bind(); const a = $('.nx-nexia', panel); if (a) a.focus();
   };
+  /* where the keyboard starts: the box, but on a touch screen the first quick question, so the phone keyboard does not cover the list */
+  const start = () => { const touch = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches), f = (!touch && $('#pipQ', panel)) || $('h4 + .nx-nexiqs .nx-chip', panel); if (f) f.focus(); };
+  const boxFocus = () => { const q = $('#pipQ', panel); if (q) q.focus({ preventScroll: true }); };
+  /* redraw one question in place, and bring it to the top of the list */
+  const paint = (x, show) => {
+    const log = $('#pipLog', panel); if (!log) return;
+    let el = log.children[PIPQ.log.indexOf(x)]; if (!el) { el = document.createElement('div'); el.className = 'nx-pipx'; log.appendChild(el); }
+    el.innerHTML = pipItemHtml(x); bind();
+    if (show) { const b = $('.nx-nexibody', panel); b.scrollTop += (el.getBoundingClientRect().top - b.getBoundingClientRect().top) / bodyZoom(); }
+  };
+  const run = async x => { const p = pipSend(x); paint(x, true); boxFocus(); if (await p) paint(x, true); };
+  const submit = () => {
+    const q = $('#pipQ', panel), err = $('#pipErr', panel); err.textContent = '';
+    if (PIPQ.busy) { err.textContent = 'Pip is still answering. Wait for that one first.'; return; }
+    const raw = q.value.trim(), text = pipMask(raw);
+    if (text.replace(/\[\w+\]/g, '').trim().length < 3) { err.textContent = raw ? 'Type a question about using Yatra, without student details.' : 'Type a question first.'; boxFocus(); return; }
+    const x = { q: text, hid: /\[(link|email|date|USI|number)\]/.test(text) };
+    PIPQ.log.push(x); q.value = ''; run(x);
+  };
+  /* on a phone the keyboard covers the bottom of the page: keep the panel in the part that is left */
+  const fit = () => {
+    const vv = window.visualViewport; if (!vv) return;
+    const up = !panel.hidden && vv.scale < 1.05 && innerHeight - vv.height > 120, z = bodyZoom();
+    panel.style.bottom = up ? Math.max(8, innerHeight - vv.height - vv.offsetTop + 8) / z + 'px' : ''; panel.style.maxHeight = up ? (vv.height - 16) / z + 'px' : '';
+  };
+  if (window.visualViewport) ['resize', 'scroll'].forEach(ev => window.visualViewport.addEventListener(ev, fit));
   const close = () => { if (panel.hidden) return; panel.hidden = true; fab.setAttribute('aria-expanded', 'false'); fab.focus(); };
   const bind = () => {
     $('[data-x]', panel).onclick = close;
-    $$('[data-q]', panel).forEach(b => b.onclick = () => { const p = b.dataset.q.split('.'); answer(+p[0], +p[1]); });
-    const bk = $('[data-back]', panel); if (bk) bk.onclick = () => { home(); const f = $('.nx-chip', panel); if (f) f.focus(); };
-    const go = $('[data-go]', panel); if (go) go.onclick = () => { panel.hidden = true; fab.setAttribute('aria-expanded', 'false'); };
+    $$('[data-q]', panel).forEach(b => b.onclick = () => answer(b.dataset.q));
+    const bk = $('[data-back]', panel); if (bk) bk.onclick = () => { home(); start(); };
+    $$('[data-go]', panel).forEach(go => go.onclick = () => { panel.hidden = true; fab.setAttribute('aria-expanded', 'false'); });
+    const f = $('#pipForm', panel); if (f) f.onsubmit = e => { e.preventDefault(); submit(); };
+    $$('.nx-pipx', panel).forEach((el, i) => { const b = $('[data-again]', el); if (b) b.onclick = () => { if (!PIPQ.busy) run(PIPQ.log[i]); }; });
   };
-  fab.onclick = () => { if (!panel.hidden) return close(); home(); panel.hidden = false; fab.setAttribute('aria-expanded', 'true'); const f = $('.nx-chip', panel); if (f) f.focus(); };
+  const check = () => { const was = PIPQ.on; pipReady().then(() => { if (PIPQ.on === was || panel.hidden || !atHome) return; const had = panel.contains(document.activeElement); home(); if (had) start(); }); };
+  fab.onclick = () => { if (!panel.hidden) return close(); home(); panel.hidden = false; fab.setAttribute('aria-expanded', 'true'); fit(); start(); check(); };
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !panel.hidden && !modalStack.length) { e.stopPropagation(); close(); } });
   document.addEventListener('pointerdown', e => { if (!panel.hidden && !panel.contains(e.target) && !fab.contains(e.target)) { panel.hidden = true; fab.setAttribute('aria-expanded', 'false'); } });
   pipLife(fab, panel, first);
+  pipReady();   /* asked now, so the box is there the first time Pip is opened */
 }
