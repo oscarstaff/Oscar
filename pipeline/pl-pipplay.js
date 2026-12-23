@@ -232,7 +232,7 @@ const ppRects = (rows, col, ox) => rows.map((row, y) => { let r = ''; for (let x
 const ppCache = {};
 function ppStrip(id, pose) {
   const k = id + pose; if (ppCache[k]) return ppCache[k]; const fr = PET_ART[id].pose[pose]();
-  return ppCache[k] = { n: fr.length, svg: '<svg viewBox="0 0 ' + 72 * fr.length + ' 58" shape-rendering="crispEdges" style="width:' + fr.length * 100 + '%">' + fr.map((g, i) => ppRects(g, PET_ART[id].col, i * 72)).join('') + '</svg>' };
+  return ppCache[k] = { n: fr.length, top: Math.max(0, Math.min(...fr.map(g => g.findIndex(r => r.some(c => c !== '.'))))) / 58, svg: '<svg viewBox="0 0 ' + 72 * fr.length + ' 58" shape-rendering="crispEdges" style="width:' + fr.length * 100 + '%">' + fr.map((g, i) => ppRects(g, PET_ART[id].col, i * 72)).join('') + '</svg>' };
 }
 
 /* how long being caught takes: the frightened jump, then the dash home. Sanny asked (23 Dec) for a fright and a real run home instead of a quick fade,
@@ -286,7 +286,7 @@ function playMake(layer, btn, id, o) {
   dog.style.width = w + 'px'; dog.style.height = h + 'px'; let bw = 0, bh = 0;
   if (P.prop) { bw = P.prop[0][0].length * px; bh = P.prop[0].length * px; ball.innerHTML = '<svg viewBox="0 0 ' + P.prop[0][0].length + ' ' + P.prop[0].length + '" shape-rendering="crispEdges">' + ppRects(P.prop[0], P.prop[1]) + '</svg>'; }
   ball.style.width = bw + 'px'; ball.style.height = bh + 'px'; ball.style.opacity = '0';
-  let dead = false, mode = 'play', napping = false, an = null, ban = null, fan = null, tm = 0, rej = null, wakeUp = null;
+  let said = null, sayT = 0, dead = false, mode = 'play', napping = false, an = null, ban = null, fan = null, tm = 0, rej = null, wakeUp = null;
   const stopErr = { stop: 1 }, restErr = { rest: 1 }, why = () => dead ? stopErr : restErr;
   const at = (X, Y, s) => 'translate(' + Math.round(X) + 'px,' + Math.round(Y) + 'px)' + (s == null ? '' : ' scale(' + s + ')');
   const home = () => { const r = btn.getBoundingClientRect(), k = z(); return [(r.left + r.width / 2) / k - w / 2, (r.top + r.height / 2) / k - h / 2]; };
@@ -295,7 +295,14 @@ function playMake(layer, btn, id, o) {
   const a = {
     x: 0, y: 0, W, H,
     wait: ms => new Promise((r, j) => { rej = j; tm = setTimeout(() => { tm = 0; rej = null; r(); }, ms); }),
-    show(p, quick) { const s = ppStrip(id, p); face.innerHTML = s.svg; dog.classList.toggle('zz', p === 'sleep'); if (fan) fan.cancel(); fan = null; if (s.n > 1) fan = face.firstChild.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(-100%)' }], { duration: s.n / P.fps[p] * 1000 / (quick || 1), iterations: Infinity, easing: 'steps(' + s.n + ')' }); },
+    /* the noise and words of a pose (PET_OUTSAY); a new pose, or being caught, clears them */
+    say(p) {
+      clearTimeout(sayT); sayT = 0; if (said) said.remove(); said = null; prQuiet(true); const m = p && PET_OUTSAY[id][p]; if (!m) return;
+      prNoise(m[0]); if (!m[1]) return;
+      said = document.createElement('div'); said.className = 'pr-say'; said.textContent = m[1]; dog.appendChild(said); const sw = said.offsetWidth || 0;
+      said.style.left = prIn(a.x + (w - sw) / 2, 4, W() - sw - 4) - a.x + 'px'; said.style.bottom = (1 - ppStrip(id, p).top) * h + 4 + 'px'; sayT = setTimeout(() => { if (said) said.remove(); said = null; sayT = 0; }, PR_MS.outSay);
+    },
+    show(p, quick) { prTry(() => a.say(p)); const s = ppStrip(id, p); face.innerHTML = s.svg; dog.classList.toggle('zz', p === 'sleep'); if (fan) fan.cancel(); fan = null; if (s.n > 1) fan = face.firstChild.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(-100%)' }], { duration: s.n / P.fps[p] * 1000 / (quick || 1), iterations: Infinity, easing: 'steps(' + s.n + ')' }); },
     async pose(p, ms) { live(); a.show(p); await a.wait(ms); live(); },
     face(X) { face.style.transform = X < a.x + w / 2 ? 'scaleX(-1)' : ''; },
     async go(t, fast, p, sp) { live(); const d = Math.hypot(t[0] - a.x, t[1] - a.y); if (d < 6) return; a.show(p || (fast ? 'run' : 'walk')); face.style.transform = t[0] < a.x ? 'scaleX(-1)' : ''; await move([{ transform: at(a.x, a.y) }, { transform: at(t[0], t[1]) }], { duration: d / (sp || P.sp[fast ? 1 : 0]) * 1000 }); a.x = t[0]; a.y = t[1]; },
@@ -333,7 +340,7 @@ function playMake(layer, btn, id, o) {
     stop(fast, done) {
       if (dead) return; dead = true; clearTimeout(tm); tm = 0; const r = dog.getBoundingClientRect(), k = z(), [hx, hy] = home(), rx = r.left / k, ry = r.top / k;
       if (an) an.cancel(); if (ban) ban.cancel(); ball.remove(); if (rej) { const j = rej; rej = null; j(stopErr); }
-      let ended = false; const end = () => { if (ended) return; ended = true; if (fan) fan.cancel(); fan = null; btn.classList.remove('pet-out'); if (done) done(); };
+      let ended = false; const end = () => { if (ended) return; ended = true; prTry(() => a.say()); if (fan) fan.cancel(); fan = null; btn.classList.remove('pet-out'); if (done) done(); };
       if (fast || o.reduce) return end();
       /* caught: a frightened jump on the spot with a "!" (PET_MS.fright), then a dash home in its own way of moving (PET_MS.dash at most) */
       a.hide(false); a.show('fright'); dog.classList.add('pet-caught'); face.style.transform = hx < rx ? 'scaleX(-1)' : '';
@@ -346,6 +353,186 @@ function playMake(layer, btn, id, o) {
       }, end);
     }
   };
+}
+
+/* ---------- the pets react ----------
+   Pointing at the helper button (mouse or pen) brings the chosen pet up over it for a trick with a speech bubble; the same happens over a pet card in
+   My view. Now and then it mutters by itself. Words, tricks and noises are from Sanny's approved preview (23 Dec 2026).
+   One pet or bubble at a time (PR.pop), in a layer of its own (#petPop) that never takes a click. Anything that covers the page takes it away. */
+YG_POSE.faint = () => { const r = YG_POSE.roll(), d = YG_POSE.dead(); return [r[0], r[1], r[2], d[0], d[1], d[0], d[1], d[0], d[1]]; };
+PET_ART.yognose.fps.faint = 3.3;   /* one full run is just longer than the trick, so he does not get up again at the end */
+IB_POSE.flap = () => [1, .4, -.9, .1].map((w, i) => ibDraw({ hx: 49, hy: 12, a: -.2, wing: w, b: i === 2 ? 1 : 0, legs: [[3, 0, 0, 0], [-1, 0, 0, 0]] }));
+PET_ART.ibby.fps.flap = 10;
+/* [pose, what it says, noise, how long, extra movement] */
+const PET_TRICKS = {
+  pip: [['stand', 'Woof! Woof!', 'woof', 1300, 'hop'], ['chase', 'Got my tail… nope', 'growl', 1700], ['sit', 'Awoooo!', 'howl', 1600, 'tilt'], ['bow', 'Play? Play?', 'pant', 1600, 'wag']],
+  yognose: [['hiss', 'Hissssss!', 'hiss', 1700, 'swell'], ['faint', '*dies dramatically*', 'faint', 2700], ['coil', 'thlp thlp', 'flick', 1500], ['pop', 'Boop!', 'dig', 1700, 'hop']],
+  nekky: [['lick', 'mlem', 'mlem', 1500], ['wiggle', 'Wiggle wiggle…', 'rattle', 1500], ['munch', 'crunch crunch', 'crunch', 1400], ['wave', 'chirp! chirp!', 'chirp', 1500, 'hop']],
+  ibby: [['chip', 'My chip!', 'crunch', 1800], ['look', 'HONK! HONK!', 'honk', 1200, 'hop'], ['flap', 'flap flap flap', 'flap', 1500, 'rise'], ['preen', 'So pretty', 'flick', 1700]]
+};
+/* the odd noise by themselves, the thank-you when picked, and what five fast clicks get */
+const PET_MUTTER = { pip: [['woof', 'Woof?'], ['pant', 'heh heh heh']], yognose: [['flick', 'thlp'], ['hiss', 'hsss?']], nekky: [['chirp', 'chirp?'], ['mlem', 'mlem']], ibby: [['honk', 'honk?'], ['bin', '*smells chips*']] };
+const PET_PETTED = { pip: ['pant', 'Good boy? Good boy!', 'sit'], yognose: ['flick', 'Ssso nice', 'coil'], nekky: ['chirp', 'Happy chirp!', 'look'], ibby: ['honk', 'Got any chips?', 'look'] };
+const PET_POKED = { pip: ['howl', 'OK OK, I’m up!', 'chase'], yognose: ['faint', 'That’s it. I’m dead.', 'faint'], nekky: ['rattle', 'Hey! Mind the tail!', 'wiggle'], ibby: ['honk', 'HONK! Personal space!', 'flap'] };
+/* while out playing: the noise and words that go with a pose */
+const PET_OUTSAY = {
+  pip: { bow: ['woof', 'Woof!'], chase: ['growl', 'Grrr'], sleep: ['', 'zzz'] }, yognose: { hiss: ['hiss', 'Hissss!'], dead: ['faint', '*dies*'], dig: ['dig', 'dig dig dig'], pop: ['flick', 'Boop!'] },
+  nekky: { munch: ['crunch', 'crunch'], lick: ['mlem', 'mlem'], wiggle: ['rattle', 'wiggle…'], wave: ['chirp', 'chirp!'] }, ibby: { rummage: ['bin', 'rustle rustle'], chip: ['crunch', 'CHIP!'], fly: ['flap', ''], look: ['honk', 'HONK!'] }
+};
+const PR_MS = { hover: 150, gap: 500, watch: 200, say: 2400, outSay: 1500, pokes: 2500, poked: 2400, petted: 1300, mutMin: 900000, mutMax: 1200000, active: 120000, wake: 250, hello: 1200, owed: 10000 };
+const PR_UP = { hop: .09, swell: .09, rise: .28 };   /* how far each extra movement goes up, as a part of the pet's height, so it stays on screen and off its bubble */
+const PR_STILL = { faint: 3, lick: 2 };   /* reduced motion: the frame that shows the trick, when it is not the first */
+const PR = { pop: null, over: null, ht: 0, t: 0, w: 0, mt: 0, due: 0, seen: 0, last: {}, clicks: [], owed: 0, run: 0, by: '', ctx: null, out: null, src: [], tok: null };
+/* an extra must never break Yatra: whatever goes wrong here takes the pet away and is only noted */
+function prTry(f) { try { return f(); } catch (e) { try { console.warn('[pets] react', e); prStop(); } catch (x) { } } }
+const prTimer = (f, ms) => setTimeout(() => prTry(f), ms);
+const prStillOnly = () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+/* noises: made in the browser, no sound files. Off unless this person switched them on in My view */
+function petSoundOn() { return typeof VW !== 'undefined' && VW.d.petsound === 'on'; }
+function prTone(t, f0, f1, d, type, v, lp) { const c = PR.ctx, o = c.createOscillator(), g = c.createGain(), l = c.createBiquadFilter(), n = c.currentTime + t; o.type = type; l.type = 'lowpass'; l.frequency.value = lp || 6000; o.frequency.setValueAtTime(f0, n); o.frequency.exponentialRampToValueAtTime(Math.max(30, f1), n + d); g.gain.setValueAtTime(.0001, n); g.gain.exponentialRampToValueAtTime(v, n + Math.min(.02, d / 3)); g.gain.exponentialRampToValueAtTime(.0001, n + d); o.connect(l); l.connect(g); g.connect(PR.out); o.start(n); o.stop(n + d + .02); PR.src.push(o); }
+function prAir(t, d, freq, q, v, type) { const c = PR.ctx, len = Math.ceil(c.sampleRate * d), b = c.createBuffer(1, len, c.sampleRate), x = b.getChannelData(0), n = c.currentTime + t; for (let i = 0; i < len; i++) x[i] = Math.random() * 2 - 1; const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = b; f.type = type || 'bandpass'; f.frequency.value = freq; f.Q.value = q; g.gain.setValueAtTime(.0001, n); g.gain.exponentialRampToValueAtTime(v, n + d * .2); g.gain.exponentialRampToValueAtTime(.0001, n + d); s.connect(f); f.connect(g); g.connect(PR.out); s.start(n); PR.src.push(s); }
+const PET_NOISE = {
+  woof: () => [0, .24].forEach(t => { prTone(t, 330, 130, .13, 'sawtooth', .16, 1300); prAir(t, .09, 700, 1, .12); }),
+  pant: () => [0, .2, .4, .6, .8].forEach(t => prAir(t, .13, 1500, .8, .05)),
+  growl: () => { for (let i = 0; i < 9; i++) prTone(i * .06, 105, 92, .06, 'sawtooth', .09, 500); },
+  howl: () => { prTone(0, 260, 520, .45, 'triangle', .12); prTone(.42, 520, 390, .8, 'triangle', .12); },
+  hiss: () => prAir(0, 1.1, 5200, .6, .12, 'highpass'),
+  flick: () => [0, .14].forEach(t => prAir(t, .06, 3800, 3, .1)),
+  faint: () => { prTone(0, 900, 180, .6, 'triangle', .1); prTone(.62, 95, 55, .16, 'sine', .3); },
+  dig: () => [0, .16, .32, .48].forEach(t => prAir(t, .12, 900, .7, .1)),
+  chirp: () => [0, .13, .26, .5].forEach(t => prTone(t, 1500, 2300, .06, 'square', .035)),
+  mlem: () => { prTone(0, 420, 900, .09, 'sine', .13); prTone(.1, 900, 380, .12, 'sine', .1); },
+  crunch: () => [0, .2, .4].forEach(t => { prAir(t, .07, 2600, 1, .16); prAir(t + .05, .05, 1500, 1, .1); }),
+  rattle: () => { for (let i = 0; i < 10; i++) prAir(i * .07, .03, 4200, 4, .08); },
+  honk: () => [0, .3].forEach(t => { prTone(t, 235, 185, .24, 'sawtooth', .13, 900); prTone(t, 352, 278, .24, 'square', .04, 1400); }),
+  flap: () => [0, .15, .3, .45, .6].forEach(t => prAir(t, .11, 420, .7, .2)),
+  bin: () => { prTone(0, 180, 120, .1, 'square', .06, 700); [.15, .32, .5].forEach(t => prAir(t, .1, 3200, 1, .09)); }
+};
+/* stop the noise that is playing. rest: nothing follows straight away, so the browser's sound can sleep too */
+function prQuiet(rest) {
+  PR.tok = null; PR.src.forEach(s => { try { s.stop(); } catch (e) { } }); PR.src = [];
+  if (PR.out) { try { PR.out.disconnect(); } catch (e) { } PR.out = null; }
+  if (rest && PR.ctx) { try { const p = PR.ctx.suspend(); if (p && p.catch) p.catch(() => { }); } catch (e) { } }
+}
+/* one noise, taking the place of any other. If the browser will not play it now (nothing clicked yet), it is skipped, never kept for later */
+function prNoise(k, view, wait) {
+  prQuiet();
+  if (!petSoundOn() || !PET_NOISE[k] || playCovered(view)) return;
+  try {
+    const C = window.AudioContext || window.webkitAudioContext, ua = typeof navigator !== 'undefined' && navigator.userActivation;
+    if (!C || (ua && !ua.hasBeenActive)) return;
+    const c = PR.ctx = PR.ctx || new C(), tok = PR.tok = {}, at = playNow();
+    Promise.resolve(c.resume()).then(() => {
+      if (PR.tok !== tok || c.state !== 'running' || playNow() - at > (wait || PR_MS.wake) || playCovered(view)) return;
+      PR.out = c.createGain(); PR.out.connect(c.destination); PET_NOISE[k]();
+    }).catch(() => { });
+  } catch (e) { }
+}
+/* switched on in My view: one hello, so they hear what they get. The first time, the browser may need a moment to start its sound */
+function petHello() { prTry(() => prNoise(PET_PETTED[petPick().id][0], true, PR_MS.hello)); }
+
+/* take the pet and its bubble away at once */
+function prKill() {
+  const p = PR.pop; PR.pop = null; clearTimeout(PR.t); clearTimeout(PR.w); PR.t = PR.w = 0; if (!p) return;
+  p.ans.forEach(a => { try { a.cancel(); } catch (e) { } }); p.L.remove(); if (PLAY.fab) PLAY.fab.classList.remove('pr-up');
+}
+/* everything here, at once: pet, bubble, timers and noise. Pointing has to start again */
+function prStop() { PR.over = null; clearTimeout(PR.ht); PR.ht = 0; prKill(); prQuiet(true); }
+/* a dialog is opening (openModal in pl-ui.js) or My view is closing (pl-view.js) */
+function petHush() { prTry(() => { prStop(); if (PLAY.layer && PLAY.stage !== 'home') playWait(); }); }
+/* the layer: as big as the screen, so nothing can make a scrollbar. In My view it lives in the dialog, so it shows over the cards but under anything newer */
+function prLayer(T) {
+  prKill(); const L = document.createElement('div'); L.id = 'petPop'; L.className = 'nx-noprint'; L.setAttribute('aria-hidden', 'true');
+  (T.view ? VW.panel.el : document.body).appendChild(L);
+  const s = playSize(), r = L.getBoundingClientRect(); L.style.width = s[0] + 'px'; L.style.height = s[1] + 'px'; L.style.left = -r.left / s[2] + 'px'; L.style.top = -r.top / s[2] + 'px';   /* a scrolled dialog on a small screen */
+  const p = PR.pop = { L, T, stage: null, fan: null, ans: [], busy: true, going: false, at: T.at.getBoundingClientRect() };
+  PR.w = prTimer(prWatch, PR_MS.watch); return p;
+}
+/* while something shows: is the page covered, has the button or card moved, is the pet out? Then it goes */
+function prWatch() {
+  const p = PR.pop; if (!p) return; const r = p.T.at.getBoundingClientRect();
+  if (playCovered(p.T.view) || PLAY.layer || Math.hypot(r.left - p.at.left, r.top - p.at.top) > 6 || (p.mut && document.getElementById('pipSay'))) return prStop();
+  PR.w = prTimer(prWatch, PR_MS.watch);
+}
+function prBubble(p, text) { const b = document.createElement('div'); b.className = 'pr-say'; b.textContent = text; p.L.appendChild(b); return b; }
+const prIn = (v, lo, hi) => Math.max(lo, Math.min(Math.max(lo, hi), v));
+/* bottom middle of the bubble at x, y; under (x, low) when there is no room above */
+function prSayAt(b, x, y, low) {
+  const s = playSize(), w = b.offsetWidth || 0, h = b.offsetHeight || 0;
+  b.style.left = prIn(x - w / 2, 4, s[0] - w - 4) + 'px'; b.style.top = prIn(y - h < 4 ? low : y - h, 4, s[1] - h - 4) + 'px';
+}
+/* one trick over T: { btn, at (what it stands on), id, view (a card in My view) } */
+function prTrick(T, k, hearts) {
+  if (playCovered(T.view) || PLAY.layer) return;
+  const still = prStillOnly(), s = ppStrip(T.id, k[0]), fresh = !(PR.pop && PR.pop.T.btn === T.btn && PR.pop.stage && !PR.pop.going);
+  const p = fresh ? prLayer(T) : PR.pop, z = playSize()[2];
+  if (fresh) {
+    const e = p.stage = document.createElement('div'); e.className = 'pr-stage'; e.innerHTML = '<div class="pr-body"><div class="pr-face"></div></div>'; p.L.appendChild(e);
+    if (!T.view) PLAY.fab.classList.add('pr-up');
+    if (!still) p.ans.push(e.animate([{ transform: 'translateY(45%) scale(.35)', opacity: 0 }, { transform: 'translateY(-6%) scale(1.04)', opacity: 1, offset: .7 }, { transform: 'none', opacity: 1 }], { duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)' }));
+  }
+  clearTimeout(PR.t); p.busy = true; if (p.fan) { p.fan.cancel(); p.ans = p.ans.filter(a => a !== p.fan); } p.fan = null; p.L.querySelectorAll('.pr-say,.pr-heart').forEach(b => b.remove());
+  const body = p.L.querySelector('.pr-body'), face = p.L.querySelector('.pr-face'), svg = (face.innerHTML = s.svg, face.firstChild);
+  body.className = 'pr-body' + (k[4] && !still ? ' pr-' + k[4] : '');
+  if (still) svg.style.transform = 'translateX(-' + (PR_STILL[k[0]] || 0) / s.n * 100 + '%)';
+  else if (s.n > 1) { p.fan = svg.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(-100%)' }], { duration: s.n / PET_ART[T.id].fps[k[0]] * 1000, iterations: Infinity, easing: 'steps(' + s.n + ')' }); p.ans.push(p.fan); }
+  /* where: over the button or card, whole on the screen with its movement, and the bubble over its head */
+  const [W, H] = playSize(), r = p.at, w = T.view ? 120 : 150, h = w * 58 / 72, up = still ? 0 : (PR_UP[k[4]] || 0) * h, side = k[4] === 'tilt' && !still ? 4 + h * .2 : 4;
+  const x = prIn((r.left + r.width / 2) / z - w / 2, side, W - w - side), y = prIn((r.top + r.height * (T.view ? .35 : .5)) / z - h, 4 + up - s.top * h, H - h - 4);
+  Object.assign(p.stage.style, { width: w + 'px', height: h + 'px', left: x + 'px', top: y + 'px' });
+  prSayAt(prBubble(p, k[1]), x + w / 2, y + s.top * h - up - 4, y + h + 4);
+  if (hearts && !still) for (let i = 0; i < 4; i++) { const e = document.createElement('i'); e.className = 'pr-heart'; e.textContent = '♥'; Object.assign(e.style, { left: x + w * (.25 + i * .16) + 'px', top: y + h * .1 + 'px', animationDelay: i * 90 + 'ms' }); p.L.appendChild(e); }
+  prNoise(k[2], T.view);
+  PR.t = prTimer(() => { p.busy = false; if (prOn(T) && ++PR.run < 8) PR.t = prTimer(() => prNext(PR.over), PR_MS.gap); else prDown(); }, k[3]);   /* a mouse left lying on it: after 8 tricks it goes back in until it is pointed at again */
+}
+const prOn = T => !!(PR.over && PR.over.btn === T.btn);
+/* a random trick, never the one it did last */
+function prNext(T) { const L = PET_TRICKS[T.id], was = PR.last[T.id], i = was == null ? Math.floor(Math.random() * L.length) : (was + 1 + Math.floor(Math.random() * (L.length - 1))) % L.length; PR.last[T.id] = i; prTrick(T, L[i]); }
+/* drop back into the button */
+function prDown() {
+  const p = PR.pop; if (!p || p.going) return; if (p.mut || prStillOnly()) { prKill(); return prQuiet(true); }
+  p.going = true; clearTimeout(PR.t); prQuiet(true); p.L.querySelectorAll('.pr-say,.pr-heart').forEach(b => b.remove());
+  const an = p.stage.animate([{ transform: 'none', opacity: 1 }, { transform: 'translateY(45%) scale(.35)', opacity: 0 }], { duration: 200, easing: 'ease-in', fill: 'forwards' }), end = () => { if (PR.pop === p) prKill(); };
+  p.ans.push(an); an.finished.then(end, end);
+}
+/* pointing at it, with a mouse or pen only. A quick pass does nothing; moving away lets the trick finish */
+function prEnter(T, e) {
+  if (!e || (e.pointerType !== 'mouse' && e.pointerType !== 'pen')) return;
+  clearTimeout(PR.ht); PR.over = null; if (!T.view && PLAY.layer) return;   /* out playing: it gets its fright and runs home instead */
+  PR.over = T; PR.run = 0; PR.ht = prTimer(() => { PR.ht = 0; const p = PR.pop; if (prOn(T) && !(p && p.T.btn === T.btn && !p.mut && !p.going)) prNext(T); }, PR_MS.hover);
+}
+function prLeave(T) { if (!prOn(T)) return; clearTimeout(PR.ht); PR.ht = 0; PR.over = null; const p = PR.pop; if (p && p.T.btn === T.btn && !p.busy) prDown(); }
+/* the helper button. It opens and closes help by itself (pl-faq.js, before this runs) and nothing here changes that. While help is open the pet stays out of the way;
+   the click that closes it gets a thank-you with hearts, or, after five fast clicks, a pet that has had enough */
+function prButton(fab, panel) {
+  const T = () => ({ btn: fab, at: fab, id: petPick().id });
+  fab.addEventListener('pointerenter', e => prTry(() => prEnter(T(), e))); fab.addEventListener('pointerleave', () => prTry(() => prLeave(T())));
+  fab.addEventListener('pointerdown', e => { PR.by = e.pointerType; });
+  fab.addEventListener('click', e => prTry(() => {
+    prStop(); if (e.isTrusted === false || !e.detail || PR.by === 'touch') return;   /* detail 0: the keyboard */
+    const n = playNow(); PR.clicks = PR.clicks.filter(c => n - c < PR_MS.pokes).concat(n); if (PR.clicks.length >= 5) { PR.clicks = []; PR.owed = n; }
+    if (!panel.hidden) return;
+    const id = petPick().id, fed = PR.owed && n - PR.owed < PR_MS.owed, p = (fed ? PET_POKED : PET_PETTED)[id]; PR.owed = 0;
+    prTrick(T(), [p[2], p[1], p[0], fed ? PR_MS.poked : PR_MS.petted], !fed);
+  }));
+}
+/* one pet card in My view: pointing shows that pet's tricks, picking it gets a thank-you with hearts */
+const prCard = b => ({ btn: b, at: b.querySelector('svg') || b, id: b.dataset.pet, view: true });
+function petCard(b) { b.addEventListener('pointerenter', e => prTry(() => prEnter(prCard(b), e))); b.addEventListener('pointerleave', () => prTry(() => prLeave(prCard(b)))); }
+function petThanks(b) { prTry(() => { const p = PET_PETTED[b.dataset.pet]; prTrick(prCard(b), [p[2], p[1], p[0], PR_MS.petted], true); }); }
+/* the odd noise by itself, every 15 to 20 minutes. A turn that comes at a bad time is skipped */
+function prArm(fresh) {
+  clearTimeout(PR.mt); PR.mt = 0; if (PLAY.dead || document.hidden) return; const n = playNow();
+  if (fresh || PR.due <= n) PR.due = n + PR_MS.mutMin + Math.random() * (PR_MS.mutMax - PR_MS.mutMin);
+  PR.mt = setTimeout(() => { prTry(prMutter); prArm(true); }, PR.due - n);
+}
+function prMutter() {
+  if (playBlocked() || PLAY.layer || PR.pop || !PLAY.fab || document.getElementById('pipSay') || playNow() - PR.seen > PR_MS.active) return;
+  const id = petPick().id, m = PET_MUTTER[id][Math.floor(Math.random() * 2)], p = prLayer({ btn: PLAY.fab, at: PLAY.fab, id }), z = playSize()[2]; p.mut = true;
+  prSayAt(prBubble(p, m[1]), (p.at.left + p.at.width / 2) / z, p.at.top / z - 8, (p.at.top + p.at.height) / z + 8); prNoise(m[0]);
+  if (!prStillOnly()) p.ans.push(PLAY.fab.animate([{ transform: 'none' }, { transform: 'rotate(-7deg) translateY(-3px)' }, { transform: 'rotate(7deg)' }, { transform: 'none' }], { duration: 420 }));
+  PR.t = prTimer(prDown, PR_MS.say);
 }
 
 /* ---------- when the pet comes out ----------
@@ -363,18 +550,22 @@ function playStamp() { let v = 0; try { v = parseInt(localStorage.getItem('oscar
 function playLast() { return Math.max(PLAY.last, playStamp()); }
 function playSeen(id) { const e = document.getElementById(id); return !!(e && !e.hidden && e.getClientRects().length); }
 /* never over a dialog, the open help panel, the tour, the sign-in, lock and sign-out screens, or a hidden app; never when switched off or the tab is hidden */
-function playBlocked() {
-  if (PLAY.dead || document.hidden || !petOn()) return true;
+function playBlocked() { return !petOn() || playCovered(); }
+/* view: asking for a pet card in My view, so that one dialog does not count (one on top of it does) */
+function playCovered(view) {
+  if (PLAY.dead || document.hidden) return true;
   if (typeof locked !== 'undefined' && locked) return true;
   if (typeof HRS !== 'undefined' && HRS && HRS.locked) return true;
-  if (typeof modalStack !== 'undefined' && modalStack.length) return true;
+  const top = typeof modalStack !== 'undefined' && modalStack.length ? modalStack[modalStack.length - 1] : null;
+  if (view ? !(top && typeof VW !== 'undefined' && VW.panel && VW.panel.el === top.el) : top) return true;
   if ((typeof TOUR_ST !== 'undefined' && TOUR_ST && TOUR_ST.el) || document.querySelector('.nx-tour')) return true;
   const app = document.getElementById('app'); if (!app || app.hidden) return true;
-  if (PLAY.panel && !PLAY.panel.hidden) return true;
+  if (!view && PLAY.panel && !PLAY.panel.hidden) return true;
   return PLAY_BLOCK.some(playSeen);
 }
 function playArm(at) { clearTimeout(PLAY.t); PLAY.due = at; PLAY.t = setTimeout(playTick, Math.max(0, at - playNow())); }
-function playSize() { const k = bodyZoom() || 1; return [innerWidth / k, innerHeight / k, k]; }
+/* the screen in page pixels, without the strip the scrollbar takes (a pet or bubble there would be cut off). Measured like the menus in pl-ui.js */
+function playSize() { const k = bodyZoom() || 1, r = document.body.getBoundingClientRect().right; return [(r > 0 ? Math.min(innerWidth, r) : innerWidth) / k, innerHeight / k, k]; }
 function playFit() { if (!PLAY.layer) return; const s = playSize(); PLAY.layer.style.width = s[0] + 'px'; PLAY.layer.style.height = s[1] + 'px'; }
 /* take the pet away at once: no animation, nothing left behind */
 function playDrop() {
@@ -394,6 +585,7 @@ function playRestFor(n) { return n - PLAY.out >= PLAY_MS.late ? Math.max(PLAY_MS
 function playOut() {
   const pet = petPick(), art = PET_ART[pet.id];
   if (!art || !PLAY.fab) return playWait();
+  prStop();   /* a mouse left on the button: the pet over it makes way */
   const n = playNow(), L = document.createElement('div'); L.id = 'petLayer'; L.className = 'nx-noprint'; L.setAttribute('aria-hidden', 'true'); L.dataset.pet = pet.id;
   document.body.appendChild(L); PLAY.layer = L; playFit(); window.addEventListener('resize', playFit);
   const reduce = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -433,10 +625,10 @@ function playHome() {
 function playInput(e) {
   if (!e || e.isTrusted === false) return;
   if (e.type === 'pointermove') { if (e.screenX === PLAY.sx && e.screenY === PLAY.sy) return; PLAY.sx = e.screenX; PLAY.sy = e.screenY; }
-  PLAY.last = playNow();
+  PLAY.last = PR.seen = playNow();
   if (PLAY.stage === 'play' || PLAY.stage === 'rest' || PLAY.stage === 'still') playHome();
 }
-function playSeenTab() { if (document.hidden) { clearTimeout(PLAY.t); playDrop(); PLAY.stage = 'off'; } else { PLAY.last = playNow(); playWait(); } }
+function playSeenTab() { if (document.hidden) { clearTimeout(PLAY.t); clearTimeout(PR.mt); prStop(); playDrop(); PLAY.stage = 'off'; } else { PLAY.last = playNow(); playWait(); prArm(); } }
 function playStorage(e) { if (e && e.key === 'oscars_idle_last' && playStamp() > PLAY.last) { PLAY.last = playStamp(); if (PLAY.stage !== 'wait' && PLAY.stage !== 'off' && PLAY.stage !== 'home') playHome(); } }
 
 /* nexiInit (pl-faq.js), once the helper button exists */
@@ -448,8 +640,9 @@ function petPlayInit(fab, panel) {
   window.addEventListener('storage', playStorage);
   PLAY.last = playNow();
   if (!document.hidden) playWait(); else PLAY.stage = 'off';
+  prTry(() => { prButton(fab, panel); prArm(); });
 }
 /* signing out, or the opening-hours lock: gone at once. After sign-out it never comes back on this page */
-function petStop() { clearTimeout(PLAY.t); playDrop(); if (typeof locked !== 'undefined' && locked) { PLAY.dead = true; PLAY.stage = 'off'; return; } PLAY.last = playNow(); if (PLAY.bound && !document.hidden) playWait(); else PLAY.stage = 'off'; }
-/* the pet was changed or switched off in My view */
-function petPlayChanged() { if (!PLAY.bound || PLAY.dead) return; if (PLAY.stage === 'off') return; playWait(); }
+function petStop() { clearTimeout(PLAY.t); clearTimeout(PR.mt); prStop(); playDrop(); if (typeof locked !== 'undefined' && locked) { PLAY.dead = true; PLAY.stage = 'off'; if (PR.ctx) { try { PR.ctx.close(); } catch (e) { } PR.ctx = null; } return; } PLAY.last = playNow(); if (PLAY.bound && !document.hidden) { playWait(); prArm(); } else PLAY.stage = 'off'; }
+/* the pet was changed or switched off in My view. A card in My view keeps its pet: that is the one being picked */
+function petPlayChanged() { if (!petSoundOn()) prQuiet(true); if (PR.pop && !PR.pop.T.view) prStop(); if (!PLAY.bound || PLAY.dead) return; if (PLAY.stage === 'off') return; playWait(); }

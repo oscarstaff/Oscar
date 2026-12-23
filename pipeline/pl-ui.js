@@ -129,6 +129,7 @@ function openModal(opt) {
   const bg = document.createElement('div'); bg.className = 'modal-bg';
   bg.innerHTML = '<div class="modal ' + (opt.wide ? 'wide' : '') + '" role="dialog" aria-modal="true" aria-label="' + esc(opt.title) + '"><div class="modal-h"><h3>' + esc(opt.title) + '</h3><button class="nx-btn icon quiet" data-x aria-label="Close">' + ico('x') + '</button></div><div class="modal-b">' + opt.body + '</div>' + (opt.footer === false ? '' : '<div class="modal-f"></div>') + '</div>';
   $('#modalRoot').appendChild(bg);
+  if (typeof petHush === 'function') petHush();   /* a pet over the helper button goes at once (pl-pipplay.js) */
   const opener = document.activeElement;
   const m = { el: bg, close() { if (m.gone) return; m.gone = true; modalStack = modalStack.filter(x => x !== m); if (!modalStack.length) { const a = $('#app'); if (a) a.inert = HRS.locked; }   /* stays frozen while the opening-hours lock screen is up */ bg.classList.add('is-closing'); setTimeout(() => bg.remove(), 140); if (opener && opener.isConnected && typeof opener.focus === 'function') { try { opener.focus({ preventScroll: true }); } catch (e) {} } if (opt.onClose) opt.onClose(); } };
   modalStack.push(m);
