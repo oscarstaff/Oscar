@@ -131,7 +131,7 @@ function lvBeat() {
    yatra-version.json holds the same number as nex.html?v=N in index.html (scripts/check.mjs keeps them equal), so every release says so by itself. An open Yatra asks for it every
    3 minutes and when its tab is shown again. When the number is higher than this code's own, the page loads itself again on the same screen, still signed in.
    It waits while someone is typing, has a dialog open or has unsaved text on the page: then a bar with a Refresh now button says so. */
-const VR = { mine: 317,   /* the version of this code: the same number again (check.mjs) */ next: 0, at: 0, t: null };
+const VR = { mine: 318,   /* the version of this code: the same number again (check.mjs) */ next: 0, at: 0, t: null };
 const VR_KEY = 'nx_ver_try';
 /* text typed into the page itself (a dialog is covered by lvBusy) that a reload would lose */
 function vrTyped() {

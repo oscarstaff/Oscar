@@ -54,6 +54,10 @@ class El {
   remove() { if (this.parent) this.parent.kids = this.parent.kids.filter(k => k !== this); this.parent = null; }
   all() { return this.kids.flatMap(k => [k, ...k.all()]); }
   querySelector(s) { return this.all().find(e => e.is(s)) || null; }
+  querySelectorAll(s) { const q = s.split(','); return this.all().filter(e => q.some(x => e.is(x.trim()))); }
+  get offsetWidth() { return (this.textContent || '').length * 8 + 24; } get offsetHeight() { return 30; }
+  addEventListener(t, f) { (this.on = this.on || []).push({ t, f }); }
+  fire(t, e = {}) { (this.on || []).filter(x => x.t === t).forEach(x => x.f(Object.assign({ type: t, isTrusted: true, detail: 1, pointerType: 'mouse' }, e))); }
   is(s) { return s[0] === '#' ? this.id === s.slice(1) : s[0] === '.' ? this.cls.has(s.slice(1)) : this.tag === s; }
   getBoundingClientRect() { const r = this.rect; return { left: r.left, top: r.top, width: r.width, height: r.height, right: r.left + r.width, bottom: r.top + r.height }; }
   getClientRects() { return this.style.display === 'none' || this.attrs.hidden !== undefined ? [] : [this.getBoundingClientRect()]; }
@@ -82,6 +86,10 @@ function page(o = {}) {
     matchMedia: q => ({ matches: /reduce/.test(q) ? !!o.reduce : false }), getComputedStyle: () => ({ transform: 'none' }),
     addEventListener: (t, f, opt) => add(P.listeners.win, t, f, opt), removeEventListener: (t, f) => del(P.listeners.win, t, f),
     bodyZoom: () => o.zoom || 1, modalStack: [], locked: false, HRS: { locked: false }, $$: () => [], esc: s => String(s) };
+  P.audio = []; P.noises = 0;   /* a fake browser sound: counts what was made and started */
+  const node = () => ({ connect() {}, disconnect() {}, start() { P.noises++; }, stop() {}, frequency: { value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {} }, gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, Q: { value: 0 } });
+  ctx.AudioContext = class { constructor() { this.state = 'suspended'; this.currentTime = 0; this.sampleRate = 100; P.audio.push(this); } resume() { this.state = 'running'; return Promise.resolve(); } suspend() { this.state = 'suspended'; return Promise.resolve(); } close() { this.state = 'closed'; return Promise.resolve(); }
+    createOscillator() { return node(); } createGain() { return node(); } createBiquadFilter() { return node(); } createBufferSource() { return node(); } createBuffer(a, n) { return { getChannelData: () => new Array(n).fill(0) }; } };
   let seed = 7; ctx.Math.random = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
   ctx.window = ctx; ctx.globalThis = ctx; vm.createContext(ctx);
   vm.runInContext(read('pipeline/pl-pip.js'), ctx, { filename: 'pl-pip' });
@@ -93,7 +101,10 @@ function page(o = {}) {
   P.fire = (t, e = {}, where = 'win') => P.listeners[where].filter(x => x.t === t).forEach(x => x.f(Object.assign({ type: t, isTrusted: true, screenX: 0, screenY: 0, preventDefault() { P.prevented = true; }, stopPropagation() { P.stopped = true; } }, e)));
   P.move = (x, y) => P.fire('pointermove', { screenX: x, screenY: y });
   P.hide = on => { document.hidden = on; P.fire('visibilitychange', {}, 'doc'); };
-  P.timers = () => C.timers.size;
+  P.timers = () => C.timers.size - (o.noPlay || !C.timers.has(P.r('PR.mt')) ? 0 : 1);   /* the muttering has one long timer of its own (tests 26) */
+  P.pop = () => find('#petPop'); P.say = () => { const b = P.pop() && P.pop().querySelector('.pr-say'); return b ? b.textContent : null; };
+  /* the helper button as pl-faq.js has it: one click opens or closes help, before the pet hears of it */
+  fab.addEventListener('click', () => { panel.hidden = !panel.hidden; P.toggles = (P.toggles || 0) + 1; });
   if (!o.noInit) P.r('petPlayInit(document.getElementById("nexiFab"), document.getElementById("nexiPanel"))');
   return P;
 }
@@ -242,6 +253,7 @@ await T('19. phone and zoom: smaller on a phone, and placed in page pixels at 70
     assert.ok(Math.abs(Number(m[1]) - Math.round((1326 / z) - 90)) <= 1, 'starts at the button, in page pixels: ' + z);
   }
   const Q = page({ w: 375, h: 667 }); await Q.C.go(10 * MIN + 1000); assert.equal(Q.layer().querySelector('.pet-me').style.width, '108px', 'phone size');
+  const S = page(); S.document.documentElement = { clientWidth: 1351 }; await S.C.go(10 * MIN + 1000); assert.equal(S.layer().style.width, '1351px', 'not under the scrollbar');
   assert.match(read('nex.html'), /html\[data-theme\$="-dark"\] #petLayer \.pet-me,html\[data-theme\$="-dark"\] #petLayer \.pet-prop\{filter:drop-shadow\(0 0 1px/);
 });
 await T('20. a broken drawing takes the pet away and Yatra carries on', async () => {
@@ -249,7 +261,7 @@ await T('20. a broken drawing takes the pet away and Yatra carries on', async ()
   assert.equal(out(P), false); assert.equal(P.stage(), 'wait'); assert.equal(P.warns.length, 1);
 });
 await T('21. wired into the build: the version bump, the CI job, and the architecture notes', async () => {
-  assert.match(read('index.html'), /nex\.html\?v=317/); assert.match(read('.github/workflows/check.yml'), /test-pipplay\.mjs/); assert.match(read('docs/ARCHITECTURE.md'), /`pl-pipplay`/);
+  assert.match(read('index.html'), /nex\.html\?v=318/); assert.match(read('.github/workflows/check.yml'), /test-pipplay\.mjs/); assert.match(read('docs/ARCHITECTURE.md'), /`pl-pipplay`/);
   assert.doesNotMatch(read('pipeline/pl-pipplay.js'), /debug|PET_DEBUG|\?pets=/i, 'no debug switch shipped');
 });
 await T('22. Yognose, Nekky and Ibby have Pip’s life on the button: eyes that look and blink, a reaction on hover, and a nap', async () => {
@@ -267,5 +279,55 @@ await T('22. Yognose, Nekky and Ibby have Pip’s life on the button: eyes that 
   assert.match(css, /\.pip\.perk \.pip-tongue\{display:inline\}/); assert.match(css, /\.pip\.blink \.pip-shut,\.pip\.sleep \.pip-shut\{display:inline\}/);
   assert.match(css, /prefers-reduced-motion:reduce\)\{[^}]*\.pet-yognose\.perk \.pip-tongue\{animation:none\}/);
   const pip = read('pipeline/pl-pip.js'); assert.match(pip, /const all = \(\) => \$\$\('\.pip'\)/, 'pipLife reaches every .pip, so the other pets blink, perk and sleep the same way');
+});
+await T('23. pointing at the button: a trick with a bubble, never the same twice running; leaving lets it finish; touch does nothing', async () => {
+  for (const id of ['pip', 'yognose', 'nekky', 'ibby']) {
+    const P = page({ view: true }); P.r('VW.d.pet = "' + id + '"'); const L = P.r('PET_TRICKS.' + id); assert.equal(L.length, 4); for (const k of L) { assert.ok(P.r('PET_ART.' + id + '.pose["' + k[0] + '"]'), id + ' ' + k[0]); assert.ok(P.r('PET_ART.' + id + '.fps["' + k[0] + '"]')); assert.equal(P.r('typeof PET_NOISE["' + k[2] + '"]'), 'function', k[2]); }
+    let last = null; const seen = new Set(); P.fab.fire('pointerenter');
+    for (let i = 0; i < 400; i++) { await P.C.go(100); const s = P.say(); if (s && s !== last) { seen.add(s); last = s; } }
+    assert.equal(seen.size, 4, id + ' does all four'); assert.ok(P.fab.cls.has('pr-up')); assert.deepEqual(P.warns, []);
+    const runs = []; for (let i = 0; i < 60; i++) { P.r('prNext(PR.over)'); runs.push(P.r('PR.last.' + id)); } for (let i = 1; i < runs.length; i++) assert.notEqual(runs[i], runs[i - 1]);
+    P.fab.fire('pointerleave'); assert.ok(P.pop(), 'the trick is finished first'); await P.C.go(4000); assert.equal(P.pop(), null); assert.equal(P.fab.cls.has('pr-up'), false, 'the button has its face back'); assert.equal(P.timers(), 1);
+  }
+  const P = page(); P.fab.fire('pointerenter', { pointerType: 'touch' }); await P.C.go(1000); assert.equal(P.pop(), null);
+  P.fab.fire('pointerenter'); await P.C.go(100); P.fab.fire('pointerleave'); await P.C.go(1000); assert.equal(P.pop(), null, 'a quick pass does nothing');
+});
+await T('24. clicks: help opens and closes exactly as before; closing gets a thank-you, five fast clicks get a pet that has had enough; the keyboard and touch get neither', async () => {
+  const P = page(); P.fab.fire('pointerdown'); P.fab.fire('click'); assert.equal(P.panel.hidden, false); await P.C.go(200); assert.equal(P.pop(), null, 'nothing over open help');
+  P.fab.fire('pointerenter'); await P.C.go(2000); assert.equal(P.pop(), null, 'pointing does nothing while help is open'); P.fab.fire('pointerleave');
+  await P.C.go(3000); P.fab.fire('click'); assert.equal(P.panel.hidden, true); assert.equal(P.say(), P.r('PET_PETTED.pip[1]')); assert.equal(P.pop().querySelectorAll('.pr-heart').length, 4); await P.C.go(3000); assert.equal(P.pop(), null);
+  for (const from of [true, false]) { const Q = page(); Q.panel.hidden = from; for (let i = 0; i < 5; i++) { Q.fab.fire('click'); await Q.C.go(100); } assert.equal(Q.toggles, 5, 'five clicks, five toggles'); assert.equal(Q.panel.hidden, !from);
+    if (!Q.panel.hidden) { assert.equal(Q.pop(), null); Q.fab.fire('click'); assert.equal(Q.toggles, 6); } assert.equal(Q.say(), Q.r('PET_POKED.pip[1]'), 'had enough, once help is shut'); }
+  const K = page(); K.panel.hidden = false; K.fab.fire('click', { detail: 0 }); await K.C.go(300); assert.equal(K.pop(), null, 'keyboard'); K.panel.hidden = false; K.fab.fire('pointerdown', { pointerType: 'touch' }); K.fab.fire('click'); assert.equal(K.pop(), null, 'touch');
+});
+await T('25. sound is off to start with: nothing is even made; on, it plays, is saved, and Reset switches it off', async () => {
+  const P = page({ view: true }); P.r('viewLoad()'); P.fab.fire('pointerenter'); await P.C.go(12 * MIN); assert.equal(P.audio.length, 0); P.fab.fire('pointerleave');
+  P.r('viewPet("petsound", "on")'); assert.equal(JSON.parse(P.store['yl_view_Test Staff']).petsound, 'on'); assert.equal(P.r('petSoundOn()'), true); await P.C.go(4000);
+  P.fire('keydown'); await P.C.go(2000); P.fab.fire('pointerenter'); await P.C.go(400); assert.equal(P.audio.length, 1); assert.ok(P.noises > 0); assert.equal(P.audio[0].state, 'running');
+  P.hide(true); assert.equal(P.audio[0].state, 'suspended', 'silent in a hidden tab'); assert.equal(P.pop(), null); const n = P.noises; await P.C.go(30 * MIN); assert.equal(P.noises, n);
+  P.r('viewReset()'); assert.equal(P.r('petSoundOn()'), false); for (const k of P.r('Object.keys(PET_NOISE)')) assert.match(k, /^[a-z]+$/);
+  P.store['yl_view_Test Staff'] = '{"petsound":true}'; P.r('viewLoad()'); assert.equal(P.r('petSoundOn()'), false, 'only "on" counts');
+  const v = read('pipeline/pl-view.js'); assert.match(v, /id="vwNoise"/); assert.match(v, /if \(t\.checked\) petHello\(\);/);
+});
+await T('26. muttering: about every 15 to 20 minutes, only when someone is there and nothing is in the way', async () => {
+  const run = async (f, o) => { const P = page(o); if (f) f(P); let k = 0, was = null, at = []; for (let i = 0; i < 61 * 60; i++) { if (!P.idle && i % 30 === 0) P.fire('keydown'); await P.C.go(1000); const s = P.say(); if (s && !was) { k++; at.push(i); } was = s; } return { k, at, P }; };
+  const A = await run(); assert.ok(A.k >= 3 && A.k <= 4, 'in an hour: ' + A.k); for (let i = 1; i < A.at.length; i++) assert.ok(A.at[i] - A.at[i - 1] >= 899 && A.at[i] - A.at[i - 1] <= 1202);
+  assert.equal((await run(P => { P.panel.hidden = false; })).k, 0, 'help open'); assert.equal((await run(P => { P.ctx.modalStack.push({}); })).k, 0, 'a dialog'); assert.equal((await run(P => { P.r('VW.d.pets = "off"'); }, { view: true })).k, 0, 'switched off');
+  const I = page(); let m = 0; for (let i = 0; i < 200; i++) { await I.C.go(20000); if (I.pop()) m++; } assert.equal(m, 0, 'nobody there');
+  const O = page({ view: true }); O.r('VW.d.pets = "off"'); O.fab.fire('pointerenter'); await O.C.go(500); assert.ok(O.pop(), 'pointing still works with play switched off');
+});
+await T('27. a dialog, a lock or signing out takes it away at once, sound too; anything else within a moment; the shared stamp is never written', async () => {
+  const up = async () => { const P = page({ view: true }); P.r('VW.d.petsound = "on"'); P.fab.fire('pointerenter'); await P.C.go(400); assert.ok(P.pop()); return P; };
+  let P = await up(); P.r('petHush()'); assert.equal(P.pop(), null); assert.equal(P.audio[0].state, 'suspended'); assert.match(read('pipeline/pl-ui.js'), /petHush\(\)/);
+  P = await up(); P.ctx.locked = true; P.r('petStop()'); assert.equal(P.pop(), null); assert.equal(P.audio[0].state, 'closed'); assert.equal(P.C.timers.size, 0); await P.C.go(60 * MIN); assert.equal(P.pop(), null);
+  P = await up(); const og = new El('div', P); og.id = 'ogPanel'; P.body.appendChild(og); await P.C.go(200); assert.equal(P.pop(), null, 'the red sign-out panel');
+  P = await up(); assert.deepEqual(P.wrote || [], []); assert.equal(P.pop().getAttribute('aria-hidden'), 'true'); assert.ok(P.pop().cls.has('nx-noprint')); assert.match(read('nex.html'), /#petPop\{[^}]*pointer-events:none/);
+  assert.doesNotMatch(read('pipeline/pl-pipplay.js'), /fetch\(|XMLHttp|sendBeacon|https?:/, 'nothing leaves the browser');
+});
+await T('28. out playing it says its noises; reduced motion gets a still picture and a bubble; 50 visits leave nothing behind; it stays on screen', async () => {
+  const P = page({ view: true }); P.r('VW.d.pet = "yognose"'); await P.C.go(10 * MIN); const said = new Set(); for (let i = 0; i < 700; i++) { await P.C.go(100); P.layer().querySelectorAll('.pr-say').forEach(b => { said.add(b.textContent); assert.ok(!b.parent.cls.has('pet-face'), 'never mirrored with the pet'); }); } assert.ok(said.size >= 2, [...said].join());
+  const R = page({ reduce: true }); R.fab.fire('pointerenter'); await R.C.go(500); assert.ok(R.say()); assert.equal(R.anims.length, 0);
+  const Q = page(), kids = Q.body.all().length; for (let i = 0; i < 50; i++) { Q.fab.fire('pointerenter'); await Q.C.go(300); Q.fab.fire('pointerleave'); await Q.C.go(4000); } assert.equal(Q.body.all().length, kids); assert.equal(Q.timers(), 1); assert.deepEqual(Q.warns, []);
+  for (const o of [{ w: 375, h: 667 }, { zoom: .7 }, { zoom: .85 }, {}]) { const Z = page(o), z = o.zoom || 1, W = (o.w || 1366) / z, H = (o.h || 800) / z; Z.fab.rect = { left: (o.w || 1366) - 72, top: (o.h || 800) - 72, width: 52, height: 52 }; for (let i = 0; i < 4; i++) { Z.r('prTrick({ btn: PLAY.fab, at: PLAY.fab, id: "pip" }, PET_TRICKS.pip[' + i + '])'); for (const c of ['.pr-stage', '.pr-say']) { const e = Z.pop().querySelector(c), x = parseFloat(e.style.left), y = parseFloat(e.style.top), w = parseFloat(e.style.width) || e.offsetWidth; assert.ok(x >= 0 && x + w <= W && y >= 0 && y < H, c + JSON.stringify(o)); } } }
 });
 console.log(n + ' passed');

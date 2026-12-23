@@ -1832,6 +1832,33 @@ html[data-theme$="-dark"] #faBook tr.nx-conf .nx-flag{box-shadow:0 0 0 1.5px rgb
 html[data-theme$="-dark"] #petLayer .pet-me,html[data-theme$="-dark"] #petLayer .pet-prop{filter:drop-shadow(0 0 1px rgba(205,218,232,.95))}   /* one soft rim, so a black dog shows on a dark page */
 @media (prefers-reduced-motion:reduce){#petLayer .zz .pet-z,#petLayer .pet-caught .pet-bang,.pet-yognose.perk .pip-tongue{animation:none}}
 @media print{#petLayer{display:none!important}}
+/* v318: the pets react (pl-pipplay.js). A pet over the helper button, or over a card in My view, with its bubble. Above the button and the help panel, below Pip's tip,
+   dialogs, toasts, the tour and the lock screens; in My view it sits inside the dialog. Never takes a click, never scrolls the page */
+#petPop{position:fixed;left:0;top:0;z-index:8000;overflow:hidden;pointer-events:none;contain:strict}
+#petPop *{pointer-events:none}
+.pr-stage{position:absolute}
+.pr-body{width:100%;height:100%;transform-origin:50% 100%}
+.pr-face{width:100%;height:100%;overflow:hidden;transform:scaleX(-1)}
+.pr-face svg{display:block;height:100%}
+.pr-hop{animation:prHop .42s ease-out infinite}
+.pr-tilt{animation:prTilt 1.5s ease-in-out}
+.pr-wag{animation:prWag .24s ease-in-out infinite}
+.pr-swell{animation:prSwell .8s ease-in-out infinite}
+.pr-rise{animation:prRise 1.5s ease-in-out}
+@keyframes prHop{50%{transform:translateY(-9%)}}
+@keyframes prTilt{30%,75%{transform:rotate(-13deg)}}
+@keyframes prWag{25%{transform:rotate(-2.5deg)}75%{transform:rotate(2.5deg)}}
+@keyframes prSwell{50%{transform:scale(1.09)}}
+@keyframes prRise{50%{transform:translateY(-28%)}}
+.pr-say{position:absolute;width:max-content;max-width:240px;padding:4px 10px;background:#fff;color:#16202c;border:2px solid #16202c;border-radius:10px;font:700 13px/1.3 var(--nx-sans,system-ui);white-space:nowrap;animation:prSay .16s ease-out}
+@keyframes prSay{from{transform:scale(.6);opacity:0}}
+.pr-heart{position:absolute;font-style:normal;font-size:18px;line-height:1;color:#ff5a7a;opacity:0;animation:prHeart 1s ease-out}
+@keyframes prHeart{from{opacity:1}to{opacity:0;transform:translateY(-46px)}}
+.nx-nexifab.pr-up svg{opacity:0}
+.nx-nexifab.pr-up~#pipFx{visibility:hidden}   /* the button's own hearts and "z" wait while the pet is up */
+html[data-theme$="-dark"] .pr-body{filter:drop-shadow(0 0 1px rgba(205,218,232,.95))}
+@media (prefers-reduced-motion:reduce){.pr-body,.pr-say,.pr-heart{animation:none}}
+@media print{#petPop{display:none!important}}
 
 /* ---------- type details (17 Nov 2026) ----------
    - headline scales with the screen instead of jumping at breakpoints

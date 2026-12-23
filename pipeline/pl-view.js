@@ -1,8 +1,8 @@
 'use strict';
 /* pl-view.js · Yatra · My view: each person's own page size, row spacing, menu, start page and pet.
    One of the Yatra files loaded by nex.html (list and order: PL_FILES in the loader). All of them share one global scope. */
-/* Saved in this browser only, under yl_view_<name>: { v, size, rows, start, pet, pets, menu: { groups: [{ id, name, items }], hidden } }. pet: the chosen pet
-   when it is not Pip (PETS in pl-pip.js); pets: 'off' when it should not come out to play (pl-pipplay.js). Only what was changed is kept, so with
+/* Saved in this browser only, under yl_view_<name>: { v, size, rows, start, pet, pets, petsound, menu: { groups: [{ id, name, items }], hidden } }. pet: the chosen pet
+   when it is not Pip (PETS in pl-pip.js); pets: 'off' when it should not come out to play, petsound: 'on' when it may make noises (pl-pipplay.js). Only what was changed is kept, so with
    nothing saved every look is exactly the standard one. theme.js keeps a copy of size and rows (yl_size, yl_rows) for the first paint.
    The menu is presentation only: hiding or showing a page never changes who may open it (each route checks that itself). Overview is always first,
    Admin always last and only for admins; neither is ever part of the saved menu. */
@@ -60,6 +60,7 @@ function viewLoad() {
   if (typeof r.start === 'string') d.start = r.start;
   if (typeof PETS !== 'undefined' && r.pet !== 'pip' && PETS.some(p => p.id === r.pet)) d.pet = r.pet;
   if (r.pets === 'off') d.pets = 'off';
+  if (r.petsound === 'on') d.petsound = 'on';
   if (r.menu && typeof r.menu === 'object') d.menu = r.menu;
   VW.d = d;
 }
@@ -121,7 +122,7 @@ function viewEdit(fn) {
   viewSave(); navBuild();
 }
 function viewSet(k, v) { if (v) VW.d[k] = v; else delete VW.d[k]; viewSave(); if (k === 'size') pageFade(viewApply); else viewApply(); }
-/* the pet (pet: its id, '' for Pip) and whether it comes out to play (pets: 'off', or '' for on). The helper button follows straight away */
+/* the pet (pet: its id, '' for Pip) and whether it comes out to play (pets: 'off', or '' for on) and makes noises (petsound: 'on', or '' for off). The helper button follows straight away */
 function viewPet(k, v) { if (v) VW.d[k] = v; else delete VW.d[k]; viewSave(); if (typeof petRefresh === 'function') petRefresh(); }
 /* a new name for a group: the clean name, or an error to show under the box */
 function viewNameCheck(v, L, id) {
@@ -145,7 +146,7 @@ function viewMove(k, by) { viewEdit(L => { const it = L.groups.find(g => g.items
 function viewRegroup(k, id) { viewEdit(L => { const to = L.groups.find(g => g.id === id); if (!to) return; L.groups.forEach(g => { g.items = g.items.filter(x => x !== k); }); to.items.push(k); }); }
 function viewShow(k, on) { viewEdit(L => { L.hidden = L.hidden.filter(x => x !== k); if (!on) L.hidden.push(k); }); }
 function viewGroupMove(id, by) { viewEdit(L => { const i = L.groups.findIndex(g => g.id === id), j = i + by; if (i < 0 || j < 0 || j >= L.groups.length) return; const g = L.groups.splice(i, 1)[0]; L.groups.splice(j, 0, g); }); }
-function viewReset() { const size = VW.d.size; VW.d = {}; viewSave(); if (size) pageFade(viewApply); else viewApply(); navBuild(); if (typeof petRefresh === 'function') petRefresh(); }   /* the pet goes back to Pip, switched on */
+function viewReset() { const size = VW.d.size; VW.d = {}; viewSave(); if (size) pageFade(viewApply); else viewApply(); navBuild(); if (typeof petRefresh === 'function') petRefresh(); }   /* the pet goes back to Pip, switched on, with its noises off */
 
 function viewMenuHtml() {
   const L = viewLayout(), by = {}; viewPages().forEach(p => { by[p.k] = p; });
@@ -183,7 +184,8 @@ function viewPanel() {
         '<button type="button" class="nx-chip" data-look-toggle>New look</button></div>') +
       (typeof PETS !== 'undefined' ? sec('Pet', 'Your helper in the corner. After 10 minutes with nothing touched, it comes out to play. Move the mouse, tap or type and it runs home.',
         '<div class="vw-pets" role="group" aria-label="Pet">' + PETS.filter(p => petHas(p.id)).map(p => '<button type="button" class="vw-pet" data-pet="' + p.id + '" aria-pressed="false">' + petFace('', p.id) + '<span><b>' + esc(p.name) + '</b><small>' + esc(p.animal) + '</small></span></button>').join('') + '</div>' +
-        '<label class="nx-check vw-play"><input type="checkbox" id="vwPlay"> Let my pet come out and play</label>') : '') +
+        '<label class="nx-check vw-play"><input type="checkbox" id="vwPlay"> Let my pet come out and play</label>' +
+        (typeof petCard === 'function' ? '<label class="nx-check vw-play"><input type="checkbox" id="vwNoise" aria-describedby="vwNoiseH"> Pet noises</label><p class="nx-help" id="vwNoiseH">Off to start with. Turn it on to hear them.</p>' : '')) : '') +
       sec('Size', '<span id="vwSizeH"></span>', seg('vwSize', 'Size', VW_SIZES)) +
       sec('Row spacing', 'How tall the rows are in tables and lists.', seg('vwRows', 'Row spacing', [['', 'Comfortable'], ['compact', 'Compact']])) +
       sec('Start page', 'The page you see first when you open Yatra.', '<select class="nx-sel" id="vwStart" aria-label="Start page"></select>') +
@@ -191,12 +193,13 @@ function viewPanel() {
         '<label class="nx-check" id="vwFoldL"><input type="checkbox" id="vwFold"> Collapse the menu to icons</label><div id="vwMenu"></div>') +
       '<div class="nx-sr" id="vwSay" role="status" aria-live="polite"></div></div>',
     onClose() {
+      if (typeof petHush === 'function') petHush();   /* a pet over a card goes with the panel */
       if (mo) mo.disconnect(); window.removeEventListener('resize', press); document.removeEventListener('pointerdown', down, true); ['pointerup', 'pointercancel'].forEach(n => document.removeEventListener(n, up, true)); VW.panel = null;
       const a = document.activeElement; if (a && a !== document.body && !m.el.contains(a)) return;   /* the button that opened it was drawn again: put focus on the new one */
       const back = [opener, 'navOpen', 'viewBtn'].map(x => x && document.getElementById(x)).find(x => x && x.getBoundingClientRect().right > 0 && x.offsetWidth); if (back) back.focus({ preventScroll: true });
     },
     buttons: [{ label: 'Reset to default', cls: 'vw-reset', run: async () => {
-      if (await confirmBox('Reset to default?', 'Your size, row spacing, start page and menu go back to the standard ones, and groups you made are removed. Your pet goes back to Pip and comes out to play again. Light or Dark and your look stay as they are.', 'Reset')) { viewReset(); paint(); viewSay('Reset to default'); }
+      if (await confirmBox('Reset to default?', 'Your size, row spacing, start page and menu go back to the standard ones, and groups you made are removed. Your pet goes back to Pip and comes out to play again, and pet noises are switched off. Light or Dark and your look stay as they are.', 'Reset')) { viewReset(); paint(); viewSay('Reset to default'); }
       setTimeout(() => { const b = $('.modal-f .nx-btn', m.el); if (b) b.focus(); }, 0);
       return false;
     } }, { label: 'Done', primary: true, run: () => !$('.nx-ferr', m.el) }]   /* a group name that cannot be used keeps the panel open, with the reason under it */
@@ -213,7 +216,7 @@ function viewPanel() {
     $$('#vwRows button', el).forEach(b => on(b, b.dataset.v === (VW.d.rows || '')));
     q('#vwSizeH').textContent = phone ? 'You can change this on a computer. Phones stay at 100%.' : 'How big everything looks on this computer.'; q('#vwOld').hidden = quiet;
     q('#vwFoldL').hidden = !quiet || phone; q('#vwFold').checked = root.getAttribute('data-nav') === 'folded';
-    if (typeof petPick === 'function') { const id = petPick().id; $$('[data-pet]', el).forEach(b => on(b, b.dataset.pet === id)); const pl = q('#vwPlay'); if (pl) pl.checked = petOn(); }
+    if (typeof petPick === 'function') { const id = petPick().id; $$('[data-pet]', el).forEach(b => on(b, b.dataset.pet === id)); const pl = q('#vwPlay'); if (pl) pl.checked = petOn(); const nz = q('#vwNoise'); if (nz) nz.checked = petSoundOn(); }
   }
   const starts = () => { q('#vwStart').innerHTML = viewStarts().map(x => '<option value="' + x[0] + '"' + (x[0] === viewStartOf() ? ' selected' : '') + '>' + esc(x[1]) + '</option>').join(''); };
   const menu = () => { later = false; q('#vwMenu').innerHTML = viewMenuHtml(); starts(); };
@@ -246,7 +249,7 @@ function viewPanel() {
     const box = b.closest('[data-g]'); if (box && !viewLayout().groups.some(g => g.id === box.dataset.g)) return menu();   /* gone in another tab */
     if (b.closest('#vwSize')) { viewSet('size', b.dataset.v); press(); }
     else if (b.closest('#vwRows')) { viewSet('rows', b.dataset.v); press(); }
-    else if (b.dataset.pet) { viewPet('pet', b.dataset.pet === 'pip' ? '' : b.dataset.pet); press(); viewSay(petName() + ' is your pet now'); }
+    else if (b.dataset.pet) { viewPet('pet', b.dataset.pet === 'pip' ? '' : b.dataset.pet); press(); viewSay(petName() + ' is your pet now'); if (typeof petThanks === 'function') petThanks(b); }
     else if (b.dataset.mv) { const k = row.dataset.p, d = Number(b.dataset.mv); viewMove(k, d); glide(); focus(k, '[data-mv="' + d + '"]'); placed(viewPages().find(p => p.k === k).label, d, viewLayout().groups.find(g => g.items.includes(k)).items, k); }
     else if (b.dataset.gmv) {
       const id = b.closest('[data-g]').dataset.g, d = Number(b.dataset.gmv); viewGroupMove(id, d); glide();
@@ -260,6 +263,7 @@ function viewPanel() {
     const t = e.target, row = t.closest('[data-p]'), k = row && row.dataset.p;
     if (t.id === 'vwFold') { if (window.ylLook) window.ylLook.fold(t.checked); navFoldSync(); }
     else if (t.id === 'vwPlay') { viewPet('pets', t.checked ? '' : 'off'); viewSay(t.checked ? petName() + ' will come out to play' : petName() + ' will stay in the corner'); }
+    else if (t.id === 'vwNoise') { viewPet('petsound', t.checked ? 'on' : ''); viewSay(t.checked ? 'Pet noises are on' : 'Pet noises are off'); if (t.checked) petHello(); }
     else if (t.id === 'vwStart') viewSet('start', t.value === '/' ? '' : t.value);
     else if (t.hasAttribute('data-grp')) { viewRegroup(k, t.value); glide(); focus(k, '[data-grp]'); }
     else if (t.hasAttribute('data-show')) { viewShow(k, t.checked); row.classList.toggle('is-off', !t.checked); }
@@ -272,5 +276,6 @@ function viewPanel() {
   q('.vw').addEventListener('input', e => { if (e.target.getAttribute('aria-invalid')) bad(e.target); });
   q('.vw').addEventListener('keydown', e => { if (e.key !== 'Enter') return; if (e.target.id === 'vwNew') { e.preventDefault(); add(); } else if (e.target.id.indexOf('vwg_') === 0) { e.preventDefault(); e.target.blur(); e.target.focus(); } });
   VW.blocked = !viewCanSave(); viewSaveNote(); paint();
+  if (typeof petCard === 'function') $$('[data-pet]', el).forEach(petCard);   /* pointing at a card: that pet's tricks (pl-pipplay.js) */
   const card = $('.modal', el); card.tabIndex = -1; card.focus({ preventScroll: true });
 }
