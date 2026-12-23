@@ -232,8 +232,8 @@ const FU_SORT = {
      (a back-filled spreadsheet, say) belongs where they came in, not at the top above today's real leads. First contact decides;
      the date the row was made only breaks a tie. A lead with no first contact date keeps its old place at the bottom. */
   newest: 'first_contact_on.desc.nullslast,created_at.desc',
-  /* the same once lead_on exists: lead_on is first contact, or the day they came back with a new enrolment if that is later, and someone who came back today is above today's other leads */
-  back: 'lead_on.desc.nullslast,relead_at.desc.nullslast,created_at.desc',
+  /* the same once lead_on exists: lead_on is first contact, or the day they came back with a new enrolment if that is later, and within a day the latest is first, whether they are new or came back (lead_top_at, scripts/sql/lead-top-order.sql) */
+  back: 'lead_on.desc.nullslast,lead_top_at.desc.nullslast',
   due: 'nex_lead_followup(due_day).asc.nullslast,created_at.desc',
   step: 'nex_lead_followup(step).desc.nullslast,nex_lead_followup(due_day).asc.nullslast,created_at.desc',
   name: 'first_name.asc,last_name.asc'

@@ -60,15 +60,16 @@ await t('the question: only what the view returns, snoozed ones left out, and ne
 });
 await t('the words, one at a time with the number after it, names escaped', () => {
   const H = r => R('recurHtml')(r), text = h => h.replace(/<svg.*?<\/svg>/g, '').replace(/<[^>]+>/g, '|').replace(/\|+/g, '|');
-  assert.equal(H([]), ''); assert.match(text(H([DUE('1')])), /Hi Test, your recurring placement at \|Test Lodge\| is coming up again\. Would you like to start a new intake\?\|Yes, start a new intake\|Not yet\|/); assert.doesNotMatch(H([DUE('1')]), /after this/);
+  assert.equal(H([]), ''); assert.match(text(H([DUE('1')])), /Hi Test, your recurring placement at \|Test Lodge\| is coming up again\. Would you like to start a new intake\?\|Open this aged care\| to change it or turn this off\|Yes, start a new intake\|Not yet\|/); assert.doesNotMatch(H([DUE('1')]), /after this/);
   assert.match(H([DUE('1'), DUE('2', 'Sample House'), DUE('3')]), /2 more after this/); assert.doesNotMatch(H([DUE('1'), DUE('2', 'Sample House')]), /Sample House/); assert.match(H([DUE('1')]), /class="pip /);
   R("ME.name = '<i>x'"); assert.doesNotMatch(H([DUE('1', '<b>x')]), /<b>x|<i>x/); R("recurAsk({ id: '1', facility: '<b>x' })"); assert.doesNotMatch(ctx.W.modal[0].body, /<b>x/);
 });
 await t('Not yet: hidden for 7 days, then the next one is asked; a failure keeps the question', async () => {
   const b = box(); R('recurDraw')(b, [DUE('c1'), DUE('c2', 'Sample House')]); await b.querySelector('#pipNo').onclick();
   assert.deepEqual(J(ctx.W.upd), [['nex_batch_facilities', 'id=eq.c1', { recur_snooze_until: '2027-01-04' }]]); assert.match(ctx.W.toast[0], /Pip will ask again on Mon 4 Jan|Pip will ask again on Mon,? 4 Jan/); assert.match(b.html, /Sample House/); assert.equal(b.querySelector('#pipYes').focused, true);
+  const sent = JSON.stringify(ctx.W); await b.querySelector('#pipNo').onclick(); assert.equal(JSON.stringify(ctx.W), sent, 'the second press of a double click does not skip the next question'); assert.match(b.html, /Sample House/); R('BT').rowLock = 0;
   ctx.HTTP = 500; await b.querySelector('#pipNo').onclick(); assert.match(b.html, /Sample House/); assert.equal(ctx.W.err.length, 1); assert.equal(b.querySelector('#pipNo').disabled, false);
-  ctx.HTTP = null; await b.querySelector('#pipNo').onclick(); assert.equal(b.html, '');
+  ctx.HTTP = null; await b.querySelector('#pipNo').onclick(); assert.equal(b.html, ''); R('BT').rowLock = 0;
 });
 await t('Yes: asks only for an empty, required start date, then makes the intake', async () => {
   const b = box(); R('recurDraw')(b, [DUE('c1')]); b.querySelector('#pipYes').onclick(); const o = ctx.W.modal[0]; assert.match(o.body, /class="pip /); assert.match(o.body, /id="f_start_on" type="date" value=""/); assert.match(o.body, /also the new orientation date/); assert.equal((o.body.match(/<input/g) || []).length, 1);

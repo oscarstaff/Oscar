@@ -237,8 +237,8 @@ function acFields(c, adding) {
     { type: 'help', text: 'Orientation date and time also set the placement start.' },
     { k: 'quota_am', label: 'AM places', type: 'number', value: c.quota_am || 0 }, { k: 'quota_pm', label: 'PM places', type: 'number', value: c.quota_pm || 0 }, { k: 'quota_night', label: 'Night places', type: 'number', value: c.quota_night || 0 },
     { k: 'shift_note', label: 'Shift times', value: c.shift_note, placeholder: 'e.g. AM 7–3, PM 2–10' },
-    { k: 'orientation_note', label: 'Orientation notes', value: c.orientation_note, placeholder: 'e.g. bring ID, meet at reception', full: !('recur_aged_care' in c), cls: 'recur_aged_care' in c ? 'ac-half' : '' }
-  ].concat('recur_aged_care' in c ? [{ k: 'recur_aged_care', label: 'Recur aged care', type: 'yesno', value: c.recur_aged_care, cls: 'ac-half', help: 'Yes: Pip asks the person who added this card about a new intake, 2 weeks after the start.' }] : [],
+    { k: 'orientation_note', label: 'Orientation notes', value: c.orientation_note, placeholder: 'e.g. bring ID, meet at reception', full: true }
+  ].concat('recur_aged_care' in c ? [{ k: 'recur_aged_care', label: 'Recur aged care', type: 'yesno', value: c.recur_aged_care, full: true, help: 'Yes: Pip asks the person who added this card about a new intake, 2 weeks after the start.' }] : [],
     adding ? [] : [
     { k: 'docs_sent_on', label: 'Documents sent to the aged care on', type: 'date', value: c.docs_sent_on, cls: 'ac-half' }, { k: 'info_sent_on', label: 'Information sent to students on', type: 'date', value: c.info_sent_on, cls: 'ac-half' },
     { k: 'logbook', label: 'Logbook', type: 'select', options: BT_LOGBOOK, value: c.logbook, blank: 'Not set', cls: 'ac-half' },
@@ -297,16 +297,17 @@ async function recurLoad() {
 function recurHtml(rows) {
   if (!rows.length) return '';
   const first = (ME.name || '').split(' ')[0], more = rows.length - 1;
-  return '<div class="nx-card nx-pipask">' + pipSVG() + '<div><p id="pipAskT">Hi' + (first ? ' ' + esc(first) : '') + ', your recurring placement at <b>' + esc(rows[0].facility) + '</b> is coming up again. Would you like to start a new intake?</p>' + (more ? '<small>' + more + ' more after this</small>' : '') + '</div>' +
+  return '<div class="nx-card nx-pipask">' + pipSVG() + '<div><p id="pipAskT">Hi' + (first ? ' ' + esc(first) : '') + ', your recurring placement at <b>' + esc(rows[0].facility) + '</b> is coming up again. Would you like to start a new intake?</p><small>' + (more ? more + ' more after this · ' : '') + '<a href="#/placement/aged-care/' + esc(rows[0].id) + '">Open this aged care</a> to change it or turn this off</small></div>' +
     '<div class="nx-btnrow"><button type="button" class="nx-btn primary nx-touch44" id="pipYes" aria-describedby="pipAskT">Yes, start a new intake</button><button type="button" class="nx-btn nx-touch44" id="pipNo" aria-describedby="pipAskT">Not yet</button></div></div>';
 }
 function recurDraw(box, rows) {
   box.innerHTML = recurHtml(rows); if (!rows.length) return;
-  $('#pipYes', box).onclick = () => recurAsk(rows[0]);
+  $('#pipYes', box).onclick = () => { if (Date.now() >= (BT.rowLock || 0)) recurAsk(rows[0]); };
   $('#pipNo', box).onclick = async () => {
+    if (Date.now() < (BT.rowLock || 0)) return;   /* the second press of a double click, now on the next question */
     const bs = $$('button', box); bs.forEach(b => { b.disabled = true; });
     try { await recurSnooze(rows[0]); } catch (e) { bs.forEach(b => { b.disabled = false; }); showError(e, 'Could not save that'); return; }
-    recurDraw(box, rows.slice(1));
+    BT.rowLock = Date.now() + 600; recurDraw(box, rows.slice(1));
     recurFocus(box);
   };
 }

@@ -586,7 +586,7 @@ function feReady() {
   if (FE.ready) return Promise.resolve(true);
   if (FE.p && Date.now() - FE.at < 5 * 60000) return FE.p;
   FE.at = Date.now();
-  return (FE.p = Promise.all([sel('nex_students', 'select=lead_on,relead_at&limit=1'), sel('nex_student_paid', 'select=on_leads&limit=1')])
+  return (FE.p = Promise.all([sel('nex_students', 'select=lead_on,lead_top_at&limit=1'), sel('nex_student_paid', 'select=on_leads&limit=1')])
     .then(() => (FE.ready = true), e => { if (!e || e.status !== 400) FE.p = null; return false; }));
 }
 /* the filter for the Leads or the Students list, on a nex_students query that embeds nex_student_paid!inner (callers await feReady() first) */
