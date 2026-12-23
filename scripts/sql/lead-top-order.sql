@@ -1,4 +1,4 @@
--- NOT APPLIED. Needs Sanny's go-ahead. Additive only. Safe to run twice. One transaction.
+-- APPLIED on Sydney 23 Dec 2026. Additive only. Safe to run twice. One transaction.
 -- WHAT IT DOES: gives nex_students one more worked-out column, lead_top_at: the later of when the person was added and when they last came back as a lead.
 --   Leads sorts by lead_on (the day), then lead_top_at (the time), so today's list is in time order for new and returning leads alike.
 --   The database works it out, for everyone already there and from now on. Nobody can type it. No existing value is changed.
