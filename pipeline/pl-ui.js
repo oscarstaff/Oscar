@@ -376,7 +376,7 @@ function mailDialog(cfg) {
   })();
   return m;
 }
-/* field: {k,label,type:text|email|tel|date|number|select|textarea|check|time|help|head,options,value,full,help,required,placeholder,locked,noBlank (a select with no empty choice)}
+/* field: {k,label,type:text|email|tel|date|number|select|textarea|check|time|help|head,options,value,full,help,required,placeholder,locked,noBlank (a select with no empty choice),cls (an extra class on the field's box)}
    locked: the reason this person's role cannot change the field. It shows disabled with the reason under it, and readFields never sends it. */
 function fieldHtml(f, prefix) {
   const id = (prefix || 'f') + '_' + f.k, v = f.value == null ? '' : f.value;
@@ -390,7 +390,7 @@ function fieldHtml(f, prefix) {
   else if (f.type === 'textarea') c = '<textarea class="nx-ta" id="' + id + '" placeholder="' + esc(f.placeholder || '') + '"' + dis + '>' + esc(v) + '</textarea>';
   else if (f.type === 'check') return '<div class="' + (f.full ? 'full' : '') + '"><label class="nx-check' + (f.locked ? ' is-locked' : '') + '"><input type="checkbox" id="' + id + '"' + (v ? ' checked' : '') + dis + '> ' + esc(f.label) + '</label>' + help + '</div>';
   else c = '<input class="nx-in" id="' + id + '" type="' + (f.type || 'text') + '" value="' + esc(v) + '" placeholder="' + esc(f.placeholder || '') + '"' + (f.type === 'number' ? ' step="any"' : '') + (f.required ? ' aria-required="true"' : '') + dis + '>';
-  return '<div class="' + (f.full ? 'full' : '') + '"><label class="nx-lbl" for="' + id + '">' + esc(f.label) + (f.required ? ' *' : '') + '</label>' + c + help + '</div>';
+  return '<div class="' + [f.full ? 'full' : '', f.cls || ''].filter(Boolean).join(' ') + '"><label class="nx-lbl" for="' + id + '">' + esc(f.label) + (f.required ? ' *' : '') + '</label>' + c + help + '</div>';
 }
 function readFields(fields, root, prefix) {
   const out = {};
@@ -406,9 +406,11 @@ function readFields(fields, root, prefix) {
   }
   return out;
 }
-function formModal(title, fields, onSave, saveLabel, extraTop) {
+/* look (optional): { wide, cls } = the wide dialog, and an extra class on the form grid */
+function formModal(title, fields, onSave, saveLabel, extraTop, look) {
+  look = look || {};
   return openModal({
-    title, body: (extraTop || '') + '<div class="nx-form">' + fields.map(f => fieldHtml(f)).join('') + '</div>',
+    title, wide: look.wide, body: (extraTop || '') + '<div class="nx-form' + (look.cls ? ' ' + look.cls : '') + '">' + fields.map(f => fieldHtml(f)).join('') + '</div>',
     buttons: [{ label: 'Cancel', close: true }, { label: saveLabel || 'Save', primary: true, run: async m => { const v = readFields(fields, m.el); return onSave(v, m); } }]
   });
 }

@@ -483,7 +483,7 @@ html[data-theme^="pro"] .rd-legend,html[data-theme^="pro"] .rd-sum{padding-left:
 #acStu .ac-sep{flex:none;width:1px;height:18px;margin:0 8px;background:var(--nx-line-strong)}
 #acStu .ac-wd{color:var(--nx-bad);border-color:color-mix(in srgb,var(--nx-bad) 35%,transparent)}
 #acStu .ac-wd:hover:not(:disabled){background:var(--nx-bad-weak);color:var(--nx-bad);border-color:var(--nx-bad)}
-#acStu .ac-wd::before{inset:0}   /* the extra hit area around small buttons (mouse) is off here: Withdraw must be aimed at */
+#acStu .ac-wd::before,#acStu .ac-rm::before{inset:0}   /* the extra hit area around small buttons (mouse) is off here: Withdraw and Remove must be aimed at */
 #acTabs .nx-count{min-width:20px;margin:0;background:color-mix(in srgb,var(--nx-ink) 9%,transparent);color:var(--nx-ink-2)}
 #acTabs [aria-pressed="true"] .nx-count{background:var(--nx-accent-weak);color:var(--nx-accent)}
 @media (max-width:760px){
@@ -707,6 +707,7 @@ html[data-theme^="pro"] .rd-legend,html[data-theme^="pro"] .rd-sum{padding-left:
 .nx-diff s{color:var(--nx-bad)}
 .nx-diff ins{color:var(--nx-ok);text-decoration:none;font-weight:600}
 @media (max-width:760px){.nx-form{grid-template-columns:1fr}.nx-search{display:none}}
+@media (min-width:761px){.nx-form.ac-form{grid-template-columns:repeat(4,minmax(0,1fr))}.ac-form .ac-half{grid-column:span 2}}   /* Add an aged care and Edit details: four columns (pl-batches.js acFields); on a phone every field is on its own line */
 
 .nx-who .nx-avatar{display:grid;flex:none;color:var(--nx-accent);font-size:12px;font-weight:600}
 .nx-who{align-items:center}

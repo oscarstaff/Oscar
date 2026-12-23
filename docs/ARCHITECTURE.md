@@ -26,7 +26,7 @@ In load order.
 | `pl-firstaid` | First Aid and CPR class days and the seat map |
 | `pl-placement` | Placement requests, placements, facilities, blacklist |
 | `pl-map` | Map of aged care facilities |
-| `pl-batches` | Placement batches: a batch is a start date, each aged care is a card with AM / PM / Night quotas, students are placed on a card with a shift. Cards take the operator's `brand_color` |
+| `pl-batches` | Placement batches: a batch is a start date, each aged care is a card with AM / PM / Night quotas, students are placed on a card with a shift. Cards take the operator's `brand_color`. The form has one date and time, orientation: saving copies them to the start (`acStartFrom`; Add uses the batch's day, Edit sets the card's `starts_on`). **Remove** on a row (`btRemove`) calls `nex_placement_unassign` (`scripts/sql/placement-unassign.sql`, not applied yet), which deletes the placement so the student is unassigned again; it never sets withdrawn or Didn't Agree |
 | `pl-readyq` | Placement Ready tab (a table, one row per student: Ready to place, Collecting docs; filter pills, Placement calls from the Call Log, edit the placement note; leaves out Placement status Not decided, No and Done, and enrolments on hold), On hold list, each student's placement profile |
 | `pl-tasks` | Task Manager |
 | `pl-admin` | Admin tab: status lists, qualifications, agents, audit |
