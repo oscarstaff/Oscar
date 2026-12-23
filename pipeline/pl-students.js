@@ -831,7 +831,8 @@ function newStudentForm(loading) {
     if (Object.keys(addr).length) {
       try {
         await api('rpc/nex_save_details', { method: 'POST', body: { p_student: s.id, p: addr } });
-        if (m.sb && m.sb.hand()) await upd('nex_students', 'id=eq.' + s.id, { outside_sydney: !!stu.outside_sydney });   /* the database has just set it from the postcode; the tick changed by hand wins */
+        /* the database has just set the tick from the postcode; the one changed by hand wins */
+        if (m.sb && m.sb.hand()) { try { await upd('nex_students', 'id=eq.' + s.id, { outside_sydney: !!stu.outside_sydney }); } catch (e) { bad.push('The lead and the address were saved, but your change to the Outside Sydney tick was not: ' + nlWhy(e) + ' Press Edit on their record to set it.'); } }
       } catch (e) { bad.push('The lead was added, but the address was not saved: ' + nlWhy(e) + ' Press Edit personal details on their record to add it.'); }
     }
     /* before followup-per-enrolment.sql has run the database starts nothing for a new lead, so it is asked to here, from today, as before */

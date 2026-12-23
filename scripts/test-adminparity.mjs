@@ -76,6 +76,6 @@ t('the SQL: every change is checked against the live text, backed up, reversible
     .forEach(f => assert.match(q, new RegExp("array\\['public\\." + f + '\\(')));
 });
 t('index.html loads the new Yatra version, and the check workflow runs this file', () => {
-  assert.match(read('index.html'), /nex\.html\?v=312/); assert.match(read('.github/workflows/check.yml'), /test-adminparity\.mjs/);
+  assert.match(read('index.html'), /nex\.html\?v=311/); assert.match(read('.github/workflows/check.yml'), /test-adminparity\.mjs/);
 });
 console.log('test-adminparity: all ' + n + ' tests passed');

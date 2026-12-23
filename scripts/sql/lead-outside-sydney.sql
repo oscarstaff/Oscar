@@ -7,10 +7,9 @@
 --   Nobody already in Yatra is changed by running this (no backfill).
 -- ORDER: before or after the app, either way works.
 -- THE POSTCODE LISTS are written by scripts/build-suburbs.mjs (GeoNames, CC BY 4.0), the same ones as vendor/au-suburbs.js. Do not edit them here.
--- READ LIVE FIRST (these are not in this repo):
---   select pg_get_functiondef('public.nex_save_details(uuid,jsonb)'::regprocedure);   -- it must save postcode into nex_student_details, and leave out nothing it is not sent for someone new
+-- CHECKED LIVE on 23 Dec 2026 (these are not in this repo): nex_save_details saves only the keys it is sent; nex_student_details.postcode is text; no other trigger touches outside_sydney.
+--   To look again: select pg_get_functiondef('public.nex_save_details(uuid,jsonb)'::regprocedure);
 --   select tgname, pg_get_triggerdef(oid) from pg_trigger where tgrelid in ('public.nex_student_details'::regclass, 'public.nex_students'::regclass) and not tgisinternal;
---   select column_name, data_type from information_schema.columns where table_schema = 'public' and (table_name, column_name) in (('nex_student_details','postcode'), ('nex_student_details','student_id'), ('nex_students','outside_sydney'));
 begin;
 set local lock_timeout = '5s';   -- if a table is busy it stops here and nothing is changed
 

@@ -20,9 +20,9 @@ const wait = () => new Promise(r => setTimeout(r, 5));
 async function form(v, fail) {
   const c = make(fail), els = {}, wrap = el(), root = { q: s => els[s] || (els[s] = el()) }; wrap.q = root.q;
   for (const k of ['address', 'suburb', 'state', 'postcode']) els['#f_' + k] = el({ value: (v && v[k]) || '', parentElement: wrap }); els['#f_outside_sydney'] = el({ checked: !!(v && v.out) });
-  c.sb = c.sbBind(root); await wait();
+  root.addEventListener = (k, h) => { root.press = () => h({ target: { closest: x => x === '.modal-f' } }); }; c.sb = c.sbBind(root); await wait();
   const f = k => els['#f_' + k]; return { c, f, sb: c.sb, now: () => [f('suburb').value, f('state').value, f('postcode').value, f('outside_sydney').checked], flag: () => els['#sbFlag'].textContent, help: () => els['.nx-help'].textContent,
-    type: (k, x) => { f(k).value = x; f(k).fire('input'); }, key: k => f('suburb').fire('keydown', { key: k }), tick: x => { f('outside_sydney').checked = x; f('outside_sydney').fire('change'); }, list: () => els['#sbList'], paste: (k, t) => { c.document.activeElement = f(k); return f(k).fire('paste', { clipboardData: { getData: () => t } }); } };
+    type: (k, x) => { f(k).value = x; f(k).fire('input'); }, key: k => f('suburb').fire('keydown', { key: k }), leave: () => f('suburb').fire('blur'), save: () => root.press(), tick: x => { f('outside_sydney').checked = x; f('outside_sydney').fire('change'); }, list: () => els['#sbList'], paste: (k, t) => { c.document.activeElement = f(k); return f(k).fire('paste', { clipboardData: { getData: () => t } }); } };
 }
 const C = make(); await C.sbLoad(); const zone = p => C.outsideSydney(p), parse = t => { const r = C.sbParse(t); return r && [r.address, r.suburb, r.state, r.postcode].join('|'); };
 let n = 0; const T = async (name, f) => { await f(); n++; console.log('ok  ' + name); };
@@ -46,10 +46,10 @@ await T('a pasted address splits into street, suburb, state and postcode', () =>
   assert.equal(parse('Unit 2, 12 Example St NSW 2780'), 'Unit 2, 12 Example St||NSW|2780'); assert.equal(parse('Katoomba NSW 2780'), '|Katoomba|NSW|2780'); assert.equal(parse('1 Example St, Madeup NSW 2780'), '1 Example St|Madeup|NSW|2780');
   for (const t of ['12 Example St', 'Kathmandu 44600, Nepal', '', '1 Example St, London SW1A 1AA']) assert.equal(parse(t), null, t);
 });
-await T('pick a suburb: the rest fills in, the tick follows, the note shows; editing it clears its postcode and puts the tick back', async () => {
+await T('pick a suburb: the rest fills in, the tick follows, the note shows; a different suburb takes its postcode away and puts the tick back', async () => {
   const f = await form(); f.type('suburb', 'wollongong'); assert.match(f.list().html, /<b>Wollongong NSW 2500<\/b> · Outside Sydney/); assert.equal(f.f('suburb').attrs['aria-expanded'], 'true');
   f.key('ArrowDown'); assert.equal(f.f('suburb').attrs['aria-activedescendant'], 'sbO0'); f.key('Enter'); assert.deepEqual(f.now(), ['Wollongong', 'NSW', '2500', true]); assert.equal(f.flag(), 'Flagged as Outside Sydney'); assert.equal(f.sb.hand(), false);
-  f.type('suburb', 'Wollong'); assert.deepEqual(f.now(), ['Wollong', '', '', false]); assert.equal(f.flag(), '');
+  f.type('suburb', 'Wollong'); assert.equal(f.now()[2], '2500', 'not while typing'); f.leave(); assert.deepEqual(f.now(), ['Wollong', '', '', false]); assert.equal(f.flag(), '');
 });
 await T('Enter picks the only match without an arrow key, but never guesses between several', async () => {
   const f = await form(); f.type('suburb', 'katoomba'); f.key('Enter'); assert.deepEqual(f.now(), ['Katoomba', 'NSW', '2780', true]);
@@ -78,6 +78,36 @@ await T('the list does not load: it says so, and the plain fields work', async (
   const f = await form(null, true); assert.match(f.help(), /Could not load the suburb list/); f.type('suburb', 'Katoomba'); f.type('postcode', '2780'); assert.deepEqual(f.now(), ['Katoomba', '', '2780', false]); f.tick(true); assert.equal(f.sb.hand(), true); assert.match(f.c.asked, /^vendor\/au-suburbs\.js\?v=1$/);
 });
 
+const K = { suburb: 'Katoomba', state: 'NSW', postcode: '2780', out: true }, ODD = /That postcode doesn't match the suburb\. Check it\./;
+await T('a saved postcode is never blanked: a letter typed and deleted changes nothing, another suburb keeps it and says so', async () => {
+  const f = await form(K); f.type('suburb', 'Katoombax'); f.type('suburb', 'Katoomba'); f.save(); assert.deepEqual(f.now(), ['Katoomba', 'NSW', '2780', true]); assert.equal(f.flag(), 'Flagged as Outside Sydney');
+  f.type('suburb', 'Parramatta'); f.save(); assert.deepEqual(f.now(), ['Parramatta', 'NSW', '2780', true]); assert.match(f.flag(), ODD); f.type('suburb', 'Madeup'); f.leave(); assert.equal(f.now()[2], '2780'); assert.match(f.flag(), ODD); f.type('suburb', 'katoomba'); f.leave(); assert.doesNotMatch(f.flag(), ODD);
+});
+await T('a picked suburb: the same name typed back brings back state, postcode and tick, a tick changed by hand too', async () => {
+  for (const hand of [false, true]) { const f = await form(); f.type('suburb', 'wollongong'); f.key('ArrowDown'); f.key('Enter'); f.leave(); if (hand) f.tick(false); f.type('suburb', 'Madeup'); f.leave(); assert.deepEqual(f.now(), ['Madeup', '', '', false]); f.type('suburb', 'Wollongong'); f.leave(); assert.deepEqual(f.now(), ['Wollongong', 'NSW', '2500', !hand]); assert.equal(f.sb.hand(), hand); }
+});
+await T('a pasted postcode stays when the suburb is typed after it', async () => {
+  const f = await form(); f.paste('address', '10 Madeup NSW 2786'); assert.deepEqual(f.now(), ['', 'NSW', '2786', true]); f.type('suburb', 'Mt Victoria'); f.leave(); assert.deepEqual(f.now(), ['Mt Victoria', 'NSW', '2786', true]); assert.equal(f.flag(), 'Flagged as Outside Sydney');
+});
+await T('no comma: the street is cut at the right place, however the suburb is written, or left whole when it is not clear', () => {
+  for (const s of ['Brighton-Le-Sands', 'brighton le sands', 'BRIGHTON LE-SANDS', 'BrightonLeSands']) assert.equal(parse('9 Beach Rd ' + s + ' NSW 2216'), '9 Beach Rd|Brighton-Le-Sands|NSW|2216', s);
+  assert.equal(parse('10 Station St Mt Victoria NSW 2786'), '10 Station St|Mount Victoria|NSW|2786'); assert.equal(parse("Unit 2, 5 Example Rd St Leonard's NSW 2065"), 'Unit 2, 5 Example Rd|St Leonards|NSW|2065'); assert.equal(parse("5 Example St McMahon's Point NSW 2060"), '5 Example St|McMahons Point|NSW|2060');
+  assert.equal(parse('12 Example St Leonards NSW 2065'), '12 Example St Leonards||NSW|2065', 'Example St, or St Leonards?'); assert.equal(parse('9 Katoomba NSW 2780'), '9 Katoomba||NSW|2780'); assert.equal(parse('5 Example St North Richmond NSW 2753'), '5 Example St North Richmond||NSW|2753'); assert.equal(parse('Unit 2, Example St NSW 2780'), 'Unit 2, Example St||NSW|2780');
+});
+await T("the picker finds McMahon's Point, St. Leonard's, Saint Marys, Mt Druitt, Mt Colah and Mt Victoria", () => {
+  for (const [q, want] of [["McMahon's Point", 'McMahons Point 2060'], ['McMahon’s P', 'McMahons Point 2060'], ["St. Leonard's", 'St Leonards 2065'], ['Saint Marys', 'St Marys 2760'], ['Mt Druitt', 'Mount Druitt 2770'], ['Mt. Colah', 'Mount Colah 2079'], ['mt victoria', 'Mount Victoria 2786']]) { const r = C.sbSearch(q)[0]; assert.equal(r && r.n + ' ' + r.p, want, q); }
+  assert.equal(C.sbSearch('brighton le sands').length, 1, 'listed once');
+});
+await T('typed in full but not picked: filled in when one NSW suburb has that name, on leaving the box or on Save; otherwise left', async () => {
+  for (const how of ['leave', 'save']) { const f = await form(); f.type('suburb', 'katoomba'); f[how](); assert.deepEqual(f.now(), ['Katoomba', 'NSW', '2780', true]); }
+  for (const s of ['Summer Hill', 'Madeup']) { const f = await form(); f.type('suburb', s); f.leave(); assert.deepEqual(f.now(), [s, '', '', false]); } const f = await form(); f.type('state', 'VIC'); f.type('suburb', 'Katoomba'); f.leave(); assert.equal(f.now()[2], '');
+});
+await T('a suburb and postcode that do not belong together: a quiet line, and nothing is changed; no state needed when they do', async () => {
+  for (const [t, now] of [['1 Example St, Katoomba NSW 2000', ['Katoomba', 'NSW', '2000', false]], ['Richmond VIC 2753', ['Richmond', 'VIC', '2753', false]]]) { const f = await form(); f.paste('address', t); assert.deepEqual(f.now(), now); assert.match(f.flag(), ODD); }
+  const f = await form(); f.paste('address', '1 Example St, Katoomba NSW 2780'); assert.doesNotMatch(f.flag(), ODD);
+  assert.equal(parse('Katoomba 2780'), '|Katoomba|NSW|2780'); assert.equal(parse('12 Example St Katoomba 2780'), '12 Example St|Katoomba|NSW|2780'); assert.equal(parse('Katoomba 2000'), null); assert.equal(parse('12 Example St 2780'), null);
+});
+
 /* saving */
 const core = read('pipeline/pl-core.js'), S = vm.createContext({ $: () => null }); vm.runInContext(between(core, 'function cleanPhone', 'function fmtPhone') + between(src, 'const EMAIL_OK', '/* a second email must look like one'), S);
 const phone = v => { try { return S.checkPhone(v, { el: 1 }); } catch (e) { return e.message; } };
@@ -90,7 +120,7 @@ async function save(v, o) {
   o = o || {}; const W = [], person = o.existing || null;
   const c = vm.createContext({ Object, String, Number, Promise, Error, SAVE: null, existing: null, warned: false, lk: { get: () => person }, ME: { name: 'Test Staff' }, PS: { ready: true }, FE: { ready: true }, NL_BOOK_AGAIN: '', nlCareWork: () => null, sydToday: () => '2026-12-23', defaultQual: () => null, $: () => null, cleanPhone: S.cleanPhone,
     fieldError: (k, t) => Object.assign(new Error(t), { field: k }), checkPhone: S.checkPhone, checkEmail: S.checkEmail, checkEmail2() {}, tidyStudent: x => { x.phone = S.cleanPhone(x.phone); return x; }, findSameContact: async () => [], findDupes: async () => [], bkFullOk: async () => true, psCourseOf: async () => ({}), fullName: () => 'Old Lead', toast() {}, go() {}, qualPrompt() {}, setTimeout() {},
-    nlWhy: e => e.message, nlOpen: (m, id, t) => W.push(['open', id, t]), sel: async () => [], ins: async (t, r) => { W.push(['ins', t, r]); return { id: 'x1' }; }, upd: async (t, q, r) => { W.push(['upd', t, r]); }, api: async (p, b) => { W.push(['rpc', p, b.body]); if (o.fail) throw new Error('No answer.'); return { json: async () => ({ ok: true }) }; } });
+    nlWhy: e => e.message, nlOpen: (m, id, t) => W.push(['open', id, t]), sel: async () => [], ins: async (t, r) => { W.push(['ins', t, r]); return { id: 'x1' }; }, upd: async (t, q, r) => { W.push(['upd', t, r]); if (o.tickFail) throw new Error('No answer.'); }, api: async (p, b) => { W.push(['rpc', p, b.body]); if (o.fail) throw new Error('No answer.'); return { json: async () => ({ ok: true }) }; } });
   vm.runInContext(between(src, 'const save = async (v, m) => {', '  /* first name is checked in save()').replace('const save = ', 'SAVE = '), c);
   let err = null; try { await c.SAVE(Object.assign({}, FORM, v), { el: 1, sb: { hand: () => !!o.hand } }); } catch (e) { err = e; } return { W, err };
 }
@@ -106,6 +136,9 @@ await T('the person is saved first, then the address on their details; the tick 
 });
 await T('the address could not be saved: the enrolment still is, the form closes and says so, and nobody is added twice', async () => {
   const r = await save({}, { fail: true }); assert.equal(r.err, null); assert.equal(r.W.filter(x => x[1] === 'nex_students').length, 1); assert.ok(r.W.some(x => x[1] === 'nex_enrolments')); assert.match(r.W.at(-1)[2], /^The lead was added, but the address was not saved: No answer\. Press Edit personal details/); assert.equal(r.W.at(-1)[0], 'open');
+});
+await T('the address saved but the tick changed by hand did not: that is what it says', async () => {
+  const r = await save({}, { hand: true, tickFail: true }), t = r.W.at(-1)[2]; assert.match(t, /^The lead and the address were saved, but your change to the Outside Sydney tick was not: No answer\./); assert.doesNotMatch(t, /address was not saved/); assert.ok(r.W.some(x => x[1] === 'nex_enrolments'));
 });
 await T('someone already in Yatra: no phone or email asked for, and no address saved', async () => {
   const r = await save({ phone: null, email: null, qualification_id: 'c3', outside_sydney: false }, { existing: { id: 'p9' } }); assert.equal(r.err, null); assert.deepEqual(r.W.map(x => x[1]), ['nex_enrolments']); assert.ok(!('postcode' in r.W[0][2]));
