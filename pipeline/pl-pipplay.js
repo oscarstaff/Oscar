@@ -240,16 +240,41 @@ function ppStrip(id, pose) {
 const PET_MS = { fright: 260, dash: 620, dashMin: 300, speed: 1.9 };
 /* the "!" over a caught pet */
 const PET_BANG_SVG = '<svg viewBox="0 0 7 9" shape-rendering="crispEdges">' + (typeof ppRects === 'function' ? ppRects(['.KKKKK.', 'KWWRWWK', 'KWWRWWK', 'KWWRWWK', 'KWWWWWK', 'KWWRWWK', '.KKKKK.', '..KK...', '..K....'], { K: '#14110f', W: '#ffffff', R: '#e5484d' }) : '') + '</svg>';
-/* the round button for each pet (Pip keeps his own, with blinking, ears and tongue) */
-const PET_FACE_BOX = { yognose: '6 9 52 52', nekky: '43 21 32 32', ibby: '33 1 34 34' }, PET_FACE_POSE = { yognose: 'coil', nekky: 'look', ibby: 'stand' };
+/* the round button for each pet. Pip keeps his own (pipSVG in pl-pip.js). The other three get the same life as Pip from pipLife() in pl-pip.js,
+   in their own way: the pupils follow the pointer (.pip-eyes), they blink (.pip-shut), hovering shows a reaction (.pip-tongue: Yognose flicks
+   his tongue, Nekky licks his eye, Ibby turns up with a chip), and after 90 quiet seconds they nap (.pet-nap: Yognose coils up, Nekky curls
+   round his tail, Ibby sleeps on one leg). Each layer is only the cells that differ from the awake picture, so nothing has to be rubbed out. */
+const PET_FACE = {
+  yognose: { box: [6, 9, 52, 52], awake: () => ygCoil(0, 34, 17), shut: () => ygCoil(0, 34, 17, { shut: 1 }), perk: () => ygCoil(0, 34, 17, { tongue: 5 }), nap: () => YG_POSE.sleep()[0] },
+  nekky: { box: [43, 21, 32, 32], awake: () => nkPose({ hy: -3, t: 5 }), shut: () => nkPose({ hy: -3, t: 5, x: { shut: 1 } }), perk: () => nkPose({ hy: -3, t: 5, x: { lick: 2 } }), nap: () => nkCurl(0) },
+  ibby: { box: [33, 1, 34, 34], awake: () => ibDraw(IBU), shut: () => ibDraw(Object.assign({ shut: 1 }, IBU)), perk: () => ibDraw(Object.assign({ chip: 1 }, IBU)), nap: () => IB_POSE.sleep()[0] }
+};
+/* the layers of one face, as grids ('.' = nothing). Pupils ('E') lift off the eye into their own layer, with the eye's own colour ('e') under them */
+function petFaceParts(id) {
+  const F = PET_FACE[id], A = F.awake(), S = F.shut(), K = F.perk(), N = F.nap(), blank = () => A.map(r => r.map(() => '.'));
+  const base = A.map(r => r.slice()), eyes = blank(), shut = blank(), perk = blank();
+  A.forEach((r, y) => r.forEach((c, x) => {
+    if (c === 'E') { eyes[y][x] = 'E'; base[y][x] = 'e'; }
+    if (S[y][x] !== c && S[y][x] !== '.') shut[y][x] = S[y][x];
+    if (K[y][x] !== c && K[y][x] !== '.') perk[y][x] = K[y][x];
+  }));
+  /* the nap picture, scaled down if need be and set on the bottom middle of the button's box */
+  let x0 = 99, y0 = 99, x1 = -1, y1 = -1; N.forEach((r, y) => r.forEach((c, x) => { if (c !== '.') { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } }));
+  const [bx, by, bw, bh] = F.box, w = x1 - x0 + 1, h = y1 - y0 + 1, k = Math.min(1, (bw - 2) / w, (bh - 2) / h);
+  const fit = [bx + (bw - w * k) / 2 - x0 * k, by + bh - 1 - h * k - y0 * k, k];
+  return { base, eyes, shut, perk, nap: N, fit };
+}
 const petFaceCache = {};
-Object.keys(PET_FACE_BOX).forEach(id => {
+Object.keys(PET_FACE).forEach(id => {
   PET_ART[id].face = extra => {
-    if (!petFaceCache[id]) petFaceCache[id] = ppRects(PET_ART[id].pose[PET_FACE_POSE[id]]()[0], PET_ART[id].col);
-    return '<svg class="pip pet-face ' + (extra || '') + '" viewBox="' + PET_FACE_BOX[id] + '" aria-hidden="true" focusable="false" shape-rendering="crispEdges">' + petFaceCache[id] + '</svg>';
+    if (!petFaceCache[id]) {
+      const P = petFaceParts(id), c = PET_ART[id].col, r = g => ppRects(g.map(row => row.join('')), c), f = P.fit.map(v => Math.round(v * 1000) / 1000);
+      petFaceCache[id] = '<g class="pip-b"><g class="pet-awake">' + r(P.base) + '<g class="pip-eyes">' + r(P.eyes) + '</g><g class="pip-tongue">' + r(P.perk) + '</g><g class="pip-shut">' + r(P.shut) + '</g></g>' +
+        '<g class="pet-nap" transform="translate(' + f[0] + ' ' + f[1] + ') scale(' + f[2] + ')">' + r(P.nap) + '</g></g>';
+    }
+    return '<svg class="pip pet-face pet-' + id + ' ' + (extra || '') + '" viewBox="' + PET_FACE[id].box.join(' ') + '" aria-hidden="true" focusable="false" shape-rendering="crispEdges">' + petFaceCache[id] + '</svg>';
   };
 });
-
 /* ---------- one pet out on the screen ----------
    From the preview, with two changes: the screen is the layer's size (the page is zoomed, so the layer is sized in page pixels and the button's
    place is divided by bodyZoom()), and the engine below can send the pet for a nap (rest) and wake it again (wake).

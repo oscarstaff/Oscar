@@ -1824,8 +1824,13 @@ html[data-theme$="-dark"] #faBook tr.nx-conf .nx-flag{box-shadow:0 0 0 1.5px rgb
 @keyframes petBang{0%{transform:scale(.3);opacity:0}60%{transform:scale(1.15);opacity:1}100%{transform:scale(1)}}
 .nx-nexifab.pet-out svg{opacity:0}
 .nx-nexifab .pet-face{width:100%;height:100%;display:block}
+.pet-face .pet-nap{display:none}
+.pet-face.sleep .pet-nap{display:inline}
+.pet-face.sleep .pet-awake{display:none}
+.pet-yognose.perk .pip-tongue{animation:petFlick .45s steps(1) infinite}   /* a snake's tongue flicks */
+@keyframes petFlick{0%{opacity:1}50%{opacity:0}}
 html[data-theme$="-dark"] #petLayer .pet-me,html[data-theme$="-dark"] #petLayer .pet-prop{filter:drop-shadow(0 0 1px rgba(205,218,232,.95))}   /* one soft rim, so a black dog shows on a dark page */
-@media (prefers-reduced-motion:reduce){#petLayer .zz .pet-z,#petLayer .pet-caught .pet-bang{animation:none}}
+@media (prefers-reduced-motion:reduce){#petLayer .zz .pet-z,#petLayer .pet-caught .pet-bang,.pet-yognose.perk .pip-tongue{animation:none}}
 @media print{#petLayer{display:none!important}}
 
 /* ---------- type details (17 Nov 2026) ----------

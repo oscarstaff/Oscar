@@ -229,7 +229,7 @@ await T('17. the chosen pet is the helper: name, button and greeting; the answer
 await T('18. the drawings: four pets, a button face each, Pip keeps his own button, and his full body has its own head', async () => {
   const P = page();
   for (const id of ['pip', 'yognose', 'nekky', 'ibby']) { const A = P.r('PET_ART.' + id); for (const p of ['walk', 'run', 'stand', 'sleep', 'fright']) assert.ok(A.pose[p], id + ' ' + p); assert.ok(A.fps.fright, id); for (const k of A.order) assert.equal(typeof A.acts[k], 'function', id + ' ' + k); }
-  for (const id of ['yognose', 'nekky', 'ibby']) assert.match(P.r('petFace("", "' + id + '")'), /^<svg class="pip pet-face " viewBox="[\d ]+"/);
+  for (const id of ['yognose', 'nekky', 'ibby']) assert.match(P.r('petFace("", "' + id + '")'), new RegExp('^<svg class="pip pet-face pet-' + id + ' " viewBox="[\\d ]+"'));
   assert.equal(P.r('petFace("", "pip")'), P.r('pipSVG("")'), "Pip's button picture is unchanged");
   const src = read('pipeline/pl-pipplay.js').replace(/\/\*[\s\S]*?\*\//g, ''); assert.doesNotMatch(src, /PIP_MAP/, 'the full body never uses the button picture (its bottom rows are paws on the rim)');
   const head = P.r('PP_HEAD'); assert.equal(head.length, 20); const frame = P.r('PP_POSE.stand()[0]'); assert.equal(frame.length, 58); assert.equal(frame[0].length, 72);
@@ -248,8 +248,24 @@ await T('20. a broken drawing takes the pet away and Yatra carries on', async ()
   const P = page(); P.r('PET_ART.pip.acts.wander = async () => { throw new Error("drawing broke"); }'); await P.C.go(10 * MIN + 3000);
   assert.equal(out(P), false); assert.equal(P.stage(), 'wait'); assert.equal(P.warns.length, 1);
 });
-await T('21. wired into the build: version 316, the CI job, and the architecture notes', async () => {
-  assert.match(read('index.html'), /nex\.html\?v=316/); assert.match(read('.github/workflows/check.yml'), /test-pipplay\.mjs/); assert.match(read('docs/ARCHITECTURE.md'), /`pl-pipplay`/);
+await T('21. wired into the build: the version bump, the CI job, and the architecture notes', async () => {
+  assert.match(read('index.html'), /nex\.html\?v=317/); assert.match(read('.github/workflows/check.yml'), /test-pipplay\.mjs/); assert.match(read('docs/ARCHITECTURE.md'), /`pl-pipplay`/);
   assert.doesNotMatch(read('pipeline/pl-pipplay.js'), /debug|PET_DEBUG|\?pets=/i, 'no debug switch shipped');
+});
+await T('22. Yognose, Nekky and Ibby have Pip’s life on the button: eyes that look and blink, a reaction on hover, and a nap', async () => {
+  const P = page(); const css = read('nex.html');
+  for (const id of ['yognose', 'nekky', 'ibby']) {
+    const svg = P.r('petFace("", "' + id + '")'), parts = P.r('JSON.stringify(petFaceParts("' + id + '"))'), F = JSON.parse(parts), cells = g => g.flat().filter(c => c !== '.').length;
+    for (const g of ['pip-b', 'pet-awake', 'pip-eyes', 'pip-shut', 'pip-tongue', 'pet-nap']) assert.ok(svg.includes('class="' + g + '"'), id + ' ' + g);
+    assert.ok(cells(F.eyes) > 0, id + ': pupils to follow the pointer'); assert.ok(cells(F.shut) > 0, id + ': eyes that close'); assert.ok(cells(F.perk) > 0, id + ': a reaction');
+    F.eyes.forEach((r, y) => r.forEach((c, x) => { if (c !== '.') assert.equal(F.base[y][x], 'e', id + ': the eye shows under a pupil that moves'); }));
+    const box = P.r('PET_FACE.' + id + '.box'), [tx, ty, k] = F.fit; let x0 = 99, x1 = -1, y0 = 99, y1 = -1;
+    F.nap.forEach((r, y) => r.forEach((c, x) => { if (c !== '.') { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } }));
+    assert.ok(k > 0 && k <= 1); assert.ok(tx + x0 * k >= box[0] - .01 && tx + (x1 + 1) * k <= box[0] + box[2] + .01, id + ': the nap fits across'); assert.ok(ty + y0 * k >= box[1] - .01 && ty + (y1 + 1) * k <= box[1] + box[3] + .01, id + ': the nap fits down');
+  }
+  assert.match(css, /\.pet-face \.pet-nap\{display:none\}/); assert.match(css, /\.pet-face\.sleep \.pet-nap\{display:inline\}/); assert.match(css, /\.pet-face\.sleep \.pet-awake\{display:none\}/);
+  assert.match(css, /\.pip\.perk \.pip-tongue\{display:inline\}/); assert.match(css, /\.pip\.blink \.pip-shut,\.pip\.sleep \.pip-shut\{display:inline\}/);
+  assert.match(css, /prefers-reduced-motion:reduce\)\{[^}]*\.pet-yognose\.perk \.pip-tongue\{animation:none\}/);
+  const pip = read('pipeline/pl-pip.js'); assert.match(pip, /const all = \(\) => \$\$\('\.pip'\)/, 'pipLife reaches every .pip, so the other pets blink, perk and sleep the same way');
 });
 console.log(n + ' passed');
