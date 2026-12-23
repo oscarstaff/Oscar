@@ -1,4 +1,4 @@
--- NOT APPLIED. Needs Sanny's go-ahead. Additive only. Safe to run twice. One transaction.
+-- APPLIED on Sydney 23 Dec 2026. Additive only. Safe to run twice. One transaction.
 -- WHAT IT DOES: when a postcode is saved on someone's personal details, whichever way it got there (New lead, Edit personal details, the enrolment form), their Outside Sydney tick
 --   (nex_students.outside_sydney) is set from it. Greater Sydney ends at Penrith, Richmond, Berowra, Campbelltown and
 --   Heathcote: Central Coast, Blue Mountains and Wollondilly are outside (Sanny's list, see scripts/build-suburbs.mjs).

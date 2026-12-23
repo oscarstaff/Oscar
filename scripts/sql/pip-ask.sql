@@ -1,4 +1,4 @@
--- NOT APPLIED. Needs Sanny's go-ahead. Additive only. Safe to run twice (a second run keeps the settings and the counts). One transaction.
+-- APPLIED on Sydney 23 Dec 2026. Additive only. Safe to run twice (a second run keeps the settings and the counts). One transaction.
 -- WHAT IT DOES: the on/off switch and the limits for Pip's typed questions (edge function pip-ask). It starts OFF.
 --   nex_pip_config: one row. mode off, admins or on; per_user and per_day = typed questions a day, for one person and for everyone.
 --   nex_pip_usage: how many each person asked on each Sydney day. Only counts: never a question or an answer.
