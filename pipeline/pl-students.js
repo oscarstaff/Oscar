@@ -570,7 +570,12 @@ function editContact(s) {
     } }] });
 }
 /* the readiness probe is asked again first, so a one-off failure of the first probe does not hide the Placement status field */
-async function newStudent() { const [, , , days] = await Promise.all([psReady(), cwReady(), feReady(), bkUpcoming(null).catch(() => null)]); return newStudentForm(days); }   /* days null = could not load: the lead can still be added */
+let NL_OPENING = false;
+async function newStudent() {
+  if (NL_OPENING) return; NL_OPENING = true;   /* a fast second press must not open a second form */
+  const days = bkUpcoming(null).catch(() => null);   /* the class days fill in after the form has opened; null = could not load, and the lead can still be added */
+  try { await Promise.all([psReady(), cwReady(), feReady()]); return newStudentForm(days); } finally { NL_OPENING = false; }
+}
 /* Right after a lead is added without a qualification: ask which one. Without it the enrolment is only called "Enrolment" and has no document list.
    Cancel means "choose later". The fee follows the qualification's standard fee unless the enrolment already has one. */
 function qualPrompt(s) {
@@ -600,7 +605,7 @@ const nlBtnText = (s, day) => (s ? 'Add to ' + fullName(s) : 'Add lead') + (day 
 /* the reason inside a longer message, always ending in a full stop */
 const nlWhy = e => ((e && e.message) || 'Something went wrong').replace(/([^.!?])$/, '$1.');
 const NL_BOOK_AGAIN = ' Check their record, then press Book class.';
-function newLeadModal(f, save, days) {
+function newLeadModal(f, save) {
   const by = k => f.find(x => x && x.k === k), put = ks => ks.map(by).filter(Boolean).map(x => fieldHtml(x)).join('');
   const used = new Set(NL_CONTACT.concat(NL_MORE, NL_BOOK, NL_SOURCE, ['send_welcome']));
   const rest = f.filter(x => x && !used.has(x.k)).map(x => Object.assign({}, x, { full: false }));   /* Outside Sydney, Course type, Placement status */
@@ -644,8 +649,8 @@ function newLeadModal(f, save, days) {
   /* a class day is picked: how many seats, a note when no class is needed, and Course type becomes required (dataset.txt is the label psCourseLock puts back) */
   const dy = $('#f_class_day', m.el), cn = $('#f_class_needed', m.el), ct = $('#f_course_type', m.el), ctL = ct && $('label', ct.parentElement), ctL0 = ctL ? ctL.textContent : '';
   const dayPaint = () => {
-    const d = (days || []).find(x => x.id === dy.value), left = d ? d.seats - d.taken : 0;
-    $('.nx-help', dy.parentElement).textContent = !days ? 'Could not load the class days. You can still add the lead and book them from their record.' : !days.length ? 'No upcoming class days yet. Add one on the First Aid and CPR page.'
+    const days = m.days, d = (days || []).find(x => x.id === dy.value), left = d ? d.seats - d.taken : 0;
+    $('.nx-help', dy.parentElement).textContent = days === undefined ? 'Optional. You can add the lead without waiting for these.' : !days ? 'Could not load the class days. You can still add the lead and book them from their record.' : !days.length ? 'No upcoming class days yet. Add one on the First Aid and CPR page.'
       : !d ? 'Optional. Pick a day to book them in when you add the lead.' : left > 0 ? 'They take ' + (left === 1 ? 'the last seat' : 'one of the ' + left + ' seats left') + ' when you press the button.' : 'This class is full. You will be asked before they go on the waiting list.';
     $('#nlDayNote', m.el).hidden = !(d && cn && cn.value === 'none');
     if (!ctL) return;
@@ -654,6 +659,13 @@ function newLeadModal(f, save, days) {
     if (d) ct.setAttribute('aria-required', 'true'); else { ct.removeAttribute('aria-required'); ct.removeAttribute('aria-invalid'); $$('.nx-ferr', ct.parentElement).forEach(x => x.remove()); }
   };
   if (dy) { dy.addEventListener('change', dayPaint); if (cn) cn.addEventListener('change', dayPaint); dayPaint(); }
+  /* m.days: undefined while they load, then the upcoming class days, or null when they could not be loaded. The list stays reachable while loading (so focus is never lost), with nothing to pick in it.
+     Only this list and its help line change when they arrive: nothing typed is touched. */
+  m.nlDays = v => {
+    if (m.gone || !dy) return;
+    m.days = v; dy.removeAttribute('aria-busy');
+    dy.innerHTML = selectOpts((v || []).map(s => ({ id: s.id, label: bkDayLabel(s) })), '', 'Not yet'); dayPaint();
+  };
   /* the care work question shows for a course whose document list has care work documents (an empty choice means the AIN course) */
   const q = $('#f_qualification_id', m.el), cwBox = $('#nlCw', m.el);
   m.cw = '';
@@ -718,11 +730,11 @@ async function nlBook(p, day, enrolmentId) {
 }
 /* something after the save failed: close the form first (an error shown in it would close with it), open their record, then say it */
 function nlOpen(m, id, msg) { m.close(); go('#/students/' + id); setTimeout(() => showError(new Error(msg)), 350); }
-/* days: the upcoming class days (bkUpcoming), or null when they could not be loaded */
-function newStudentForm(days) {
+/* loading: a promise of the upcoming class days (bkUpcoming), or of null when they could not be loaded. The form does not wait for it. */
+function newStudentForm(loading) {
   const base = studentFields(), by = k => base.find(x => x.k === k);
   const f = [by('first_name'), by('last_name'), by('phone'), by('email'), by('email2'), by('phone2'), by('agent_id'), by('referred_by')].filter(Boolean).concat([
-    { k: 'class_day', label: 'Class day', type: 'select', options: (days || []).map(s => ({ id: s.id, label: bkDayLabel(s) })), blank: 'Not yet', help: ' ' },   /* the help line is written by dayPaint */
+    { k: 'class_day', label: 'Class day', type: 'select', options: [], blank: 'Loading class days…', help: ' ' },   /* filled by m.nlDays; the help line is written by dayPaint */
     { k: 'qualification_id', label: 'Qualification', type: 'select', options: REF.quals.filter(q => q.active), blank: defaultQual() ? defaultQual().name + ' (if left empty)' : 'Add later' },
     { k: 'fee', label: 'Agreed fee ($)', type: 'number' },
     { k: 'class_needed', label: 'Class needed', type: 'select', options: CLASS_NEED, value: 'full', blank: 'Choose', required: true, help: 'Any class booking they already have stays as it is.' },
@@ -735,7 +747,7 @@ function newStudentForm(days) {
   const save = async (v, m) => {
     existing = lk ? lk.get() : null;
     const { qualification_id, fee, send_welcome, placement_status, class_needed, class_day, ...stu } = v;
-    const today = sydToday(), day = class_day ? (days || []).find(s => s.id === class_day) || null : null;   /* the enrolment is always dated today */
+    const today = sydToday(), day = class_day ? (m.days || []).find(s => s.id === class_day) || null : null;   /* the enrolment is always dated today */
     const cwAns = nlCareWork(m, qualification_id);   /* the care work answer (true / false), or null when it was not asked or the course has no care work documents */
     const stage = 'checklist_sent';   /* every new lead starts here (the form used to ask; Class needed took that place) */
     /* Placement status belongs to the enrolment. Outside Sydney and Course type (Full course / Class only) stay on the person, so they are in stu.
@@ -806,12 +818,14 @@ function newStudentForm(days) {
   };
   /* first name is checked in save() so that picking an existing person does not need it */
   f.find(x => x.k === 'first_name').required = false; f.find(x => x.k === 'first_name').label = 'First name *';
-  const m = newLeadModal(f, save, days);
+  const m = newLeadModal(f, save);
   /* the one place the main button gets its words */
-  const dy = $('#f_class_day', m.el), btn = () => { const b = $('.modal-f .nx-btn.primary', m.el); if (b) b.textContent = nlBtnText(lk && lk.get(), (days || []).find(s => s.id === (dy && dy.value))); };
+  const dy = $('#f_class_day', m.el), btn = () => { const b = $('.modal-f .nx-btn.primary', m.el); if (b) b.textContent = nlBtnText(lk && lk.get(), (m.days || []).find(s => s.id === (dy && dy.value))); };
   if (dy) dy.addEventListener('change', btn);
   standardFee(m, 'f_qualification_id', 'f_fee');
   lk = identityLookup(m, { ids: { phone: 'f_phone', email: 'f_email', first: 'f_first_name', last: 'f_last_name' }, onChange: s => { if (m.nlSync) m.nlSync(); if (m.nlExist) m.nlExist(s); psCourseLock(m, s ? s.id : null, 'f_course_type'); btn(); } });
+  if (dy) dy.setAttribute('aria-busy', 'true');
+  Promise.resolve(loading).then(m.nlDays);
   return m;
 }
 

@@ -21,7 +21,7 @@ let W, X, m;   /* W = what happened, in order; X = what the fake database answer
 const wrote = () => W.filter(x => x[0] !== 'sel' && x[0] !== 'ask'), order = () => wrote().filter(x => ['ins', 'upd', 'rpc'].includes(x[0])).map(x => x[1]), rows = t => W.filter(x => x[0] === 'ins' && x[1] === t).map(x => x[2]);
 const fail = k => { if (X.fail[k]) throw new Error(X.fail[k]); };
 const ctx = { console, Array, Set, Map, String, Number, Object, Promise, Error, JSON, encodeURIComponent, ME: { name: 'Test Staff' }, PS: { ready: true, plc: true }, FE: { ready: true }, CT: { ready: true }, existing: null, lk: null, warned: false,
-  REF: { quals: [] }, days: [DAY, FULL], sydToday: () => TODAY, defaultQual: () => ({ id: 'ain', name: 'AIN course', default_fee: '1500' }), nlCareWork: x => x.cw === 'yes' ? true : null, qualPrompt() {},
+  REF: { quals: [] }, sydToday: () => TODAY, defaultQual: () => ({ id: 'ain', name: 'AIN course', default_fee: '1500' }), nlCareWork: x => x.cw === 'yes' ? true : null, qualPrompt() {},
   fullName: s => [s.first_name, s.last_name].filter(Boolean).join(' '), ctTxt: v => String(v == null ? '' : v).trim(), fmtDay: d => ({ wd: d === '2026-12-24' ? 'Thu' : 'Tue', dm: Number(d.slice(8)) + ' Dec' }),
   fieldError: (k, msg) => Object.assign(new Error(msg), { field: k }), tidyStudent: v => v, checkEmail2() {}, $: () => null,
   findSameContact: async () => { W.push(['sel', 'same']); return X.same; }, findDupes: async () => { W.push(['sel', 'dupes']); return X.dupes; }, sameContactBox: () => W.push(['box', 'same']), dupeBox: (a, d, t) => W.push(['box', 'dupe', t]), returnNoBox: (...a) => W.push(['box', 'return', a[4]]),
@@ -37,7 +37,7 @@ vm.runInContext([line(cls, 'const BK_OFF'), line(cls, 'const bkOff'), line(cls, 
 const form = { first_name: 'Sita', last_name: 'Example', phone: '0400000099', email: 'sita@example.com', email2: null, phone2: null, agent_id: null, referred_by: null, outside_sydney: false, course_type: 'full', qualification_id: null, fee: null, class_needed: 'full', placement_status: 'plc_interested', send_welcome: false, class_day: 'cs1' };
 /* the main button, as openModal runs it: off while it saves, and off for good once the form has closed */
 const start = (o, person) => { W = []; X = Object.assign({ same: [], dupes: [], on: [], have: [], course: null, sayYes: true, rpc: { ok: true, reason: 'restarted' }, fail: {}, later: [] }, o); ctx.PS.ready = ctx.FE.ready = true; ctx.warned = false; ctx.lk = { get: () => person || null };
-  m = { el: {}, cw: '', gone: false, off: false, close() { if (!this.gone) { this.gone = true; W.push(['close']); } } }; };
+  m = { el: {}, days: [DAY, FULL], cw: '', gone: false, off: false, close() { if (!this.gone) { this.gone = true; W.push(['close']); } } }; };
 async function press(v) {
   if (m.off) return null;
   m.off = true; const me = m; let err = null;
@@ -45,6 +45,8 @@ async function press(v) {
   X.later.splice(0).forEach(f => f()); return err;
 }
 const errors = () => W.filter(x => x[0] === 'error'), toasts = () => W.filter(x => x[0] === 'toast').map(x => x[1]);
+const dayCode = between(src, "  const dy = $('#f_class_day', m.el), cn", '  /* the care work question shows for a course');
+const selectOpts = (l, cur, blank) => '<option value="">' + blank + '</option>' + l.map(o => '<option value="' + o.id + '">' + o.label + '</option>').join('');
 let n = 0; const T = async (name, f) => { await f(); n++; console.log('ok  ' + name); };
 
 await T('a new lead: the person, the enrolment, the booking, in that order, the booking on that enrolment', async () => {
@@ -126,15 +128,31 @@ await T('the button says what it will do', () => {
 await T('Class day in the form: the help line, the No class needed note, and Course type required only with a day, also beside a locked Course type', () => {
   const el = v => ({ value: v, attrs: {}, on: [], addEventListener(k, f) { this.on.push(f); }, setAttribute(k, x) { this.attrs[k] = x; }, removeAttribute(k) { delete this.attrs[k]; } });
   const mk = days => { const dy = el(''), cn = el('full'), ct = Object.assign(el(''), { disabled: false, parentElement: 'ct' }), help = {}, note = {}, lbl = { textContent: 'Course type', dataset: {}, classList: { toggle() {} } }; dy.parentElement = 'dy';
-    const $ = (s, r) => r === 'dy' ? help : r === 'ct' ? lbl : { '#f_class_day': dy, '#f_class_needed': cn, '#f_course_type': ct, '#nlDayNote': note }[s];
-    new Function('$', '$$', 'm', 'days', between(src, "  const dy = $('#f_class_day', m.el), cn", '  /* the care work question shows for a course'))($, () => [], { el: {} }, days);
-    return { dy, cn, ct, help, note, lbl, set: (e, v) => { e.value = v; e.on.forEach(f => f()); } }; };
+    const m = { el: {}, days }, $ = (s, r) => r === 'dy' ? help : r === 'ct' ? lbl : { '#f_class_day': dy, '#f_class_needed': cn, '#f_course_type': ct, '#nlDayNote': note }[s];
+    new Function('$', '$$', 'm', 'selectOpts', 'bkDayLabel', dayCode)($, () => [], m, selectOpts, x => x.id);
+    return { m, dy, cn, ct, help, note, lbl, set: (e, v) => { e.value = v; e.on.forEach(f => f()); } }; };
   const f = mk([DAY, FULL, Object.assign({}, DAY, { id: 'cs3', taken: 29 })]); assert.match(f.help.textContent, /^Optional\./); assert.equal(f.note.hidden, true);
   f.set(f.dy, 'cs1'); assert.match(f.help.textContent, /one of the 27 seats/); assert.equal(f.lbl.textContent, 'Course type *'); assert.equal(f.ct.attrs['aria-required'], 'true'); f.set(f.cn, 'none'); assert.equal(f.note.hidden, false);
   f.set(f.dy, 'cs2'); assert.match(f.help.textContent, /This class is full/); f.set(f.dy, 'cs3'); assert.match(f.help.textContent, /the last seat/);
   f.set(f.dy, ''); assert.equal(f.lbl.textContent, 'Course type'); assert.deepEqual(f.ct.attrs, {}); assert.equal(f.note.hidden, true);
   f.ct.disabled = true; f.set(f.dy, 'cs1'); assert.equal(f.lbl.textContent, 'Course type', 'from their record: no star'); assert.equal(f.lbl.dataset.txt, 'Course type *', 'and it comes back with Not them');
   assert.match(mk([]).help.textContent, /No upcoming class days/); assert.match(mk(null).help.textContent, /Could not load the class days/);
+});
+await T('the form opens before the class days: nothing to pick until they arrive, then the list fills; a closed form is left alone', () => {
+  const run = v => { const dy = { value: '', innerHTML: 'Loading', attrs: { 'aria-busy': 'true' }, addEventListener() {}, removeAttribute(k) { delete this.attrs[k]; }, parentElement: 'dy' }, help = {}, note = {}, m = { el: {} };
+    const $ = (s, r) => r === 'dy' ? help : { '#f_class_day': dy, '#nlDayNote': note }[s];
+    new Function('$', '$$', 'm', 'selectOpts', 'bkDayLabel', dayCode)($, () => [], m, selectOpts, x => x.id); const before = help.textContent; if (v === 'closed') { m.gone = true; m.nlDays([DAY]); } else m.nlDays(v); return { dy, help, before, m }; };
+  let f = run([DAY]); assert.match(f.before, /without waiting/); assert.match(f.dy.innerHTML, /<option value="">Not yet<\/option><option value="cs1"/); assert.ok(!('aria-busy' in f.dy.attrs)); assert.match(f.help.textContent, /^Optional\. Pick a day/);
+  f = run([]); assert.equal(f.dy.innerHTML, '<option value="">Not yet</option>'); assert.match(f.help.textContent, /No upcoming/); f = run(null); assert.equal(f.dy.innerHTML, '<option value="">Not yet</option>'); assert.match(f.help.textContent, /Could not load/);
+  f = run('closed'); assert.equal(f.dy.innerHTML, 'Loading'); assert.equal(f.m.days, undefined);
+  assert.ok(src.includes("options: [], blank: 'Loading class days…'")); assert.ok(src.includes('Promise.resolve(loading).then(m.nlDays)')); assert.ok(!/await[^\n]*bkUpcoming/.test(lift(src, 'newStudent')));
+});
+await T('a lead without a day is added while the days are loading, and when they could not be loaded', async () => {
+  for (const d of [undefined, null]) { start(); m.days = d; assert.equal(await press({ class_day: null, course_type: null }), null); assert.deepEqual(order(), ['nex_students', 'nex_enrolments']); assert.equal(m.gone, true); }
+});
+await T('two fast presses on New lead open one form', async () => {
+  let opened = 0; const c = vm.createContext({ Promise, psReady: async () => true, cwReady: async () => true, feReady: async () => true, bkUpcoming: async () => [], newStudentForm: () => { opened++; } });
+  vm.runInContext(line(src, 'let NL_OPENING') + '\n' + lift(src, 'newStudent'), c); await Promise.all([c.newStudent(), c.newStudent()]); assert.equal(opened, 1); await c.newStudent(); assert.equal(opened, 2);
 });
 await T('wiring: a class list that cannot load does not stop the form; picking a person locks Course type; Book class uses the same steps', () => {
   assert.ok(src.includes('bkUpcoming(null).catch(() => null)')); assert.ok(src.includes("psCourseLock(m, s ? s.id : null, 'f_course_type'); btn();")); assert.ok(!/k: 'enrolled_on', label: 'Enquiry date'/.test(src));

@@ -110,7 +110,7 @@ await T('A. New lead says before saving that a course they already have will be 
 });
 const saveSrc = between(src, 'const save = async (v, m) => {', '  /* first name is checked in save()').replace('const save = ', 'SAVE = ');
 function saver(existing, extra) {
-  const c = vm.createContext(Object.assign({}, ctx, { SAVE: null, existing, warned: false, lk: { get: () => existing }, nlCareWork: () => null, defaultQual: () => ({ id: 'ain', name: 'AIN course', default_fee: '1500' }), tidyStudent() {}, checkEmail2() {}, days: [], bkFullOk: async () => true, psCourseOf: async () => ({ type: null }), findSameContact: async () => [], findDupes: async () => [], qualPrompt() {}, setTimeout: f => X.done.push(f), $: () => null }, extra));
+  const c = vm.createContext(Object.assign({}, ctx, { SAVE: null, existing, warned: false, lk: { get: () => existing }, nlCareWork: () => null, defaultQual: () => ({ id: 'ain', name: 'AIN course', default_fee: '1500' }), tidyStudent() {}, checkEmail2() {}, bkFullOk: async () => true, psCourseOf: async () => ({ type: null }), findSameContact: async () => [], findDupes: async () => [], qualPrompt() {}, setTimeout: f => X.done.push(f), $: () => null }, extra));
   vm.runInContext(saveSrc, c); return c.SAVE;
 }
 const form0 = { first_name: 'Test', last_name: 'Person', qualification_id: null, fee: null, send_welcome: false, class_needed: 'full', placement_status: 'plc_interested' };
@@ -150,7 +150,7 @@ await T('H. before the SQL has run a new lead starts its follow-ups from the app
   const was = ctx.api; LOG.toast.length = 0; X.done.length = 0;
   await saver(null, { api: async () => { throw new Error('no answer.'); } })(Object.assign({}, form0), { el: {}, close() {} }); X.done.forEach(f => f());
   assert.equal(LOG.ins.length, 4, 'the enrolment is still added'); assert.match(LOG.err[0], /lead was added, but the follow-ups could not be started: no answer\./); assert.ok(!/follow-ups/.test(LOG.toast[0][0])); assert.equal(ctx.api, was);
-  assert.match(src, /async function newStudent\(\) \{[^\n]*await Promise\.all\(\[[^\n]*feReady\(\)/);
+  assert.match(src, /async function newStudent\(\) \{[\s\S]{0,400}?await Promise\.all\(\[[^\n]*feReady\(\)/);
   LOG.ins.length = LOG.sel.length = 0; X.rows = [{ id: 'e7' }]; await saver({ id: 's9', first_name: 'Old', last_name: 'Lead' })(Object.assign({}, form0, { qualification_id: 'c3' }), {}); assert.equal(LOG.ins.length, 1, 'no nex_return_lead yet: the insert, and the database answers');
 });
 await T('B and M. Edit enrolment never dates an undated enrolment by itself; a new one starts on today with the help line', async () => {
