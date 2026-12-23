@@ -64,7 +64,7 @@ function pipItemHtml(x) {
   const chips = (list, say) => list && list.length ? '<div class="nx-help">' + say + '</div><div class="nx-nexiqs">' + list.join('') + '</div>' : '', qs = ids => (ids || []).map(id => PIP_HELP.find(h => h.id === id)).filter(Boolean).map(h => '<button type="button" class="nx-chip" data-q="' + esc(h.id) + '">' + esc(h.q) + '</button>');
   return '<div class="nx-nexiq"><span class="nx-sr">You asked: </span>' + esc(x.q) + '</div>' + (x.hid ? '<div class="nx-help">Names and personal details were hidden before this was sent.</div>' : '') +
     (x.st === 'wait' ? '<div class="nx-nexia nx-pipwait">' + (x.look ? 'Looking in Yatra…' : 'Pip is thinking…') + '</div>' : '<div class="nx-nexia' + (x.st === 'err' ? ' nx-piperr' : '') + '">' + esc(x.a) + '</div>') +
-    (x.card || '') + (x.pick ? '<div class="nx-nexiqs">' + x.pick.map((p, i) => '<button type="button" class="nx-chip" data-pick="' + i + '">' + esc([fullName(p), fmtPhone(p.phone) || p.email].filter(Boolean).join(' · ')) + '</button>').join('') + '</div>' : '') +
+    (x.card || '') + (x.pick ? '<div class="nx-nexiqs">' + x.pick.map((p, i) => '<button type="button" class="nx-chip" data-pick="' + i + '">' + esc([fullName(p), fmtPhone(p.phone).replace(/ /g, '\u00a0') || p.email].filter(Boolean).join(' · ')) + '</button>').join('') + '</div>' : '') +
     chips(qs(x.src), 'From Yatra’s help:') + (src.length ? '<div class="nx-help">Pip can get things wrong. Check the help above.</div>' : '') + chips(qs(x.near), 'Did you mean:') +
     (link.length || x.links ? '<div class="nx-btnrow">' + (x.links || link).map(l => '<a class="nx-btn sm" data-go href="' + esc(l[0]) + '">' + esc(l[1]) + '</a>').join('') + '</div>' : '') +
     (x.all || (x.how && x.st === 'ok' && !x.card) ? '<div class="nx-btnrow">' + (x.all ? '<button type="button" class="nx-btn sm" data-all>' + (x.pick ? 'See all in Search' : 'Open Search') + '</button>' : '') + (x.how && !x.card ? '<button type="button" class="nx-btn sm" data-how>Ask as a how-to</button>' : '') + '</div>' : '') +
@@ -152,15 +152,14 @@ function nexiInit() {
     bind(); state();
     if (show) top(el); else if (was <= 1) b.scrollTop += (y() - was) / bodyZoom();   /* scrolled past it: what they are reading stays where it is */
   };
-  const run = async (x, again) => {
-    if (again) x.st = '';
+  const run = async (x, tap) => {   /* tap: from a button (Retry, a person in the list), not typed */
     const p = pipRun(x); paint(x, true);
-    if (again && touch()) { const el = $$('.nx-pipx', panel)[PIPQ.log.indexOf(x)]; if (el) { el.tabIndex = -1; el.focus({ preventScroll: true }); } }   /* Retry on a phone: no keyboard over the answer */
+    if (tap && touch()) { const el = $$('.nx-pipx', panel)[PIPQ.log.indexOf(x)]; if (el) { el.tabIndex = -1; el.focus({ preventScroll: true }); } }   /* a button pressed on a phone: no keyboard over the answer */
     else boxFocus();
     if (p && await p) paint(x);
   };
   const waiting = () => { if (PIPQ.busy) $('#pipErr', panel).textContent = 'Pip is still answering. Wait for that one first.'; return PIPQ.busy; };
-  const add = x => { PIPQ.log.push(x); run(x); };
+  const add = (x, tap) => { PIPQ.log.push(x); run(x, tap); };
   const submit = () => {
     const q = $('#pipQ', panel), err = $('#pipErr', panel); err.textContent = '';
     if (waiting()) return;
@@ -172,6 +171,7 @@ function nexiInit() {
     const vv = window.visualViewport; if (!vv) return;
     const up = !panel.hidden && vv.scale < 1.05 && innerHeight - vv.height > 120, z = bodyZoom();
     panel.style.bottom = up ? Math.max(8, innerHeight - vv.height - vv.offsetTop + 8) / z + 'px' : ''; panel.style.maxHeight = up ? (vv.height - 16) / z + 'px' : '';
+    if (vv.scale < 1.05) panel.classList.toggle('is-short', vv.height < 560);   /* little room: a tighter top, so the answer shows */
   };
   if (window.visualViewport) ['resize', 'scroll'].forEach(ev => window.visualViewport.addEventListener(ev, fit));
   const close = () => { if (panel.hidden) return; panel.hidden = true; fab.setAttribute('aria-expanded', 'false'); fab.focus(); };
@@ -187,9 +187,9 @@ function nexiInit() {
       $('[data-picks]', f).onclick = () => { top($('#pipPicks', panel)); $('h4 + .nx-nexiqs .nx-chip', panel).focus({ preventScroll: true }); };
     }
     $$('.nx-pipx', panel).forEach((el, i) => { const x = PIPQ.log[i], on = (s, f) => $$(s, el).forEach(b => b.onclick = () => f(b));
-      on('[data-again]', () => { if (!waiting()) run(x, true); });
-      on('[data-pick]', b => { if (waiting()) return; const p = x.pick[b.dataset.pick]; add({ q: fullName(p), look: { id: p.id, about: x.look.about } }); });
-      on('[data-how]', () => { if (!waiting()) add(pipHowAsk(x.how)); });
+      on('[data-again]', () => { if (!waiting()) { x.st = ''; run(x, true); } });
+      on('[data-pick]', b => { if (waiting()) return; const p = x.pick[b.dataset.pick]; add({ q: fullName(p), look: { id: p.id, about: x.look.about } }, true); });
+      on('[data-how]', () => { if (!waiting()) add(pipHowAsk(x.how), true); });
       on('[data-all]', () => { shut(); pipSearch(x.all); });
     });
   };

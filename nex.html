@@ -1143,16 +1143,23 @@ body.nx-busy::before{opacity:1;animation:nxbar 1s linear infinite}
 /* one person Pip looked up (pl-piplook.js) */
 .nx-pipcard{margin-top:10px;padding:10px 14px;border:1px solid var(--nx-line);border-radius:var(--nx-r);font-size:13px;line-height:1.5}
 .nx-piphead{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;font-size:14px;font-weight:600}
-.nx-pipcard dl{margin:4px 0 0}
+.nx-pipcard dl{margin:8px 0 -4px}
 .nx-pipcard dl>div{display:grid;grid-template-columns:80px minmax(0,1fr);gap:8px;padding:6px 0;border-top:1px solid var(--nx-line)}
 .nx-pipcard dt{color:var(--nx-ink-3)}
 .nx-pipcard dd{margin:0}
+.nx-pipcard dl>div:has(.nx-pipcourse){display:block}   /* a course is its own heading: name and status share the full width, the word Course is for screen readers */
+.nx-pipcard div:has(>dd>.nx-pipcourse)>dt{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.nx-pipcourse{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:2px 8px}
+#nexiPanel header span{text-wrap:balance}
+#nexiPanel.is-short header{padding-block:6px}
+#nexiPanel.is-short #pipHint{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+#nexiPanel.is-short .nx-pipform{padding-block:8px}
 .nx-pipx .nx-nexia+.nx-help,.nx-pipx .nx-btnrow+.nx-help{margin:10px 0 6px}
 .nx-piperr{background:var(--nx-warn-weak)}   /* calm: nothing is lost, the quick questions still work */
 .nx-pipwait{animation:nxpipwait 1.2s ease-in-out infinite alternate}
 @keyframes nxpipwait{from{opacity:1}to{opacity:.7}}
 @media (prefers-reduced-motion:reduce){.nx-pipwait{animation:none}}
-@media (pointer:coarse){#pipForm .nx-piphint .nx-btn,.nx-pipx .nx-btn,.nx-pipx .nx-nexiqs .nx-chip{min-height:40px}}
+@media (pointer:coarse){#pipForm .nx-piphint .nx-btn,.nx-pipx .nx-btn,.nx-pipx .nx-nexiqs .nx-chip,.nx-piphead a{min-height:40px}.nx-piphead a{display:inline-flex;align-items:center}}
 
 /* printing the weekly team report: only the report leaves the screen */
 @media print{

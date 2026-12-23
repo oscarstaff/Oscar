@@ -197,7 +197,7 @@ function pipSentence(c, about) {
 function pipCard(c) {
   const m = pipMoney(c), k = pipClass(c), d = pipDocs(c), p = c.plcs.find(btLive) || c.plcs[0], w = pipPlcWord(c), row = (t, v) => '<div><dt>' + t + '</dt><dd>' + v + '</dd></div>', kind = pmKindWord(sumPaid(c.pays));
   return '<div class="nx-pipcard"><div class="nx-piphead"><a data-go href="#/students/' + esc(c.s.id) + '">' + esc(fullName(c.s)) + '</a><span class="nx-pill ' + (kind === 'Student' ? 'accent' : 'info') + '">' + kind + '</span></div><dl>' +
-    m.rows.map(r => row('Course', '<b>' + esc(qualShort(r.e.qualification_id) || 'No course yet') + '</b> ' + (r.e.stage ? pill('enrolment', r.e.stage) : '') + '<div>Paid ' + esc(pipPaid(r)) + '</div>')).join('') + (c.enr.length ? '' : row('Course', 'No enrolment yet')) +
+    m.rows.map(r => row('Course', '<div class="nx-pipcourse"><b>' + esc(qualShort(r.e.qualification_id) || 'No course yet') + '</b> ' + (r.e.stage ? pill('enrolment', r.e.stage) : '') + '</div><div>Paid ' + esc(pipPaid(r)) + '</div>')).join('') + (c.enr.length ? '' : row('Course', 'No enrolment yet')) +
     (c.enr.length !== 1 || m.loose ? row('Total paid', esc([money(m.total), m.loose && c.enr.length ? money(m.loose) + ' not linked to an enrolment' : '', m.pend ? money(m.pend) + ' pending verification' : ''].filter(Boolean).join('. '))) : '') +
     row('Class', esc(k.word) + (k.b ? ' ' + pill('booking', k.b.status) : '')) +
     row('Placement', p ? esc([pipPlaceOf(p), p.start_date ? 'starts ' + fmtDate(p.start_date) : ''].filter(Boolean).join(', ')) + ' ' + pill('placement_stage', p.status) : 'None yet' + (w ? '. Status: ' + esc(w) : '')) +
@@ -212,7 +212,7 @@ async function pipLook(x) {
   PIPQ.busy = true; Object.assign(x, { st: 'wait', a: '', card: '', pick: null, all: '', code: '', near: [] });
   const read = async () => {
     const f = l.id ? l : await pipFind(l); if (gen !== PIPQ.gen) return {};
-    if (f.pick) return { st: 'ok', a: f.near ? 'I found nobody with exactly that. Did you mean:' : f.total > PIP_SHOW ? f.total + ' people match. Here are the first ' + PIP_SHOW + '. Who do you mean?' : f.total + ' people match. Who do you mean?', pick: f.pick, all: f.total > PIP_SHOW ? l.name || l.mail || l.phone : '' };
+    if (f.pick) return { st: 'ok', a: f.near ? 'No exact match. Did you mean:' : f.total > PIP_SHOW ? f.total + ' people match. Here are the first ' + PIP_SHOW + '. Who do you mean?' : f.total + ' people match. Who do you mean?', pick: f.pick, all: f.total > PIP_SHOW ? l.name || l.mail || l.phone : '' };
     const c = f.id && await pipRecord(f.id);
     return c ? { st: 'ok', a: pipSentence(c, l.about), card: pipCard(c) } : { st: 'ok', a: PIP_NOBODY, all: l.name || l.mail || l.phone, near: l.guess ? pipClose(x.q) : [] };
   };

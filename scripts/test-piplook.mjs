@@ -74,7 +74,7 @@ await T('neither: Pip answers by itself, nothing is sent anywhere; "Ask as a how
 /* ---------- who ---------- */
 await T('rule 11: a card only for one whole-word match; several give up to 6 and See all in Search', async () => {
   let x = await look('robin'); assert.match(x.card, new RegExp('data-go href="#/students/' + id(1) + '"'), 'Robinson does not count as Robin');
-  x = await look('sita'); assert.equal(x.card, ''); assert.deepEqual(J(x.pick.map(p => p.last_name)), ['Example', 'Placeholder']); assert.doesNotMatch(html(x), /See all in Search/); assert.match(html(x), /class="nx-chip" data-pick="0">Sita Example · 0400 000 006</);
+  x = await look('sita'); assert.equal(x.card, ''); assert.deepEqual(J(x.pick.map(p => p.last_name)), ['Example', 'Placeholder']); assert.doesNotMatch(html(x), /See all in Search/); assert.match(html(x), /class="nx-chip" data-pick="0">Sita Example · 0400\u00a0000\u00a0006</);
   x = await look('has dana paid'); assert.equal(x.pick.length, 6); assert.match(x.a, /^9 people match/); assert.match(html(x), /See all in Search/); assert.equal(x.look.about, 'pay');
   x = await look('robins'); assert.equal(x.card, ''); assert.match(x.a, /Did you mean/); assert.equal((await look('sample balance')).pick.length, 2);
 });
