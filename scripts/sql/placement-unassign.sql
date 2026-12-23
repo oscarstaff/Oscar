@@ -1,4 +1,4 @@
--- NOT APPLIED. Do NOT run on the live project until Sanny has said go. Safe to run twice. One transaction. Changes no rows when it is run.
+-- APPLIED on Sydney 23 Dec 2026 (was NOT APPLIED until Sanny said go). Safe to run twice. One transaction. Changes no rows when it is run.
 -- WHAT IT DOES: adds nex_placement_unassign(), used by the Remove button on a student's row inside an aged care card in Yatra.
 --   It is for a student who was added to a card by mistake. It takes that one placement away, so the student is unassigned again.
 --   It never marks anyone withdrawn or "Didn't agree". A placement that is under way is refused: that is a withdrawal.
