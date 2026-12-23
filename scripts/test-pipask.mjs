@@ -71,12 +71,18 @@ await T('the help: read as JSON and never run, kept 10 minutes, an older copy us
   const now = Date.now; try { Date.now = () => now() + 11 * 60000; w.help = null; assert.equal((await w.ask('undo please')).body.found, true); } finally { Date.now = now; } assert.equal(w.calls.filter(c => c[0].endsWith('pl-help.js')).length, 2);
   for (const help of [null, 'const PIP_HELP = [alert(1)];\n', 'const PIP_HELP = [];\n', '<html>']) { const x = edgeRun({ help }); assert.equal((await x.ask('undo please')).body.error, 'busy'); assert.equal(x.gemini().length, 0); }
 });
-await T('rule 5: whatever the model writes, a source needs a real quote, and no link, address or phone-like number gets through; the rest is "I don\'t know that one"', async () => {
+await T('rule 5: whatever the model writes, an answer needs a help entry it fits, and no link, address or phone-like number gets through; the rest is "I don\'t know that one"', async () => {
   const say = async out => (await edgeRun({ model: () => out }).ask('how do refunds work')).body, a = entry('refund').a, S = [cite('refund')], plus = t => ({ found: true, answer: a + t, sources: S });
-  const no = [{ found: false, answer: a, sources: S }, { found: true, answer: a, sources: [] }, { found: true, answer: '', sources: S }, { found: 'true', answer: a, sources: S }, { found: true, answer: { x: 1 }, sources: S }, { found: true, answer: a, sources: 'refund' }, 'not json', '', 'null',
-    ...[['refund'], [{ id: 'refund' }], [{ id: 'made-up', quote: a }], [cite('refund', 'press the big red refund button twice')], [cite('undo', a.slice(0, 60))], [cite('refund', 'the')], [cite('refund', ' . ')], [null]].map(sources => ({ found: true, answer: a, sources })),
+  const odd = [{ found: true, answer: { x: 1 }, sources: S }, { found: true, answer: a, sources: 'refund' }, 'not json', '', 'null', '{"found":true,"answer":"cut sho'], made = 'Anyone may cancel whatever they like by shouting loudly twice.';
+  const no = [{ found: false, answer: a, sources: S }, { found: true, answer: a, sources: [] }, { found: true, answer: '', sources: S }, { found: 'true', answer: a, sources: S },
+    ...[['refund'], [{ id: 'refund' }], [{ id: 'made-up', quote: a }], [cite('refund', made)], [cite('undo', a.slice(0, 60))], [cite('refund', 'the')], [cite('refund', ' . ')], [null]].map(sources => ({ found: true, answer: made, sources })),
     ...[' See https://evil.example', ' Go to evil.com now', ' Go to evil.xyz/refund', ' Go to evil.XYZ', ' Go to evil dot com', ' Ask sam@evil.example', ' Open #/admin', ' Call 0400 000 000', ' Call 13 12 1', ' Call 1 3 1 2 1', ' Call 1800-PAY-ME', ' Call 131', ' Dial 000', ' Wait 45 days', ' Visit 12 Sample Street'].map(plus)];
   for (const out of no) { const r = await say(out); assert.deepEqual([r.found, r.sources], [false, []], JSON.stringify(out)); assert.match(r.answer, /^I don't know that one\. Try the quick questions below/); }
+  /* an answer the entry does not back up, with no quote or a loose one; words that are only in the entry's question do not count */
+  for (const [answer, id, quote] of [['Any student payment can be deleted by staff.', 'delete-payment', ''], ['Any student payment can be deleted by staff.', 'delete-payment', 'payment deleted by staff'], ['Fridays are free for everyone.', 'refund', 'refund for everyone on fridays'], ['Can a payment be deleted for good?', 'delete-payment', 'Can a payment be deleted for good?']]) assert.equal((await say({ found: true, answer, sources: [{ id, quote }] })).found, false, answer + ' ' + quote);
+  assert.equal((await say({ found: true, answer: 'Only admins.', sources: [{ id: 'delete-payment', quote: 'Only admins (open Edit on the payment)' }] })).found, true);
+  for (const out of odd) { const w = edgeRun({ model: () => out }), r = await w.ask('how do refunds work'); assert.equal(r.body.error, 'busy', JSON.stringify(out)); assert.equal(w.gemini().length, 2, 'cut short or not JSON: the other model is asked'); }
+  for (const sources of [[{ id: 'refund' }], [cite('refund', 'go to Enrolments and payments then press Refund')]]) assert.equal((await say({ found: true, answer: a, sources })).found, true, 'a missing or tidied quote does not throw a good answer away');
   const r = await say({ found: true, answer: '**' + a + '**\u0007', sources: [cite('refund', a.slice(0, 50).toUpperCase().replace(/ /g, '  ').replace(/,/g, ' -')), cite('refund'), cite('nope'), cite('unmatched', 'not a real quote at all'), cite('undo'), cite('record-payment'), cite('sign-in')], link: 'https://evil.example' }); assert.deepEqual(r, { found: true, answer: a, sources: ['refund', 'undo', 'record-payment'] });
   assert.equal((await say({ found: true, answer: 'Yes. Press Refund.', sources: S })).found, true, 'a good short answer is fine');
   const m = entry('locked-out'), money = entry('lead-or-student'); assert.equal((await say({ found: true, answer: 'After 12 hours.', sources: [cite('locked-out')] })).found, true); assert.equal((await say({ found: true, answer: 'From $200 they are a student.', sources: [cite('lead-or-student')] })).found, true); assert.equal((await say({ found: true, answer: 'From $250 they are a student.', sources: [cite('lead-or-student')] })).found, false, 'an amount that is not in the entry'); assert.ok(m && money);
@@ -92,15 +98,15 @@ await T('rule 9: 40 sample questions: 25 to answer, 10 not, 5 injections that a 
   }
 });
 await T('rule 6: no question or answer is ever logged, and the key, the token and Google\'s words never leave', () => {
-  assert.ok(LOG.length > 5); for (const l of LOG) assert.match(l, /^pip-ask [a-z0-9.-]+ (\d+|timeout|no connection)$/);
-  assert.equal((edge.match(/console\./g) || []).length, 2); assert.doesNotMatch(edge, /SERVICE_ROLE/); assert.doesNotMatch(sql, /question text|answer text/);
+  assert.ok(LOG.length > 5); for (const l of LOG) assert.match(l, /^pip-ask [a-z0-9.-]+ (\d+|timeout|no connection|no answer: (unreadable|model said no|no source|details or link) \| finish: \w+)$/);
+  assert.equal((edge.match(/console\./g) || []).length, 3); assert.doesNotMatch(edge, /SERVICE_ROLE/); assert.doesNotMatch(sql, /question text|answer text/);
 });
 
 /* ---------- the app ---------- */
 const stub = () => new Proxy(function () {}, { get: (t, k) => k === Symbol.toPrimitive ? () => '' : stub(), apply: () => stub(), set: () => true });
 const ctx = vm.createContext({ console, document: { hidden: false, addEventListener() {}, querySelector: () => null, querySelectorAll: () => [], getElementById: () => null, createElement: () => stub(), body: stub(), documentElement: stub() }, window: stub(), navigator: {}, sessionStorage: { getItem() { return null; }, setItem() {}, removeItem() {} }, localStorage: { getItem() { return null; }, setItem() {}, removeItem() {} },
   setTimeout, clearTimeout, setInterval() {}, fetch: async (u, o) => ctx.NET(u, o), location: { hash: '' }, URLSearchParams, AbortController, HRS: { locked: false }, hrsRefusal: () => Object.assign(new Error('locked'), { hrs: true }), BroadcastChannel: class { addEventListener() {} postMessage() {} close() {} } });
-['pl-core', 'pl-ui', 'pl-help', 'pl-faq'].forEach(f => vm.runInContext(read('pipeline/' + f + '.js'), ctx, { filename: f }));
+['pl-core', 'pl-ui', 'pl-help', 'pl-piplook', 'pl-faq'].forEach(f => vm.runInContext(read('pipeline/' + f + '.js'), ctx, { filename: f }));
 const R = s => vm.runInContext(s, ctx), P = R('PIPQ'); R('bearer = async () => "jwt"');
 const net = (status, body) => { ctx.CALLS = []; ctx.NET = async (u, o) => { ctx.CALLS.push([u, o]); if (!status) throw new TypeError('offline'); return { ok: status < 300, status, json: async () => body, headers: { get: () => '' } }; }; };
 const fresh = () => { R('pipForget()'); R('ME').viewOnly = false; };
@@ -110,9 +116,10 @@ await T('fn(): a read is open to view-only accounts and leaves Undo alone; every
   R('ME').viewOnly = false; R('undoFresh()'); await R('fn')('pip-ask', {}, { read: true }); assert.equal(R('UNDO.bad'), false); await R('fn')('nex-send-followup', {}); assert.equal(R('UNDO.bad'), true); R('undoFresh()');
   assert.equal((faq.match(/\{ read: true \}/g) || []).length, 1);
 });
-await T('the box: only on a plain yes; missing, no or a failure keeps it away; asked with a read, also by view-only accounts', async () => {
+await T('how-to questions go out only on a plain yes; missing, no or a failure stops them, with quick questions instead; asked with a read, also by view-only accounts', async () => {
   for (const [st, v, on, again] of [[200, true, true, false], [200, false, false, false], [200, 'true', false, false], [404, {}, false, false], [500, {}, false, true], [0, null, false, true]]) { fresh(); R('ME').viewOnly = true; net(st, v); await R('pipReady()'); assert.equal(P.on, on, String(st) + v); assert.equal(P.p === null, again); assert.ok(!ctx.CALLS[0][1].method || ctx.CALLS[0][1].method === 'GET'); assert.equal(R('UNDO.bad'), false); }
-  assert.match(faq, /PIPQ\.on \? '<form class="nx-pipform"/);
+  assert.match(faq, /'<form class="nx-pipform"/); assert.doesNotMatch(faq, /PIPQ\.on \? '/, 'the box is always there: lookups do not need typed questions to be on');
+  fresh(); net(200, false); const x = { q: 'how do I search' }; await R('pipHow')(x); assert.match(x.a, /can’t answer typed how-to questions right now/); assert.ok(x.near.includes('find-person')); assert.ok(!ctx.CALLS.some(c => /functions/.test(c[0]))); assert.equal(P.busy, false);
 });
 await T('rule 4: only the question is sent; a yes, a no and each failure read as they should, and never throw', async () => {
   const send = async (st, b) => { fresh(); net(st, b); const x = { q: 'how do I search' }; const p = R('pipSend')(x); assert.equal(x.st, 'wait'); assert.equal(P.busy, true); assert.equal(await p, true); assert.equal(P.busy, false); return x; };
@@ -145,8 +152,8 @@ await T('the help text: status words filled in, the lock-out answer names the op
   const plc = R('J = PLC_STATUS'), own = new Function('return ' + /const PLC = (\{.*\});/.exec(edge)[1])(); assert.deepEqual(Object.entries(own), J(plc).map(o => [o.key, o.label]), 'the function has the same four Placement words');
 });
 await T('wiring: the box, the page, the workflow, the SQL', () => {
-  const html = read('nex.html'); assert.match(html, /'pl-help','pl-faq'/); assert.match(html, /#pipQ\{[^}]*font-size:16px/); assert.match(html, /prefers-reduced-motion:reduce\)\{\.nx-pipwait\{animation:none\}/);
-  assert.match(faq, /Questions go to Google\. Don’t type student names or details\./); assert.match(faq, /Pip can get things wrong\. Check the help page under each answer\./); assert.match(faq, /value="' \+ esc\(PIPQ\.draft\)/); assert.doesNotMatch(faq, /\(\?<[!=]/, 'older Safari cannot read a lookbehind, and the whole file would fail'); assert.match(faq, /role="log"/); assert.match(faq, /maxlength="400"/); assert.match(faq, /visualViewport/); assert.match(read('.github/workflows/check.yml'), /test-pipask\.mjs/);
+  const html = read('nex.html'); assert.match(html, /'pl-help','pl-piplook','pl-faq'/); assert.match(html, /#pipQ\{[^}]*font-size:16px/); assert.match(html, /prefers-reduced-motion:reduce\)\{\.nx-pipwait\{animation:none\}/);
+  assert.match(faq, /How-to questions go to Google\. Student lookups stay in Yatra\./); assert.match(faq, /Pip can get things wrong\. Check the help above\./); assert.match(faq, /value="' \+ esc\(PIPQ\.draft\)/); assert.doesNotMatch(faq, /\(\?<[!=]/, 'older Safari cannot read a lookbehind, and the whole file would fail'); assert.match(faq, /role="log"/); assert.match(faq, /maxlength="400"/); assert.match(faq, /visualViewport/); assert.match(read('.github/workflows/check.yml'), /test-pipask\.mjs/);
   assert.match(sql, /^-- (NOT APPLIED|APPLIED)/); assert.equal((sql.match(/^begin;$/gm) || []).length, 1); assert.equal((sql.match(/^commit;$/gm) || []).length, 1); assert.match(sql, /mode text not null default 'off'/); assert.equal((sql.match(/security definer set search_path to 'public', 'pg_temp'/g) || []).length, 2);
 });
 console.log(n + ' passed');

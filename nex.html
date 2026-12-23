@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#ffffff">
 <meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-kuUDs3udYXfaO4Ajtg+/halg93Gsg4l7XiHVtr5UbXA=' 'sha256-SB32R1OxVhcXAepZSv6jk2a1qyfSoUqD7G+aXyJepNk='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data: https://kokvtrlhdbxwtbcppzuo.supabase.co https://oscarstaff.github.io https://tile.openstreetmap.org; frame-src https://oscarstaff.github.io; connect-src 'self' https://kokvtrlhdbxwtbcppzuo.supabase.co wss://kokvtrlhdbxwtbcppzuo.supabase.co https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-kuUDs3udYXfaO4Ajtg+/halg93Gsg4l7XiHVtr5UbXA=' 'sha256-VjuMYCQE7PJbTWPdX8ZGszPLHNB1/gSZNbk3/tSlzaY='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data: https://kokvtrlhdbxwtbcppzuo.supabase.co https://oscarstaff.github.io https://tile.openstreetmap.org; frame-src https://oscarstaff.github.io; connect-src 'self' https://kokvtrlhdbxwtbcppzuo.supabase.co wss://kokvtrlhdbxwtbcppzuo.supabase.co https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>Yatra · Student management</title>
 <script src="pipeline/theme.js?v=9"></script>
 <script src="oldsession.js?v=1"></script>
@@ -1139,13 +1139,27 @@ body.nx-busy::before{opacity:1;animation:nxbar 1s linear infinite}
 .nx-pipx .nx-nexia{white-space:pre-line}
 .nx-pipx .nx-nexiq+.nx-help{margin:-4px 0 8px}
 .nx-pipx .nx-btnrow{margin-top:10px}
+.nx-pipx .nx-nexia+.nx-nexiqs{margin-top:10px}
+/* one person Pip looked up (pl-piplook.js) */
+.nx-pipcard{margin-top:10px;padding:10px 14px;border:1px solid var(--nx-line);border-radius:var(--nx-r);font-size:13px;line-height:1.5}
+.nx-piphead{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;font-size:14px;font-weight:600}
+.nx-pipcard dl{margin:8px 0 -4px}
+.nx-pipcard dl>div{display:grid;grid-template-columns:80px minmax(0,1fr);gap:8px;padding:6px 0;border-top:1px solid var(--nx-line)}
+.nx-pipcard dt{color:var(--nx-ink-3)}
+.nx-pipcard dd{margin:0}
+.nx-pipcard dl>div:has(.nx-pipcourse){display:block}   /* a course is its own heading: name and status share the full width, the word Course is for screen readers */
+.nx-pipcard div:has(>dd>.nx-pipcourse)>dt{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.nx-pipcourse{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:2px 8px}
+#nexiPanel header span{text-wrap:balance}
+#nexiPanel.is-short header{padding-block:6px}
+#nexiPanel.is-short #pipHint{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+#nexiPanel.is-short .nx-pipform{padding-block:8px}
 .nx-pipx .nx-nexia+.nx-help,.nx-pipx .nx-btnrow+.nx-help{margin:10px 0 6px}
 .nx-piperr{background:var(--nx-warn-weak)}   /* calm: nothing is lost, the quick questions still work */
-.nx-help.nx-pipfoot{flex:none;margin:0;padding:8px 16px;border-top:1px solid var(--nx-line)}
 .nx-pipwait{animation:nxpipwait 1.2s ease-in-out infinite alternate}
 @keyframes nxpipwait{from{opacity:1}to{opacity:.7}}
 @media (prefers-reduced-motion:reduce){.nx-pipwait{animation:none}}
-@media (pointer:coarse){#pipForm .nx-piphint .nx-btn,.nx-pipx .nx-btn,.nx-pipx .nx-nexiqs .nx-chip{min-height:40px}}
+@media (pointer:coarse){#pipForm .nx-piphint .nx-btn,.nx-pipx .nx-btn,.nx-pipx .nx-nexiqs .nx-chip,.nx-piphead a{min-height:40px}.nx-piphead a{display:inline-flex;align-items:center}}
 
 /* printing the weekly team report: only the report leaves the screen */
 @media print{
@@ -3016,7 +3030,7 @@ html .hrs-adm .hrs-lk.is-armed{background:var(--nx-warn-weak);border-color:var(-
    The cache-busting number is this page's own ?v= (the Nexus Nodes card opens nex.html?v=N), so bumping that one number in index.html
    refreshes every file. */
 (function(){
-  var PL_FILES=['pl-core','pl-ui','pl-router','pl-suburb','pl-students','pl-payments','pl-firstaid','pl-placement','pl-map','pl-batches','pl-readyq','pl-tasks','pl-admin','pl-staff','pl-quizzes','pl-profile','pl-teamreport','pl-help','pl-faq','pl-convreport','pl-calls','pl-logbooks','pl-classes','pl-pip','pl-motion','pl-security','pl-signin','pl-lock','pl-view','pl-live','pl-teamact','pl-start'];
+  var PL_FILES=['pl-core','pl-ui','pl-router','pl-suburb','pl-students','pl-payments','pl-firstaid','pl-placement','pl-map','pl-batches','pl-readyq','pl-tasks','pl-admin','pl-staff','pl-quizzes','pl-profile','pl-teamreport','pl-help','pl-piplook','pl-faq','pl-convreport','pl-calls','pl-logbooks','pl-classes','pl-pip','pl-motion','pl-security','pl-signin','pl-lock','pl-view','pl-live','pl-teamact','pl-start'];
   var m=(location.search||'').match(/[?&]v=([^&]*)/), v=m?m[1]:'0';
   function broke(n){
     try{console.error('Yatra: could not load pipeline/'+n+'.js');}catch(e){}
