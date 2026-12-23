@@ -22,7 +22,7 @@ const CORS = {
 };
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...CORS, "Content-Type": "application/json" } });
 
-const QUICK = " The quick questions below still work.";
+const QUICK = " The quick questions still work.";
 const SAY = {
   signin: [401, "Please sign in again."],
   bad_question: [400, "Type a question about using Yatra, 3 to 400 characters, without personal details."],
@@ -36,7 +36,7 @@ const SAY = {
   timeout: [504, "Pip took too long to answer. Try again." + QUICK],
 };
 const fail = (code) => json({ error: code, message: SAY[code][1] }, SAY[code][0]);
-const UNKNOWN = "I don't know that one. Try the quick questions below, or ask your team lead.";
+const UNKNOWN = "I don't know that one. Try the quick questions, or ask your team lead.";
 const unknown = () => json({ found: false, answer: UNKNOWN, sources: [] });
 
 // Hides what could point to a person: links, emails, dates, street addresses, USIs, phone numbers and any number of 6 or more digits. Money and years stay.

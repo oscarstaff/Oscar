@@ -9,8 +9,8 @@ const pipFill = t => t.replace(/\{\{(\w+)\.(\w+)\}\}/g, (m, c, k) => statusLabel
 const PIPQ = { on: false, p: null, at: 0, busy: false, log: [], draft: '', gen: 0 };   /* log: this visit's questions and answers; draft: typed but not sent. In memory only */
 const PIP_SAYS = ['bad_question', 'refused', 'off', 'no_key', 'user', 'all', 'minute', 'busy', 'timeout'];   /* the function's own messages; any other failure gets PIP_FAIL */
 const PIP_AGAIN = ['minute', 'busy', 'timeout', 'other'];   /* the failures worth a Retry button */
-const PIP_FAIL = 'Pip could not answer. Check your connection and try again. The quick questions below still work.';
-const PIP_UNKNOWN = "I don't know that one. Try the quick questions below, or ask your team lead.";   /* as in the function */
+const PIP_FAIL = 'Pip could not answer. Check your connection and try again. The quick questions still work.';
+const PIP_UNKNOWN = "I don't know that one. Try the quick questions, or ask your team lead.";   /* as in the function */
 const PIP_HID = /\[(name|link|email|date|address|USI|number)\]/;
 const PIP_WAIT_MS = 30000;
 /* hides links, emails, dates, street addresses, USIs, phone numbers and any number of 6 or more digits before the question leaves the page. Money and years stay.
@@ -114,30 +114,33 @@ function nexiInit() {
   const panel = document.createElement('section'); panel.id = 'nexiPanel'; panel.className = 'nx-nexi nx-noprint'; panel.hidden = true; panel.setAttribute('aria-label', 'Pip help');
   document.body.appendChild(fab); document.body.appendChild(panel);
   const first = (ME.name || '').split(' ')[0], groups = [...new Set(PIP_HELP.map(h => h.group))];
+  let picks = false;   /* are the quick questions unfolded? Folded each time Pip is opened */
   const touch = () => !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
   /* bring one part of the panel to the top of its list */
   const top = el => { const b = $('.nx-nexibody', panel); if (el && b) b.scrollTop += (el.getBoundingClientRect().top - b.getBoundingClientRect().top) / bodyZoom(); };
-  /* Ask is dimmed while Pip answers; the way down to the quick questions shows once there is a chat above them */
+  /* Ask is dimmed while Pip answers; the quick questions stay folded away until their button is pressed */
   const state = () => {
     const f = $('#pipForm', panel); if (!f) return;
-    $('.primary', f).setAttribute('aria-disabled', String(PIPQ.busy)); $('[data-picks]', f).hidden = !PIPQ.log.length;
+    $('.primary', f).setAttribute('aria-disabled', String(PIPQ.busy)); 
+    const b = $('[data-picks]', f); b.setAttribute('aria-expanded', String(picks)); b.textContent = picks ? 'Hide quick questions' : 'Quick questions';
+    $('#pipPicks', panel).hidden = !picks; $('.nx-nexibody', panel).hidden = !picks && !PIPQ.log.length;
     if (!PIPQ.busy) $('#pipErr', f).textContent = '';
   };
   const home = () => {
     panel.innerHTML = '<header>' + pipSVG('pip-mini') + '<div><b>Hi' + (first ? ' ' + esc(first) : '') + ', I’m Pip</b><span id="pipHint">Ask how to do something, or type a student’s name.</span></div><button class="nx-btn icon quiet" data-x aria-label="Close help">' + ico('x') + '</button></header>' +
       '<form class="nx-pipform" id="pipForm"><label class="nx-sr" for="pipQ">Your question, or a student’s name</label><div><input class="nx-in" id="pipQ" maxlength="400" autocomplete="off" enterkeyhint="send" placeholder="Question or name…" value="' + esc(PIPQ.draft) + '" aria-describedby="pipHint pipWhere pipErr"><button class="nx-btn primary">Ask</button></div>' +
-        '<div class="nx-piphint"><div class="nx-help" id="pipWhere">How-to questions go to Google. Student lookups stay in Yatra. Don’t type student names in how-to questions.</div><button type="button" class="nx-btn quiet sm" data-picks hidden>Quick questions</button></div><div class="nx-err" id="pipErr" role="alert"></div></form>' +
-      '<div class="nx-nexibody"><div id="pipLog" role="log" aria-label="Your questions to Pip">' + PIPQ.log.map(x => '<div class="nx-pipx">' + pipItemHtml(x) + '</div>').join('') + '</div><h3 class="nx-nexiq" id="pipPicks">Quick questions</h3>' +
-      groups.map(g => '<h4>' + esc(g) + '</h4><div class="nx-nexiqs">' + PIP_HELP.filter(h => h.group === g).map(h => '<button type="button" class="nx-chip" data-q="' + esc(h.id) + '">' + esc(h.q) + '</button>').join('') + '</div>').join('') + '</div>';
-    bind(); state(); top($('.nx-pipx:last-child', panel));
+        '<div class="nx-piphint"><div class="nx-help" id="pipWhere">How-to questions go to Google. Student lookups stay in Yatra. Don’t type student names in how-to questions.</div><button type="button" class="nx-btn quiet sm" data-picks aria-controls="pipPicks" aria-expanded="false">Quick questions</button></div><div class="nx-err" id="pipErr" role="alert"></div></form>' +
+      '<div class="nx-nexibody"><div id="pipLog" role="log" aria-label="Your questions to Pip">' + PIPQ.log.map(x => '<div class="nx-pipx">' + pipItemHtml(x) + '</div>').join('') + '</div><div id="pipPicks" hidden><h3 class="nx-nexiq">Quick questions</h3>' +
+      groups.map(g => '<h4>' + esc(g) + '</h4><div class="nx-nexiqs">' + PIP_HELP.filter(h => h.group === g).map(h => '<button type="button" class="nx-chip" data-q="' + esc(h.id) + '">' + esc(h.q) + '</button>').join('') + '</div>').join('') + '</div></div>';
+    bind(); state(); top(picks ? $('#pipPicks', panel) : $('.nx-pipx:last-child', panel));
   };
   const answer = id => {
     const h = PIP_HELP.find(x => x.id === id); if (!h) return;
-    panel.innerHTML = '<header>' + pipSVG('pip-mini') + '<div><b>Pip</b><span>' + esc(h.group) + '</span></div><button class="nx-btn icon quiet" data-x aria-label="Close help">' + ico('x') + '</button></header><div class="nx-nexibody"><div class="nx-nexiq">' + esc(h.q) + '</div><div class="nx-nexia" tabindex="-1">' + esc(pipFill(h.a)) + '</div><div class="nx-btnrow" style="margin-top:14px">' + (h.link ? '<a class="nx-btn primary sm" data-go href="' + esc(h.link[0]) + '">' + esc(h.link[1]) + '</a>' : '') + '<button type="button" class="nx-btn sm" data-back>All questions</button></div></div>';
+    panel.innerHTML = '<header>' + pipSVG('pip-mini') + '<div><b>Pip</b><span>' + esc(h.group) + '</span></div><button class="nx-btn icon quiet" data-x aria-label="Close help">' + ico('x') + '</button></header><div class="nx-nexibody"><div class="nx-nexiq">' + esc(h.q) + '</div><div class="nx-nexia" tabindex="-1">' + esc(pipFill(h.a)) + '</div><div class="nx-btnrow" style="margin-top:14px">' + (h.link ? '<a class="nx-btn primary sm" data-go href="' + esc(h.link[0]) + '">' + esc(h.link[1]) + '</a>' : '') + '<button type="button" class="nx-btn sm" data-back>Back</button></div></div>';
     bind(); const a = $('.nx-nexia', panel); if (a) a.focus();
   };
-  /* where the keyboard starts: the box, but on a touch screen the first quick question, so the phone keyboard does not cover the list */
-  const start = () => { const f = (!touch() && $('#pipQ', panel)) || $('h4 + .nx-nexiqs .nx-chip', panel); if (f) f.focus({ preventScroll: true }); };
+  /* where the keyboard starts: the box, but on a touch screen the Quick questions button, so the phone keyboard does not jump up */
+  const start = () => { const f = (!touch() && $('#pipQ', panel)) || $('[data-picks]', panel); if (f) f.focus({ preventScroll: true }); };
   const boxFocus = () => { const q = $('#pipQ', panel); if (q) q.focus({ preventScroll: true }); };
   /* redraw one question in place. What has not changed stays, so a screen reader reads out only the answer. show: a new question goes to the top;
      an answer does not, as the person may be reading something else by then */
@@ -184,7 +187,7 @@ function nexiInit() {
     const f = $('#pipForm', panel); if (f) {
       f.onsubmit = e => { e.preventDefault(); submit(); };
       $('#pipQ', f).oninput = e => { PIPQ.draft = e.target.value; $('#pipErr', f).textContent = ''; };
-      $('[data-picks]', f).onclick = () => { top($('#pipPicks', panel)); $('h4 + .nx-nexiqs .nx-chip', panel).focus({ preventScroll: true }); };
+      $('[data-picks]', f).onclick = () => { picks = !picks; state(); if (picks) top($('#pipPicks', panel)); };
     }
     $$('.nx-pipx', panel).forEach((el, i) => { const x = PIPQ.log[i], on = (s, f) => $$(s, el).forEach(b => b.onclick = () => f(b));
       on('[data-again]', () => { if (!waiting()) { x.st = ''; run(x, true); } });
@@ -193,7 +196,7 @@ function nexiInit() {
       on('[data-all]', () => { shut(); pipSearch(x.all); });
     });
   };
-  fab.onclick = () => { if (!panel.hidden) return close(); panel.hidden = false; home(); fab.setAttribute('aria-expanded', 'true'); fit(); start(); pipReady(); };
+  fab.onclick = () => { if (!panel.hidden) return close(); panel.hidden = false; picks = false; home(); fab.setAttribute('aria-expanded', 'true'); fit(); start(); pipReady(); };
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !panel.hidden && !modalStack.length) { e.stopPropagation(); close(); } });
   document.addEventListener('pointerdown', e => { if (!panel.hidden && !panel.contains(e.target) && !fab.contains(e.target)) shut(); });
   pipLife(fab, panel, first);
