@@ -116,8 +116,8 @@ await t('Remove calls the one function with what was on screen: never an update,
 await t('Remove that fails: the reason shows in the dialog, the row stays, nothing else is tried', async () => {
   for (const [code, msg] of [[404, 'Remove is not switched on yet. Nothing was changed.'], [400, 'Already removed. Refresh.']]) { R('fresh()'); const o = await remove(); ctx.HTTP = code; const e = await press(o); assert.equal(e.message, msg); assert.equal(W().toast.length + W().upd.length + W().del.length + W().render, 0); assert.equal(W().rpc.length, 1); }
 });
-await t('the SQL: marked not applied, signed-in staff only, one row, never a status change', () => {
-  const s = read('scripts/sql/placement-unassign.sql'), code = s.replace(/--.*$/gm, ''); assert.match(s, /^-- NOT APPLIED/); assert.match(code, /security definer\s+set search_path to 'public', 'pg_temp'/); assert.match(code, /auth\.uid\(\) is null or coalesce\(public\.nex_view_only\(\), false\) or not coalesce\(public\.nex_open\(\), false\)/);
+await t('the SQL: says whether it was applied, signed-in staff only, one row, never a status change', () => {
+  const s = read('scripts/sql/placement-unassign.sql'), code = s.replace(/--.*$/gm, ''); assert.match(s, /^-- (NOT )?APPLIED/); assert.match(code, /security definer\s+set search_path to 'public', 'pg_temp'/); assert.match(code, /auth\.uid\(\) is null or coalesce\(public\.nex_view_only\(\), false\) or not coalesce\(public\.nex_open\(\), false\)/);
   assert.match(code, /revoke all on function [^;]* from public, anon, authenticated, service_role;\s*grant execute on function [^;]* to authenticated;/); assert.deepEqual(code.match(/delete from [^;]*;/g), ['delete from public.nex_placements where id = pl.id;']); assert.doesNotMatch(code, /\bupdate public\.|insert into/); assert.match(code, /for update;/);
   const view = read('scripts/sql/placement-queue-placement-calls.sql'); for (const k of R('BT_OFF')) { assert.ok(code.includes("'" + k + "'")); assert.ok(view.includes("'" + k + "'")); }
 });
