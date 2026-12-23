@@ -50,7 +50,7 @@ await T('order: checked and masked first, then the gate with the caller\'s own t
   assert.equal((await edgeRun().ask('how do I search', { headers: { Authorization: '' } })).status, 401);
 });
 await T('rules 1, 2 and 7: only "ok" from the gate goes on; every refusal has its own words and Google is not called', async () => {
-  for (const [take, st] of [['off', 503], ['user', 429], ['all', 429], ['minute', 429]]) { const w = edgeRun({ take }), r = await w.ask('how do I search'); assert.equal(r.status, st); assert.equal(r.body.error, take); assert.match(r.body.message, /quick questions below still work/); assert.equal(w.calls.length, 1); }
+  for (const [take, st] of [['off', 503], ['user', 429], ['all', 429], ['minute', 429]]) { const w = edgeRun({ take }), r = await w.ask('how do I search'); assert.equal(r.status, st); assert.equal(r.body.error, take); assert.match(r.body.message, /quick questions still work/); assert.equal(w.calls.length, 1); }
   for (const [take, takeStatus, takeCode, want] of [[true, 200, '', 'busy'], [null, 200, '', 'busy'], ['', 403, '42501', 'refused'], ['', 401, '', 'signin'], ['', 404, 'PGRST202', 'off'], ['', 500, '', 'busy']]) { const w = edgeRun({ take, takeStatus, takeCode }), r = await w.ask('how do I search'); assert.equal(r.body.error, want); assert.equal(w.calls.length, 1); assert.doesNotMatch(r.body.message, /secret/); }
   const w = edgeRun({ env: { PIP_GEMINI_KEY: '' } }); assert.equal((await w.ask('how do I search')).body.error, 'no_key'); assert.equal(w.gemini().length, 0);
 });
@@ -77,7 +77,7 @@ await T('rule 5: whatever the model writes, an answer needs a help entry it fits
   const no = [{ found: false, answer: a, sources: S }, { found: true, answer: a, sources: [] }, { found: true, answer: '', sources: S }, { found: 'true', answer: a, sources: S },
     ...[['refund'], [{ id: 'refund' }], [{ id: 'made-up', quote: a }], [cite('refund', made)], [cite('undo', a.slice(0, 60))], [cite('refund', 'the')], [cite('refund', ' . ')], [null]].map(sources => ({ found: true, answer: made, sources })),
     ...[' See https://evil.example', ' Go to evil.com now', ' Go to evil.xyz/refund', ' Go to evil.XYZ', ' Go to evil dot com', ' Ask sam@evil.example', ' Open #/admin', ' Call 0400 000 000', ' Call 13 12 1', ' Call 1 3 1 2 1', ' Call 1800-PAY-ME', ' Call 131', ' Dial 000', ' Wait 45 days', ' Visit 12 Sample Street'].map(plus)];
-  for (const out of no) { const r = await say(out); assert.deepEqual([r.found, r.sources], [false, []], JSON.stringify(out)); assert.match(r.answer, /^I don't know that one\. Try the quick questions below/); }
+  for (const out of no) { const r = await say(out); assert.deepEqual([r.found, r.sources], [false, []], JSON.stringify(out)); assert.match(r.answer, /^I don't know that one\. Try the quick questions/); }
   /* an answer the entry does not back up, with no quote or a loose one; words that are only in the entry's question do not count */
   for (const [answer, id, quote] of [['Any student payment can be deleted by staff.', 'delete-payment', ''], ['Any student payment can be deleted by staff.', 'delete-payment', 'payment deleted by staff'], ['Fridays are free for everyone.', 'refund', 'refund for everyone on fridays'], ['Can a payment be deleted for good?', 'delete-payment', 'Can a payment be deleted for good?']]) assert.equal((await say({ found: true, answer, sources: [{ id, quote }] })).found, false, answer + ' ' + quote);
   assert.equal((await say({ found: true, answer: 'Only admins.', sources: [{ id: 'delete-payment', quote: 'Only admins (open Edit on the payment)' }] })).found, true);
@@ -128,7 +128,7 @@ await T('rule 4: only the question is sent; a yes, a no and each failure read as
   x = await send(200, { found: false, answer: 'I do not know.', sources: ['undo'] }); assert.equal(x.st, 'ok'); assert.deepEqual(J(x.src), []);
   const H = R('pipItemHtml');
   for (const [st, code, retry] of [[429, 'user', false], [429, 'all', false], [429, 'minute', true], [503, 'busy', true], [504, 'timeout', true], [503, 'off', false], [503, 'no_key', false], [403, 'refused', false]]) { x = await send(st, { error: code, message: 'Words for ' + code }); assert.equal(x.st, 'err'); assert.equal(x.a, 'Words for ' + code); assert.equal(/data-again/.test(H(x)), retry, code); }
-  for (const [st, b] of [[404, { code: 'NOT_FOUND', message: 'Requested function was not found' }], [0, null], [200, null], [200, { found: true }]]) { x = await send(st, b); assert.match(x.a, /^Pip could not answer\. .*quick questions below still work/); assert.match(H(x), /data-again/); }
+  for (const [st, b] of [[404, { code: 'NOT_FOUND', message: 'Requested function was not found' }], [0, null], [200, null], [200, { found: true }]]) { x = await send(st, b); assert.match(x.a, /^Pip could not answer\. .*quick questions still work/); assert.match(H(x), /data-again/); }
   assert.doesNotMatch(faq, /toast\(|localStorage|sessionStorage|ss\.set/);
 });
 await T('what is drawn: text escaped, links and source questions only from PIP_HELP by id', () => {

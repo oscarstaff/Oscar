@@ -1128,8 +1128,9 @@ body.nx-busy::before{opacity:1;animation:nxbar 1s linear infinite}
 #pipForm .nx-piphint .nx-btn{flex:none;height:auto;min-height:32px}
 #pipForm .nx-btn[aria-disabled="true"]{opacity:.55}
 .nx-nexibody h3.nx-nexiq{font-family:var(--nx-font);font-size:inherit;letter-spacing:0}
-#nexiPanel #pipPicks{margin:16px 0 0}
-#pipPicks+h4{margin-top:10px}
+#pipLog:not(:empty)+#pipPicks{margin-top:16px}
+#pipPicks h3+h4{margin-top:10px}
+#nexiPanel .nx-nexibody[hidden],#pipPicks[hidden]{display:none}
 #nexiPanel .nx-nexibody{overflow-anchor:none}
 .nx-pipx:focus{outline:0}
 .nx-pipform #pipQ{flex:1;min-width:0;height:44px;font-size:16px}
