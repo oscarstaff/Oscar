@@ -1123,6 +1123,15 @@ body.nx-busy::before{opacity:1;animation:nxbar 1s linear infinite}
 /* typed questions (v311): the box stays put under the header, the answers and the quick questions scroll under it */
 .nx-pipform{flex:none;padding:12px 16px;border-bottom:1px solid var(--nx-line)}
 .nx-pipform>div:first-of-type{display:flex;gap:8px}
+.nx-piphint{display:flex;align-items:center;gap:8px;margin-top:6px}
+.nx-piphint .nx-help{flex:1;min-width:0;margin:0;hyphens:none}
+#pipForm .nx-piphint .nx-btn{flex:none;height:auto;min-height:32px}
+#pipForm .nx-btn[aria-disabled="true"]{opacity:.55}
+.nx-nexibody h3.nx-nexiq{font-family:var(--nx-font);font-size:inherit;letter-spacing:0}
+#nexiPanel #pipPicks{margin:16px 0 0}
+#pipPicks+h4{margin-top:10px}
+#nexiPanel .nx-nexibody{overflow-anchor:none}
+.nx-pipx:focus{outline:0}
 .nx-pipform #pipQ{flex:1;min-width:0;height:44px;font-size:16px}
 #pipForm .nx-btn{height:44px}
 .nx-pipform .nx-err:empty{display:none}
@@ -1131,10 +1140,11 @@ body.nx-busy::before{opacity:1;animation:nxbar 1s linear infinite}
 .nx-pipx .nx-nexiq+.nx-help{margin:-4px 0 8px}
 .nx-pipx .nx-btnrow{margin-top:10px}
 .nx-pipx .nx-nexia+.nx-help,.nx-pipx .nx-btnrow+.nx-help{margin:10px 0 6px}
-.nx-piperr{background:var(--nx-bad-weak)}
+.nx-piperr{background:var(--nx-warn-weak)}   /* calm: nothing is lost, the quick questions still work */
 .nx-pipwait{animation:nxpipwait 1.2s ease-in-out infinite alternate}
-@keyframes nxpipwait{from{opacity:1}to{opacity:.55}}
+@keyframes nxpipwait{from{opacity:1}to{opacity:.7}}
 @media (prefers-reduced-motion:reduce){.nx-pipwait{animation:none}}
+@media (pointer:coarse){#pipForm .nx-piphint .nx-btn,.nx-pipx .nx-btn,.nx-pipx .nx-nexiqs .nx-chip{min-height:40px}}
 
 /* printing the weekly team report: only the report leaves the screen */
 @media print{
