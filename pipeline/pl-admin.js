@@ -8,7 +8,7 @@ const AD_TABS = [['lists', 'Lists'], ['people', 'People and sign-in'], ['emails'
 const AD_LISTS = [['status', 'Statuses'], ['quals', 'Qualifications'], ['agents', 'Agents'], ['trainers', 'Trainers']];
 const adPanel = (k, html) => '<div data-adp="' + k + '"' + (AD.tab === k ? '' : ' hidden') + '>' + html + '</div>';
 const adSub = (k, html) => '<div data-ads="' + k + '"' + (AD.list === k ? '' : ' hidden') + '>' + html + '</div>';
-const CTX_NAMES = { enrolment: 'Enrolment stages', payment_queue: 'Payment tags', processing: 'Processing steps', placement: 'Placement request statuses', placement_stage: 'Placement stages', booking: 'First Aid booking statuses' };
+const CTX_NAMES = { enrolment: 'Enrolment stages', payment_queue: 'Payment tags', processing: 'Processing steps', placement: 'Placement request statuses', placement_stage: 'Placement stages', placement_queue: 'Placement status', booking: 'First Aid booking statuses' };
 route(/^\/admin$/, async () => {
   if (!ME.admin) { go('#/'); return null; }   /* Admin is for Yatra admins (hub admins count too) */
   await loadRef(true);
@@ -28,11 +28,15 @@ route(/^\/admin$/, async () => {
 function bindAdmin() {
   const showStatus = () => {
     $$('#adCtx button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === AD.ctx)));
-    const list = REF.status[AD.ctx] || [];
+    const every = REF.status[AD.ctx] || [], old = o => AD.ctx === 'payment_queue' && PAY_TAG_OLD.includes(o.key), on = o => o.active && !old(o), off = every.filter(o => !on(o)), list = AD.hid ? every.filter(on).concat(off) : every.filter(on);   /* old payment tags cannot be picked any more, so they count as not in use */   /* hidden ones last, and only when asked for */
+    /* Placement status is a fixed set (the database takes no others): its words can be changed, but none added */
+    const fixed = AD.ctx === 'placement_queue', add = $('#adNewStatus'); if (add) add.hidden = fixed;
     /* every list gets the same column widths and the same height, so switching lists moves nothing (the cards below stay where they are) */
     const most = Math.max(0, ...Object.values(REF.status || {}).map(l => (l || []).length));
     $('#adStatus').style.minHeight = (40 + most * 44) + 'px';
-    $('#adStatus').innerHTML = list.length ? '<div class="nx-tablewrap"><table class="nx-table auto tight fixed"><colgroup><col style="width:72px"><col style="width:27%"><col><col style="width:130px"><col style="width:96px"></colgroup><thead><tr><th>Order</th><th>Status</th><th>What it means</th><th>Closes the item</th><th></th></tr></thead><tbody>' + list.map(o => '<tr><td class="nx-num">' + o.position + '</td><td><b>' + esc(o.label) + '</b>' + (o.active ? '' : ' <span class="nx-tag">Hidden</span>') + '<div class="nx-muted" style="font-size:12px">' + esc(o.key) + '</div></td><td>' + (o.meaning ? esc(o.meaning) : '<span class="nx-muted">Not written yet</span>') + '</td><td>' + (o.is_closed ? 'Yes' : 'No') + '</td><td>' + (ME.admin ? '<button class="nx-btn sm" data-s="' + o.id + '">Edit</button>' : '') + '</td></tr>').join('') + '</tbody></table></div>' : empty('No statuses in this list');
+    $('#adStatus').innerHTML = list.length ? '<div class="nx-tablewrap"><table class="nx-table auto tight fixed nx-trtable"><colgroup><col style="width:72px"><col style="width:27%"><col><col style="width:130px"><col style="width:96px"></colgroup><thead><tr><th>Order</th><th>Status</th><th>What it means</th><th>Closes the item</th><th></th></tr></thead><tbody>' + list.map(o => '<tr><td data-l="Order">' + o.position + '</td><td data-l="Status"><b>' + esc(o.label) + '</b>' + (on(o) ? '' : ' <span class="nx-tag">' + (o.active ? 'Old' : 'Hidden') + '</span>') + '</td><td data-l="What it means" style="grid-column:1/-1">' + (o.meaning ? esc(o.meaning) : '<span class="nx-muted">Not written yet</span>') + '</td><td data-l="Closes the item">' + (o.is_closed ? 'Yes' : 'No') + '</td><td>' + (ME.admin ? '<button class="nx-btn sm" data-s="' + o.id + '" aria-label="' + esc('Edit ' + o.label) + '">Edit</button>' : '') + '</td></tr>').join('') + '</tbody></table></div>' : empty('No statuses in this list');
+    if (off.length || fixed) $('#adStatus').insertAdjacentHTML('beforeend', '<div class="nx-toolbar">' + (off.length ? '<button type="button" class="nx-btn sm" id="adHid" aria-expanded="' + !!AD.hid + '">' + (AD.hid ? 'Hide' : 'Show') + ' the ' + off.length + ' not in use</button>' : '') + (fixed ? '<span class="nx-help" style="margin:0">These are fixed. You can change their words, but not add new ones.</span>' : '') + '</div>');
+    if ($('#adHid')) $('#adHid').onclick = () => { AD.hid = !AD.hid; showStatus(); $('#adHid').focus(); };
     $$('[data-s]', $('#adStatus')).forEach(b => b.onclick = () => statusForm(list.find(x => x.id === b.dataset.s)));
   };
   $$('#adCtx button').forEach(b => b.onclick = () => { AD.ctx = b.dataset.v; showStatus(); });
