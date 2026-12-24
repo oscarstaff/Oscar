@@ -309,13 +309,62 @@ function slOn(kind) {
 /* on the Leads list although they have paid $200 or more: they came back for another course */
 const returnPill = () => ' <span class="nx-pill accent" title="Paid $200 or more before, and back for another course. They are on Students too.">Returning</span>';
 const outPill = () => ' <span class="nx-pill warn" title="Lives outside Greater Sydney. Worked out from the postcode, or ticked by hand.">Outside Sydney</span>';
+/* ---------- Leads > Unsynced forms ----------
+   Enrolment forms from Google that no email or phone in Yatra matches (nex_enrolment_form_log with no student). One links by itself when that person is added, or when their email or phone is put right.
+   Here staff can also link it to a student they pick (nex_enrolment_form_link_by_hand), or add the person as a lead with the form's name, email and phone filled in. */
+const UF = { q: '' };
+const ufPhone = p => cleanPhone(p) || p || '';
+async function ufCount() { try { return await count('nex_enrolment_form_log', 'student_id=is.null'); } catch (e) { return null; } }
+async function ufLoad(body, foot, after) {
+  const all = await selAll('nex_enrolment_form_log', 'select=id,name,email,phone,qualification,created_at&student_id=is.null&order=created_at.desc');
+  if (!all.length) { body.innerHTML = empty('Every form is linked', 'Enrolment forms show up here when their email and phone match nobody in Yatra.'); foot.innerHTML = '<span></span>'; return 0; }
+  body.innerHTML = '<div class="nx-toolbar" style="border-top:0"><input class="nx-in sm" type="search" id="ufQ" style="min-width:240px" aria-label="Search the forms" placeholder="Search name, email or phone" autocomplete="off" value="' + esc(UF.q) + '">' +
+    '<span class="nx-help" style="margin:0">A form links by itself when someone with its email or phone is added. If the email in Yatra has a typo, fix it on their record.</span></div><div id="ufList"></div>';
+  const ok = !ME.viewOnly, draw = () => {
+    const q = UF.q.trim().toLowerCase(), d = q.replace(/\D/g, ''), rows = all.filter(r => !q || [r.name, r.email, r.qualification].join(' ').toLowerCase().includes(q) || (d.length >= 4 && String(ufPhone(r.phone)).replace(/\D/g, '').includes(d)));
+    $('#ufList', body).innerHTML = rows.length ? '<div class="nx-tablewrap"><table class="nx-table tight nx-trtable"><thead><tr><th>Name on the form</th><th>Email</th><th>Phone</th><th>Course they picked</th><th>Sent</th><th><span class="nx-sr">Actions</span></th></tr></thead><tbody>' + rows.map(r => {
+      const nm = r.name || 'No name';
+      return '<tr><td data-l="Name on the form"><b>' + esc(nm) + '</b></td><td data-l="Email">' + esc(r.email || '–') + '</td><td data-l="Phone" class="nx-nw">' + esc(fmtPhone(ufPhone(r.phone)) || '–') + '</td><td data-l="Course">' + esc(r.qualification || '–') + '</td><td data-l="Sent" class="nx-nw">' + esc(fmtDate(r.created_at)) + '</td>' +
+        '<td><div class="nx-btnrow"><button type="button" class="nx-btn sm primary' + lockCls(ok) + '" data-ufl="' + r.id + '" aria-label="' + esc('Link the form of ' + nm + ' to a student') + '"' + lockIf(ok, LOCK.vo) + '>' + lockIco(ok, 'link') + 'Link</button>' +
+        '<button type="button" class="nx-btn sm' + lockCls(ok) + '" data-ufa="' + r.id + '" aria-label="' + esc('Add ' + nm + ' as a lead') + '"' + lockIf(ok, LOCK.vo) + '>' + lockIco(ok, 'plus') + 'Add as lead</button></div></td></tr>'; }).join('') + '</tbody></table></div>' : empty('Nobody matches', 'Try another name, email or phone.');
+    foot.innerHTML = '<span>' + (q ? rows.length + ' of ' : '') + all.length + (all.length === 1 ? ' form' : ' forms') + ' not linked</span>';
+    if (!ok) return;
+    $$('[data-ufl]', body).forEach(b => b.onclick = () => ufLink(all.find(r => r.id === b.dataset.ufl), after));
+    $$('[data-ufa]', body).forEach(b => b.onclick = () => ufLead(all.find(r => r.id === b.dataset.ufa)));
+  };
+  $('#ufQ', body).addEventListener('input', e => { UF.q = e.target.value; draw(); });
+  draw(); return all.length;
+}
+/* pick the student, then see the form and the student side by side before anything is saved */
+function ufLink(r, after) {
+  pickStudent('Whose form is this? ' + (r.name || ''), st => {
+    const same = (a, b) => !!a && !!b && a === b, line = (l, f, s, m) => '<tr><th scope="row">' + l + '</th><td>' + esc(f || '–') + '</td><td>' + esc(s || '–') + (m ? ' <span class="nx-pill ok">Same</span>' : '') + '</td></tr>';
+    const em = same(ctLow(r.email), ctLow(st.email)) || same(ctLow(r.email), ctLow(st.email2)), ph = same(cleanPhone(r.phone), cleanPhone(st.phone)), nm = same(ctLow(r.name), ctLow(fullName(st)));
+    openModal({ title: 'Link this form to ' + fullName(st) + '?', hold: true, noFocus: true,
+      body: '<table class="nx-table tight" style="min-width:0;width:100%;table-layout:fixed;overflow-wrap:anywhere"><thead><tr><th style="width:72px"></th><th>On the form</th><th>In Yatra</th></tr></thead><tbody>' + line('Name', r.name, fullName(st), nm) + line('Email', r.email, st.email, em) + line('Phone', fmtPhone(ufPhone(r.phone)), fmtPhone(st.phone), ph) + '</tbody></table>' +
+        (em || ph ? '' : '<div class="nx-warnbox" style="margin-top:12px">The email and phone are both different. Two people can share a name, so check with them first.</div>') +
+        '<p class="nx-help" style="margin:12px 0 0">This ticks Enrolment form and fills in their empty personal details from the form. Details they already have stay as they are.</p>',
+      buttons: [{ label: 'Cancel', close: true }, { label: 'Link form', primary: true, run: async () => {
+        try { await api('rpc/nex_enrolment_form_link_by_hand', { method: 'POST', body: { p_log: r.id, p_student: st.id } }); }
+        catch (e) { if (e && e.status === 404) throw new Error('Linking by hand is not switched on yet. Nothing was changed.'); throw e; }
+        toast('Form linked to ' + fullName(st), false, false); if (after) after();
+      } }] });
+  }, safeQ(r.name || ''));
+}
+/* New lead with what the form says. Once it is saved the database links the form by the email or phone. */
+async function ufLead(r) {
+  const m = await newStudent(); if (!m || !m.el) return;
+  const w = String(r.name || '').trim().split(/\s+/), put = (k, v) => { const i = $('#f_' + k, m.el); if (i && v) { i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })); } };
+  put('first_name', w.length > 1 ? w.slice(0, -1).join(' ') : w[0]); put('last_name', w.length > 1 ? w[w.length - 1] : ''); put('email', ctLow(r.email)); put('phone', ufPhone(r.phone));
+}
+const SL_ALONE = ['follow', 'forms'];   /* Leads tabs that are lists of their own: the search, filters and follow-up counts above are not theirs */
 const SL = { q: '', stage: '', qual: '', year: '', unf: '', out: '', fu: '', from: '', to: '', sort: 'newest', kind: 'student', view: 'all', page: 0, size: 50 };
 route(/^\/(students|leads|search)(?:\?(.*))?$/, async m => {
   const mode = m[1], qs = new URLSearchParams(m[2] || '');
   const kind = mode === 'leads' ? 'lead' : mode === 'students' ? 'student' : 'all';
   if (SL.kind !== kind) { SL.kind = kind; SL.page = 0; SL.view = 'all'; SL.q = SL.stage = SL.qual = SL.year = SL.unf = SL.out = SL.fu = SL.from = SL.to = ''; SL.sort = 'newest'; }
   const redraw = typeof lastRouteH !== 'undefined' && lastRouteH === m[0];   /* the page they are already on, drawn again (a live refresh): the tab and filters they have now stay. The address counts only on arrival, or a filter they took off would come back. */
-  if (kind === 'lead' && !redraw) { if (qs.get('view') === 'follow') SL.view = 'follow'; else if (![...qs.keys()].length) SL.view = 'all'; }   /* a plain #/leads opens All leads, not the tab left open last time */
+  if (kind === 'lead' && !redraw) { if (SL_ALONE.includes(qs.get('view'))) SL.view = qs.get('view'); else if (![...qs.keys()].length) SL.view = 'all'; }   /* a plain #/leads opens All leads, not the tab left open last time */
   if (qs.get('fu') && kind === 'lead' && !redraw) { SL.fu = qs.get('fu'); SL.view = 'all'; SL.page = 0; if (SL.sort === 'newest') SL.sort = 'due'; }
   if (qs.get('unf') && !redraw) { SL.unf = qs.get('unf'); SL.page = 0; }
   if (qs.has('q') && !redraw) { SL.q = qs.get('q'); SL.page = 0; }
@@ -326,7 +375,7 @@ route(/^\/(students|leads|search)(?:\?(.*))?$/, async m => {
     const syncView = () => {
       if (!FE.ready && (SL.view === 'new' || SL.view === 'back')) SL.view = 'all';
       $$('#slSeg button').forEach(b => { b.setAttribute('aria-pressed', String(b.dataset.v === SL.view)); if (b.dataset.v === 'new' || b.dataset.v === 'back') b.hidden = !FE.ready; });
-      $$('#slQ,#slSort,#slMore,#slChips,#slOn').forEach(x => { x.hidden = SL.view === 'follow'; });
+      $$('#slQ,#slSort,#slMore,#slChips,#slOn').forEach(x => { x.hidden = SL_ALONE.includes(SL.view); });
     };
     /* the follow-up status tags with a count each; pressing one filters the list to it */
     const drawChips = (n) => {
@@ -340,7 +389,7 @@ route(/^\/(students|leads|search)(?:\?(.*))?$/, async m => {
       const view = SL.view, n = {}; await Promise.all(['due', '1', '2', '3'].map(async k => { try { n[k] = await leadFuCount(k, view); } catch (e) {} }));
       if (view === SL.view) drawChips(n);   /* they moved to another tab meanwhile: its own counts are on the way */
     };
-    const refreshN = async () => { const n = await leadsFollowupCount(); const c = $('#slFuN'); if (c && n != null) { c.textContent = n; c.hidden = !n; } };
+    const refreshN = async () => { const n = await leadsFollowupCount(); const c = $('#slFuN'); if (c && n != null) { c.textContent = n; c.hidden = !n; } const f = await ufCount(), fc = $('#slUfN'); if (fc && f != null) { fc.textContent = f; fc.hidden = !f; } };
     const CTL = { stage: '#slStage', qual: '#slQual', year: '#slYear', unf: '#slUnf', out: '#slOut', fu: '#slFu', from: '#slFrom', to: '#slTo' };
     const clearAll = () => { Object.keys(CTL).forEach(k => { SL[k] = ''; const el = $(CTL[k]); if (el) el.value = ''; }); SL.page = 0; load(); };
     const syncMore = () => {   /* the count on the Filters button and the chips of what is on */
@@ -354,6 +403,7 @@ route(/^\/(students|leads|search)(?:\?(.*))?$/, async m => {
       holdBody(body);
       try {
         if (kind === 'lead' && SL.view === 'follow') { syncView(); await leadsFollowupLoad(body, $('#slFoot'), () => { load(); }); refreshN(); return; }
+        if (kind === 'lead' && SL.view === 'forms') { syncView(); await ufLoad(body, $('#slFoot'), () => { load(); }); refreshN(); return; }
         if (kind === 'lead') syncView();
         syncMore();
         await Promise.all([SL.q ? ctReady() : 0, kind === 'lead' ? feReady() : 0]);
@@ -427,7 +477,7 @@ route(/^\/(students|leads|search)(?:\?(.*))?$/, async m => {
     [['#slFrom', 'from'], ['#slTo', 'to']].forEach(([id, key]) => { const el = $(id); if (el) el.onchange = e => { SL[key] = e.target.value; SL.page = 0; load(); }; });
     const ou = $('#slOut'); if (ou) ou.onchange = e => { SL.out = e.target.value; SL.page = 0; load(); };
     const un = $('#slUnf'); if (un) un.onchange = e => { SL.unf = e.target.value; SL.page = 0; load(); };
-    $$('#slSeg button').forEach(b => b.onclick = () => { SL.view = b.dataset.v; SL.page = 0; load(); if (SL.view !== 'follow') refreshChips(); });
+    $$('#slSeg button').forEach(b => b.onclick = () => { SL.view = b.dataset.v; SL.page = 0; load(); if (!SL_ALONE.includes(SL.view)) refreshChips(); });
     [['#slFu', 'fu'], ['#slSort', 'sort']].forEach(([id, key]) => { const el = $(id); if (el) el.onchange = e => { SL[key] = e.target.value; SL.page = 0; if (key === 'fu' && SL.fu && SL.sort === 'newest') { SL.sort = 'due'; $('#slSort').value = 'due'; } load(); }; });
     const nb = $('#slNew'); if (nb) nb.onclick = () => newStudent();
     viewWait(load());
@@ -438,7 +488,7 @@ route(/^\/(students|leads|search)(?:\?(.*))?$/, async m => {
     : kind === 'student' ? pageHead('cap', 'Paid $200 or more', 'Students', '')
     : pageHead('search', 'Leads and students', 'Search', '');
   return head +
-    '<div class="nx-card"><div class="nx-toolbar" style="border-top:0">' + (kind === 'lead' ? '<div class="nx-seg" id="slSeg" role="group" aria-label="Show"><button type="button" data-v="all" aria-pressed="' + (SL.view === 'all') + '">All leads</button><button type="button" data-v="new" hidden aria-pressed="' + (SL.view === 'new') + '">New leads</button><button type="button" data-v="back" hidden aria-pressed="' + (SL.view === 'back') + '">Returning students</button><button type="button" data-v="follow" aria-pressed="' + (SL.view === 'follow') + '">No Show <span class="nx-count" id="slFuN" hidden></span></button></div>' : '') + '<input class="nx-in sm" style="min-width:280px" id="slQ" placeholder="Search ' + (kind === 'all' ? 'name, email or phone' : noun + ' by name, email or phone') + '" value="' + esc(SL.q) + '">' + slFilterBar(kind) +
+    '<div class="nx-card"><div class="nx-toolbar" style="border-top:0">' + (kind === 'lead' ? '<div class="nx-seg" id="slSeg" role="group" aria-label="Show"><button type="button" data-v="all" aria-pressed="' + (SL.view === 'all') + '">All leads</button><button type="button" data-v="new" hidden aria-pressed="' + (SL.view === 'new') + '">New leads</button><button type="button" data-v="back" hidden aria-pressed="' + (SL.view === 'back') + '">Returning students</button><button type="button" data-v="follow" aria-pressed="' + (SL.view === 'follow') + '">No Show <span class="nx-count" id="slFuN" hidden></span></button><button type="button" data-v="forms" aria-pressed="' + (SL.view === 'forms') + '">Unsynced forms <span class="nx-count" id="slUfN" hidden></span></button></div>' : '') + '<input class="nx-in sm" style="min-width:280px" id="slQ" placeholder="Search ' + (kind === 'all' ? 'name, email or phone' : noun + ' by name, email or phone') + '" value="' + esc(SL.q) + '">' + slFilterBar(kind) +
     '<div id="slBody"></div><div class="nx-foot" id="slFoot"><span></span></div></div>';
 });
 

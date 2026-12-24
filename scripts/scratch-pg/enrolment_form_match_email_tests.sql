@@ -36,3 +36,17 @@ select send('Kim', 'typo@example.com', 'signin@example.com', null); insert into 
 select ok('it links later by the sign-in email', last(), 'Sign email (later)');
 select ok('no email and no phone never matches', send('Sam Old', null, null, null), '- not_matched');
 select ok('staff cannot call the matcher', has_function_privilege('authenticated', 'public.nex_enrolment_form_who(text,text,text)', 'execute')::text, 'false');
+-- enrolment-form-link-by-hand.sql
+create function yatra_lock_ok() returns boolean language sql as $$ select true $$; create function nex_open() returns boolean language sql as $$ select true $$; create function nex_can_act() returns boolean language sql as $$ select coalesce(current_setting('t.act', true), 'yes') <> 'no' $$; create function current_staff_name() returns text language sql as $$ select current_setting('t.me', true) $$;
+\i :hand
+\i :hand
+create function hand(l uuid, s uuid) returns text language plpgsql as $$ begin return nex_enrolment_form_link_by_hand(l, s)::text; exception when others then return sqlerrm; end $$;
+create function wait_id() returns uuid language sql as $$ select id from nex_enrolment_form_log where student_id is null order by created_at limit 1 $$; create function sam() returns uuid language sql as $$ select id from nex_students where last_name = 'Old' $$;
+select send('Hand Made', 'hand@example.com', null, null); delete from filled; select set_config('t.w', (select id::text from nex_enrolment_form_log where email = 'hand@example.com'), false);
+select ok('signed out is refused', hand(current_setting('t.w')::uuid, sam()), 'You cannot link forms right now.'); set t.me = 'Test Staff';
+set t.act = 'no'; select ok('view-only is refused', hand(current_setting('t.w')::uuid, sam()), 'You cannot link forms right now.'); set t.act = 'yes';
+select ok('a student who is gone is refused', hand(current_setting('t.w')::uuid, gen_random_uuid()), 'That student is no longer in Yatra.');
+select ok('staff link it', hand(current_setting('t.w')::uuid, sam()), '{"ticked": 1}');
+select ok('who did it is kept, and only blanks are filled', (select matched_by || ' ' || (select string_agg(how, ',') from filled) from nex_enrolment_form_log where email = 'hand@example.com'), 'by hand: Test Staff blanks');
+select ok('a linked form cannot be moved', hand(current_setting('t.w')::uuid, sam()), 'Someone has already linked this form. Refresh.');
+select ok('grants', has_function_privilege('anon', 'public.nex_enrolment_form_link_by_hand(uuid,uuid)', 'execute')::text || ' ' || has_function_privilege('authenticated', 'public.nex_enrolment_form_link_by_hand(uuid,uuid)', 'execute')::text, 'false true');
