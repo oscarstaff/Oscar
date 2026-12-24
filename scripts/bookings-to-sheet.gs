@@ -71,10 +71,10 @@ function bookingsSide_(d) {
 /* a booking in the team's columns. Yatra sends: 3 name, 4 seat, 5 agent, 6 phone, 7 booked by, 8 attendance, 9 payment, 10 email, 11 quiz, 12 and 13 plans, 14 parts of the day, 15 note, 16 class day, 17 true when the confirmation email was sent. */
 function bookingsRow_(r) {
   const up = v => String(v || '').toUpperCase(), a = String(r[8] || ''), who = a.indexOf('Yes - ') === 0 ? a.slice(6) : '';
-  const att = /^Yes/.test(a) ? (who && !/import/i.test(who) ? 'YES - ' + up(who.split(' ')[0]) : 'YES') : up(a);
+  const att = /^Yes/.test(a) ? (who && !/import/i.test(who) ? 'YES - ' + up(who.split(' ')[0]) : 'YES') : up(a).replace(/_/g, ' ');
   const part = r[14] && r[14] !== 'Whole day' ? up(r[14]).replace('FIRST AID, CPR', 'FCPR').replace('MANUAL HANDLING', 'MH') + ' ONLY' : '';
   let by = r[7], note = String(r[15] || '');
-  if (/import|sheet/i.test(by)) { const m = /(?:^|\. )Booked by (.+) \(First Aid sheet\)$/.exec(note); by = m ? m[1] : ''; if (m) note = note.slice(0, m.index); }   // brought in from the team's sheet: show who booked it, not the name of the import
+  if (/import|sheet/i.test(by)) { const m = /(?:^|\. )Booked by (.+?) \(First Aid sheet\)/.exec(note); by = m ? m[1] : ''; if (m) note = (note.slice(0, m.index) + note.slice(m.index + m[0].length)).replace(/^ · /, ''); }   // brought in from the team's sheet: show who booked it, not the name of the import. Marking a booking adds words after it, so it can be in the middle.
   return ['', '', '', r[3], r[4], [part, note].filter(String).join(' - '), r[5], bookingsPhone_(r[6]), by, att, up(r[9]), r[10], up(r[11]), up(r[12]), up(r[13])];
 }
 
