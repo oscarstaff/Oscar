@@ -1,4 +1,4 @@
--- NOT APPLIED. Run only with Sanny's go-ahead. Safe to run again.
+-- APPLIED 24 Dec 2026 with Sanny's go-ahead. Safe to run again.
 -- WHAT IT DOES: the wording of the emails Yatra sends, for hub admins to edit in Yatra > Admin > Emails. One row per email they changed; no row = the original wording.
 -- Reading: anyone who may use Yatra (the senders read it with the staff member's own sign-in). Writing: hub admins only. Every change is kept in nex_audit.
 -- ROLLBACK: drop table public.nex_email_templates; drop function public.nex_email_templates_stamp();   (every email goes back to its original wording)
