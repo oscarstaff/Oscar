@@ -1,4 +1,4 @@
--- APPLIED on live 24 Dec 2026, with Sanny's go-ahead (three versions: the third says whether the confirmation email was sent, so the name can go green). Safe to run again. Changes no booking, student or payment.
+-- APPLIED on live 24 Dec 2026, with Sanny's go-ahead (four versions: the third says whether the confirmation email was sent, so the name can go green; the fourth leaves out a booking that was moved to a new day). Safe to run again. Changes no booking, student or payment.
 -- WHAT IT DOES: lets the First Aid Google Sheet read the class bookings (scripts/bookings-to-sheet.gs). One way only: nothing in the sheet can change Yatra.
 -- The sheet sends a long random key that it made itself. Only the key's hash (its fingerprint) is stored here, in its own table, so this key cannot send forms and the form key cannot read bookings.
 -- To let a sheet in:   insert into public.nex_sheet_keys(name, key_hash) values ('First Aid sheet', '<the code from bookingsSetup>');
@@ -38,6 +38,7 @@ begin
     left join lateral (select sum(y.amount) filter (where coalesce(y.verify_status, 'confirmed') = 'confirmed') ok, sum(y.amount) filter (where y.verify_status = 'pending_verification') pend
                        from public.nex_payments y where y.student_id = b.student_id and y.voided_at is null) p on true
     where c.class_date >= today - back
+      and not (coalesce(b.status, '') = 'rescheduled' and exists (select 1 from public.nex_class_bookings n where n.rescheduled_from = b.id))   -- moved to a new day: only the new day shows. No new day yet: it stays, so somebody rebooks them
   ) q;
   select coalesce(jsonb_agg(jsonb_build_object('id', c.id, 'date', c.class_date, 'renewal', c.kind = 'renewal', 'trainer', coalesce(c.trainer, ''), 'seats', c.seats, 'plan', c.schedule) order by c.class_date, c.kind, c.created_at), '[]'::jsonb) into d
   from public.nex_class_sessions c where c.class_date >= today - back;

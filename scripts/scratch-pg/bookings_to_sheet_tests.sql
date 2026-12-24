@@ -3,7 +3,7 @@ create role anon; create role authenticated;
 create table nex_agents(id uuid primary key default gen_random_uuid(), name text);
 create table nex_students(id uuid primary key default gen_random_uuid(), first_name text, last_name text, email text, email2 text, phone text, agent_id uuid, deleted_at timestamptz);
 create table nex_class_sessions(id uuid primary key default gen_random_uuid(), class_date date, kind text, trainer text, seats int default 50, schedule jsonb, created_at timestamptz default now());
-create table nex_class_bookings(id uuid primary key default gen_random_uuid(), session_id uuid, student_id uuid, name text, phone text, email text, agent_id uuid, seat_no int, status text, quiz_sent boolean, quiz_done boolean, created_by text, placement_plan text, education_plan text, attendance_by text, sections text[], use_email2 boolean, note text);
+create table nex_class_bookings(id uuid primary key default gen_random_uuid(), session_id uuid, student_id uuid, name text, phone text, email text, agent_id uuid, seat_no int, status text, quiz_sent boolean, quiz_done boolean, created_by text, placement_plan text, education_plan text, attendance_by text, sections text[], use_email2 boolean, note text, rescheduled_from uuid);
 create table nex_class_confirm_mail(booking_id uuid, status text);
 create table nex_payments(student_id uuid, amount numeric, verify_status text, voided_at timestamptz);
 \i :rule
@@ -27,4 +27,13 @@ select ok('no student record: what was typed', ((ask(repeat('k', 64))::jsonb->1)
 select ok('class days come too, the old one only on request', jsonb_array_length(nex_bookings_for_sheet(repeat('k', 64))->'days')::text || jsonb_array_length(nex_bookings_for_sheet(repeat('k', 64), 90)->'days')::text, '12');
 reset role;
 select ok('the keys table and staff access', has_table_privilege('anon', 'nex_sheet_keys', 'select')::text || has_table_privilege('authenticated', 'nex_sheet_keys', 'select')::text || has_function_privilege('authenticated', 'nex_bookings_for_sheet(text,integer)', 'execute')::text, 'falsefalsefalse');
+create function names() returns text language sql as $$ select coalesce(string_agg((z->>3) || coalesce(' ' || nullif(z->>8, ''), ''), ', ' order by z->>3, z->>8), '') from jsonb_array_elements(ask(repeat('k', 64))::jsonb) z where z->>3 like 'Mo%' $$;
+insert into nex_class_bookings(id, session_id, name, status) select '00000000-0000-4000-8000-000000000001', id, 'Mo Ved', 'rescheduled' from nex_class_sessions where trainer is not null;
+select ok('rescheduled with no new day stays', names(), 'Mo Ved Rescheduled');
+insert into nex_class_bookings(session_id, name, status, rescheduled_from) select id, 'Mo Ved', 'booked', '00000000-0000-4000-8000-000000000001' from nex_class_sessions where trainer is not null;
+select ok('moved: only the new booking shows', names(), 'Mo Ved');
+update nex_class_bookings set status = 'booked' where id = '00000000-0000-4000-8000-000000000001';
+select ok('old booking put back to Booked shows again', names(), 'Mo Ved, Mo Ved');
+update nex_class_bookings set status = 'rescheduled' where id = '00000000-0000-4000-8000-000000000001'; delete from nex_class_bookings where rescheduled_from is not null;
+select ok('new booking removed: the old one is back, so it is not lost', names(), 'Mo Ved Rescheduled');
 delete from nex_sheet_keys; select ok('a sheet can be shut out', ask(repeat('k', 64)), 'Not allowed');
