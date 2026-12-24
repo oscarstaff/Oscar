@@ -28,31 +28,49 @@ R(`
   render = async () => { W.render++; }; btRefresh = () => { W.render++; };
   facilityForm = (r, after) => { W.fac.push(after); }; clearErr = () => {};
   afterRender = f => { AFTER = f; }; ppAskedRows = async () => [];
-`.replace('MODALROOT', '{ querySelector: s => ROOT[s] || null, querySelectorAll: () => [] }'));
+`.replace('MODALROOT', '{ querySelector: s => ROOT[s] || null, querySelectorAll: () => [], addEventListener() {} }'));
 ctx.ROOT = {};
 const W = () => ctx.W, DB = o => Object.assign(ctx.DB, o);
 let n = 0; const t = async (name, f) => { R('fresh()'); ctx.ROOT = {}; [PAGE, ALL].forEach(o => Object.keys(o).forEach(k => delete o[k])); await f(); n++; console.log('ok  ' + name); };
 /* put values in the form, then press the main button the way openModal does */
-const fill = v => { for (const [k, x] of Object.entries(v)) ctx.ROOT['#f_' + k] = Object.assign(ctx.ROOT['#f_' + k] || {}, { value: String(x), removeAttribute() {}, insertAdjacentHTML(w, h) { this.after = h; }, add(o) { (this.added = this.added || []).push(o); } }); };
+const fill = v => { for (const [k, x] of Object.entries(v)) ctx.ROOT['#f_' + k] = Object.assign(ctx.ROOT['#f_' + k] || {}, { value: String(x), removeAttribute() {}, addEventListener() {}, insertAdjacentHTML(w, h) { this.after = h; }, add(o) { (this.added = this.added || []).push(o); } }); };
 const press = async o => { try { await o.buttons.find(b => b.primary).run({ el: { querySelector: s => ctx.ROOT[s] || null, querySelectorAll: () => [] } }); return null; } catch (e) { return e; } };
-const BLANK = { facility_id: 'f1', orientation_on: '2027-01-11', orientation_time: '09:30', quota_am: 2, quota_pm: 1, quota_night: 0, shift_note: 'AM 7–3', orientation_note: 'Bring ID' };
+const BLANK = { facility_id: 'f1', orientation_on: '2027-01-11', orientation_time: '09:30', quota_am: 2, quota_pm: 1, quota_night: 0, orientation_note: 'Bring ID' };
 const add = async v => { fill(Object.assign({}, BLANK, v)); await R('agedCareNew()'); ctx.ROOT['#acNewFac'] = ctx.ROOT['#acNewFac'] || {}; return W().modal.at(-1); };
 const labels = h => [...h.matchAll(/<label class="nx-lbl"[^>]*>([^<]*)/g)].map(m => m[1]);
 
 await t('Add: the fields, their order, the note and the wide four-column layout', async () => {
   ctx.ROOT['#acNewFac'] = {}; const o = await add();
-  assert.deepEqual(labels(o.body), ['Aged care *', 'Orientation date *', 'Orientation time', 'AM places', 'PM places', 'Night places', 'Shift times', 'Orientation notes']);
+  assert.deepEqual(labels(o.body), ['Aged care *', 'AM places', 'AM starts', 'AM finishes', 'PM places', 'PM starts', 'PM finishes', 'Night places', 'Night starts', 'Night finishes', 'Orientation date *', 'Orientation time', 'Orientation time for AM shift', 'Orientation time for PM shift', 'Orientation time for Night shift', 'Orientation notes']);
   assert.doesNotMatch(o.body, /Target placement|Start time|f_starts_on|f_start_time/);
-  assert.match(o.body, /id="f_orientation_time"[^]*Orientation date and time also set the placement start\.[^]*id="f_quota_am"/); assert.match(o.body, /placeholder="e\.g\. AM 7–3, PM 2–10"/);
-  assert.equal(o.wide, true); assert.match(o.body, /class="nx-form ac-form"/); assert.equal((o.body.match(/<div class="ac-half">/g) || []).length, 2);
+  assert.match(o.body, /id="f_orientation_time"[^]*Orientation date and time also set the placement start\./); assert.match(o.body, /Orientation at the same time for all shifts\?/); assert.match(o.body, /id="f_orientation_same" value="true"/, 'Yes to start with');
+  assert.equal(o.wide, true); assert.match(o.body, /class="nx-form ac-form"/); assert.equal((o.body.match(/<div class="ac-first">/g) || []).length, 4, 'each shift starts its own line');
   assert.match(o.body, /id="f_orientation_on" type="date" value=""/, 'the date starts empty');
   assert.match(ctx.ROOT['#f_facility_id'].after, /Not in the list\? Add a new aged care/, 'the link is under the Aged care field');
-  const css = read('nex.html'); assert.match(css, /@media \(min-width:761px\)\{\.nx-form\.ac-form\{grid-template-columns:repeat\(4,minmax\(0,1fr\)\)\}\.ac-form \.ac-half\{grid-column:span 2\}\}/);
+  const css = read('nex.html'); assert.match(css, /@media \(min-width:761px\)\{\.nx-form\.ac-form\{grid-template-columns:repeat\(4,minmax\(0,1fr\)\)\}\.ac-form \.ac-half\{grid-column:span 2\}\.ac-form \.ac-first\{grid-column-start:1\}\}/);
 });
 await t('Add: orientation is saved as the start too; the card keeps no date of its own', async () => {
   ctx.ROOT['#acNewFac'] = {}; assert.equal(await press(await add()), null);
-  assert.deepEqual(J(W().ins), [['nex_batches', { starts_on: '2027-01-11' }], ['nex_batch_facilities', { batch_id: 'new-nex_batches', facility_id: 'f1', orientation_on: '2027-01-11', orientation_time: '09:30', quota_am: 2, quota_pm: 1, quota_night: 0, shift_note: 'AM 7–3', orientation_note: 'Bring ID', start_time: '09:30' }]]);
+  assert.deepEqual(J(W().ins), [['nex_batches', { starts_on: '2027-01-11' }], ['nex_batch_facilities', { batch_id: 'new-nex_batches', facility_id: 'f1', orientation_on: '2027-01-11', orientation_time: '09:30', quota_am: 2, quota_pm: 1, quota_night: 0, orientation_note: 'Bring ID', start_time: '09:30' }]]);
   R('fresh()'); assert.equal(await press(await add({ orientation_time: '' })), null); assert.equal(W().ins[1][1].start_time, null);
+});
+await t('Add: No on the question saves a time for each shift with places; the start is the earliest', async () => {
+  ctx.ROOT['#acNewFac'] = {}; const no = { orientation_same: 'false', orientation_am: '09:00', orientation_pm: '08:30', orientation_night: '20:00', am_start: '07:00', am_end: '15:00', pm_start: '', pm_end: '', night_start: '', night_end: '' };
+  assert.equal(await press(await add(no)), null); let c = W().ins[1][1]; assert.equal(c.orientation_same, false); assert.equal(c.orientation_time, null); assert.equal(c.orientation_am, '09:00'); assert.equal(c.orientation_pm, '08:30'); assert.equal(c.orientation_night, null, 'no night places'); assert.equal(c.start_time, '08:30'); assert.equal(c.am_end, '15:00');
+  R('fresh()'); let e = await press(await add(Object.assign({}, no, { orientation_pm: '' }))); assert.equal(e.field, 'orientation_pm'); assert.match(e.message, /PM shift/); assert.equal(W().ins.length, 0);
+  R('fresh()'); e = await press(await add(Object.assign({}, no, { quota_pm: 0 }))); assert.equal(e.field, 'orientation_same'); assert.equal(W().ins.length, 0);
+  R('fresh()'); assert.equal(await press(await add(Object.assign({}, no, { orientation_same: 'true' }))), null); c = W().ins[1][1]; assert.equal(c.orientation_time, '09:30'); assert.equal(c.orientation_am, null, 'Yes clears the shift times'); assert.equal(c.start_time, '09:30');
+});
+await t('Add: a shift needs both its times, and a night shift may finish the next morning', async () => {
+  ctx.ROOT['#acNewFac'] = {}; const T = { am_start: '', am_end: '', pm_start: '', pm_end: '', night_start: '', night_end: '' };
+  let e = await press(await add(Object.assign({}, T, { am_start: '07:00' }))); assert.equal(e.field, 'am_end'); assert.match(e.message, /finishes/); e = await press(await add(Object.assign({}, T, { pm_end: '22:00' }))); assert.equal(e.field, 'pm_start');
+  e = await press(await add(Object.assign({}, T, { am_start: '07:00', am_end: '07:00' }))); assert.equal(e.field, 'am_end'); assert.equal(W().ins.length, 0);
+  assert.equal(await press(await add(Object.assign({}, T, { night_start: '22:00', night_end: '06:00' }))), null);
+});
+await t('the shift and orientation words on a card, old and new', () => {
+  const S = c => R('acShifts')(c), O = c => R('acOrient')(c), full = { am_start: '07:00:00', am_end: '15:00:00', pm_start: '14:30:00', pm_end: '22:00:00', shift_note: 'old words' };
+  assert.equal(S(full), 'AM 7 AM – 3 PM · PM 2:30 PM – 10 PM'); assert.equal(S({ shift_note: '7-3 , 2-10' }), '7-3 , 2-10'); assert.equal(S({}), '');
+  assert.match(O({ orientation_on: '2027-01-11', orientation_time: '09:00:00' }), / · 9 AM$/); assert.match(O({ orientation_on: '2027-01-11', orientation_same: false, orientation_am: '09:00:00', orientation_pm: '14:00:00', orientation_time: '10:00:00' }), / · AM 9 AM, PM 2 PM$/);
 });
 await t('Add: no orientation date, nothing is saved', async () => {
   ctx.ROOT['#acNewFac'] = {}; const e = await press(await add({ orientation_on: '' })); assert.equal(e.message, 'Orientation date is required.'); assert.equal(W().ins.length, 0);
@@ -68,7 +86,7 @@ await t('Add: the same aged care on the same day is refused before a batch is ma
 await t('Add a new aged care: the Add form stays open and the new one is chosen', async () => {
   const link = ctx.ROOT['#acNewFac'] = {}; await add(); link.onclick(); assert.equal(W().fac.length, 1); assert.equal(W().modal.length, 1);
   const s = ctx.ROOT['#f_facility_id']; assert.equal(s.value, 'f1', 'Cancel leaves everything'); W().fac[0]({ id: 'f9', name: 'New Place' });
-  assert.equal(s.value, 'f9'); assert.equal(s.added[0].label, 'New Place'); assert.equal(ctx.ROOT['#f_shift_note'].value, 'AM 7–3'); assert.equal(W().modal.length, 1);
+  assert.equal(s.value, 'f9'); assert.equal(s.added[0].label, 'New Place'); assert.equal(ctx.ROOT['#f_orientation_note'].value, 'Bring ID'); assert.equal(W().modal.length, 1);
 });
 
 /* ---------- the card page ---------- */
@@ -82,7 +100,7 @@ const wire = () => { ['#acAdd', '#acEdit'].forEach(k => { PAGE[k] = {}; }); ctx.
 const edit = async (c, v, others) => { await page(c); if (others) DB({ nex_batch_facilities: ctx.DB.nex_batch_facilities.concat(others) }); wire(); PAGE['#acEdit'].onclick(); const o = W().modal.at(-1); fill(Object.assign({ orientation_on: '2027-01-11', orientation_time: '' }, v)); return [o, await press(o)]; };
 
 await t('Edit details: the same fields and layout, plus its own; an old card shows its start date', async () => {
-  let [o] = await edit({ start_time: '07:00' }); assert.deepEqual(labels(o.body), ['Orientation date *', 'Orientation time', 'AM places', 'PM places', 'Night places', 'Shift times', 'Orientation notes', 'Documents sent to the aged care on', 'Information sent to students on', 'Logbook', 'Note']);
+  let [o] = await edit({ start_time: '07:00' }); assert.deepEqual(labels(o.body), ['AM places', 'AM starts', 'AM finishes', 'PM places', 'PM starts', 'PM finishes', 'Night places', 'Night starts', 'Night finishes', 'Orientation date *', 'Orientation time', 'Orientation time for AM shift', 'Orientation time for PM shift', 'Orientation time for Night shift', 'Orientation notes', 'Documents sent to the aged care on', 'Information sent to students on', 'Logbook', 'Note']);
   assert.equal(o.wide, true); assert.match(o.body, /id="f_orientation_on" type="date" value="2027-01-11"/); assert.match(o.body, /id="f_orientation_time" type="time" value="07:00"/);
   [o] = await edit({ orientation_on: '2027-01-12', orientation_time: '10:00', start_time: '07:00', starts_on: '2027-01-12' }); assert.match(o.body, /value="2027-01-12"/); assert.match(o.body, /value="10:00"/);
 });
@@ -99,6 +117,16 @@ await t('students are grouped by shift, in the order of the day; an empty shift 
   const h = await page({}, [P('1', { shift: 'night' }), P('2'), P('3', { shift: null }), P('4'), P('5', { shift: 'pm', confirmation: 'confirmed' }), P('6', { shift: 'pm', status: 'withdrawn' })]), g = h.split('<section class="ac-shift"').slice(1);
   assert.deepEqual(g.map(x => /aria-label="([^"]+)"/.exec(x)[1]), ['AM', 'Night', 'No shift']); assert.deepEqual(g.map(x => (x.split('</section>')[0].match(/Student\d/g) || []).filter((v, i, a) => a.indexOf(v) === i).join()), ['Student2,Student4', 'Student1', 'Student3']);
   assert.match(g[0], /AM <span class="nx-muted">2 students</); assert.match(g[1], />1 student</); assert.match(h, /Withdrawn or closed \(1\)[^]*Student6[^]*>PM</, 'a closed row says its own shift');
+});
+await t('Confirmed is the first tab and the one the page opens on', async () => {
+  assert.equal(R('BT_TAB1'), 'confirmed'); const h = await page({}, [P('1'), P('2', { confirmation: 'confirmed' })], 'confirmed'); assert.deepEqual([...h.matchAll(/data-ct="(\w+)"/g)].map(x => x[1]), ['confirmed', 'not_confirmed', 'didnt_agree']);
+});
+await t('Copy emails: one button per shift, that shift on this tab only, nobody twice, and who has no email is named', async () => {
+  const E = (id, em, o) => { const p = P(id, o); p.nex_enrolments.nex_students.email = em; return p; }, list = [E('1', 'A@example.com'), E('2', 'b@example.com'), E('3', null), E('4', 'a@example.com'), E('5', 'pm@example.com', { shift: 'pm' }), E('6', 'no@example.com', { confirmation: 'confirmed' })];
+  const h = await page({ quota_pm: 1, am_start: '07:00', am_end: '15:00', orientation_time: '09:00' }, list); assert.deepEqual([...h.matchAll(/data-cpe="(\w*)"/g)].map(x => x[1]), ['am', 'pm']); assert.match(h, /AM <span class="nx-muted">4 students · 7 AM – 3 PM · orientation 9 AM</);
+  const got = []; ctx.navigator.clipboard = { writeText: async t => { got.push(t); } }; const b = ['am', 'pm'].map(k => ({ dataset: { cpe: k } })); ALL['#acStu [data-cpe]'] = b; wire();
+  await b[0].onclick(); await b[1].onclick(); assert.deepEqual(got, ['a@example.com, b@example.com', 'pm@example.com']); assert.match(W().toast[0][0], /^Copied 2 emails\. No email on record for Test Student3\.$/); assert.equal(W().toast[1][0], 'Copied 1 email.');
+  ctx.navigator.clipboard = { writeText: async () => { throw new Error('refused'); } }; await b[1].onclick(); assert.match(W().modal.at(-1).body, /pm@example\.com<\/textarea>/);
 });
 await t('Remove shows on live Not Confirmed and Confirmed rows, and nowhere else', async () => {
   const has = async (o, tab, c, h) => /data-rm="1"/.test(await page(c, [P('1', o)], tab, h));

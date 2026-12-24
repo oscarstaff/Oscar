@@ -9,7 +9,8 @@
    - quotas are a guide: going over shows in red but does not block
    - missing placement documents are flagged (a red pill, and asked about when placing) but do not stop anyone (scripts/sql/placement-docs-flag-only.sql); the 3-week wait counts from the day the last one arrived
    - only hub admins can delete a batch or a card */
-const BT = { min: null, past: false, tab: 'not_confirmed' };
+const BT_TAB1 = 'confirmed';   /* the first tab on an aged care's page, and the one it opens on */
+const BT = { min: null, past: false, tab: BT_TAB1 };
 const BT_OFF = ['withdrawn', 'cancelled', 'denied', 'not_accommodated', 'rejected'];   /* placements that no longer use a place */
 const BT_SHIFTS = [['am', 'AM'], ['pm', 'PM'], ['night', 'Night']];
 /* the shifts a student can be put on for this aged care: only the ones it has places for (quota above 0). keep: a shift the student
@@ -21,7 +22,7 @@ const BT_WAIT_DAYS = 21;
 const BT_LOGBOOK = [{ id: 'not_scheduled', label: 'Not scheduled' }, { id: 'scheduled', label: 'Scheduled' }, { id: 'sent', label: 'Sent' }];
 
 /* ---------- confirmation: is the student going? (separate from the placement stage) ---------- */
-const BT_CONF = [['not_confirmed', 'Not Confirmed'], ['confirmed', 'Confirmed'], ['didnt_agree', "Didn't Agree"]];
+const BT_CONF = [['confirmed', 'Confirmed'], ['not_confirmed', 'Not Confirmed'], ['didnt_agree', "Didn't Agree"]];
 const BT_CONF_L = { not_confirmed: 'Not Confirmed', confirmed: 'Confirmed', didnt_agree: "Didn't Agree" };
 const btConf = p => (p && BT_CONF_L[p.confirmation]) ? p.confirmation : 'not_confirmed';
 /* Withdrawn can only be picked once the student is Confirmed. A placement that is already withdrawn keeps showing it. */
@@ -77,6 +78,24 @@ function btRemove(p, card, who, done) {
   setTimeout(() => { const c = $('.modal-f .nx-btn', m.el); if (c && !m.gone) c.focus(); }, 30);   /* start on Cancel, so the keyboard and screen readers are in the dialog */
 }
 
+/* Copy emails: the students of one shift on the tab being looked at, ready to paste into an email. Anyone with no email on their record is named, so nobody is missed. */
+function btEmails(list) {
+  const have = [], none = [];
+  list.forEach(p => { const s = btStudent(p); if (!s) return; const e = String(s.email || '').trim().toLowerCase(); if (!e) none.push(fullName(s)); else if (!have.includes(e)) have.push(e); });
+  return { have, none };
+}
+async function btCopyEmails(list) {
+  const { have, none } = btEmails(list), miss = none.length ? ' No email on record for ' + none.join(', ') + '.' : '';
+  if (!have.length) { errorModal(miss.trim() || 'There is nobody here yet.', 'No emails to copy'); return; }
+  const text = have.join(', ');
+  try { await navigator.clipboard.writeText(text); }
+  catch (e) {   /* the browser refused: show them, already selected */
+    const m = openModal({ title: 'Copy these emails', body: '<label class="nx-lbl" for="cpeT">Press Ctrl+C (or hold and Copy on a phone)</label><textarea class="nx-ta" id="cpeT" readonly rows="5">' + esc(text) + '</textarea>' + (miss ? '<div class="nx-help">' + esc(miss.trim()) + '</div>' : ''), noFocus: true, buttons: [{ label: 'Close', close: true }] });
+    setTimeout(() => { const t = $('#cpeT', m.el); if (t) { t.focus(); t.select(); } }, 40); return;
+  }
+  toast('Copied ' + have.length + (have.length === 1 ? ' email.' : ' emails.') + miss, false, false);
+}
+
 const btLive = p => !BT_OFF.includes(p.status);
 function btDate(d) { return d ? new Date(d + 'T12:00:00').toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: TZ }) : ''; }
 function btAddDays(d, n) { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); }
@@ -109,7 +128,17 @@ function acWhen(start, today) {
   if (n >= -14) return { tone: 'now', text: 'Started ' + pl(-n) + ' ago' };
   return { tone: 'past', text: 'Started ' + pl(-n) + ' ago' };
 }
-function acOrient(c) { const t = [c.orientation_on ? btShort(c.orientation_on) : '', btTime(c.orientation_time)].filter(Boolean).join(' · '); return t || c.orientation_note || ''; }
+/* the shifts of a card that has places (or a time saved): these are the ones the form asks about and the page talks about */
+const acHas = (c, k) => (+c['quota_' + k] || 0) > 0;
+const acDiffer = c => c.orientation_same === false;   /* No on "Orientation at the same time for all shifts?" */
+/* '7 AM – 3 PM', or '' when no time is saved for that shift */
+function acSlot(c, k) { const a = btTime(c[k + '_start']), z = btTime(c[k + '_end']); return a && z ? a + ' – ' + z : ''; }
+/* when orientation is for one shift: its own time when they differ, otherwise the one time */
+const acOrientAt = (c, k) => btTime(acDiffer(c) ? c['orientation_' + k] : c.orientation_time);
+/* every shift time on one line; a card made before the time boxes shows what was typed */
+function acShifts(c) { return BT_SHIFTS.map(([k, l]) => acSlot(c, k) ? l + ' ' + acSlot(c, k) : '').filter(Boolean).join(' · ') || c.shift_note || ''; }
+function acOrientTimes(c) { return acDiffer(c) ? BT_SHIFTS.map(([k, l]) => acOrientAt(c, k) ? l + ' ' + acOrientAt(c, k) : '').filter(Boolean).join(', ') : btTime(c.orientation_time); }
+function acOrient(c) { const t = [c.orientation_on ? btShort(c.orientation_on) : '', acOrientTimes(c)].filter(Boolean).join(' · '); return t || c.orientation_note || ''; }
 async function btBatchFor(date) {   /* the batch that starts on this day (made when it does not exist yet) */
   const f = (await sel('nex_batches', 'select=*&starts_on=eq.' + date))[0];
   return f || await ins('nex_batches', { starts_on: date });
@@ -139,7 +168,7 @@ function acCardHtml(c, places, today, asked) {
     '<span class="nx-ac-body">' +
       (c.is_others ? acFact('users', 'Placed', mine.length + (mine.length === 1 ? ' student' : ' students')) :
         '<span class="nx-ac-facts">' + acFact('clock', 'Start time', btTime(c.start_time)) + acFact('calendar', 'Orientation', acOrient(c)) +
-        acFact('list', 'Shift times', c.shift_note) + acFact('users', 'Placed', mine.length + (quota ? ' of ' + quota : '')) + '</span>') +
+        acFact('list', 'Shift times', acShifts(c)) + acFact('users', 'Placed', mine.length + (quota ? ' of ' + quota : '')) + '</span>') +
       (bars ? '<span class="nx-ac-shifts">' + bars + '</span>' : '') + confLine +
       (pills ? '<span class="nx-bchk">' + pills + '</span>' : '') +
     '</span></button>';
@@ -231,14 +260,17 @@ route(/^\/placement\/aged-care\/others$/, async () => {
    On a wide screen the form is four columns (.ac-form in nex.html); ac-half takes two of them. */
 function acFields(c, adding) {
   c = c || {};
-  return [
-    { k: 'orientation_on', label: 'Orientation date', type: 'date', value: c.orientation_on || c.starts_on, required: true, cls: 'ac-half' },
-    { k: 'orientation_time', label: 'Orientation time', type: 'time', value: c.orientation_time || c.start_time, cls: 'ac-half' },
+  return [].concat(...BT_SHIFTS.map(([k, l]) => [   /* one line per shift: places, then when it starts and finishes */
+    { k: 'quota_' + k, label: l + ' places', type: 'number', value: c['quota_' + k] || 0, cls: 'ac-first' },
+    { k: k + '_start', label: l + ' starts', type: 'time', value: c[k + '_start'] }, { k: k + '_end', label: l + ' finishes', type: 'time', value: c[k + '_end'] }]),
+    c.shift_note ? [{ k: 'shift_note', label: 'Shift times typed before', value: c.shift_note, full: true, help: 'Used only while the time boxes above are empty.' }] : [], [
+    { k: 'orientation_on', label: 'Orientation date', type: 'date', value: c.orientation_on || c.starts_on, required: true, cls: 'ac-half ac-first' },
+    { k: 'orientation_same', label: 'Orientation at the same time for all shifts?', type: 'yesno', value: !acDiffer(c), cls: 'ac-half' },
+    { k: 'orientation_time', label: 'Orientation time', type: 'time', value: c.orientation_time || (acDiffer(c) ? null : c.start_time), cls: 'ac-half ac-first' }],
+    BT_SHIFTS.map(([k, l], i) => ({ k: 'orientation_' + k, label: 'Orientation time for ' + l + ' shift', type: 'time', value: c['orientation_' + k], cls: i ? '' : 'ac-first' })), [
     { type: 'help', text: 'Orientation date and time also set the placement start.' },
-    { k: 'quota_am', label: 'AM places', type: 'number', value: c.quota_am || 0 }, { k: 'quota_pm', label: 'PM places', type: 'number', value: c.quota_pm || 0 }, { k: 'quota_night', label: 'Night places', type: 'number', value: c.quota_night || 0 },
-    { k: 'shift_note', label: 'Shift times', value: c.shift_note, placeholder: 'e.g. AM 7–3, PM 2–10' },
-    { k: 'orientation_note', label: 'Orientation notes', value: c.orientation_note, placeholder: 'e.g. bring ID, meet at reception', full: true }
-  ].concat('recur_aged_care' in c ? [{ k: 'recur_aged_care', label: 'Recur aged care', type: 'yesno', value: c.recur_aged_care, full: true, help: petWords('Yes: Pip asks the person who added this card about a new intake, 2 weeks after the start.') }] : [],
+    { k: 'orientation_note', label: 'Orientation notes', value: c.orientation_note, placeholder: 'e.g. bring ID, meet at reception', full: true }],
+    'recur_aged_care' in c ? [{ k: 'recur_aged_care', label: 'Recur aged care', type: 'yesno', value: c.recur_aged_care, full: true, help: petWords('Yes: Pip asks the person who added this card about a new intake, 2 weeks after the start.') }] : [],
     adding ? [] : [
     { k: 'docs_sent_on', label: 'Documents sent to the aged care on', type: 'date', value: c.docs_sent_on, cls: 'ac-half' }, { k: 'info_sent_on', label: 'Information sent to students on', type: 'date', value: c.info_sent_on, cls: 'ac-half' },
     { k: 'logbook', label: 'Logbook', type: 'select', options: BT_LOGBOOK, value: c.logbook, blank: 'Not set', cls: 'ac-half' },
@@ -250,7 +282,35 @@ const AC_FORM = { wide: true, cls: 'ac-form' };
 const AC_SAME_DAY = 'This aged care already has a card for that date. Open it from the list.';
 const AC_TAKEN = 'This aged care already has a card that was first made for that date, and it may have been moved since. Open that card and change its date instead.';   /* the database keeps one card per aged care per batch */
 /* the day students start here comes from the orientation date; the start time is the orientation time */
-function acStartFrom(v) { v.start_time = v.orientation_time; return v.orientation_on; }
+function acStartFrom(v) { v.start_time = v.orientation_same === false ? BT_SHIFTS.map(([k]) => v['orientation_' + k]).filter(Boolean).sort()[0] || null : v.orientation_time; return v.orientation_on; }
+/* the shift times and the orientation answer, checked and tidied before saving. Whatever the answer hides is cleared, so an old time can never show up later. */
+function acTimes(v) {
+  for (const [k, l] of BT_SHIFTS) {
+    const a = v[k + '_start'], z = v[k + '_end'];
+    if (!!a !== !!z) throw fieldError(k + (a ? '_end' : '_start'), 'Add when the ' + l + ' shift ' + (a ? 'finishes' : 'starts') + ' too, or clear both.');
+    if (a && a === z) throw fieldError(k + '_end', 'The ' + l + ' shift starts and finishes at the same time.');
+  }
+  if (v.orientation_same === false) {
+    const on = BT_SHIFTS.filter(([k]) => acHas(v, k)), use = on.length ? on : BT_SHIFTS;
+    BT_SHIFTS.forEach(([k]) => { if (!use.some(x => x[0] === k)) v['orientation_' + k] = null; });
+    if (on.length < 2) throw fieldError('orientation_same', 'Only one shift has places, or none yet. Add places first, or choose Yes.');
+    const miss = use.find(([k]) => !v['orientation_' + k]); if (miss) throw fieldError('orientation_' + miss[0], 'Add the orientation time for the ' + miss[1] + ' shift.');
+    v.orientation_time = null;
+  } else BT_SHIFTS.forEach(([k]) => { if ('orientation_' + k in v) v['orientation_' + k] = null; });
+  return v;
+}
+/* which orientation time boxes are shown: one for everybody, or one for each shift that has places. Follows the Yes / No buttons and the places as they are typed. */
+function acWire(m) {
+  const h = $('#f_orientation_same', m.el); if (!h) return;
+  const box = k => { const i = $('#f_' + k, m.el); return i && i.parentElement; }, show = (k, on) => { const b = box(k); if (b) b.hidden = !on; };
+  const paint = same => {
+    const on = BT_SHIFTS.filter(([k]) => Number(($('#f_quota_' + k, m.el) || {}).value) > 0).map(x => x[0]);
+    show('orientation_time', same); BT_SHIFTS.forEach(([k]) => show('orientation_' + k, !same && (!on.length || on.includes(k))));
+  };
+  m.el.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-yn="f_orientation_same"]'); if (b) { clearErr(m); paint(b.value === 'true'); } });
+  BT_SHIFTS.forEach(([k]) => { const i = $('#f_quota_' + k, m.el); if (i) i.addEventListener('input', () => paint(h.value === 'true')); });
+  paint(h.value === 'true');
+}
 /* one card per aged care per day: the day a card really starts, its own date when it was moved. except: the card being edited */
 async function acDayFree(facilityId, day, except) {
   const cards = await sel('nex_batch_facilities', 'select=id,starts_on,nex_batches(starts_on)&facility_id=eq.' + facilityId + '&limit=1000');
@@ -262,7 +322,7 @@ async function agedCareNew() {
   if (!fac.length) { toast('There are no aged cares yet. Add one on the Facilities tab first.', true); return; }
   const f = [{ k: 'facility_id', label: 'Aged care', type: 'select', options: fac, blank: 'Choose one', required: true, full: true }].concat(acFields(recur ? { recur_aged_care: false } : {}, true));
   const m = formModal('Add an aged care', f, async v => {
-    btQuotas(v);
+    btQuotas(v); acTimes(v);
     const day = acStartFrom(v);
     await acDayFree(v.facility_id, day);   /* before the batch is made, so a refusal leaves nothing behind */
     const b = await btBatchFor(day);
@@ -271,6 +331,7 @@ async function agedCareNew() {
     catch (e) { throw e.status === 409 ? fieldError('orientation_on', AC_TAKEN) : e; }   /* someone added the same one a moment ago */
     toast('Aged care added'); btRefresh();
   }, 'Add aged care', '<div class="nx-help" style="margin:0 0 16px">You add the students afterwards, inside the card.</div>', AC_FORM);
+  acWire(m);
   /* the link sits under the Aged care field. The new-facility dialog opens on top, so what was typed here is still here after Save or Cancel. */
   const fs = $('#f_facility_id', m.el); if (!fs) return;
   fs.insertAdjacentHTML('afterend', '<div class="nx-help"><button type="button" class="nx-linkbtn" id="acNewFac">Not in the list? Add a new aged care</button></div>');
@@ -333,7 +394,7 @@ route(/^\/placement\/aged-care\/([0-9a-f-]{36})$/, async m => {
   if (!card) return pageHead('pin', 'Placement', 'Aged care', '') + '<div class="nx-card"><div class="nx-card-b">' + empty('This aged care no longer exists', 'Someone may have removed it from the list.', '<a class="nx-btn primary" href="#/placement">Back to Batches</a>') + '</div></div>';
   const batch = card.nex_batches, fac = card.nex_facilities || {}, start = btStart(batch, card), w = acWhen(start, today);
   const [places, askedAll] = await Promise.all([
-    sel('nex_placements', 'select=*,nex_enrolments(student_id,qualification_id,nex_students(id,first_name,last_name,phone))&batch_facility_id=eq.' + card.id + '&order=created_at.asc&limit=500'),
+    sel('nex_placements', 'select=*,nex_enrolments(student_id,qualification_id,nex_students(id,first_name,last_name,phone,email))&batch_facility_id=eq.' + card.id + '&order=created_at.asc&limit=500'),
     card.is_others ? Promise.resolve([]) : ppAskedRows(batch)
   ]);
   const asked = card.is_others ? [] : ppAskedFor(batch, card, askedAll);
@@ -359,38 +420,40 @@ route(/^\/placement\/aged-care\/([0-9a-f-]{36})$/, async m => {
     return '<li class="ac-row"><div class="ac-who"><div class="ac-top">' + (s ? '<a class="ac-name" href="#/students/' + s.id + '"><b>' + esc(who) + '</b></a>' : '–') + (grouped !== true && BT_SHIFT_L[p.shift] ? '<span class="nx-pill info">' + esc(BT_SHIFT_L[p.shift]) + '</span>' : '') + (lg && lg.pill ? lg.pill : '') + (on ? ppMissPill(docsOf.get(p.enrolment_id)) : '') + '</div>' +
     (sub || s ? '<small class="ac-sub">' + [s ? ppPhone(s.phone) : '', sub].filter(Boolean).join(' · ') + '</small>' : '') + '</div>' +
     '<span class="nx-btnrow ac-acts" role="group" aria-label="' + esc(who ? 'Actions for ' + who : 'Actions') + '">' + lb + pre + '<button type="button" class="nx-btn sm quiet" data-ed="' + p.id + '">Edit</button>' + rm + post + '</span></li>'; };
-  const tab = card.is_others ? '' : (BT.tab || 'not_confirmed'), shown = card.is_others ? live : live.filter(p => btConf(p) === tab);
+  const tab = card.is_others ? '' : (BT.tab || BT_TAB1), shown = card.is_others ? live : live.filter(p => btConf(p) === tab);
   const tabsHtml = card.is_others ? '' : '<div class="nx-toolbar ac-tabs"><div class="nx-seg" id="acTabs">' + BT_CONF.map(([k, l]) => '<button type="button" data-ct="' + k + '" aria-pressed="' + (tab === k) + '">' + l + ' <span class="nx-count"><span class="nx-tabn">' + live.filter(p => btConf(p) === k).length + '</span></span></button>').join('') + '</div></div>';   /* one count pill per tab: a bare "(1)" in a flex button split into three boxes with gaps */
   /* one group per shift, in the order of the day; a shift with nobody in it on this tab is left out. The heading says the shift, so the rows do not */
   const byShift = list => card.is_others ? '<ul class="nx-list">' + list.map(p => row(p)).join('') + '</ul>' : BT_SHIFTS.concat([['', 'No shift']]).map(([k, l]) => { const g = list.filter(p => (BT_SHIFT_L[p.shift] ? p.shift : '') === k);
-    return g.length ? '<section class="ac-shift" aria-label="' + l + '"><h4>' + l + ' <span class="nx-muted">' + g.length + (g.length === 1 ? ' student' : ' students') + '</span></h4><ul class="nx-list">' + g.map(p => row(p, true)).join('') + '</ul></section>' : ''; }).join('');
+    return g.length ? '<section class="ac-shift" aria-label="' + l + '"><div class="ac-shift-h"><h4>' + l + ' <span class="nx-muted">' + [g.length + (g.length === 1 ? ' student' : ' students'), k ? acSlot(card, k) : '', k && acOrientAt(card, k) ? 'orientation ' + acOrientAt(card, k) : ''].filter(Boolean).join(' · ') + '</span></h4><button type="button" class="nx-btn sm quiet" data-cpe="' + k + '" aria-label="' + esc('Copy the emails of the ' + l + ' students on this tab') + '">' + ico('copy') + 'Copy emails</button></div><ul class="nx-list">' + g.map(p => row(p, true)).join('') + '</ul></section>' : ''; }).join('');
   const stu = '<div class="nx-card-h"><h3>Students (' + live.length + ')</h3><button type="button" class="nx-btn sm primary" id="acAdd">' + ico('plus') + 'Add student</button></div>' + shiftsLine + tabsHtml +
     '<div class="ac-body"><div id="acShown">' + (shown.length ? byShift(shown) : '<div class="nx-help">' + (live.length ? 'Nobody is in ' + BT_CONF_L[tab] + '.' : 'Nobody is placed here yet. Press + Add student to start.') + '</div>') + '</div>' +
     (asked.length ? '<h3 style="font-size:15px;margin:16px 0 4px">Asked for this aged care (' + asked.length + ')</h3><div class="nx-help">They asked for this aged care around this date. Pick a shift and add them.</div><ul class="nx-list">' + asked.map(r => '<li><div><b>' + esc(fullName(r)) + '</b> ' + (r.placement_docs_missing > 0 ? ppMissPill(r) : (r.paid_ok ? '<span class="nx-pill ok">Ready</span>' : '<span class="nx-pill bad">Needs more payment</span>')) + ' ' + ppPills(r) + '<small>' + ppPhone(r.phone) + ' · ' + esc([r.want_start ? 'Wants ' + fmtDate(r.want_start) : '', ppShiftText(r), r.want_note].filter(Boolean).join(' · ')) + '</small></div><span class="nx-btnrow"><select class="nx-sel sm" data-ashift="' + r.enrolment_id + '" aria-label="Shift">' + '<option value="">Choose a shift</option>' + btShiftsFor(card).map(([k, l]) => '<option value="' + k + '"' + (((r.pref_shifts || [])[0] || '') === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select><button type="button" class="nx-btn sm primary" data-aadd="' + r.enrolment_id + '">Add</button></span></li>').join('') + '</ul>' : '') +
     (gone.length ? '<details style="margin-top:10px"><summary class="nx-muted">Withdrawn or closed (' + gone.length + ')</summary><ul class="nx-list">' + gone.map(p => row(p)).join('') + '</ul></details>' : '') + '</div>';
   const details = card.is_others ? '<dl class="nx-facts">' + fact('Note', card.note) + '</dl>' :
-    '<dl class="nx-facts">' + fact('Start date', btDate(start)) + fact('Start time', btTime(card.start_time)) + fact('Orientation', acOrient(card)) + fact('Orientation notes', card.orientation_on || card.orientation_time ? card.orientation_note : '') + fact('Shift times', card.shift_note) +
+    '<dl class="nx-facts">' + fact('Start date', btDate(start)) + fact('Start time', btTime(card.start_time)) + fact('Orientation', acOrient(card)) + fact('Orientation notes', card.orientation_on || acOrientTimes(card) ? card.orientation_note : '') + fact('Shift times', acShifts(card)) +
     fact('Documents sent to the aged care', card.docs_sent_on ? fmtDate(card.docs_sent_on) : '') + fact('Information sent to students', card.info_sent_on ? fmtDate(card.info_sent_on) : '') + fact('Logbook', card.logbook ? card.logbook.replace('_', ' ') : '') + fact('Note', card.note) + '</dl>';
   afterRender(() => {
-    $('#acAdd').onclick = () => batchAddStudent(batch, card, places, async () => { render(); });
+    $('#acAdd').onclick = () => batchAddStudent(batch, card, places, async () => { if (!card.is_others) BT.tab = 'not_confirmed'; render(); });   /* a student just added is Not Confirmed: show them */
     $('#acEdit').onclick = () => {
       const oth = card.is_others, F = card.is_others ? [{ k: 'note', label: 'Note', type: 'textarea', value: card.note, full: true }] : acFields(Object.assign({}, card, { starts_on: start }));
-      formModal('Edit ' + btCardName(card), F, async v => {
+      const em = formModal('Edit ' + btCardName(card), F, async v => {
         btQuotas(v);
         if (!oth) {
+          acTimes(v);
           const day = acStartFrom(v);
           if (day !== start) await acDayFree(card.facility_id, day, card.id);
           v.starts_on = day !== batch.starts_on ? day : null;   /* the batch's own day is stored as "no date of its own" */
         }
         await upd('nex_batch_facilities', 'id=eq.' + card.id, v); toast('Saved'); render();
-      }, '', '', oth ? null : AC_FORM);
+      }, '', '', oth ? null : AC_FORM); if (!oth) acWire(em);
     };
     $$('[data-aadd]').forEach(b => b.onclick = async () => {
       const r = asked.find(x => x.enrolment_id === b.dataset.aadd); if (!r) return;
       const sh = $('[data-ashift="' + r.enrolment_id + '"]').value; if (!sh) { toast('Choose a shift before adding ' + fullName(r) + '.', true); return; }
       b.disabled = true;
-      if (await ppPlace(batch, card, r, sh)) render(); else b.disabled = false;
+      if (await ppPlace(batch, card, r, sh)) { BT.tab = 'not_confirmed'; render(); } else b.disabled = false;
     });
+    $$('#acStu [data-cpe]').forEach(b => b.onclick = () => btCopyEmails(shown.filter(p => (BT_SHIFT_L[p.shift] ? p.shift : '') === b.dataset.cpe)));
     $$('#acStu [data-lb]').forEach(b => b.onclick = () => { const pl = places.find(x => x.id === b.dataset.lb); if (pl) btLogbookModal(pl, btStudent(pl), (pl.nex_enrolments || {}).qualification_id, async () => { render(); }, handouts[pl.id]); });
     $$('#acStu [data-ed]').forEach(b => b.onclick = () => placementEdit(places.find(x => x.id === b.dataset.ed), card, async () => { render(); }));
     /* withdraw: once saved, the dialog closes and the row fades and closes up, then the page redraws (motion: pl-motion.js) */
@@ -415,11 +478,11 @@ route(/^\/placement\/aged-care\/([0-9a-f-]{36})$/, async m => {
       const li = b.closest('li'), to = b.dataset.to; if ((li && li.dataset.leaving) || Date.now() < (BT.rowLock || 0)) return;   /* already on its way out, or a second press of a double click landing on the row that slid up under the pointer */
       BT.rowLock = Date.now() + 600;
       const sibs = li ? $$('[data-cf]', li) : [b]; sibs.forEach(x => { x.disabled = true; });   /* both choices on the row, so a fast second press cannot send a second save */
-      let lv = null; try { lv = typeof rowLeave === 'function' ? rowLeave(li, Math.sign(ci(to) - ci(BT.tab || 'not_confirmed'))) : null; } catch (e) { lv = null; }
+      let lv = null; try { lv = typeof rowLeave === 'function' ? rowLeave(li, Math.sign(ci(to) - ci(BT.tab || BT_TAB1))) : null; } catch (e) { lv = null; }
       try { await upd('nex_placements', 'id=eq.' + b.dataset.cf, { confirmation: to }); } catch (e) { try { if (lv) lv.undo(); } catch (x) {} toast(e.message, true); sibs.forEach(x => { x.disabled = false; }); return; }
       toast(BT_CONF_L[to]);
       if (lv) await lv.done;
-      const from = BT.tab || 'not_confirmed';
+      const from = BT.tab || BT_TAB1;
       render().then(() => { try {
         if (typeof tabFlash === 'function') tabFlash($('#acTabs [data-ct="' + to + '"]'));
         if (typeof countTick === 'function') { countTick($('#acTabs [data-ct="' + to + '"] .nx-tabn'), 1); if (from !== to) countTick($('#acTabs [data-ct="' + from + '"] .nx-tabn'), -1); }   /* the counts roll toward where the student went */
@@ -427,7 +490,7 @@ route(/^\/placement\/aged-care\/([0-9a-f-]{36})$/, async m => {
     });
     /* tabs: the old list dims (never blank) while the page reloads, then the new one fades in from the side of the tab you moved to (pl-motion.js) */
     $$('#acTabs [data-ct]').forEach(b => b.onclick = () => {
-      const to = b.dataset.ct, dir = Math.sign(ci(to) - ci(BT.tab || 'not_confirmed')); BT.tab = to;
+      const to = b.dataset.ct, dir = Math.sign(ci(to) - ci(BT.tab || BT_TAB1)); BT.tab = to;
       if (typeof slideSwap === 'function') slideSwap('#acShown', dir, render).catch(() => {}); else render();
     });
     const dl = $('#acDel'); if (dl) dl.onclick = async () => {
