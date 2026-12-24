@@ -7,7 +7,7 @@
    - a student needs at least the "placement_min_paid" amount received (default $500) before going in a batch; hub admins are exempt
    - one live place per person per batch; withdrawing frees the place
    - quotas are a guide: going over shows in red but does not block
-   - all placement documents must be received (nex_placement_docs); the 3-week wait counts from the day the last one arrived
+   - missing placement documents are flagged (a red pill, and asked about when placing) but do not stop anyone (scripts/sql/placement-docs-flag-only.sql); the 3-week wait counts from the day the last one arrived
    - only hub admins can delete a batch or a card */
 const BT = { min: null, past: false, tab: 'not_confirmed' };
 const BT_OFF = ['withdrawn', 'cancelled', 'denied', 'not_accommodated', 'rejected'];   /* placements that no longer use a place */
@@ -333,11 +333,13 @@ route(/^\/placement\/aged-care\/([0-9a-f-]{36})$/, async m => {
   if (!card) return pageHead('pin', 'Placement', 'Aged care', '') + '<div class="nx-card"><div class="nx-card-b">' + empty('This aged care no longer exists', 'Someone may have removed it from the list.', '<a class="nx-btn primary" href="#/placement">Back to Batches</a>') + '</div></div>';
   const batch = card.nex_batches, fac = card.nex_facilities || {}, start = btStart(batch, card), w = acWhen(start, today);
   const [places, askedAll] = await Promise.all([
-    sel('nex_placements', 'select=*,nex_enrolments(student_id,qualification_id,nex_students(id,first_name,last_name))&batch_facility_id=eq.' + card.id + '&order=created_at.asc&limit=500'),
+    sel('nex_placements', 'select=*,nex_enrolments(student_id,qualification_id,nex_students(id,first_name,last_name,phone))&batch_facility_id=eq.' + card.id + '&order=created_at.asc&limit=500'),
     card.is_others ? Promise.resolve([]) : ppAskedRows(batch)
   ]);
   const asked = card.is_others ? [] : ppAskedFor(batch, card, askedAll);
   const live = places.filter(btLive), gone = places.filter(p => !btLive(p));
+  const enrIds = [...new Set(live.map(p => p.enrolment_id).filter(Boolean))];
+  const docsOf = new Map((enrIds.length ? await psChunks(enrIds, c => sel('nex_placement_ready', 'select=enrolment_id,placement_docs_missing,placement_docs_missing_names&enrolment_id=in.' + inList(c))).catch(() => []) : []).map(r => [r.enrolment_id, r]));   /* what is still missing, for the red pill */
   const handouts = card.is_others ? {} : await btHandouts(live.filter(p => btConf(p) !== 'didnt_agree').map(p => p.id));   /* newest logbook handed out, by placement */
   const fact =(k, v) => '<div><dt>' + esc(k) + '</dt><dd>' + (v ? esc(v) : '<span class="nx-muted">Not set</span>') + '</dd></div>';
   const where = [fac.suburb, fac.address].filter(Boolean).join(' · '), who = [fac.contact_name, fac.phone].filter(Boolean).join(' · ');
@@ -354,8 +356,8 @@ route(/^\/placement\/aged-care\/([0-9a-f-]{36})$/, async m => {
     const rm = btCanRemove(p, card, start, today, handouts[p.id]) ? '<button type="button" class="nx-btn sm quiet ac-rm" data-rm="' + p.id + '" aria-label="' + esc('Remove ' + (who || 'this student')) + '">Remove</button>' : '';   /* added by mistake: takes them off the card, back to the unassigned list */
     const rest = [card.is_others ? p.facility_text : '', statusLabel('placement_stage', p.status), p.status === 'withdrawn' && p.withdrawn_reason ? 'Reason: ' + p.withdrawn_reason : '', p.start_date && p.start_date !== start ? 'Starts ' + btDate(p.start_date) : '', p.note].filter(Boolean);
     const sub = (lg ? [lg.line] : []).concat(rest).map((t, i) => (lg && i === 0 ? '<span class="ac-course">' + esc(t) + '</span>' : esc(t))).join(' · ');
-    return '<li class="ac-row"><div class="ac-who"><div class="ac-top">' + (s ? '<a class="ac-name" href="#/students/' + s.id + '"><b>' + esc(who) + '</b></a>' : '–') + (grouped !== true && BT_SHIFT_L[p.shift] ? '<span class="nx-pill info">' + esc(BT_SHIFT_L[p.shift]) + '</span>' : '') + (lg && lg.pill ? lg.pill : '') + '</div>' +
-    (sub ? '<small class="ac-sub">' + sub + '</small>' : '') + '</div>' +
+    return '<li class="ac-row"><div class="ac-who"><div class="ac-top">' + (s ? '<a class="ac-name" href="#/students/' + s.id + '"><b>' + esc(who) + '</b></a>' : '–') + (grouped !== true && BT_SHIFT_L[p.shift] ? '<span class="nx-pill info">' + esc(BT_SHIFT_L[p.shift]) + '</span>' : '') + (lg && lg.pill ? lg.pill : '') + (on ? ppMissPill(docsOf.get(p.enrolment_id)) : '') + '</div>' +
+    (sub || s ? '<small class="ac-sub">' + [s ? ppPhone(s.phone) : '', sub].filter(Boolean).join(' · ') + '</small>' : '') + '</div>' +
     '<span class="nx-btnrow ac-acts" role="group" aria-label="' + esc(who ? 'Actions for ' + who : 'Actions') + '">' + lb + pre + '<button type="button" class="nx-btn sm quiet" data-ed="' + p.id + '">Edit</button>' + rm + post + '</span></li>'; };
   const tab = card.is_others ? '' : (BT.tab || 'not_confirmed'), shown = card.is_others ? live : live.filter(p => btConf(p) === tab);
   const tabsHtml = card.is_others ? '' : '<div class="nx-toolbar ac-tabs"><div class="nx-seg" id="acTabs">' + BT_CONF.map(([k, l]) => '<button type="button" data-ct="' + k + '" aria-pressed="' + (tab === k) + '">' + l + ' <span class="nx-count"><span class="nx-tabn">' + live.filter(p => btConf(p) === k).length + '</span></span></button>').join('') + '</div></div>';   /* one count pill per tab: a bare "(1)" in a flex button split into three boxes with gaps */
@@ -364,7 +366,7 @@ route(/^\/placement\/aged-care\/([0-9a-f-]{36})$/, async m => {
     return g.length ? '<section class="ac-shift" aria-label="' + l + '"><h4>' + l + ' <span class="nx-muted">' + g.length + (g.length === 1 ? ' student' : ' students') + '</span></h4><ul class="nx-list">' + g.map(p => row(p, true)).join('') + '</ul></section>' : ''; }).join('');
   const stu = '<div class="nx-card-h"><h3>Students (' + live.length + ')</h3><button type="button" class="nx-btn sm primary" id="acAdd">' + ico('plus') + 'Add student</button></div>' + shiftsLine + tabsHtml +
     '<div class="ac-body"><div id="acShown">' + (shown.length ? byShift(shown) : '<div class="nx-help">' + (live.length ? 'Nobody is in ' + BT_CONF_L[tab] + '.' : 'Nobody is placed here yet. Press + Add student to start.') + '</div>') + '</div>' +
-    (asked.length ? '<h3 style="font-size:15px;margin:16px 0 4px">Asked for this aged care (' + asked.length + ')</h3><div class="nx-help">They asked for this aged care around this date. Pick a shift and add them.</div><ul class="nx-list">' + asked.map(r => '<li><div><b>' + esc(fullName(r)) + '</b> ' + (r.placement_docs_missing > 0 ? '<span class="nx-pill bad">Missing ' + r.placement_docs_missing + ' documents</span>' : (r.paid_ok ? '<span class="nx-pill ok">Ready</span>' : '<span class="nx-pill bad">Needs more payment</span>')) + ' ' + ppPills(r) + '<small>' + esc([r.want_start ? 'Wants ' + fmtDate(r.want_start) : '', ppShiftText(r), r.want_note].filter(Boolean).join(' · ')) + '</small></div><span class="nx-btnrow"><select class="nx-sel sm" data-ashift="' + r.enrolment_id + '" aria-label="Shift">' + '<option value="">Choose a shift</option>' + btShiftsFor(card).map(([k, l]) => '<option value="' + k + '"' + (((r.pref_shifts || [])[0] || '') === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select><button type="button" class="nx-btn sm primary" data-aadd="' + r.enrolment_id + '">Add</button></span></li>').join('') + '</ul>' : '') +
+    (asked.length ? '<h3 style="font-size:15px;margin:16px 0 4px">Asked for this aged care (' + asked.length + ')</h3><div class="nx-help">They asked for this aged care around this date. Pick a shift and add them.</div><ul class="nx-list">' + asked.map(r => '<li><div><b>' + esc(fullName(r)) + '</b> ' + (r.placement_docs_missing > 0 ? ppMissPill(r) : (r.paid_ok ? '<span class="nx-pill ok">Ready</span>' : '<span class="nx-pill bad">Needs more payment</span>')) + ' ' + ppPills(r) + '<small>' + ppPhone(r.phone) + ' · ' + esc([r.want_start ? 'Wants ' + fmtDate(r.want_start) : '', ppShiftText(r), r.want_note].filter(Boolean).join(' · ')) + '</small></div><span class="nx-btnrow"><select class="nx-sel sm" data-ashift="' + r.enrolment_id + '" aria-label="Shift">' + '<option value="">Choose a shift</option>' + btShiftsFor(card).map(([k, l]) => '<option value="' + k + '"' + (((r.pref_shifts || [])[0] || '') === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select><button type="button" class="nx-btn sm primary" data-aadd="' + r.enrolment_id + '">Add</button></span></li>').join('') + '</ul>' : '') +
     (gone.length ? '<details style="margin-top:10px"><summary class="nx-muted">Withdrawn or closed (' + gone.length + ')</summary><ul class="nx-list">' + gone.map(p => row(p)).join('') + '</ul></details>' : '') + '</div>';
   const details = card.is_others ? '<dl class="nx-facts">' + fact('Note', card.note) + '</dl>' :
     '<dl class="nx-facts">' + fact('Start date', btDate(start)) + fact('Start time', btTime(card.start_time)) + fact('Orientation', acOrient(card)) + fact('Orientation notes', card.orientation_on || card.orientation_time ? card.orientation_note : '') + fact('Shift times', card.shift_note) +
@@ -508,43 +510,69 @@ function placementEdit(p, card, done) {
   btWireReason(m, p);
 }
 
-/* the add-student dialog: students who are ready (documents complete and enough received), longest-waiting and most-in-touch first */
+/* the add-student dialog: students whose documents are all in come first, then the ones still collecting them (the same lists as Placement > Ready).
+   Typing a name or phone number searches every student with an open enrolment. Missing documents are flagged and never stop anyone being added. */
+function baSearchQuery(q) {   /* what to ask nex_placement_ready for a typed name; '' when there is nothing to search */
+  const toks = safeQ(q).split(' ').filter(Boolean);
+  return toks.length ? '&and=(' + toks.map(t => 'or(first_name.ilike.*' + t + '*,last_name.ilike.*' + t + '*)').join(',') + ')' : '';
+}
+async function baSearch(q) {
+  const base = 'select=*&has_placement=eq.false&or=(stage.is.null,stage.not.in.(' + RD_STAGES_OFF + '))&limit=60', digits = q.replace(/\D/g, '');
+  if (digits.length >= 4 && !/[a-z]/i.test(q)) {
+    const st = await sel('nex_students', 'select=id&deleted_at=is.null&phone=ilike.*' + digits + '*&limit=60');
+    return st.length ? ppPhones(await sel('nex_placement_ready', base + '&student_id=in.' + inList(st.map(x => x.id)))) : [];
+  }
+  const f = baSearchQuery(q); return f ? ppPhones(await sel('nex_placement_ready', base + f)) : [];
+}
 async function batchAddStudent(batch, card, places, done) {
   const need = await btMin(), today = sydToday();
-  let rows = [];
-  const m = openModal({ title: 'Add a student to ' + btCardName(card), wide: true, footer: false, noFocus: true,
+  let rows = [], found = [], searching = false, seq = 0, timer = 0, loading = true, failed = '';
+  const added = new Set();
+  const m = openModal({ title: 'Add a student to ' + btCardName(card), wide: true, footer: false, noFocus: true, onClose() { clearTimeout(timer); },
     body: '<div class="nx-form"><div><label class="nx-lbl" for="ba_shift">Shift' + (card.is_others ? '' : ' *') + '</label><select class="nx-sel" id="ba_shift">' + (card.is_others ? '' : '<option value="">' + (btShiftsFor(card).length ? 'Choose a shift' : 'No shifts with places') + '</option>') + btShiftsFor(card).map(([k, l]) => '<option value="' + k + '">' + l + (card.is_others ? '' : ' (' + btCount(places, card.id, k) + ' of ' + (card['quota_' + k] || 0) + ')') + '</option>').join('') + '</select></div>' +
       (card.is_others ? '<div><label class="nx-lbl" for="ba_other">Aged care they found *</label><input class="nx-in" id="ba_other" placeholder="Name of the aged care"></div>' : '') +
-      '<div class="full"><label class="nx-lbl" for="ba_q">Find in the ready list</label><input class="nx-in" id="ba_q" placeholder="Type a name" autocomplete="off"></div></div>' +
-      '<div class="nx-help" style="margin:8px 0">Ready means all placement documents received and at least ' + esc(money(need)) + ' received. Ordered: waited the 3 weeks first, then most placement calls. Students still missing documents are last and cannot be added until their documents are ticked.</div><div id="ba_list"><div class="nx-help">Loading…</div></div>' +
+      '<div class="full"><label class="nx-lbl" for="ba_q">Find a student</label><input class="nx-in" id="ba_q" placeholder="Type a name or phone number" autocomplete="off"></div></div>' +
+      '<div class="nx-help" style="margin:8px 0">Students with every document in are first, then the ones still collecting. Type to find anyone else. Missing documents are flagged, and you can still add them.</div><div id="ba_list" aria-live="polite"><div class="nx-help">Loading…</div></div>' +
       '<div style="margin-top:12px"><button type="button" class="nx-btn sm" id="ba_find">' + ico('search') + 'Find someone who is not on this list</button></div>' });
   const assign = async (enrolmentId, who, flags) => {
     const shift = $('#ba_shift', m.el).value; let other = null;
     if (!card.is_others && !shift) { showErr(m, fieldError('#ba_shift', 'Choose a shift before adding a student.')); return false; }
     if (card.is_others) { other = ($('#ba_other', m.el).value || '').trim(); if (!other) { showErr(m, fieldError('#ba_other', 'Type the aged care they found first.')); return false; } }
-    if (flags !== undefined && !await ppGate(flags, who, { facility_id: card.facility_id, start: btStart(batch, card) })) return false;     /* hold, English, irregular availability, asked for another date or aged care */
+    if (!await ppGate(flags, who, { facility_id: card.facility_id, start: btStart(batch, card) })) return false;     /* missing documents, hold, English, irregular availability, asked for another date or aged care */
     try {
-      await ins('nex_placements', { enrolment_id: enrolmentId, batch_id: batch.id, batch_facility_id: card.id, facility_id: card.facility_id || null, facility_text: other, shift, status: 'site_date_allocated', start_date: btStart(batch, card), ...(card.is_others ? { confirmation: 'confirmed' } : {}) }, true);
+      await ppInsert(batch, card, { enrolment_id: enrolmentId }, shift, { facility_text: other, ...(card.is_others ? { confirmation: 'confirmed' } : {}) });
       toast((who || 'Student') + ' added'); await done(); return true;
     } catch (e) { showErr(m, e); return false; }
   };
-  const draw = () => {
-    const q = ($('#ba_q', m.el).value || '').trim().toLowerCase(), box = $('#ba_list', m.el), noShift = !card.is_others && !$('#ba_shift', m.el).value;
-    const shown = rows.filter(r => !q || fullName(r).toLowerCase().includes(q)).slice(0, 60);
-    box.innerHTML = (noShift && shown.length ? '<div class="nx-help" data-shifthint style="margin-bottom:6px">' + esc(btShiftsFor(card).length ? 'Choose a shift above to turn on Add.' : BT_NO_SHIFTS) + '</div>' : '') + (shown.length ? '<ul class="nx-list">' + shown.map(r => {
-      const due = r.docs_complete_on ? btAddDays(r.docs_complete_on, BT_WAIT_DAYS) : null;
-      const st = !due ? '<span class="nx-pill bad">' + (r.placement_docs_missing > 0 ? 'Missing ' + r.placement_docs_missing + (r.placement_docs_missing === 1 ? ' document' : ' documents') : 'No documents recorded') + '</span>' : (due <= today ? '<span class="nx-pill ok">Ready</span>' : '<span class="nx-pill warn">From ' + esc(fmtDate(due)) + '</span>');
-      return '<li><div><b>' + esc(fullName(r)) + '</b> ' + st + ' ' + ppPills(r) + '<small>' + esc([qualName(r.qualification_id), money(r.paid_total) + ' received', r.docs_complete_on ? 'documents complete ' + fmtDate(r.docs_complete_on) : '', r.calls + (r.calls === 1 ? ' placement call' : ' placement calls')].filter(Boolean).join(' · ')) + '</small></div>' +
-        '<button type="button" class="nx-btn sm primary" data-add="' + r.enrolment_id + '"' + (noShift ? ' disabled title="Choose a shift first"' : '') + '>Add</button></li>'; }).join('') + '</ul>' : '<div class="nx-help">' + (rows.length ? 'Nobody matches.' : 'Nobody is ready and unplaced right now.') + '</div>');
-    $$('[data-add]', box).forEach(b => b.onclick = async () => { const r = rows.find(x => x.enrolment_id === b.dataset.add); b.disabled = true; if (await assign(r.enrolment_id, fullName(r), r)) { rows = rows.filter(x => x !== r); draw(); } else b.disabled = false; });
+  /* the payment minimum still stops staff (the database checks it too); an admin is asked */
+  const paidOk = async (who, got) => {
+    if (got >= need) return true;
+    if (!ME.admin) { showErr(m, new Error(who + ' has ' + money(got) + ' received. A student needs at least ' + money(need) + ' before going to an aged care.')); return false; }
+    return confirmBox('Below the minimum', who + ' has only ' + money(got) + ' received (the minimum is ' + money(need) + '). Place them anyway?', 'Place anyway');
   };
-  try {
-    rows = await sel('nex_placement_ready', 'select=*&has_placement=eq.false&stage=in.(docs_completed,processed,placement,evershine)&limit=1000');
-    const rank = r => { const due = r.docs_complete_on ? btAddDays(r.docs_complete_on, BT_WAIT_DAYS) : null; return due && due <= today ? 0 : (due ? 1 : 2); };
-    rows.sort((a, b) => rank(a) - rank(b) || b.calls - a.calls || String(a.docs_complete_on || '9').localeCompare(String(b.docs_complete_on || '9')) || fullName(a).localeCompare(fullName(b)));
-    draw();
-  } catch (e) { $('#ba_list', m.el).innerHTML = '<div class="nx-err">' + esc(e.message) + '</div>'; }
-  $('#ba_q', m.el).addEventListener('input', draw);
+  const draw = () => {
+    const q = ($('#ba_q', m.el).value || '').trim().toLowerCase(), digits = q.replace(/\D/g, ''), box = $('#ba_list', m.el), noShift = !card.is_others && !$('#ba_shift', m.el).value;
+    const hit = r => !q || fullName(r).toLowerCase().includes(q) || (digits.length >= 4 && String(r.phone || '').includes(digits)), seen = new Set();
+    const shown = rows.filter(hit).concat(q ? found : []).filter(r => !added.has(r.enrolment_id) && !seen.has(r.enrolment_id) && seen.add(r.enrolment_id)).slice(0, 60);
+    const none = failed ? '<div class="nx-err">' + esc(failed) + '</div>' : '<div class="nx-help">' + (loading ? 'Loading…' : searching ? 'Searching…' : q ? 'Nobody matches. They may already be placed or have no open enrolment.' : 'Nobody has documents in yet. Type a name to find any student.') + '</div>';
+    box.innerHTML = (noShift && shown.length ? '<div class="nx-help" data-shifthint style="margin-bottom:6px">' + esc(btShiftsFor(card).length ? 'Choose a shift above to turn on Add.' : BT_NO_SHIFTS) + '</div>' : '') + (shown.length ? '<ul class="nx-list">' + shown.map(r => {
+      const due = !(r.placement_docs_missing > 0) && r.docs_complete_on ? btAddDays(r.docs_complete_on, BT_WAIT_DAYS) : null, paid = Number(r.paid_total || 0);
+      const st = r.placement_docs_missing > 0 ? ppMissPill(r) : !due ? '<span class="nx-pill bad">No documents recorded</span>' : (due <= today ? '<span class="nx-pill ok">Ready</span>' : '<span class="nx-pill warn">From ' + esc(fmtDate(due)) + '</span>');
+      return '<li><div><b>' + esc(fullName(r)) + '</b> ' + st + ' ' + (paid < need ? '<span class="nx-pill bad">Needs ' + esc(money(need - paid)) + ' more</span> ' : '') + ppPills(r) + '<small>' + ppPhone(r.phone) + ' · ' + esc([qualName(r.qualification_id), money(paid) + ' received', due ? 'documents complete ' + fmtDate(r.docs_complete_on) : '', r.calls + (r.calls === 1 ? ' placement call' : ' placement calls')].filter(Boolean).join(' · ')) + '</small></div>' +
+        '<button type="button" class="nx-btn sm primary" data-add="' + r.enrolment_id + '"' + (noShift ? ' disabled title="Choose a shift first"' : '') + '>Add</button></li>'; }).join('') + '</ul>' : none);
+    $$('[data-add]', box).forEach(b => b.onclick = async () => {
+      const r = shown.find(x => x.enrolment_id === b.dataset.add); clearErr(m); b.disabled = true;
+      if (await paidOk(fullName(r), Number(r.paid_total || 0)) && await assign(r.enrolment_id, fullName(r), r)) { added.add(r.enrolment_id); draw(); } else b.disabled = false; });
+  };
+  $('#ba_q', m.el).addEventListener('input', e => {
+    const q = e.target.value.trim(), my = ++seq; clearTimeout(timer); found = []; failed = ''; searching = q.length >= 2; draw();
+    if (searching) timer = setTimeout(async () => {
+      let got = [], err = '';
+      try { got = await baSearch(q); } catch (x) { err = 'The search did not work. ' + ((x && x.message) || 'Try again.'); }
+      if (my !== seq || m.gone) return;   /* they typed something else since */
+      found = got; failed = err; searching = false; draw();
+    }, 250);
+  });
   $('#ba_shift', m.el).addEventListener('change', () => {
     clearErr(m);
     const box = $('#ba_list', m.el), hint = $('[data-shifthint]', box), wasOff = !!$('[data-add][disabled]', box);
@@ -556,11 +584,15 @@ async function batchAddStudent(batch, card, places, done) {
     } catch (e) { if (hint && hint.parentNode) hint.remove(); }
   });
   $('#ba_find', m.el).onclick = () => { if (!card.is_others && !$('#ba_shift', m.el).value) { showErr(m, fieldError('#ba_shift', 'Choose a shift first.')); return; } pickStudent('Find a student', st => pickEnrolment('Which enrolment?', async en => {
-    const paid = (await sel('nex_student_paid', 'select=paid_total&student_id=eq.' + st.id))[0], got = paid ? Number(paid.paid_total) : 0;
-    if (got < need) {
-      if (!ME.admin) { toast(fullName(st) + ' has ' + money(got) + ' received. A student needs at least ' + money(need) + ' before going in a batch.', true); return; }
-      if (!await confirmBox('Below the minimum', fullName(st) + ' has only ' + money(got) + ' received (the minimum is ' + money(need) + '). Place them anyway?', 'Place anyway')) return;
-    }
-    if (await assign(en.id, fullName(st), (await ppLoad(st.id)) || {})) { rows = rows.filter(x => x.enrolment_id !== en.id); draw(); }
+    try {
+      const [paid, row, pp] = await Promise.all([sel('nex_student_paid', 'select=paid_total&student_id=eq.' + st.id), sel('nex_placement_ready', 'select=*&enrolment_id=eq.' + en.id), ppLoad(st.id)]);
+      if (!await paidOk(fullName(st), paid[0] ? Number(paid[0].paid_total) : 0)) return;
+      if (await assign(en.id, fullName(st), Object.assign({}, pp, row[0]))) { added.add(en.id); draw(); }
+    } catch (e) { showErr(m, e); }
   })); };
+  try {
+    const s = await rdLoad(true);
+    rows = rdSort(s.ready, today).concat(rdSort(s.collect, today));
+  } catch (e) { failed = (e && e.message) || 'Could not load the list.'; }
+  loading = false; if (!m.gone) draw();
 }

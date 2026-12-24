@@ -1,4 +1,4 @@
--- NOT APPLIED. Run only with Sanny's go-ahead. Safe to run again. Changes no rows.
+-- APPLIED 24 Dec 2026 with Sanny's go-ahead. Safe to run again. Changes no rows.
 -- WHAT IT DOES: when an enrolment's status is changed to Processed, the Application step of its confirmed payments (Draft not made, Draft made, Ready to process) becomes Processed too.
 --   The other direction (Application -> status) is nex_queue_app_processed and stays as it is.
 -- Never touched: payments that are pending, not received or voided, another student's payment, and payments added after the status is already Processed (a new instalment still waits in Ready to process).

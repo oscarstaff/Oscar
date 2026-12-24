@@ -37,7 +37,9 @@ vm.runInContext([
   'function $(sel, root){ return root && root._find ? root._find(sel) : null; }',
   lift(bt, 'btAddDays'), lift(core, 'psPlcOf'), lift(calls, 'callWords'), line(calls, 'const CL_DAYS'),
   'async function psChunks(ids, fn){ return [].concat(...(await Promise.all([fn(ids)]))); }',
-  line(src, 'const PP_STATES'), line(src, 'const PP_READY'), line(src, 'const PP_ENDED'), lift(src, 'ppReadyLabel'), lift(src, 'ppShiftText'),
+  line(src, 'const PP_STATES'), line(src, 'const PP_READY'), line(src, 'const PP_ENDED'), lift(src, 'ppReadyLabel'), lift(src, 'ppShiftText'), lift(core, 'fmtPhone'), lift(core, 'safeQ'), lift(src, 'ppMissN'), lift(src, 'ppMissPill'), lift(src, 'ppPhone'), lift(src, 'ppPhones'), lift(src, 'ppGate'), lift(src, 'ppInsert'), lift(src, 'rdCards'), lift(bt, 'baSearchQuery'), lift(bt, 'baSearch'),
+  'var ME = { admin: false }, SEL = [], INS = [], STU = [], RDY = []; async function sel(t, q){ SEL.push([t, q]); return t === "nex_students" ? STU : RDY; } async function ins(t, v){ INS.push([t, v]); return v; }',
+  'function btStart(b, c){ return (c && c.starts_on) || b.starts_on; } function btCardName(c){ return c.nex_facilities.name; } function ppWays(k){ return k; } const PP_NEAR = 3;',
   line(src, 'const RD = '), line(src, 'const RD_STAGES_OFF'), line(src, 'const RD_PILLS'), line(src, 'const RD_READY_TONE'), line(src, 'let PL_MIN'), line(src, 'let RD_DOCS'),
   lift(src, 'rdWaitOf'), lift(src, 'rdPaid'), lift(src, 'rdMissing'), lift(src, 'rdFlagged'), lift(src, 'rdPillHas'), lift(src, 'rdHay'), lift(src, 'rdFilter'), lift(src, 'rdSort'),
   lift(src, 'rdOnePerStudent'), lift(src, 'rdByPlacementStatus'), lift(src, 'rdAsked'), lift(src, 'rdNoteCell'), lift(src, 'rdRow'),
@@ -238,5 +240,52 @@ await ok('names, flag notes, state, area, request, note and missing documents ar
   assert.doesNotMatch(R('rdRow')(row({ placement_docs_missing: 1, placement_docs_missing_names: evil, docs_complete_on: null }), T), /<img/);
   const td = fakeCell(); R('rdNoteEdit')(row({ placement_note: '</textarea><script>x</script>' }), td); assert.doesNotMatch(td.innerHTML, /<script>|<\/textarea><script/);
   reset();
+});
+
+/* ---------- phone, Place, and missing documents as a flag (24 Dec 2026) ---------- */
+await ok('the row shows the phone number to press and call, and says so when there is none', () => {
+  reset();
+  assert.match(R('rdRow')(row({ phone: '0400111222' }), T), /<a class="nx-tel" href="tel:0400111222">0400 111 222<\/a>/);
+  assert.match(R('rdRow')(row({ phone: null }), T), /No phone number/);
+  assert.doesNotMatch(R('ppPhone')('"><img src=x>'), /<img/);
+});
+await ok('the search finds a phone number typed with or without spaces', () => {
+  reset(); const rows = [row({ phone: '0400111222' }), row({ student_id: 's2', phone: '0499999999' })];
+  R('RD.q = "0400111"'); assert.equal(R('rdFilter')(rows, T).length, 1); R('RD.q = "0400 111"'); assert.equal(R('rdFilter')(rows, T).length, 1); reset();
+});
+await ok('phones are put on the rows; a failed read never breaks the list', async () => {
+  R('STU = [{ id: "s1", phone: "0400111222" }]'); assert.equal((await R('ppPhones')([row({})]))[0].phone, '0400111222');
+  R('var keep = sel; sel = async () => { throw new Error("down"); }'); assert.equal((await R('ppPhones')([row({})])).length, 1); R('sel = keep');
+});
+await ok('every row has Place next to Hold', () => { reset(); assert.match(R('rdRow')(row({}), T), /data-place="s1"[^>]*>Place<\/button><button[^>]*data-hold="s1">Hold</); });
+await ok('Place lists only aged cares that have not started, soonest first, without Others confirmed', () => {
+  const c = (id, on, x) => Object.assign({ id, nex_batches: { starts_on: on }, nex_facilities: { name: id } }, x);
+  assert.deepEqual(plain(R('rdCards')([c('late', '2027-01-20'), c('gone', '2026-12-01'), c('today', T), c('own', '2026-12-01', { starts_on: '2027-01-05' }), c('oth', '2027-01-01', { is_others: true })], T).map(x => x.id)), ['today', 'own', 'late']);
+});
+await ok('missing documents are asked about, name the documents, and staff can still place', async () => {
+  reset(); R('ME.admin = false');
+  const p = R('ppGate')(row({ placement_docs_missing: 2, placement_docs_missing_names: 'Police check, Flu vaccine proof' }), 'Ana', {}), o = R('LOG.modal').opt;
+  assert.match(o.body, /Missing 2 documents\.<\/b> Police check, Flu vaccine proof/); assert.equal(o.buttons[1].label, 'Place anyway');
+  o.buttons[1].run(); assert.equal(await p, true);
+});
+await ok('nothing to flag: no question; on hold still stops staff even when documents are missing', async () => {
+  reset(); assert.equal(await R('ppGate')(row({}), 'Ana', {}), true); assert.equal(R('LOG.modals'), 0);
+  const p = R('ppGate')(row({ hold: true, placement_docs_missing: 1, placement_docs_missing_names: 'x' }), 'Ana', {}), m = R('LOG.modal');
+  assert.deepEqual(plain(m.opt.buttons.map(b => b.label)), ['OK']); m.close(); assert.equal(await p, false);
+});
+await ok('the red pill: singular, plural, none, escaped', () => {
+  assert.match(R('ppMissPill')({ placement_docs_missing: 1 }), />Missing 1 document</); assert.match(R('ppMissPill')({ placement_docs_missing: 3 }), />Missing 3 documents</);
+  assert.equal(R('ppMissPill')(undefined), ''); assert.equal(R('ppMissPill')({ placement_docs_missing: 0 }), ''); assert.doesNotMatch(R('ppMissPill')({ placement_docs_missing: 1, placement_docs_missing_names: '"><img>' }), /<img/);
+});
+await ok('placing saves the enrolment on that aged care, with its own start date, and the Ready list is read again', async () => {
+  R('INS = []; RD.sets = { ready: [], collect: [] }'); await R('ppInsert')({ id: 'b', starts_on: '2027-01-01' }, { id: 'c', facility_id: 'f', starts_on: '2027-01-05' }, { enrolment_id: 'e1' }, 'am');
+  assert.deepEqual(plain(R('INS')), [['nex_placements', { enrolment_id: 'e1', batch_id: 'b', batch_facility_id: 'c', facility_id: 'f', shift: 'am', status: 'site_date_allocated', start_date: '2027-01-05' }]]); assert.equal(R('RD.sets'), null);
+});
+await ok('Add a student: a name searches every word, a number searches phones, and symbols cannot break the search', async () => {
+  assert.equal(R('baSearchQuery')('ana lee'), '&and=(or(first_name.ilike.*ana*,last_name.ilike.*ana*),or(first_name.ilike.*lee*,last_name.ilike.*lee*))');
+  assert.equal(R('baSearchQuery')(',()'), ''); assert.doesNotMatch(R('baSearchQuery')('a),b&x=1'), /&x|\),b/);
+  R('SEL = []; STU = [{ id: "s1", phone: "0400111222" }]; RDY = []'); await R('baSearch')('0400 111');
+  assert.equal(R('SEL')[0][0], 'nex_students'); assert.match(R('SEL')[0][1], /phone=ilike\.\*0400111\*/); assert.match(R('SEL')[1][1], /student_id=in\.\(s1\)/);
+  R('SEL = []'); await R('baSearch')('ana'); assert.equal(R('SEL')[0][0], 'nex_placement_ready'); assert.match(R('SEL')[0][1], /has_placement=eq\.false/);
 });
 console.log(n + ' passed');

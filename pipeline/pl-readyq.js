@@ -32,12 +32,26 @@ async function ppSave(studentId, patch) {
   const j = await r.json(); return Array.isArray(j) ? j[0] : j;
 }
 
+/* missing placement documents are a flag, never a stop (24 Dec 2026): a red pill with the names, and a line in the check below */
+function ppMissN(r) { return r.placement_docs_missing + (r.placement_docs_missing === 1 ? ' document' : ' documents'); }
+function ppMissPill(r) { return r && r.placement_docs_missing > 0 ? '<span class="nx-pill bad" title="' + esc('Still needed: ' + (r.placement_docs_missing_names || '')) + '">Missing ' + ppMissN(r) + '</span>' : ''; }
+/* a phone number to press and call */
+function ppPhone(p) { return p ? '<a class="nx-tel" href="tel:' + esc(String(p).replace(/[^\d+]/g, '')) + '">' + esc(fmtPhone(p)) + '</a>' : '<span class="nx-muted">No phone number</span>'; }
+/* the views have no phone number: read it from the student record and put it on each row. A failed read leaves it empty, never breaks the list. */
+async function ppPhones(rows) {
+  const ids = [...new Set(rows.filter(r => r.phone === undefined).map(r => r.student_id))]; if (!ids.length) return rows;
+  const got = await psChunks(ids, c => sel('nex_students', 'select=id,phone&id=in.' + inList(c))).catch(() => []), by = new Map(got.map(s => [s.id, s.phone]));
+  rows.forEach(r => { if (by.has(r.student_id)) r.phone = by.get(r.student_id); });
+  return rows;
+}
+
 /* ---------- the check before someone is sent to placement ----------
    Shows what the team has noted about this student (on hold, English to be assessed, irregular availability, asked for another date or aged care).
    Resolves true to carry on. A student on hold can only be placed by an admin. `where` = { facility_id, start } of the place they are going into. */
 function ppGate(r, name, where) {
   r = r || {}; where = where || {};
   const items = [];
+  if (r.placement_docs_missing > 0) items.push('<b>Missing ' + ppMissN(r) + '.</b> ' + esc(r.placement_docs_missing_names || '') + '<br>You can still place them. The aged care page keeps showing what is missing.');
   if (r.hold) items.push('<b>On hold.</b> ' + esc([r.hold_reason, r.hold_contact ? 'told ' + ppWays(r.hold_contact).toLowerCase() : '', r.hold_until ? 'back around ' + fmtDate(r.hold_until) : ''].filter(Boolean).join(' · ')) + (r.hold_note ? '<br>' + esc(r.hold_note) : ''));
   if (r.english_check === 'flagged') items.push('<b>English needs to be assessed.</b>' + (r.english_note ? ' ' + esc(r.english_note) : ''));
   if (r.availability === 'irregular') items.push('<b>Irregular availability.</b>' + (r.availability_note ? ' ' + esc(r.availability_note) : ' Check the shift with them first.'));
@@ -171,7 +185,7 @@ function rdPillHas(r, pill, today) {
   return true;
 }
 function rdHay(r) {
-  return [fullName(r), qualName(r.qualification_id), r.state, r.interest_area, r.suburb, r.postcode, ppShiftText(r), ppReadyLabel(r.readiness), r.placement_note].filter(Boolean).join(' ').toLowerCase();
+  return [fullName(r), qualName(r.qualification_id), r.state, r.interest_area, r.suburb, r.postcode, ppShiftText(r), ppReadyLabel(r.readiness), r.placement_note, r.phone, fmtPhone(r.phone)].filter(Boolean).join(' ').toLowerCase();
 }
 function rdFilter(rows, today) {
   const q = RD.q.trim().toLowerCase();
@@ -218,6 +232,7 @@ async function rdLoad(force) {
     const [a, b] = await Promise.all([rdByPlacementStatus(done, false), rdByPlacementStatus(some, true)]);
     const ready = rdOnePerStudent(a), readyIds = new Set(ready.map(x => x.student_id));
     const sets = { ready, collect: rdOnePerStudent(b).filter(r => !readyIds.has(r.student_id)), at: Date.now() };   /* someone ready on one enrolment is not also listed as collecting */
+    await ppPhones(sets.ready.concat(sets.collect));
     if (seq === RD_SEQ) { RD_DOCS = nDocs; PL_MIN = min; RD.sets = sets; rdTabCount(); }   /* a newer read wins */
     return sets;
   })();
@@ -248,7 +263,7 @@ function rdRow(r, today) {
   const eB = r.english_check === 'flagged' ? '<span class="rd-flag bad" role="img" title="' + esc('English to be assessed' + (r.english_note ? ': ' + r.english_note : '')) + '" aria-label="' + esc('English to be assessed' + (r.english_note ? ': ' + r.english_note : '')) + '">E</span>' : '';
   const irB = r.availability === 'irregular' ? '<span class="rd-flag warn" role="img" title="' + esc('Irregular availability' + (r.availability_note ? ': ' + r.availability_note : '')) + '" aria-label="' + esc('Irregular availability' + (r.availability_note ? ': ' + r.availability_note : '')) + '">IR</span>' : '';
   const stu = '<td data-l="Student" class="rd-stu"><div class="rd-who"><a href="#/students/' + id + '" data-ppgo="1"><b>' + esc(name) + '</b></a>' + eB + irB +
-    (r.n_enr > 1 ? '<span class="rd-sub">' + r.n_enr + ' enrolments</span>' : '') + '</div><div class="rd-sub rd-course">' + esc(qualName(r.qualification_id) || 'Course not set') + '</div></td>';
+    (r.n_enr > 1 ? '<span class="rd-sub">' + r.n_enr + ' enrolments</span>' : '') + '</div><div class="rd-sub rd-course">' + esc(qualName(r.qualification_id) || 'Course not set') + '</div><div class="rd-sub">' + ppPhone(r.phone) + '</div></td>';
   let docs;
   if (ready) {
     docs = (w.k === 'over' ? '<span class="nx-pill ok">Complete</span><span class="rd-tag" title="Waited 3 weeks: can go into a batch now">3w+</span>'
@@ -270,7 +285,7 @@ function rdRow(r, today) {
     '<td data-l="Payment" class="rd-paycell">' + rdPaid(r) + '</td>' +
     '<td data-l="Calls" class="rd-calls" title="Calls with the Placement team, from the Call Log"><span class="rd-n' + (calls ? '' : ' zero') + '">' + calls + '</span></td>' +
     '<td data-l="Notes" class="rd-notes">' + rdNoteCell(r) + '</td>' +
-    '<td class="rd-act"><button type="button" class="nx-btn sm" data-hold="' + id + '">Hold</button></td></tr>';
+    '<td class="rd-act"><span class="nx-btnrow"><button type="button" class="nx-btn sm primary" data-place="' + id + '" aria-label="' + esc('Place ' + name) + '">Place</button><button type="button" class="nx-btn sm" data-hold="' + id + '">Hold</button></span></td></tr>';
 }
 /* the note in the Notes cell, edited where it is: Enter saves, Shift+Enter starts a new line, Escape or Cancel leaves it as it was.
    Same field as "Placement note" on the student's Placement tab. Empty saves nothing (null). */
@@ -301,13 +316,57 @@ function rdNoteEdit(r, td) {
   ta.focus(); try { ta.setSelectionRange(ta.value.length, ta.value.length); } catch (e) {}
   return { save, cancel: back };
 }
+/* Place: pick an aged care that has not started yet and a shift, straight from this list. It saves the same way as "Add student" on the aged care's page. */
+function rdCards(cards, today) {
+  return cards.filter(c => !c.is_others && c.nex_batches && btStart(c.nex_batches, c) >= today)
+    .sort((a, b) => btStart(a.nex_batches, a).localeCompare(btStart(b.nex_batches, b)) || btCardName(a).localeCompare(btCardName(b)));
+}
+async function rdPlace(r, done) {
+  const name = fullName(r), today = sydToday(), w = rdWaitOf(r, today), need = await btMin(), short = need - Number(r.paid_total || 0);
+  let cards = [], places = [];
+  const m = openModal({ title: 'Place ' + name, noFocus: true,
+    body: '<p style="margin:0 0 10px">' + esc(qualName(r.qualification_id) || 'Course not set') + ' · ' + ppPhone(r.phone) + ' ' + ppMissPill(r) + '</p>' +
+      (w.k === 'under' ? '<div class="nx-help" style="margin-bottom:8px">Their 3 weeks are up on ' + esc(btShort(w.due)) + '.</div>' : '') +
+      (short > 0 ? '<div class="nx-help" style="margin-bottom:8px">They have ' + esc(money(r.paid_total || 0)) + ' received. The minimum is ' + esc(money(need)) + (ME.admin ? '.' : ', so only an admin can place them.') + '</div>' : '') +
+      '<div class="nx-form"><div class="full"><label class="nx-lbl" for="rp_card">Aged care *</label><select class="nx-sel" id="rp_card" disabled><option value="">Loading…</option></select></div>' +
+      '<div class="full"><label class="nx-lbl" for="rp_shift">Shift *</label><select class="nx-sel" id="rp_shift" disabled><option value="">Choose the aged care first</option></select></div></div>',
+    buttons: [{ label: 'Cancel', close: true }, { label: 'Place', primary: true, run: async () => {
+      const card = cards.find(c => c.id === $('#rp_card', m.el).value), shift = $('#rp_shift', m.el).value;
+      if (!card) throw fieldError('#rp_card', 'Choose an aged care.');
+      if (!shift) throw fieldError('#rp_shift', btShiftsFor(card).length ? 'Choose a shift.' : BT_NO_SHIFTS);
+      const start = btStart(card.nex_batches, card);
+      if (!await ppGate(r, name, { facility_id: card.facility_id, start })) return false;
+      await ppInsert(card.nex_batches, card, r, shift);
+      toast(name + ' placed at ' + btCardName(card)); done();
+    } }] });
+  const cs = $('#rp_card', m.el), ss = $('#rp_shift', m.el);
+  const shifts = () => {
+    clearErr(m);
+    const card = cards.find(c => c.id === cs.value), list = card ? btShiftsFor(card) : [], want = (r.pref_shifts || []).find(k => list.some(x => x[0] === k)) || '';
+    ss.disabled = !list.length;
+    ss.innerHTML = '<option value="">' + (!card ? 'Choose the aged care first' : list.length ? 'Choose a shift' : 'No shifts with places') + '</option>' +
+      list.map(([k, l]) => '<option value="' + k + '"' + (k === want ? ' selected' : '') + '>' + l + ' (' + btCount(places, card.id, k) + ' of ' + (card['quota_' + k] || 0) + ')</option>').join('');
+  };
+  cs.onchange = shifts;
+  try {
+    const all = await sel('nex_batch_facilities', 'select=*,nex_facilities(name,suburb),nex_batches(id,starts_on)&limit=1000');
+    cards = rdCards(all, today);
+    if (cards.length) places = await sel('nex_placements', 'select=id,status,shift,batch_facility_id&batch_facility_id=in.' + inList(cards.map(c => c.id)) + '&limit=2000');
+    if (m.gone) return;
+    const asked = cards.filter(c => r.want_facility_id && c.facility_id === r.want_facility_id)[0];
+    cs.innerHTML = '<option value="">' + (cards.length ? 'Choose an aged care' : 'No aged care is coming up. Add one in Batches first.') + '</option>' +
+      cards.map(c => '<option value="' + c.id + '"' + (asked === c ? ' selected' : '') + '>' + esc(btCardName(c) + ' · ' + btShort(btStart(c.nex_batches, c)) + ' · ' + btCount(places, c.id) + ' of ' + (c.quota_am + c.quota_pm + c.quota_night) + ' places taken' + (asked === c ? ' (asked for)' : '')) + '</option>').join('');
+    cs.disabled = !cards.length; shifts();
+  } catch (e) { cs.innerHTML = '<option value="">Could not load</option>'; showErr(m, e); }
+  return m;
+}
 async function renderReady(body) {
   const today = sydToday();
   const segBtn = (v, l) => '<button type="button" data-rdv="' + v + '" aria-pressed="' + (RD.view === v) + '">' + l + ' <span class="nx-count"><span class="nx-tabn" id="rdN_' + v + '">…</span></span></button>';
   const chip = ([k, l]) => '<button type="button" class="nx-chip" data-rdp="' + k + '" aria-pressed="' + (RD.pill === k) + '"' + (k === 'priority' ? ' title="Waited 3 weeks or more since the last document: place first"' : k === 'missing' ? ' title="No state or area, no readiness, or no shift noted"' : '') + '>' + l + ' <span class="nx-count" id="rdP_' + k + '"></span></button>';
   body.innerHTML = '<div class="nx-toolbar rd-bar1" style="border-top:0">' +
       '<div class="nx-seg" role="group" aria-label="Which students">' + segBtn('ready', 'Ready to place') + segBtn('collect', 'Collecting docs') + '</div>' +
-      '<input class="nx-in sm rd-q" id="rdQ" type="search" aria-label="Search the list" placeholder="Search name, state, shift or note" value="' + esc(RD.q) + '" autocomplete="off"></div>' +
+      '<input class="nx-in sm rd-q" id="rdQ" type="search" aria-label="Search the list" placeholder="Search name, phone, state, shift or note" value="' + esc(RD.q) + '" autocomplete="off"></div>' +
     '<div class="nx-toolbar rd-bar2" role="group" aria-label="Show only">' + RD_PILLS.map(chip).join('') + '</div>' +
     '<div class="rd-legend" id="rdLegend"><span><span class="rd-flag bad" aria-hidden="true">E</span>English to be assessed</span><span><span class="rd-flag warn" aria-hidden="true">IR</span>Irregular availability</span>' +
       '<span class="rd-key rd-k-ok">Waited 3 weeks, place first</span><span class="rd-key rd-k-warn">Still in the 3 weeks</span></div>' +
@@ -343,20 +402,22 @@ async function renderReady(body) {
   const find = id => rowsNow().find(x => x.student_id === id);
   /* one listener for every row: name link, "+", note, Hold */
   list.addEventListener('click', e => {
-    const t = e.target.closest('[data-ppgo],[data-note],[data-hold],#rdReset'); if (!t || !list.contains(t)) return;
+    const t = e.target.closest('[data-ppgo],[data-note],[data-hold],[data-place],#rdReset'); if (!t || !list.contains(t)) return;
     if (t.id === 'rdReset') { RD.q = ''; RD.pill = 'all'; $('#rdQ', body).value = ''; syncBar(); draw(true); $('#rdQ', body).focus(); return; }
     if (t.dataset.ppgo) { if (typeof SR !== 'undefined') SR.tab = 'placement'; return; }
-    const r = find(t.dataset.note || t.dataset.hold); if (!r) return;
+    const r = find(t.dataset.note || t.dataset.hold || t.dataset.place); if (!r) return;
     if (t.dataset.note) { rdNoteEdit(r, t.closest('td')); return; }
-    ppHoldForm({ id: r.student_id, first_name: r.first_name, last_name: r.last_name }, null, async () => {
-      /* the row leaves toward the On hold tab (to the right), the counts follow, then the lists are read again in the background */
-      const tr = t.closest('tr'), lv = tr && typeof rowLeave === 'function' ? rowLeave(tr, 1) : null;
+    /* placed or put on hold: the row leaves (placed: toward Batches on the left; hold: toward On hold on the right) and the counts follow */
+    const leave = async dir => {
+      const tr = t.closest('tr'), lv = tr && typeof rowLeave === 'function' ? rowLeave(tr, dir) : null;
       if (RD.sets) ['ready', 'collect'].forEach(k => { RD.sets[k] = RD.sets[k].filter(x => x.student_id !== r.student_id); });
       rdTabCount();
       if (lv) await lv.done;
       if (body.isConnected && !$('.rd-noteed', list)) draw(false);   /* an open note editor keeps its text */
       rdLoad(true).then(() => { if (body.isConnected && !$('.rd-noteed', list)) draw(false); }, () => {});
-    });
+    };
+    if (t.dataset.place) { rdPlace(r, () => leave(-1)); return; }
+    ppHoldForm({ id: r.student_id, first_name: r.first_name, last_name: r.last_name }, null, () => leave(1));
   });
   $$('[data-rdv]', body).forEach(b => b.onclick = () => { if (RD.view === b.dataset.rdv) return; RD.view = b.dataset.rdv; RD.pill = 'all'; syncBar(); draw(true); });
   $$('[data-rdp]', body).forEach(b => b.onclick = () => { if (RD.pill === b.dataset.rdp) return; RD.pill = b.dataset.rdp; syncBar(); draw(true); });
@@ -407,11 +468,15 @@ function ppAskedFor(batch, card, rows) {
 }
 async function ppAskedRows(batch) {
   const a = btAddDays(batch.starts_on, -PP_NEAR - 7), b = btAddDays(batch.starts_on, PP_NEAR + 7);   /* a little wider: an aged care can start a few days after the batch */
-  return sel('nex_placement_queue', 'select=*&has_placement=eq.false&hold=eq.false&want_start=gte.' + a + '&want_start=lte.' + b + '&order=enrolment_id&limit=500').catch(() => []);
+  return sel('nex_placement_queue', 'select=*&has_placement=eq.false&hold=eq.false&want_start=gte.' + a + '&want_start=lte.' + b + '&order=enrolment_id&limit=500').then(ppPhones).catch(() => []);
+}
+function ppInsert(batch, card, r, shift, more) {
+  RD.sets = null;   /* the Ready list is read again next time it opens */
+  return ins('nex_placements', Object.assign({ enrolment_id: r.enrolment_id, batch_id: batch.id, batch_facility_id: card.id, facility_id: card.facility_id || null, shift, status: 'site_date_allocated', start_date: btStart(batch, card) }, more), true);
 }
 /* place one student on a card (checks the flags first); used by the batch card's "asked for this aged care" list */
 async function ppPlace(batch, card, r, shift) {
   if (!await ppGate(r, fullName(r), { facility_id: card.facility_id, start: btStart(batch, card) })) return false;
-  try { await ins('nex_placements', { enrolment_id: r.enrolment_id, batch_id: batch.id, batch_facility_id: card.id, facility_id: card.facility_id || null, shift, status: 'site_date_allocated', start_date: btStart(batch, card) }, true); toast(fullName(r) + ' added'); return true; }
+  try { await ppInsert(batch, card, r, shift); toast(fullName(r) + ' added'); return true; }
   catch (e) { showError(e, 'Could not add ' + fullName(r)); return false; }
 }

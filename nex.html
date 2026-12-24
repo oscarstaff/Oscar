@@ -440,6 +440,9 @@ html[data-theme^="pro"] .rd-legend,html[data-theme^="pro"] .rd-sum{padding-left:
 .rd-noteb{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
 .rd-noteb .nx-help{margin:0}
 .rd-act{text-align:right}
+.rd-act .nx-btnrow{flex-wrap:nowrap;justify-content:flex-end}
+.nx-tel{color:inherit;font-variant-numeric:tabular-nums;white-space:nowrap;text-decoration:none}
+.nx-tel:hover,.nx-tel:focus-visible{color:var(--nx-accent);text-decoration:underline}
 @media (max-width:760px){   /* phone: each row is a small card (.nx-trtable), labels from data-l; the row edge becomes the card's left border */
   .rd-q{max-width:none;flex-basis:100%}
   .nx-table.nx-trtable.rd-table tr.rd-over{border-left:3px solid var(--nx-ok)}
@@ -453,7 +456,7 @@ html[data-theme^="pro"] .rd-legend,html[data-theme^="pro"] .rd-sum{padding-left:
   .nx-table.nx-trtable.rd-table .rd-act .nx-btn{width:100%;justify-content:center}
 }
 @media (max-width:760px),(pointer:coarse){
-  .rd-table .nx-btn.sm[data-hold]{min-height:44px}
+  .rd-table .nx-btn.sm[data-hold],.rd-table .nx-btn.sm[data-place]{min-height:44px}
   .rd-note,.rd-addnote{min-height:40px}
   .rd-noteb .nx-btn.sm{min-height:44px}
 }
