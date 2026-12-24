@@ -63,4 +63,13 @@ t('the class bookings ask for the student agent, and the row draws an Agent tag'
   assert.ok(/nx-tag agent[^>]*>Agent' \+ \(nm \? '<span class="ag-n">: ' \+ esc\(nm\)/.test(src), 'the row has an Agent tag with the name');
   assert.ok(/nx-nameline' \+ \(FB_DUP\[b\.id\] \? ' wrap'/.test(src), 'a row with the Duplicate pill lets its tags wrap');
 });
+// removing a booking for good
+t('remove: admins always; Evershine only while Booked and not passed; other teams and view-only never', () => {
+  const c = vm.createContext({ route() {}, console, ME: { admin: false, viewOnly: false }, LOCK: { flag: 'team', vo: 'view only' }, team: 'Evershine', sydToday: () => '2026-12-24' });
+  vm.runInContext('var teamIs = t => t === team;' + src + '\nthis.why = bkRemoveWhy;', c);
+  const up = { class_date: '2026-12-24' }, past = { class_date: '2026-12-23' }, bk = { status: 'booked' }, at = { status: 'attended' };
+  assert.equal(c.why(up, bk), ''); assert.match(c.why(up, at), /Only while it says Booked/); assert.match(c.why(up, { status: null }), /Only while/); assert.match(c.why(past, bk), /has passed/);
+  c.team = 'Placement'; assert.equal(c.why(up, bk), 'team');
+  c.ME.admin = true; assert.equal(c.why(past, at), ''); c.ME.viewOnly = true; assert.equal(c.why(up, bk), 'view only');
+});
 console.log('test-firstaid: all ' + n + ' tests passed');

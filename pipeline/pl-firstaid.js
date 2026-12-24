@@ -554,6 +554,15 @@ async function bkNoneNote(m, st) {
   form.parentNode.insertBefore(n, form);
   if (typeof swapIn === 'function') swapIn(n, true);   /* arrives with a short fade (none with reduced motion) */
 }
+/* who may remove a booking for good: admins any time; Evershine while it still says Booked and the class has not passed (the database checks the same: scripts/sql/booking-remove-evershine.sql).
+   Returns '' when allowed, otherwise the reason shown on the locked button. */
+function bkRemoveWhy(cur, b) {
+  if (ME.viewOnly) return LOCK.vo;
+  if (ME.admin) return '';
+  if (!teamIs('Evershine')) return LOCK.flag;
+  if (cur.class_date < sydToday()) return 'This class has passed. Admins only.';
+  return b.status === 'booked' ? '' : 'Only while it says Booked. Ask an admin.';
+}
 function bookingForm(cur, b, books) {
   b = b || {}; let studentId = b.student_id || null, lk = null;
   const askCourse = !b.id && cur.kind !== 'renewal' && PS.ready;   /* Full course / Class only, for a new booking on a full class day (not renewals) */
@@ -638,20 +647,20 @@ function bookingForm(cur, b, books) {
     on('remove', () => ctRemoveLink(link));
   }
   if (b.id) {
-    /* the three booking actions sit in the footer as icon buttons (label shows on hover and is read out by screen readers) */
+    /* the booking actions sit in the footer; Cancel booking and Email confirmation are icon buttons (label shows on hover and is read out by screen readers) */
     const iconBtn = (icon, label) => { const x = document.createElement('button'); x.type = 'button'; x.className = 'nx-btn icon'; x.title = label; x.setAttribute('aria-label', label); x.innerHTML = ico(icon); return x; };
     const foot = $('.modal-f', m.el); const cb = iconBtn('ban', 'Cancel booking'); cb.style.marginRight = 'auto';
     cb.onclick = async () => { try { await bkMark(b, 'cancelled'); m.close(); toast('Booking cancelled. Follow-up task added.'); render(); } catch (e) { showErr(m, e); } };
     foot.prepend(cb);
-    {   /* only admins can remove a booking for good (the database enforces this too); everyone else sees it locked */
-      const db = iconBtn('trash', 'Delete booking');
-      if (!ME.admin) lockEl(db, LOCK.admin);
+    {   /* the one with words on it, so it is easy to find; locked with the reason for anyone who cannot use it */
+      const why = bkRemoveWhy(cur, b), db = iconBtn('trash', 'Remove booking'); db.className = 'nx-btn'; db.innerHTML = ico('trash') + 'Remove booking';
+      if (why) lockEl(db, why);
       db.onclick = async () => {
-        if (!ME.admin) return;
+        if (why) return;
         m.close();
-        const ok = await confirmBox('Delete this booking?', 'This removes ' + b.name + '’s booking from this class for good, with its seat, confirmation-email record and follow-ups. The person stays in Yatra. The delete is recorded in their Activity. To keep a record that they did not come, use Cancel booking instead.', 'Delete booking', true);
+        const ok = await confirmBox('Remove this booking?', 'This removes ' + b.name + '’s booking from this class for good, with its seat, confirmation-email record and follow-ups. The person stays in Yatra. The removal is recorded in their Activity. To keep a record that they did not come, use Cancel booking instead.', 'Remove booking', true);
         if (!ok) { bookingForm(cur, b, books); return; }
-        try { await del('nex_class_bookings', 'id=eq.' + b.id); toast('Booking deleted'); } catch (e) { showError(e, 'Could not delete the booking'); }
+        try { await del('nex_class_bookings', 'id=eq.' + b.id); toast('Booking removed'); } catch (e) { showError(e, 'Could not remove the booking'); }
         render();
       };
       foot.prepend(db);
