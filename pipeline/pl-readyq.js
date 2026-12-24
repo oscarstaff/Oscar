@@ -404,7 +404,7 @@ async function renderReady(body) {
   list.addEventListener('click', e => {
     const t = e.target.closest('[data-ppgo],[data-note],[data-hold],[data-place],#rdReset'); if (!t || !list.contains(t)) return;
     if (t.id === 'rdReset') { RD.q = ''; RD.pill = 'all'; $('#rdQ', body).value = ''; syncBar(); draw(true); $('#rdQ', body).focus(); return; }
-    if (t.dataset.ppgo) { if (typeof SR !== 'undefined') SR.tab = 'placement'; return; }
+    if (t.dataset.ppgo) { if (typeof SR !== 'undefined') SR.next = 'placement'; return; }
     const r = find(t.dataset.note || t.dataset.hold || t.dataset.place); if (!r) return;
     if (t.dataset.note) { rdNoteEdit(r, t.closest('td')); return; }
     /* placed or put on hold: the row leaves (placed: toward Batches on the left; hold: toward On hold on the right) and the counts follow */
@@ -452,7 +452,7 @@ async function renderHold(body) {
         '<td>' + esc(r.hold_reason || '') + (r.hold_note ? '<div class="nx-muted" style="font-size:12px">' + esc(r.hold_note) + '</div>' : '') + '</td>' +
         '<td>' + (r.hold_until ? esc(fmtDate(r.hold_until)) + (r.hold_until <= today ? ' <span class="nx-pill warn">Check in</span>' : '') : '<span class="nx-muted">–</span>') + '</td><td>' + esc(ppShiftText(r)) + '</td>' +
         '<td><span class="nx-btnrow"><button class="nx-btn sm" data-ed="' + s.id + '">Update</button><button class="nx-btn sm primary" data-off="' + s.id + '">Take off hold</button></span></td></tr>'; }).join('') + '</tbody></table></div>' : empty('Nobody is on hold', 'When a student asks to wait for their placement, put them on hold here or from their Placement tab.');
-    $$('[data-ppgo]', body).forEach(a => a.addEventListener('click', () => { if (typeof SR !== 'undefined') SR.tab = 'placement'; }));
+    $$('[data-ppgo]', body).forEach(a => a.addEventListener('click', () => { if (typeof SR !== 'undefined') SR.next = 'placement'; }));
     $$('[data-ed]', body).forEach(b => b.onclick = () => { const r = rows.find(x => x.nex_students && x.nex_students.id === b.dataset.ed); ppHoldForm(r.nex_students, r, () => renderHold(body)); });
     $$('[data-off]', body).forEach(b => b.onclick = () => { const r = rows.find(x => x.nex_students && x.nex_students.id === b.dataset.off); ppUnhold(r.nex_students, () => renderHold(body)); });
   };
