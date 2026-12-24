@@ -1,4 +1,4 @@
--- NOT APPLIED. Run only with Sanny's go-ahead. Additive only, one transaction, safe to run again. Changes no rows (every card starts as "same orientation time for all shifts", which is how they work today).
+-- APPLIED 24 Dec 2026 with Sanny's go-ahead. Additive only, one transaction, safe to run again. Changes no rows (every card starts as "same orientation time for all shifts", which is how they work today).
 -- WHAT IT DOES: an aged care card can hold when each shift starts and finishes, and a different orientation time for each shift.
 --   nex_aged_care_rollover (Recur aged care) copies them to the next intake.
 -- ORDER: run this before the app that uses it (Yatra 325).
