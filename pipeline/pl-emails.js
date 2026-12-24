@@ -4,7 +4,7 @@
    No row = the original wording. The four senders in scripts/edge read the same table and fill the tags with the same code. */
 /* SHARED-EMAIL-START: this block is the same, letter for letter, in scripts/edge/email-template.ts and pipeline/pl-emails.js (scripts/test-emails.mjs checks it). Plain JavaScript on purpose. */
 const ET_TAGS = {
-  class_confirm: ['First name', 'Class date', 'Class time', 'Sections'],
+  class_confirm: ['First name', 'Class date', 'Class time', 'Sections', 'Staff name'],
   placement_docs: ['First name', 'Year'],
   followup_1: ['First name', 'Signature'],
   followup_2: ['First name', 'Course', 'Document request', 'Signature'],
@@ -39,7 +39,7 @@ const etPlain = t => String(t).replace(/\*\*([^*\n]+)\*\*/g, '$1');
 const etEsc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 /* Filled wording -> the styled copy. Blank line = new paragraph, "* " = bullet, "1. " = numbered, **words** = bold, web addresses become links. Nothing else: typed HTML is shown as text. */
 function etHtml(text, key) {
-  const inl = s => etEsc(s).replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>').replace(/https?:\/\/(?:(?!&quot;|&lt;|&gt;)[^\s<])+/g, w => { const u = w.replace(/[.,;:!?)]+$/, ''); return '<a href="' + u + '">' + u + '</a>' + w.slice(u.length); });
+  const inl = s => etEsc(s).replace(/\*\*([^*\n]+)\*\*/g, key === 'class_confirm' ? '<b style="color:#21477d">$1</b>' : '<b>$1</b>').replace(/https?:\/\/(?:(?!&quot;|&lt;|&gt;)[^\s<])+/g, w => { const u = w.replace(/[.,;:!?)]+$/, ''); return '<a href="' + u + '">' + u + '</a>' + w.slice(u.length); });
   const out = [];
   String(text).split(/\n{2,}/).forEach(p => {
     let run = [], kind = '', start = 1;
@@ -59,16 +59,16 @@ function etHtml(text, key) {
   });
   const css = 'font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.55;color:#222222', logo = (f, w, alt) => '<p style="margin:14px 0 0"><img src="https://oscarstaff.github.io/Oscar/assets/' + f + '" width="' + w + '" alt="' + alt + '" style="display:block;width:' + w + 'px;max-width:100%;height:auto;border:0"></p>';
   const sc = logo('students-center-email-logo.png', 190, 'Students Center, Journey to Excellence');
-  if (key === 'class_confirm') return '<div style="' + css + '">' + out.join('\n') + '</div>';   /* no picture: this one is sent from a free Gmail address and must stay plain */
   if (key === 'placement_docs') return '<div style="' + css + '">' + out.join('\n') + logo('otc-email-logo.png', 200, 'Oscars Training Centre') + '</div>';
-  return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f3f4f6;border-collapse:collapse"><tr><td align="center" style="padding:28px 12px"><table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:600px;max-width:100%;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;border-collapse:separate"><tr><td style="padding:32px 36px;' + css + ';text-align:left">' + out.join('\n') + sc + '</td></tr></table></td></tr></table>';
+  const cls = key === 'class_confirm';   /* the class confirmation: the same card as the welcome email, bold words in the blue of the Oscars logo, and that logo because the First Aid Team signs it */
+  return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f3f4f6;border-collapse:collapse"><tr><td align="center" style="padding:28px 12px"><table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:600px;max-width:100%;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;border-collapse:separate"><tr><td style="padding:32px 36px;' + (cls ? css.replace('14px;line-height:1.55;color:#222222', '15px;line-height:1.6;color:#2b2b2b') : css) + ';text-align:left">' + out.join('\n') + (cls ? logo('otc-email-logo.png', 200, 'Oscars Training Centre') : sc) + '</td></tr></table></td></tr></table>';
 }
 /* SHARED-EMAIL-END */
 
 const EM_CLASS = 'First Aid and CPR class confirmation';
 const EM = {
-  class_confirm: { name: EM_CLASS, when: 'Sent by the Evershine team when a class is booked.', fnName: 'nex-send-class-confirm' },
-  welcome: { name: 'Welcome (enrolment) email', when: 'Goes out by itself when a new lead is added.', fnName: 'nex-send-welcome' },
+  class_confirm: { name: EM_CLASS, when: 'Sent by the Evershine team with Email confirmation. Signed with the sender’s name.', fnName: 'nex-send-class-confirm' },
+  welcome: { name: 'Welcome (enrolment) email', when: 'Goes out when Send the enrolment email is ticked on a new lead.', fnName: 'nex-send-welcome' },
   followup_1: { name: '1st follow-up', when: 'Staff see it and can change it before they send it.', fnName: 'nex-send-followup' },
   followup_2: { name: '2nd follow-up', when: 'Staff see it and can change it before they send it.', fnName: 'nex-send-followup' },
   followup_3: { name: '3rd follow-up', when: 'Staff see it and can change it before they send it.', fnName: 'nex-send-followup' },
@@ -77,7 +77,7 @@ const EM = {
 };
 /* the original wording, as tags (scripts/test-emails.mjs checks it against what the senders write without a saved row) */
 const EM_ORIG = {
-  class_confirm: { subject: 'Your First Aid and CPR class on [Class date]', body: 'Dear [First name],\n\nThank you for booking with Oscars Training Centre. Your class is confirmed.\n\n**Date:** [Class date]\n**Time:** [Class time]\n**Place:** Unit 5, 5 King Street, Rockdale NSW 2216\n**Parking:** 1 Market Street, Rockdale\n\n[Sections]\n\nPlease arrive 10 to 15 minutes early to register. The attached PDF explains how to open your quiz.\n\nPlease reply "Yes" to this email so we know you got it.\n\nAny questions, including about payment, reply here or call 0402 462 830.\n\nKind regards,\nFirst Aid Team\nOscars Training Centre' },
+  class_confirm: { subject: 'Your First Aid and CPR class on [Class date]', body: 'Dear [First name],\n\nThank you for booking with Oscars Training Centre. **Your class is confirmed.**\n\n**Date:** [Class date]\n**Time:** [Class time]\n**Place:** Unit 5, 5 King Street, Rockdale NSW 2216\n**Parking:** 1 Market Street, Rockdale\n\n[Sections]\n\n**Please arrive 10 to 15 minutes early** to register. The attached PDF explains how to open your quiz.\n\nPlease **reply "Yes"** to this email so we know you got it.\n\nAny questions, including about payment, reply here or call **0402 462 830**.\n\nKind regards,\n[Staff name]\n**First Aid Team**\n**Oscars Training Centre**\n**Phone:** 0402 462 830\n**Email:** firstaidcpr.oscarstraining@gmail.com\n**Address:** Unit 5, 5 King Street, Rockdale NSW 2216' },
   welcome: { subject: 'Your enrolment with Oscars Training Centre', body: 'Dear [First name],\n\nThanks for your interest in training with us. To start your enrolment:\n\n**Step 1:** Complete the RPL Enrolment Form\nhttps://forms.gle/i5GjLWhp2CzGeCEt8\n\n**Step 2:** Reply to this email with these documents:\n1. Passport\n2. One Australian photo ID (Driver Licence, Photo Card, or bank card, cover the CVC)\n3. Current visa, plus any old visas\n4. Most recent academic certificate (onshore or offshore)\n5. COE if you are currently a student\n6. Most recent resume (Word file)\n7. USI number (create or retrieve at www.usi.gov.au)\n\nIf you are working or have worked as a Support Worker in Aged Care or Disability Care, please also send:\n8. Current and previous reference letters\n9. Payslips\n\n**Please note:**\n* Certificate IV in Disability applicants must have completed CHC33021 Certificate III in Individual Support (Ageing & Disability). Please include a copy.\n* First Aid, CPR and Manual Handling classes are held at Rockdale.\n\n**We can\'t process your enrolment until we receive the form and all documents.** If you have any questions, please do not hesitate to contact us at 0481487715.\n\nBest Regards,\n[Staff name]\n**Student Centre Team**\nPhone: 0481487715 / 0481487720\nLandline: 0295997373\nEmail: support@studentscenter.com.au\nSecondary email: studentcentres2020@gmail.com\nAddress: Suite 5/5 King St, Rockdale, NSW, 2216' },
   followup_1: { subject: 'Action Required: Outstanding Documents for Enrolment', body: 'Dear [First name],\n\nI hope this email finds you well.\n\nI am following up regarding the required enrolment documents that are due for submission. Please send us the outstanding documents at your earliest convenience so that we can proceed with your enrolment.\n\nIf you have any questions or require assistance with the documentation, please do not hesitate to contact us. We are happy to assist you.\n\n[Signature]' },
   followup_2: { subject: 'Important Reminder: Pending Enrolment Documentation', body: 'Dear [First name],\n\nI hope you are well.\n\nWe are following up regarding your enrolment for the [Course]. [Document request]\n\nIf you have any questions or require assistance, please feel free to contact us.\n\n[Signature]' },
@@ -87,7 +87,7 @@ const EM_ORIG = {
 };
 /* made-up details for the preview */
 const EM_SAMPLE = {
-  'First name': 'Robin', 'Staff name': 'S. Staff', 'Class date': 'Saturday 09/01/2027', 'Class time': '11 AM - 4 PM', 'Sections': 'Your sections and times:\nFirst Aid: 11 AM - 1 PM\nCPR: 2 PM - 4 PM', 'Year': '2027',
+  'First name': 'Robin', 'Staff name': 'S. Staff', 'Class date': 'Saturday 09/01/2027', 'Class time': '11 AM - 4 PM', 'Sections': '**Your sections and times:**\n* First Aid: 11 AM - 1 PM\n* CPR: 2 PM - 4 PM', 'Year': '2027',
   'Course': 'Certificate III in Individual Support', 'Subject line': 'Checking In: Your Certificate III in Individual Support Enrolment',
   'Document request': 'To finalise your enrolment, please provide the following outstanding documents:\n\n1) Passport\n\n2) Resume', 'Missing documents': 'Still outstanding:\n\n1) Passport\n\n2) Resume',
   'Opening': 'I hope you are well. I am following up on your Certificate III in Individual Support enrolment.', 'Documents': 'Thank you for the 3 documents you have sent so far. To finalise your application, we still need:\n\n1) Passport\n\n2) Resume',
@@ -117,6 +117,7 @@ async function bindEmails() {
   $$('[data-em]', box).forEach(b => b.onclick = () => { if (ME.hub) emailEdit(b.dataset.em, by[b.dataset.em] || null); });
 }
 function emailEdit(key, row) {
+  const smp = key === 'class_confirm' ? Object.assign({}, EM_SAMPLE, { 'Staff name': '**S. Staff**' }) : EM_SAMPLE;   /* the class email signs the name in bold */
   const orig = EM_ORIG[key], cur = row || orig, tags = ET_TAGS[key], fup = /^followup_/.test(key);   /* follow-ups are shown to staff as plain text first, so they have no bold */
   const read = m => ({ subject: $('#emSubj', m.el).value.trim(), body: $('#emBody', m.el).value.replace(/\r\n?/g, '\n').trim() });
   const check = m => { const v = read(m), bad = etProblem(key, v.subject, v.body); if (bad) throw fieldError(bad.field === 'subject' ? '#emSubj' : '#emBody', bad.msg); return v; };
@@ -149,8 +150,8 @@ function emailEdit(key, row) {
   const paint = () => {
     if (m.gone) return;
     const v = read(m);
-    $('#emPSub', m.el).textContent = 'Subject: ' + etSubject(v.subject, EM_SAMPLE);
-    $('#emPrev', m.el).srcdoc = '<!DOCTYPE html><meta charset="utf-8"><body style="margin:16px;background:#fff">' + etHtml(fup ? etPlain(etFill(v.body, EM_SAMPLE)) : etFill(v.body, EM_SAMPLE), key) + '</body>';
+    $('#emPSub', m.el).textContent = 'Subject: ' + etSubject(v.subject, smp);
+    $('#emPrev', m.el).srcdoc = '<!DOCTYPE html><meta charset="utf-8"><body style="margin:16px;background:#fff">' + etHtml(fup ? etPlain(etFill(v.body, smp)) : etFill(v.body, smp), key) + '</body>';
     $('#emWarn', m.el).innerHTML = emWarn(key, v.subject, v.body).map(x => '<div class="nx-help" style="color:var(--nx-warn);margin-top:8px"><b>Check this:</b> ' + esc(x) + '</div>').join('');
   };
   S.oninput = B.oninput = () => { $('#emSent', m.el).hidden = true; clearTimeout(t); t = setTimeout(paint, 250); };

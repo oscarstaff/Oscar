@@ -4,7 +4,7 @@
 // booking only when the booking is unlinked or the record has none, is archived or cannot be read; the caller cannot choose it.
 // The record and the booking are read with *, so this works both before and after scripts/sql/contact-single-source.sql is run.
 // Sent through a THIRD Apps Script mail relay (NEX_MAIL3_URL / NEX_MAIL3_KEY) that runs under the First Aid and CPR team's Google account.
-// The email is deliberately plain (email.ts: short paragraphs, no pictures, links, prices or bank details, so it stays out of spam); the HTML and plain-text parts say the same thing.
+// The email has the look of the welcome email (email.ts: a card with one logo) and plain wording (short paragraphs, no links, prices or bank details, so it stays out of spam); the HTML and plain-text parts say the same thing.
 // Attachments: the active rows in nex_mail_attachments (purpose class_confirm), uploaded by hub admins in YatraLine > Admin.
 // They are read from the private class-files bucket with the CALLER's token, so storage rules still apply.
 // Auth: the caller's token must say role=authenticated and not be expired; every read and write goes through RLS with that token,
@@ -13,7 +13,7 @@
 // Deployed as three files: index.ts (this file), email.ts (= scripts/edge/class-confirm-email.ts) and template.ts (= scripts/edge/email-template.ts).
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { encode as b64 } from "https://deno.land/std@0.168.0/encoding/base64.ts";
-import { classConfirmHtml, classConfirmSubject, classConfirmText, classWhen } from "./email.ts";
+import { classConfirmHtml, classConfirmSubject, classConfirmText, classSections, classSigner, classWhen } from "./email.ts";
 import { etFirst, etLoad, etMake, etTest } from "./template.ts";
 
 const SB = Deno.env.get("SUPABASE_URL")!;
@@ -138,7 +138,7 @@ serve(async (req) => {
     const b = await req.json().catch(() => ({}));
     if (b.test) {
       const [o, st] = await etTest({ SB, ANON, jwt, key: "class_confirm", subject: b.subject, body: b.body, mailUrl: MAIL_URL, mailKey: MAIL_KEY, fromName: "Oscars Training Centre First Aid and CPR Team",
-        make: (t: any) => etMake(t, "class_confirm", { "First name": "Robin", "Class date": "Saturday 09/01/2027", "Class time": "11 AM - 4 PM", "Sections": "Your sections and times:\nFirst Aid: 11 AM - 1 PM\nCPR: 2 PM - 4 PM" }) });
+        make: (t: any) => etMake(t, "class_confirm", { "First name": "Robin", "Class date": "Saturday 09/01/2027", "Class time": "11 AM - 4 PM", "Sections": classSections(["First Aid: 11 AM - 1 PM", "CPR: 2 PM - 4 PM"]), "Staff name": classSigner("S. Staff") }) });
       return json(o, st);
     }
     const bookingId = String(b.booking_id || "");
@@ -151,11 +151,15 @@ serve(async (req) => {
       if (!MAIL_URL || !MAIL_KEY) return json({ error: "not_configured", message: NOT_SET }, 503);
       return json({ ok: true, remaining: await remainingToday() });
     }
-    const [allowed, bkRows, priorRows, list] = await Promise.all([
+    const [allowed, bkRows, priorRows, list, sender] = await Promise.all([
       teamP,
       rest(`nex_class_bookings?id=eq.${bookingId}&select=*,nex_students(*),nex_class_sessions(class_date,start_time,end_time,trainer,schedule)`, jwt),
       rest(`nex_class_confirm_mail?booking_id=eq.${bookingId}&select=status,created_by,updated_at,class_date`, jwt),
       attachmentList(jwt).catch(() => [] as any[]),
+      rest("rpc/current_staff_name", jwt, { method: "POST", body: "{}" }).then(async (v) => {   // who is sending it, for the signature: in the style they picked in their Yatra profile, or their first name if that cannot be read
+        const who = String(v || "").trim();
+        return who ? String(await rest("rpc/staff_sign_name", jwt, { method: "POST", body: JSON.stringify({ p_name: who }) }).catch(() => "") || who.split(/\s+/)[0]) : "";
+      }).catch(() => ""),
     ]);
     if (!allowed) return json({ error: "forbidden", message: "Only the Evershine team can send this email." }, 403);
 
@@ -176,9 +180,9 @@ serve(async (req) => {
     const time = pt ? pt.span : classTime(ses);   // the overall span; the sections this person attends are listed separately
     const info = pt ? { iso: ses.class_date, start: pt.start, end: pt.end, lines: pt.lines, span: pt.span } : { iso: ses.class_date, start: ses.start_time, end: ses.end_time };
     const tpl = await etLoad((q: string) => rest(q, jwt), "class_confirm");   // the hub admins' own wording, if they saved one
-    const made = tpl ? etMake(tpl, "class_confirm", { "First name": etFirst(first) || "Student", "Class date": classWhen(date, ses.class_date), "Class time": time, "Sections": pt && pt.lines.length ? "Your sections and times:\n" + pt.lines.join("\n") : "" }) : null;
-    const d = made || { subject: classConfirmSubject(date, ses.class_date), body: classConfirmText(first, date, time, info) };
-    const html = made ? made.html : classConfirmHtml(first, date, time, info);
+    const made = tpl ? etMake(tpl, "class_confirm", { "First name": etFirst(first) || "Student", "Class date": classWhen(date, ses.class_date), "Class time": time, "Sections": classSections(pt && pt.lines), "Staff name": classSigner(sender) }) : null;
+    const d = made || { subject: classConfirmSubject(date, ses.class_date), body: classConfirmText(first, date, time, info, sender) };
+    const html = made ? made.html : classConfirmHtml(first, date, time, info, sender);
     const prior = priorRows[0] || null;
     const attachments = list.map((a: any) => ({ file_name: a.file_name, size_bytes: a.size_bytes }));
     if (b.preview) return json({ ok: true, to, subject: d.subject, body: d.body, html, prior, attachments });
