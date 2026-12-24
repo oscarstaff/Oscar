@@ -268,7 +268,7 @@ await t('Edit enrolment sends the status only when it was changed in the form', 
   R('enrolmentForm')(S, null, true); await R('FORM')({ stage: '', enrolled_on: '2026-12-20' }, {}); assert.ok('stage' in R('INS')[0], 'a new enrolment sends what the form says');
 });
 await t('Evershine students stay in the placement batch picker and in Ready', () => {
-  assert.match(read('pipeline/pl-batches.js'), /stage=in\.\(docs_completed,processed,placement,evershine\)/); assert.match(read('pipeline/pl-readyq.js'), /const PP_ENDED = 'blended,certificate_issued,not_interested,issue'/);
+  assert.match(read('pipeline/pl-batches.js'), /or=\(stage\.is\.null,stage\.not\.in\.\(' \+ RD_STAGES_OFF/); assert.match(read('pipeline/pl-readyq.js'), /const PP_ENDED = 'blended,certificate_issued,not_interested,issue'/);
 });
 await t('the SQL files: headers, one transaction, and the carve-out is one status, one enrolment, one transaction', () => {
   const f = k => read('scripts/sql/shared-status-' + k + '.sql'), one = f('1-logic'), body = one.replace(/^\s*--.*$/gm, '');
