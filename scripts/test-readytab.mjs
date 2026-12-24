@@ -288,4 +288,7 @@ await ok('Add a student: a name searches every word, a number searches phones, a
   assert.equal(R('SEL')[0][0], 'nex_students'); assert.match(R('SEL')[0][1], /phone=ilike\.\*0400111\*/); assert.match(R('SEL')[1][1], /student_id=in\.\(s1\)/);
   R('SEL = []'); await R('baSearch')('ana'); assert.equal(R('SEL')[0][0], 'nex_placement_ready'); assert.match(R('SEL')[0][1], /has_placement=eq\.false/);
 });
+await ok('Find someone who is not on this list: one student search, and the money and flags are read for the student picked in it', () => {
+  const f = lift(bt, 'batchAddStudent'); assert.doesNotMatch(f, /pickStudent\(/); assert.equal((f.match(/pickEnrolment\(/g) || []).length, 1); assert.match(f, /pickEnrolment\('Find a student', async \(en, st\) =>/);
+});
 console.log(n + ' passed');

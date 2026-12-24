@@ -583,13 +583,13 @@ async function batchAddStudent(batch, card, places, done) {
       if (wasOff && typeof easeEnabled === 'function') easeEnabled($$('[data-add]', box));
     } catch (e) { if (hint && hint.parentNode) hint.remove(); }
   });
-  $('#ba_find', m.el).onclick = () => { if (!card.is_others && !$('#ba_shift', m.el).value) { showErr(m, fieldError('#ba_shift', 'Choose a shift first.')); return; } pickStudent('Find a student', st => pickEnrolment('Which enrolment?', async en => {
+  $('#ba_find', m.el).onclick = () => { if (!card.is_others && !$('#ba_shift', m.el).value) { showErr(m, fieldError('#ba_shift', 'Choose a shift first.')); return; } pickEnrolment('Find a student', async (en, st) => {   /* finds the student once; asks which enrolment only when they have more than one */
     try {
       const [paid, row, pp] = await Promise.all([sel('nex_student_paid', 'select=paid_total&student_id=eq.' + st.id), sel('nex_placement_ready', 'select=*&enrolment_id=eq.' + en.id), ppLoad(st.id)]);
       if (!await paidOk(fullName(st), paid[0] ? Number(paid[0].paid_total) : 0)) return;
       if (await assign(en.id, fullName(st), Object.assign({}, pp, row[0]))) { added.add(en.id); draw(); }
     } catch (e) { showErr(m, e); }
-  })); };
+  }); };
   try {
     const s = await rdLoad(true);
     rows = rdSort(s.ready, today).concat(rdSort(s.collect, today));
