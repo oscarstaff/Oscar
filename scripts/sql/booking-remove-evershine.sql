@@ -1,4 +1,4 @@
--- NOT APPLIED. Run only with Sanny's go-ahead. Safe to run again. Changes no rows.
+-- APPLIED 24 Dec 2026 with Sanny's go-ahead. Safe to run again. Changes no rows.
 -- WHAT IT DOES: the Evershine team can remove a First Aid / CPR booking for good, only while it still says Booked and its class is today or later. Admins keep removing any booking.
 -- Unchanged: Yatra must be open to the person, view-only accounts are refused, and every removal is written to nex_audit (t_audit).
 -- ROLLBACK: drop policy nex_class_bookings_del_evershine on public.nex_class_bookings;
