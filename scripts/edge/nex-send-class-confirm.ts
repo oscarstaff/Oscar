@@ -4,7 +4,7 @@
 // booking only when the booking is unlinked or the record has none, is archived or cannot be read; the caller cannot choose it.
 // The record and the booking are read with *, so this works both before and after scripts/sql/contact-single-source.sql is run.
 // Sent through a THIRD Apps Script mail relay (NEX_MAIL3_URL / NEX_MAIL3_KEY) that runs under the First Aid and CPR team's Google account.
-// The email is sent as a deliberately plain HTML message (email.ts: simple paragraphs, bold and highlighted key points, no images or buttons, so it stays out of spam) with the plain-text wording (draft() below) as the other part.
+// The email is deliberately plain (email.ts: short paragraphs, no pictures, links, prices or bank details, so it stays out of spam); the HTML and plain-text parts say the same thing.
 // Attachments: the active rows in nex_mail_attachments (purpose class_confirm), uploaded by hub admins in YatraLine > Admin.
 // They are read from the private class-files bucket with the CALLER's token, so storage rules still apply.
 // Auth: the caller's token must say role=authenticated and not be expired; every read and write goes through RLS with that token,
@@ -12,7 +12,7 @@
 // Deployed as two files: index.ts (this file) and email.ts (= scripts/edge/class-confirm-email.ts).
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { encode as b64 } from "https://deno.land/std@0.168.0/encoding/base64.ts";
-import { classConfirmHtml } from "./email.ts";
+import { classConfirmHtml, classConfirmSubject, classConfirmText } from "./email.ts";
 
 const SB = Deno.env.get("SUPABASE_URL")!;
 const ANON = Deno.env.get("SUPABASE_ANON_KEY")!;
@@ -88,11 +88,6 @@ function personalTimes(ses: any, sections: string[] | null) {
   rows.sort((x, y) => x.a.localeCompare(y.a, "en", { numeric: true }));
   const lines = rows.map((r) => `${r.label}: ${fmtClock(r.a)} - ${fmtClock(r.z)}`);
   return { lines, start, end, span: `${fmtClock(start)} - ${fmtClock(end)}` };
-}
-
-function draft(first: string, date: string, time: string, lines?: string[]) {
-  const body = `Dear ${first || "Student"},\n\nThank you for choosing us for your training certificate. As discussed, your class is confirmed for ${date} (Time: ${time}) at Unit 5, 5 King Street, Rockdale, NSW 2216. Please arrive 10 - 15 minutes early for your registration to avoid lining up.\n${lines && lines.length ? "Your sections and times:\n" + lines.map((l) => "* " + l).join("\n") + "\n" : ""}Parking: 1 Market Street Rockdale\nQUIZ FOR FIRST AID/CPR/MANUAL HANDLING:\n\n* Please check the attached PDF for quiz access guidance.\n\nPlease make the payment the day before coming to the class for your easiness:-\nFees:\n\n* Certificate III in Individual Support (Ageing & Disability) including First Aid & CPR: $1,300\n* Certificate IV Ageing Support with Medication including First Aid & CPR: $1,500\n* Certificate IV Disability including First Aid & CPR: $1,500\n* First Aid CPR and Manual Handling: $200\n* First Aid and CPR: $125\n* CPR: $55\n* Manual Handling: $80\n\nPayment Details (COMMONWEALTH Bank):\n\n* Account Name: Oscar Training Centre\n* BSB: 062235\n* Account Number:11104627\n* Description/Reference: [Your Name] + The Certificate you are proceeding with\n\nKindly, send us a screenshot of the payment before you attend the classes once made. If you are paying from someone else's account, make sure to have them include your full name and Date of Birth in the reference.\nFor any assistance please do not hesitate to contact us at 0402462830.`;
-  return { subject: `First Aid and CPR class confirmation: ${date}`, body };
 }
 
 // the files to attach: the list is read with the caller's token (RLS), each file is downloaded with it too.
@@ -172,8 +167,9 @@ serve(async (req) => {
     const date = fmtDate(ses.class_date);
     const pt = personalTimes(ses, Array.isArray(bk.sections) ? bk.sections : null);
     const time = pt ? pt.span : classTime(ses);   // the overall span; the sections this person attends are listed separately
-    const d = draft(first, date, time, pt ? pt.lines : undefined);
-    const html = classConfirmHtml(first, date, time, pt ? { iso: ses.class_date, start: pt.start, end: pt.end, lines: pt.lines, span: pt.span } : { iso: ses.class_date, start: ses.start_time, end: ses.end_time });
+    const info = pt ? { iso: ses.class_date, start: pt.start, end: pt.end, lines: pt.lines, span: pt.span } : { iso: ses.class_date, start: ses.start_time, end: ses.end_time };
+    const d = { subject: classConfirmSubject(date, ses.class_date), body: classConfirmText(first, date, time, info) };
+    const html = classConfirmHtml(first, date, time, info);
     const prior = priorRows[0] || null;
     const attachments = list.map((a: any) => ({ file_name: a.file_name, size_bytes: a.size_bytes }));
     if (b.preview) return json({ ok: true, to, subject: d.subject, body: d.body, html, prior, attachments });
