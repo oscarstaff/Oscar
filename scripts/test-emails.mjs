@@ -19,8 +19,8 @@ await T('mistakes are refused: unknown and half tags, empty, long, two-line subj
 await T('filling: one pass, empty parts go, a student detail cannot add a tag, bold or HTML', () => {
   assert.equal(X.etFill('A [First name]\n[Staff name]\nB\n\n[Sections]\n\nC', { 'First name': '[Staff name]', 'Staff name': '', 'Sections': '' }), 'A [Staff name]\nB\n\nC');
   assert.equal(T0.etFirst('**Bo<b>b [Year] Smith'), 'Bobb'); const h = X.etHtml(X.etFill('Hi [First name] <script>alert(1)</script> **ok** https://a.test/x?y=1&z="2.', { 'First name': '<img src=x onerror=1>' }), 'class_confirm');
-  assert.ok(!/<script|<img/.test(h)); assert.match(h, /<b>ok<\/b>/); assert.match(h, /<a href="https:\/\/a\.test\/x\?y=1&amp;z=/); assert.ok(!/href="[^"]*javascript/i.test(X.etHtml('javascript:alert(1)', 'welcome')));
-  assert.ok(!/<img/.test(X.etHtml('x', 'class_confirm')), 'the class email has no picture');
+  assert.ok(!/<script|<img src=x/.test(h)); assert.match(h, /<b>ok<\/b>/); assert.match(h, /<a href="https:\/\/a\.test\/x\?y=1&amp;z=/); assert.ok(!/href="[^"]*javascript/i.test(X.etHtml('javascript:alert(1)', 'welcome')));
+  { const c = X.etHtml('x', 'class_confirm'); assert.ok(/max-width:100%;background-color:#ffffff/.test(c) && /otc-email-logo\.png/.test(c) && (c.match(/<img /g) || []).length === 1, 'the class email: the welcome card and one logo'); }
 });
 await T('bank details, a missing signature and a missing name are warned about, not refused', () => {
   assert.match(X.emWarn('class_confirm', 's', 'Dear [First name] BSB: 000000')[0], /bank details/); assert.match(X.emWarn('followup_1', 's', 'Dear [First name]')[0], /Signature/); assert.match(X.emWarn('welcome', 's', 'Dear you')[0], /First name/);

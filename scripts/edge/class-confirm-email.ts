@@ -1,10 +1,12 @@
 // The First Aid and CPR class confirmation email (used by the nex-send-class-confirm edge function; deployed as email.ts next to index.ts).
-// Kept deliberately plain so it stays out of spam: it is sent from a free Gmail address, so it has no bank details, prices, pictures, coloured boxes or links,
+// 24 Dec 2026: the same look as the welcome email (a centred white card on light grey, with a logo at the end), as Sanny asked. The wording stays plain so it keeps out of spam:
+// it is sent from a free Gmail address, so it has no bank details, prices or links and only the one small logo,
 // and it asks the student to reply (replies tell the mail provider the email is wanted). Do not put payment details back in here.
 // The HTML and the plain-text version are built from the same lines, so they always say the same thing.
 const ADDRESS = "Unit 5, 5 King Street, Rockdale NSW 2216";
 const PARKING = "1 Market Street, Rockdale";
 const PHONE = "0402 462 830";
+const LOGO_URL = "https://oscarstaff.github.io/Oscar/assets/otc-email-logo.png";
 export function esc(s: string) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 export type ClassInfo = { iso?: string; start?: string; end?: string; lines?: string[]; span?: string };
@@ -40,6 +42,13 @@ export function classConfirmText(first: string, date: string, time: string, c: C
 
 export function classConfirmHtml(first: string, date: string, time: string, c: ClassInfo = {}): string {
   const line = (l: Line) => typeof l === "string" ? esc(l) : `<b>${esc(l[0])}:</b> ${esc(l[1])}`;
-  return `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.55;color:#222222">\n` +
-    content(first, date, time, c).map((para) => `<p style="margin:0 0 14px">${para.map(line).join("<br>")}</p>`).join("\n") + `\n</div>`;
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f3f4f6;border-collapse:collapse">
+<tr><td align="center" style="padding:28px 12px">
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:600px;max-width:100%;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;border-collapse:separate">
+<tr><td style="padding:32px 36px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.6;color:#2b2b2b;text-align:left">
+` +
+    content(first, date, time, c).map((para) => `<p style="margin:0 0 14px">${para.map(line).join("<br>")}</p>`).join("\n") + `
+<p style="margin:14px 0 0"><img src="${LOGO_URL}" width="200" alt="Oscars Training Centre" style="display:block;width:200px;max-width:100%;height:auto;border:0"></p>
+</td></tr></table>
+</td></tr></table>`;
 }

@@ -4,7 +4,7 @@
 // booking only when the booking is unlinked or the record has none, is archived or cannot be read; the caller cannot choose it.
 // The record and the booking are read with *, so this works both before and after scripts/sql/contact-single-source.sql is run.
 // Sent through a THIRD Apps Script mail relay (NEX_MAIL3_URL / NEX_MAIL3_KEY) that runs under the First Aid and CPR team's Google account.
-// The email is deliberately plain (email.ts: short paragraphs, no pictures, links, prices or bank details, so it stays out of spam); the HTML and plain-text parts say the same thing.
+// The email has the look of the welcome email (email.ts: a card with one logo) and plain wording (short paragraphs, no links, prices or bank details, so it stays out of spam); the HTML and plain-text parts say the same thing.
 // Attachments: the active rows in nex_mail_attachments (purpose class_confirm), uploaded by hub admins in YatraLine > Admin.
 // They are read from the private class-files bucket with the CALLER's token, so storage rules still apply.
 // Auth: the caller's token must say role=authenticated and not be expired; every read and write goes through RLS with that token,

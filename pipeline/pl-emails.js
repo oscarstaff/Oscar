@@ -59,16 +59,16 @@ function etHtml(text, key) {
   });
   const css = 'font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.55;color:#222222', logo = (f, w, alt) => '<p style="margin:14px 0 0"><img src="https://oscarstaff.github.io/Oscar/assets/' + f + '" width="' + w + '" alt="' + alt + '" style="display:block;width:' + w + 'px;max-width:100%;height:auto;border:0"></p>';
   const sc = logo('students-center-email-logo.png', 190, 'Students Center, Journey to Excellence');
-  if (key === 'class_confirm') return '<div style="' + css + '">' + out.join('\n') + '</div>';   /* no picture: this one is sent from a free Gmail address and must stay plain */
   if (key === 'placement_docs') return '<div style="' + css + '">' + out.join('\n') + logo('otc-email-logo.png', 200, 'Oscars Training Centre') + '</div>';
-  return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f3f4f6;border-collapse:collapse"><tr><td align="center" style="padding:28px 12px"><table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:600px;max-width:100%;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;border-collapse:separate"><tr><td style="padding:32px 36px;' + css + ';text-align:left">' + out.join('\n') + sc + '</td></tr></table></td></tr></table>';
+  const cls = key === 'class_confirm';   /* the class confirmation: the same card as the welcome email, with the Oscars logo because it is signed by the First Aid Team */
+  return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f3f4f6;border-collapse:collapse"><tr><td align="center" style="padding:28px 12px"><table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:600px;max-width:100%;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;border-collapse:separate"><tr><td style="padding:32px 36px;' + (cls ? css.replace('14px;line-height:1.55;color:#222222', '15px;line-height:1.6;color:#2b2b2b') : css) + ';text-align:left">' + out.join('\n') + (cls ? logo('otc-email-logo.png', 200, 'Oscars Training Centre') : sc) + '</td></tr></table></td></tr></table>';
 }
 /* SHARED-EMAIL-END */
 
 const EM_CLASS = 'First Aid and CPR class confirmation';
 const EM = {
   class_confirm: { name: EM_CLASS, when: 'Sent by the Evershine team when a class is booked.', fnName: 'nex-send-class-confirm' },
-  welcome: { name: 'Welcome (enrolment) email', when: 'Goes out by itself when a new lead is added.', fnName: 'nex-send-welcome' },
+  welcome: { name: 'Welcome (enrolment) email', when: 'Goes out when Send the enrolment email is ticked on a new lead.', fnName: 'nex-send-welcome' },
   followup_1: { name: '1st follow-up', when: 'Staff see it and can change it before they send it.', fnName: 'nex-send-followup' },
   followup_2: { name: '2nd follow-up', when: 'Staff see it and can change it before they send it.', fnName: 'nex-send-followup' },
   followup_3: { name: '3rd follow-up', when: 'Staff see it and can change it before they send it.', fnName: 'nex-send-followup' },
