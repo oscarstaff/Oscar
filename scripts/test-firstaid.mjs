@@ -61,7 +61,7 @@ t('the class bookings ask for the student agent, and the row draws an Agent tag'
   assert.ok(/agent_id/.test(fbCols()), 'the select includes the student agent');
   assert.equal((src.match(/fbCols\(\)/g) || []).length, 3, 'every booking load uses fbCols');
   assert.ok(/nx-tag agent[^>]*>Agent' \+ \(nm \? '<span class="ag-n">: ' \+ esc\(nm\)/.test(src), 'the row has an Agent tag with the name');
-  assert.ok(/nx-nameline' \+ \(FB_DUP\[b\.id\] \? ' wrap'/.test(src), 'a row with the Duplicate pill lets its tags wrap');
+  assert.ok(/nx-nameline' \+ \(FB_DUP\[b\.id\] \|\| b\.rescheduled_from \? ' wrap'/.test(src), 'a row with the Duplicate pill lets its tags wrap');
 });
 // removing a booking for good
 t('remove: admins always; Evershine only while Booked and not passed; other teams and view-only never', () => {
@@ -72,4 +72,12 @@ t('remove: admins always; Evershine only while Booked and not passed; other team
   c.team = 'Placement'; assert.equal(c.why(up, bk), 'team');
   c.ME.admin = true; assert.equal(c.why(past, at), ''); c.ME.viewOnly = true; assert.equal(c.why(up, bk), 'view only');
 });
+// a booking made by rescheduling says which day it came from
+{ const cls = fs.readFileSync('pipeline/pl-classes.js', 'utf8'), cut = k => { const i = cls.indexOf(k); return cls.slice(i, cls.indexOf('\n}', i) + 2); };
+  const c = vm.createContext({ Set, Map, Object, esc: x => String(x).replace(/</g, '&lt;'), fmtDate: d => 'D' + d, fmtDay: d => ({ dm: Number(d.slice(8)) + ' Dec' }), psChunks: async (ids, f) => f(ids), inList: x => '(' + x + ')', Q: [], sel: async (t, q) => { c.Q.push(q); if (c.bad) throw new Error('down'); return [{ id: 'old', nex_class_sessions: { class_date: '2026-12-22' } }]; } });
+  vm.runInContext(cut('async function bkFromDays') + cut('function bkFromTag'), c);
+  const plain = { id: 'a' }, moved = { id: 'b', rescheduled_from: 'old' }; await c.bkFromDays([plain]); assert.equal(c.Q.length, 0, 'nothing rescheduled, nothing asked');
+  await c.bkFromDays([plain, moved]);
+  t('a rescheduled booking has a tag with the day it came from; others have none', () => { assert.equal(c.bkFromTag(plain), ''); assert.equal(c.bkFromTag(null), ''); assert.match(c.bkFromTag(moved), /resched"[^>]*booked on D2026-12-22 first[^>]*>Rescheduled from 22 Dec</); });
+  c.bad = true; const m2 = { id: 'c', rescheduled_from: 'x' }; await c.bkFromDays([m2]); t('the tag still shows when the old day cannot be read', () => assert.match(c.bkFromTag(m2), />Rescheduled</)); }
 console.log('test-firstaid: all ' + n + ' tests passed');

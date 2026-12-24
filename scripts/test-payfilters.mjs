@@ -160,6 +160,20 @@ await t('the chips: what is on, removable, with a quick pick as one chip', () =>
   assert.equal(T.pyFilterHtml('transfers'), '');
   setF('all', { by: '<img src=x>' }); assert.ok(!/<img/.test(T.pyChips('all').map(x => x[1]).join('') && T.pyFilterHtml('all')), 'escaped');
 });
+await t('student page: the Application and tag lists, for the same people as on Payments', async () => {
+  asRole({ admin: true }); T.PAYT.ok = true; Object.keys(T.PMT.byPay).forEach(k => delete T.PMT.byPay[k]);
+  const cell = R('srAppCell'), save = R('srQueueSave'), L = R('LOG'), p = { id: 'p1', amount: 500, paid_on: '2026-12-01' }, q = { id: 'q1', payment_id: 'p1', enrolment_id: 'e1', processing_step: 'draft_made', queue_status: null }, c = { queue: [q], enr: [{ id: 'e1', stage: 'incomplete_docs' }] };
+  const n = h => (h.match(/<select /g) || []).length;
+  assert.equal(n(cell(c, p)), 2); assert.ok(!/ disabled/.test(cell(c, p))); assert.equal(n(cell(c, Object.assign({ voided_at: 'x' }, p))), 0); assert.match(cell({ queue: [] }, p), /–/); assert.match(cell({ queue: [q, Object.assign({}, q, { id: 'q2' })] }, p), /In the queue 2 times/);
+  asRole({ team: 'Placement', teams: ['Placement'] }); assert.equal((cell(c, p).match(/ disabled title="Processing and Accounts teams only"/g) || []).length, 2);
+  R('var DREW = 0; var render = () => { DREW++; }'); const S = (qf, v, old) => ({ value: v, dataset: { qe: 'q1', qf, old: old || '' }, setAttribute() {}, removeAttribute() {} });
+  L.upd = []; let s = S('processing_step', 'ready_to_process', 'draft_made'); await save(s, c); assert.equal(L.upd.length, 0, 'another team cannot save'); assert.equal(s.value, 'draft_made');
+  asRole({ admin: true }); await save(S('processing_step', 'ready_to_process', 'draft_made'), c); await save(S('queue_status', 'instalment'), c); await save(S('queue_status', '', 'instalment'), c);
+  assert.deepEqual(JSON.parse(JSON.stringify(L.upd)), [['nex_payment_queue', 'id=eq.q1', { processing_step: 'ready_to_process', updated_by: 'Test Person' }], ['nex_payment_queue', 'id=eq.q1', { queue_status: 'instalment', updated_by: 'Test Person' }], ['nex_payment_queue', 'id=eq.q1', { queue_status: null, updated_by: 'Test Person' }]]); assert.equal(R('DREW'), 3);
+  L.upd = []; L.confirm = []; R('CONFIRM_ANSWER = false'); s = S('processing_step', 'processed', 'draft_made'); await save(s, c); assert.equal(L.confirm.length, 1, 'documents still missing: it asks'); assert.equal(L.upd.length, 0); assert.equal(s.value, 'draft_made'); R('CONFIRM_ANSWER = true');
+  await save(S('processing_step', '', 'draft_made'), c); assert.equal(L.upd.length, 0, 'the Application cannot be emptied');
+  R('var U0 = upd; upd = async () => { throw new Error("refused"); }'); s = S('processing_step', 'ready_to_process', 'draft_made'); await save(s, c); assert.equal(s.value, 'draft_made'); assert.equal(s.disabled, false); R('upd = U0; delete globalThis.render; LOG.upd = []; LOG.confirm = []; LOG.toast = [];');
+});
 await t('inline edit: who and which rows', () => {
   asRole({ admin: true }); T.PAYT.ok = true; Object.keys(T.PMT.byPay).forEach(k => delete T.PMT.byPay[k]);
   const p = { id: 'p1' }, q = { id: 'q1', queue_status: null, processing_step: 'draft_made' };
@@ -394,7 +408,7 @@ await t('the page source: plan rules that live in the route and the bind', () =>
   assert.match(js, /order=nex_payments\(paid_on\)\.desc\.nullslast/, 'Drafts and Processed: newest paid first'); assert.ok(!/order=nex_payments\(paid_on\)\.asc/.test(js), 'no list is oldest first');
   assert.match(js, /e\.target\.closest\('select,input,label,a,button'\)\) return; openQueueDrawer/, 'a list or tick box in a row does not open the drawer');
   assert.ok(!/Agreed fee/.test(js)); assert.match(js, /id="pdNote"/); assert.match(js, /Link to student/);
-  assert.match(html, /nex\.html\?v=326/);
+  assert.match(html, /nex\.html\?v=327/);
   ['.nx-fpop{', '.nx-fpop:not(.is-on){display:none}', '.nx-pybulk{', '.nx-pymail{', '.nx-pymeth{', '.nx-table.nx-pytable td[data-l]::before'].forEach(k => assert.ok(css.includes(k), k));
   assert.equal(NET.length, 0, 'no network call was made');
 });

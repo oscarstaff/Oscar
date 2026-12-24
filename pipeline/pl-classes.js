@@ -53,6 +53,17 @@ async function bkAttended(b, after) {
   try { await bkMark(b, 'attended'); toast('Marked attended', false, async () => { await bkMark(b, 'booked'); if (after) after(); else render(); }); if (after) after(); else render(); } catch (e) { toast(e.message, true); }
 }
 /* who made the booking, and when. A booking made by the system (an import or an automatic job) says so. */
+/* a booking made by rescheduling another one says which class day it came from. from_day is filled by bkFromDays; without it the tag still shows. */
+async function bkFromDays(books) {
+  const ids = [...new Set(books.map(b => b.rescheduled_from).filter(Boolean))]; if (!ids.length) return books;
+  const old = await psChunks(ids, c => sel('nex_class_bookings', 'select=id,nex_class_sessions(class_date)&id=in.' + inList(c))).catch(() => []), by = new Map(old.map(x => [x.id, (x.nex_class_sessions || {}).class_date]));
+  books.forEach(b => { if (b.rescheduled_from) b.from_day = by.get(b.rescheduled_from) || null; });
+  return books;
+}
+function bkFromTag(b) {
+  if (!b || !b.rescheduled_from) return '';
+  return '<span class="nx-tag resched"' + (b.from_day ? ' title="' + esc('They were booked on ' + fmtDate(b.from_day) + ' first') + '"' : '') + '>Rescheduled' + (b.from_day ? ' from ' + esc(fmtDay(b.from_day).dm) : '') + '</span>';
+}
 function bkBookedBy(b) { return 'Booked by ' + (b.created_by || 'System (automatic)') + (b.created_at ? ' · ' + fmtDate(b.created_at) : ''); }
 /* an attendance mark can be changed or undone by whoever made it, or by an admin; not by another person or team */
 const bkCanChange = b => !!(ME.admin || !b || !b.attendance_by || b.attendance_by === ME.name);
