@@ -2,19 +2,28 @@
 /* pl-admin.js · Yatra · Admin tab (status lists, qualifications, agents, audit).
    One of the Yatra files loaded by nex.html (list and order: PL_FILES in the loader). All of them share one global scope. */
 /* ---------- Admin ---------- */
-const AD = { ctx: 'enrolment' };
+const AD = { ctx: 'enrolment', tab: 'lists', list: 'status' };   /* what is open; kept while Yatra is open, so saving a change comes back to the same place */
+/* One section at a time. Every section is on the page (hidden), but its data is only asked for the first time it is opened (bindAdmin). */
+const AD_TABS = [['lists', 'Lists'], ['people', 'People and sign-in'], ['emails', 'Emails'], ['hours', 'Opening hours'], ['views', 'Record views']];
+const AD_LISTS = [['status', 'Statuses'], ['quals', 'Qualifications'], ['agents', 'Agents'], ['trainers', 'Trainers']];
+const adPanel = (k, html) => '<div data-adp="' + k + '"' + (AD.tab === k ? '' : ' hidden') + '>' + html + '</div>';
+const adSub = (k, html) => '<div data-ads="' + k + '"' + (AD.list === k ? '' : ' hidden') + '>' + html + '</div>';
 const CTX_NAMES = { enrolment: 'Enrolment stages', payment_queue: 'Payment tags', processing: 'Processing steps', placement: 'Placement request statuses', placement_stage: 'Placement stages', booking: 'First Aid booking statuses' };
 route(/^\/admin$/, async () => {
   if (!ME.admin) { go('#/'); return null; }   /* Admin is for Yatra admins (hub admins count too) */
   await loadRef(true);
   afterRender(() => bindAdmin());
   return pageHead('admin', 'Admin', 'Lists and settings', '') +
-    '<div class="nx-card"><div class="nx-card-h"><div><h3>Status lists</h3><div class="nx-muted">Each list belongs to one part of Yatra, so the same word can mean different things in different places.' + (ME.admin ? '' : ' Only admins can change these.') + '</div></div>' + (ME.admin ? '<button class="nx-btn primary sm" id="adNewStatus">' + ico('plus') + 'Add status</button>' : '') + '</div><div class="nx-toolbar" style="border-top:0"><div class="nx-seg" id="adCtx">' + Object.keys(CTX_NAMES).map(k => '<button data-v="' + k + '" aria-pressed="' + (AD.ctx === k) + '">' + CTX_NAMES[k] + '</button>').join('') + '</div></div><div id="adStatus"></div></div>' +
-    '<div class="nx-two"><div class="nx-card"><div class="nx-card-h"><h3>Qualifications</h3><button class="nx-btn primary sm" id="adNewQual">' + ico('plus') + 'Add</button></div><ul class="nx-list">' + REF.quals.map(q => '<li><span><b>' + esc(q.name) + '</b><small>' + esc(q.code) + (q.default_fee ? ' · usual fee ' + money(q.default_fee) : '') + (q.active ? '' : ' · hidden') + '</small></span><button class="nx-btn sm" data-q="' + q.id + '">Edit</button></li>').join('') + '</ul></div>' +
-    '<div class="nx-card"><div class="nx-card-h"><h3>Agents</h3><button class="nx-btn primary sm" id="adNewAgent">' + ico('plus') + 'Add</button></div>' + (REF.agents.length ? '<ul class="nx-list">' + REF.agents.map(a => '<li><span><b>' + esc(a.name) + '</b><small>' + esc([a.phone, a.email].filter(Boolean).join(' · ') || 'No contact details') + (a.active ? '' : ' · hidden') + '</small></span><button class="nx-btn sm" data-ag="' + a.id + '">Edit</button></li>').join('') + '</ul>' : empty('No agents yet', 'Add the agents students come through.')) + '</div></div>' +
-    '<div class="nx-card"><div class="nx-card-h"><div><h3>Trainers</h3><div class="nx-muted">The Class page picks the trainer from this list, so every class day (and the pay history built from it) uses the same spelling. Renaming a trainer here renames them on their class days too.</div></div><button class="nx-btn primary sm" id="adNewTrainer">' + ico('plus') + 'Add</button></div>' + (REF.trainers.length ? '<ul class="nx-list">' + REF.trainers.map(t => '<li><span><b>' + esc(t.name) + '</b>' + (t.active ? '' : '<small>Hidden from the dropdown. Past class days keep the name.</small>') + '</span><button class="nx-btn sm" data-tr="' + t.id + '">Edit</button></li>').join('') + '</ul>' : empty('No trainers yet', 'Add the trainers who run the classes.')) + '</div>' +
-    yaCard() + secCard() + lockCard() + mailFilesCard('placement') + mailFilesCard('class') + '<div class="nx-card"><div class="nx-card-b"><b>Who can open Yatra</b><div class="nx-muted">Access is the Yatra card on the Nodes page. Admins give it to staff with the Yatra tick in ShiftOps, on each person’s edit panel.</div></div></div>' +
-  (ME.admin ? '<div class="nx-card"><div class="nx-card-h"><div><h3>Who opened student records</h3><div class="nx-muted">The latest 100 times a staff member opened a student. A repeat look within 10 minutes is counted once. More than 150 different students in an hour (or 800 in a day) pauses a person’s access to personal details and shows here as Blocked. Only admins can see this.</div></div></div><div id="adViews"><div class="nx-card-b"><div class="nx-skel" style="width:60%"></div></div></div></div>' : '');
+    '<div class="nx-seg" id="adTabs" role="group" aria-label="Admin sections" style="margin-bottom:16px">' + AD_TABS.map(([k, label]) => '<button data-v="' + k + '" aria-pressed="' + (AD.tab === k) + '">' + label + '</button>').join('') + '</div>' +
+    adPanel('lists', '<div class="nx-seg" id="adLists" role="group" aria-label="Which list" style="margin-bottom:16px">' + AD_LISTS.map(([k, label]) => '<button data-v="' + k + '" aria-pressed="' + (AD.list === k) + '">' + label + '</button>').join('') + '</div>' +
+      adSub('status', '<div class="nx-card"><div class="nx-card-h"><div><h3>Status lists</h3><div class="nx-muted">Each list belongs to one part of Yatra, so the same word can mean different things in different places.' + (ME.admin ? '' : ' Only admins can change these.') + '</div></div>' + (ME.admin ? '<button class="nx-btn primary sm" id="adNewStatus">' + ico('plus') + 'Add status</button>' : '') + '</div><div class="nx-toolbar" style="border-top:0"><div class="nx-seg" id="adCtx">' + Object.keys(CTX_NAMES).map(k => '<button data-v="' + k + '" aria-pressed="' + (AD.ctx === k) + '">' + CTX_NAMES[k] + '</button>').join('') + '</div></div><div id="adStatus"></div></div>') +
+      adSub('quals', '<div class="nx-card"><div class="nx-card-h"><h3>Qualifications</h3><button class="nx-btn primary sm" id="adNewQual">' + ico('plus') + 'Add</button></div><ul class="nx-list">' + REF.quals.map(q => '<li><span><b>' + esc(q.name) + '</b><small>' + esc(q.code) + (q.default_fee ? ' · usual fee ' + money(q.default_fee) : '') + (q.active ? '' : ' · hidden') + '</small></span><button class="nx-btn sm" data-q="' + q.id + '">Edit</button></li>').join('') + '</ul></div>') +
+      adSub('agents', '<div class="nx-card"><div class="nx-card-h"><h3>Agents</h3><button class="nx-btn primary sm" id="adNewAgent">' + ico('plus') + 'Add</button></div>' + (REF.agents.length ? '<ul class="nx-list">' + REF.agents.map(a => '<li><span><b>' + esc(a.name) + '</b><small>' + esc([a.phone, a.email].filter(Boolean).join(' · ') || 'No contact details') + (a.active ? '' : ' · hidden') + '</small></span><button class="nx-btn sm" data-ag="' + a.id + '">Edit</button></li>').join('') + '</ul>' : empty('No agents yet', 'Add the agents students come through.')) + '</div>') +
+      adSub('trainers', '<div class="nx-card"><div class="nx-card-h"><div><h3>Trainers</h3><div class="nx-muted">The Class page picks the trainer from this list, so every class day (and the pay history built from it) uses the same spelling. Renaming a trainer here renames them on their class days too.</div></div><button class="nx-btn primary sm" id="adNewTrainer">' + ico('plus') + 'Add</button></div>' + (REF.trainers.length ? '<ul class="nx-list">' + REF.trainers.map(t => '<li><span><b>' + esc(t.name) + '</b>' + (t.active ? '' : '<small>Hidden from the dropdown. Past class days keep the name.</small>') + '</span><button class="nx-btn sm" data-tr="' + t.id + '">Edit</button></li>').join('') + '</ul>' : empty('No trainers yet', 'Add the trainers who run the classes.')) + '</div>')) +
+    adPanel('people', yaCard() + secCard() + '<div class="nx-card"><div class="nx-card-b"><b>Who can open Yatra</b><div class="nx-muted">Access is the Yatra card on the Nodes page. Admins give it to staff with the Yatra tick in ShiftOps, on each person’s edit panel.</div></div></div>') +
+    adPanel('emails', mailFilesCard('class') + mailFilesCard('placement')) +
+    adPanel('hours', lockCard()) +
+    adPanel('views', '<div class="nx-card"><div class="nx-card-h"><div><h3>Who opened student records</h3><div class="nx-muted">The latest 100 times a staff member opened a student. A repeat look within 10 minutes is counted once. More than 150 different students in an hour (or 800 in a day) pauses a person’s access to personal details and shows here as Blocked. Only admins can see this.</div></div></div><div id="adViews"><div class="nx-card-b"><div class="nx-skel" style="width:60%"></div></div></div></div>');
 });
 function bindAdmin() {
   const showStatus = () => {
@@ -32,7 +41,15 @@ function bindAdmin() {
   $('#adNewQual').onclick = () => qualForm(null); $('#adNewAgent').onclick = () => agentForm(null);
   $$('[data-q]').forEach(b => b.onclick = () => qualForm(REF.quals.find(x => x.id === b.dataset.q)));
   $$('[data-ag]').forEach(b => b.onclick = () => agentForm(REF.agents.find(x => x.id === b.dataset.ag)));
-  showStatus(); bindYa(); bindSec(); bindLock(); bindMailFiles();
+  showStatus();
+  const load = { people: () => { bindYa(); bindSec(); }, emails: bindMailFiles, hours: bindLock, views: adViewsLoad }, done = {};
+  const pick = (seg, attr, k) => { $$('#' + seg + ' button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === k))); $$('[data-' + attr + ']').forEach(d => { d.hidden = d.getAttribute('data-' + attr) !== k; }); };
+  const open = k => { AD.tab = k; pick('adTabs', 'adp', k); if (load[k] && !done[k]) { done[k] = 1; load[k](); } };
+  $$('#adTabs button').forEach(b => b.onclick = () => open(b.dataset.v));
+  $$('#adLists button').forEach(b => b.onclick = () => { AD.list = b.dataset.v; pick('adLists', 'ads', AD.list); });
+  open(AD.tab);
+}
+function adViewsLoad() {
   if (ME.admin && $('#adViews')) {
     sel('nex_view_log', 'select=viewed_by,viewed_at,student_id,blocked,nex_students(first_name,last_name,student_no)&order=viewed_at.desc&limit=100').then(rows => {
       const box = $('#adViews'); if (!box) return;
