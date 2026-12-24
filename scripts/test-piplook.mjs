@@ -184,6 +184,6 @@ await T('what is drawn is escaped; no "get things wrong" line on a lookup; a slo
   assert.match(html({ q: 'a', st: 'ok', a: 'b', src: ['undo'] }), /get things wrong/); assert.match(read('pipeline/pl-piplook.js'), /Promise\.race\(\[read\(\)/);
 });
 await T('wiring: load order, the hint, the version, the workflow', () => {
-  assert.match(read('nex.html'), /'pl-help','pl-piplook','pl-faq'/); const f = read('pipeline/pl-faq.js'); assert.match(f, /Ask how to do something, or type a student’s name\./); assert.match(f, /How-to questions go to Google\. Student lookups stay in Yatra\./); assert.match(read('index.html'), /nex\.html\?v=331/); assert.match(read('.github/workflows/check.yml'), /test-piplook\.mjs/);
+  assert.match(read('nex.html'), /'pl-help','pl-piplook','pl-faq'/); const f = read('pipeline/pl-faq.js'); assert.match(f, /Ask how to do something, or type a student’s name\./); assert.match(f, /How-to questions go to Google\. Student lookups stay in Yatra\./); assert.match(read('index.html'), /nex\.html\?v=332/); assert.match(read('.github/workflows/check.yml'), /test-piplook\.mjs/);
 });
 console.log(n + ' passed');

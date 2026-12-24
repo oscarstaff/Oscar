@@ -1124,7 +1124,7 @@ function autoNotFound(p, after) {
    Void, Restore and Delete: admins. Move and Move back: Processing, Accounts and admins. Move is to another enrolment of the SAME student at once. A move to ANOTHER student
    is a request (pmTransfer) that a different admin approves or declines (pmTransferReview, pmTransferDecline); the payment is frozen while it waits (payment-transfer-*.sql).
    Every one of these goes through a database function, so a toast after one never offers Undo:
-   Restore and Move back are the way back, and each change is written to the payment's history (the student's Activity tab).
+   Restore and Move back are the way back, and each change is written to the payment's history (the timeline on the student's Overview tab).
    ========================================================= */
 /* the newest history entry of each payment: it decides whether Restore or Move back is shown */
 async function pmNewest(ids) {
@@ -1635,7 +1635,7 @@ function pmTransfersSettle(body) {
   }
 }
 
-/* ---------- the history of a payment, as lines on the student's Activity tab ---------- */
+/* ---------- the history of a payment, as lines in the student's timeline ---------- */
 function pmEventItem(ev, c) {
   const nm = id => id ? pmEnrName((c.enr || []).find(e => e.id === id)) : '', amt = money(ev.amount), who = '<b>' + esc(ev.by_name || 'Staff') + '</b>';
   const mine = id => !id || id === c.s.id;
