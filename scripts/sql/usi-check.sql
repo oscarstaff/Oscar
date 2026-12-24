@@ -1,4 +1,4 @@
--- NOT APPLIED. Run only with Sanny's go-ahead. Safe to run again. The last block (backfill) ticks and flags the USI document for the students already in Yatra.
+-- APPLIED to the live project 25 Dec 2026. Safe to run again. The last block (backfill) ticks and flags the USI document for the students already in Yatra.
 -- WHAT IT DOES: the "USI number" document on an enrolment follows the USI in the student's personal details (which the enrolment form fills in).
 --   A real USI has 10 characters (2 to 9 and A to Z without I and O) and the last one is a check on the other nine, so a typing mistake shows.
 --   Good and nobody else has it: the document ticks itself ("Google Form"). Wrong, or on two students: no tick, a Problem with a note. Put right later: the Problem goes and it ticks.

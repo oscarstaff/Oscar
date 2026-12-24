@@ -175,7 +175,7 @@ await ok('passport and visa: shown on the placement list from the course list, n
 });
 await ok('wiring: loader, live refresh, action, no stage change', () => {
   assert.equal((live.match(/'nex_enrolment_docs', 'nex_doc_problems'/g) || []).length, (live.match(/'nex_enrolment_docs'/g) || []).length);
-  assert.match(stu, /if \(a === 'docState'\) return pressDocState\(ds, c\);/); assert.match(stu, /cwReady\(\), dsReady\(\)/); assert.match(stu, /docs, problems: problems \|\| \[\], probsBad: !problems, readAt, calls,/);
+  assert.match(stu, /if \(a === 'docState'\) return pressDocState\(ds, c\);/); assert.match(stu, /cwReady\(\), dsReady\(\)/); assert.match(stu, /docs, problems: problems \|\| \[\], probsBad: !problems, readAt, pevents,/);
   assert.doesNotMatch(between(stu, 'async function pressDocState', 'function field(k, v)'), /stage|toast\(|upd\(/);
   assert.doesNotMatch(read('pipeline/pl-help.js'), /Tick a document/);
 });

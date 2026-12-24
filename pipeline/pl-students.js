@@ -215,7 +215,23 @@ function courseFlag(c) {
   const f = (c.formLog || []).find(x => x.qualification); if (!f) return '';
   const ours = (c.enr || []).map(e => qualName(e.qualification_id)).filter(Boolean);
   if (!ours.length || ours.some(n => sameQual(f.qualification, n))) return '';
-  return '<div class="nx-card nx-unfbar"><div class="nx-note">' + ico('bell') + '<span><b>Check the course.</b> On the enrolment form (' + esc(fmtDate(f.created_at)) + ') the student chose <b>' + esc(f.qualification) + '</b>, but we have <b>' + ours.map(esc).join('</b> and <b>') + '</b>. Ask the student which one is right, then fix the enrolment or note it.</span></div></div>';
+  return bigFlag('bad', 'Check the course', 'On the enrolment form (' + esc(fmtDate(f.created_at)) + ') the student chose <b>' + esc(f.qualification) + '</b>, but we have <b>' + ours.map(esc).join('</b> and <b>') + '</b>. Ask the student which one is right, then fix the enrolment or note it.');
+}
+/* a warning at the top of a person's page that cannot be missed: red (bad) or amber (warn). words and btn are ready-made HTML, so escape what goes in */
+function bigFlag(tone, title, words, btn) {
+  return '<div class="nx-bigflag ' + tone + '" role="note"><span class="nx-bigflag-i" aria-hidden="true">!</span><div class="nx-bigflag-t"><b>' + title + '</b><span>' + words + '</span></div>' + (btn || '') + '</div>';
+}
+/* Is the name in Yatra the name on the enrolment form? Capitals, spaces, accents, dots and the order of the names do not count. '' = the same, 'part' = one of them has a name more (a middle name left out), 'diff' = a name is different. */
+function nameGap(form, ours) {
+  const w = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f'’.]/g, '').toLowerCase().split(/[^\p{L}]+/u).filter(Boolean), a = w(form), b = w(ours), srt = l => l.slice().sort().join(' ');
+  if (!a.length || !b.length || a.join('') === b.join('') || srt(a) === srt(b)) return '';
+  const has = (x, y) => x.every(k => y.includes(k));
+  return has(a, b) || has(b, a) ? 'part' : 'diff';
+}
+function nameFlag(c) {
+  if (c.limited) return '';
+  const row = formAnswerRows(c.formText).find(r => /^full name\b/i.test(r[0])), gap = row ? nameGap(row[1], fullName(c.s)) : ''; if (!gap) return '';
+  return bigFlag(gap === 'diff' ? 'bad' : 'warn', gap === 'diff' ? 'The name does not match the enrolment form' : 'Part of the name is missing', 'Form: <b>' + esc(row[1]) + '</b>. Yatra: <b>' + esc(fullName(c.s)) + '</b>. Check their ID, then fix the name here' + (gap === 'diff' ? ', or check it is the right person\u2019s form.' : ' if the form is right.'), '<button type="button" class="nx-btn sm" data-a="editStu">' + ico('edit') + 'Edit name</button>');
 }
 
 /* ---------- Leads, Students and Search (one list, three pages) ----------
@@ -271,6 +287,12 @@ async function leadFuCount(which, view) {
   const r = await api('nex_students?select=id,nex_student_paid!inner(paid_total),nex_lead_followup!inner(step)&deleted_at=is.null' + kindQ('lead') + leadWho(view) + fuFilter(which, sydToday()), { method: 'HEAD', headers: { Prefer: 'count=exact', Range: '0-0', 'Range-Unit': 'items' } });
   const n = parseInt((r.headers.get('Content-Range') || '').split('/')[1], 10);
   return isNaN(n) ? 0 : n;
+}
+/* Students > Follow-ups: paid, and a follow-up is still open (documents missing, or one staff added). The number is how many are due now. */
+const FU_STU = '&nex_lead_followup.open_count=gt.0';
+async function stuFuCount() {
+  const r = await api('nex_students?select=id,nex_student_paid!inner(paid_total),nex_lead_followup!inner(step)&deleted_at=is.null' + kindQ('student') + fuFilter('due', sydToday()), { method: 'HEAD', headers: { Prefer: 'count=exact', Range: '0-0', 'Range-Unit': 'items' } });
+  const n = parseInt((r.headers.get('Content-Range') || '').split('/')[1], 10); return isNaN(n) ? 0 : n;
 }
 /* the follow-up controls on the Leads toolbar */
 function fuControlsHtml() {
@@ -365,6 +387,7 @@ route(/^\/(students|leads|search)(?:\?(.*))?$/, async m => {
   if (SL.kind !== kind) { SL.kind = kind; SL.page = 0; SL.view = 'all'; SL.q = SL.stage = SL.qual = SL.year = SL.unf = SL.out = SL.fu = SL.from = SL.to = ''; SL.sort = 'newest'; }
   const redraw = typeof lastRouteH !== 'undefined' && lastRouteH === m[0];   /* the page they are already on, drawn again (a live refresh): the tab and filters they have now stay. The address counts only on arrival, or a filter they took off would come back. */
   if (kind === 'lead' && !redraw) { if (SL_ALONE.includes(qs.get('view'))) SL.view = qs.get('view'); else if (![...qs.keys()].length) SL.view = 'all'; }   /* a plain #/leads opens All leads, not the tab left open last time */
+  if (kind === 'student' && !redraw) { SL.view = qs.get('view') === 'fu' ? 'fu' : 'all'; if (qs.get('view')) SL.page = 0; }
   if (qs.get('fu') && kind === 'lead' && !redraw) { SL.fu = qs.get('fu'); SL.view = 'all'; SL.page = 0; if (SL.sort === 'newest') SL.sort = 'due'; }
   if (qs.get('unf') && !redraw) { SL.unf = qs.get('unf'); SL.page = 0; }
   if (qs.has('q') && !redraw) { SL.q = qs.get('q'); SL.page = 0; }
@@ -405,12 +428,14 @@ route(/^\/(students|leads|search)(?:\?(.*))?$/, async m => {
         if (kind === 'lead' && SL.view === 'follow') { syncView(); await leadsFollowupLoad(body, $('#slFoot'), () => { load(); }); refreshN(); return; }
         if (kind === 'lead' && SL.view === 'forms') { syncView(); await ufLoad(body, $('#slFoot'), () => { load(); }); refreshN(); return; }
         if (kind === 'lead') syncView();
+        if (kind === 'student') { $$('#slSeg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === SL.view))); stuFuCount().then(n => { const x = $('#slStuN'); if (x) { x.textContent = n; x.hidden = !n; } }).catch(() => {}); }
+        const stuFu = kind === 'student' && SL.view === 'fu', fuCol = kind === 'lead' || stuFu;
         syncMore();
         await Promise.all([SL.q ? ctReady() : 0, kind === 'lead' ? feReady() : 0]);
         if (kind === 'lead') syncView();   /* the New leads and Returning students buttons show once the check above has answered */
         const q = safeQ(SL.q); const digits = cleanPhone(q); const today = sydToday();
         const fuInner = kind === 'lead' && ['due', '1', '2', '3', 'upcoming', 'complete'].includes(SL.fu);
-        let query = 'select=id,student_no,first_name,last_name,email,phone,agent_id,referred_by,outside_sydney,created_at,needs_details,flagged_to,nex_student_paid!inner(paid_total),nex_enrolments' + (SL.stage || SL.qual || SL.year ? '!inner' : '') + '(id,stage,qualification_id,fee,year,enrolled_on)' + (kind === 'lead' ? ',' + (fuInner ? FU_EMBED.replace('nex_lead_followup(', 'nex_lead_followup!inner(') : FU_EMBED) : '') + '&deleted_at=is.null&order=' + (kind === 'lead' ? fuOrder(SL.sort) : 'created_at.desc');
+        let query = 'select=id,student_no,first_name,last_name,email,phone,agent_id,referred_by,outside_sydney,created_at,needs_details,flagged_to,nex_student_paid!inner(paid_total),nex_enrolments' + (SL.stage || SL.qual || SL.year ? '!inner' : '') + '(id,stage,qualification_id,fee,year,enrolled_on)' + (fuCol ? ',' + (fuInner || stuFu ? FU_EMBED.replace('nex_lead_followup(', 'nex_lead_followup!inner(') : FU_EMBED) : '') + '&deleted_at=is.null&order=' + (kind === 'lead' ? fuOrder(SL.sort) : stuFu ? FU_SORT.due : 'created_at.desc') + (stuFu ? FU_STU : '');
         if (kind !== 'all') query += kindQ(kind);
         if (kind === 'lead') query += leadWho(SL.view);
         if (kind === 'lead' && SL.out) query += '&outside_sydney=is.true';
@@ -440,7 +465,7 @@ route(/^\/(students|leads|search)(?:\?(.*))?$/, async m => {
         ]) : [[]];
         const paid = {}; pays.forEach(p => { if (payConfirmed(p)) paid[p.student_id] = (paid[p.student_id] || 0) + Number(p.amount); });
         const filtered = SL.q || SL.stage || SL.qual || SL.year || SL.fu || (kind === 'lead' && (SL.from || SL.to || SL.unf || SL.out));
-        body.innerHTML = rows.length ? '<div class="nx-tablewrap"><table class="nx-table' + (kind === 'lead' ? ' nx-leads' : '') + '"><thead><tr><th class="nx-c-date">Enrolled</th><th class="nx-c-name">' + (kind === 'lead' ? 'Lead' : kind === 'student' ? 'Student' : 'Name') + '</th>' + (kind === 'lead' ? '' : '<th class="nx-c-phone">Phone</th>') + '<th class="nx-c-qual">Qualification</th><th class="nx-c-stage">Status</th><th class="nx-c-class">Class</th><th class="nx-c-fee">Paid and fee</th>' + (kind === 'lead' ? '<th class="nx-c-fu">Follow-up</th>' : '') + (kind === 'lead' ? '' : '<th class="nx-c-agent">Agent</th>') + '</tr></thead><tbody>' +
+        body.innerHTML = rows.length ? '<div class="nx-tablewrap"><table class="nx-table' + (kind === 'lead' ? ' nx-leads' : '') + '"><thead><tr><th class="nx-c-date">Enrolled</th><th class="nx-c-name">' + (kind === 'lead' ? 'Lead' : kind === 'student' ? 'Student' : 'Name') + '</th>' + (kind === 'lead' ? '' : '<th class="nx-c-phone">Phone</th>') + '<th class="nx-c-qual">Qualification</th><th class="nx-c-stage">Status</th><th class="nx-c-class">Class</th><th class="nx-c-fee">Paid and fee</th>' + (fuCol ? '<th class="nx-c-fu">Follow-up</th>' : '') + (kind === 'lead' ? '' : '<th class="nx-c-agent">Agent</th>') + '</tr></thead><tbody>' +
           rows.map(s => {
             const en = (s.nex_enrolments || []).slice().sort((a, b) => String(b.enrolled_on || '').localeCompare(String(a.enrolled_on || '')))[0] || {};
             const fee = (s.nex_enrolments || []).reduce((t, e) => t + Number(e.fee || 0), 0), pd = paid[s.id] || 0;
@@ -451,10 +476,10 @@ route(/^\/(students|leads|search)(?:\?(.*))?$/, async m => {
               '<td class="nx-c-stage">' + (en.stage ? '<div class="nx-stagecell">' + pill('enrolment', en.stage) + '<div class="nx-mini">' + PATH.map((p, i) => '<i class="' + (idx >= 0 && i <= idx ? 'on' : '') + '"></i>').join('') + '</div></div>' : '<span class="nx-muted">–</span>') + '</td>' +
               '<td class="nx-c-class">' + bkListCell(bkBy[s.id], today) + '</td>' +
               '<td class="nx-c-fee">' + (fee || pd ? '<div class="nx-meter"><div class="nx-meter-bar"><i class="' + (pd < fee ? 'warn' : '') + '" style="width:' + pct + '%"></i></div><small>' + money(pd) + ' of ' + money(fee) + '</small></div>' : '<span class="nx-muted">–</span>') + '</td>' +
-              (kind === 'lead' ? '<td class="nx-c-fu">' + fuCellHtml(s.nex_lead_followup, today) + '</td>' : '') +
+              (fuCol ? '<td class="nx-c-fu">' + fuCellHtml(s.nex_lead_followup, today) + '</td>' : '') +
               (kind === 'lead' ? '' : '<td class="nx-c-agent">' + esc(agentName(s.agent_id) || '–') + '</td>') + '</tr>';
           }).join('') + '</tbody></table></div>' :
-          empty('No ' + noun + ' found', filtered ? 'Try a different search or clear the filters.' : kind === 'lead' && SL.view === 'back' ? 'Nobody who has paid before is back for another course right now.' : kind === 'lead' && SL.view === 'new' ? 'There is nobody who has paid less than $200.' : kind === 'lead' ? 'Everyone in Yatra has paid $200 or more, and nobody is back for another course.' : kind === 'student' ? 'Nobody has paid $200 yet. New people start as leads.' : 'Nobody is in Yatra yet.', kind === 'lead' && !filtered ? '<a class="nx-btn primary" href="#/leads?new=1">' + ico('plus') + 'New lead</a>' : '');
+          empty('No ' + noun + ' found', filtered ? 'Try a different search or clear the filters.' : kind === 'lead' && SL.view === 'back' ? 'Nobody who has paid before is back for another course right now.' : kind === 'lead' && SL.view === 'new' ? 'There is nobody who has paid less than $200.' : stuFu ? 'No student has a follow-up open. They show here while their documents are missing.' : kind === 'lead' ? 'Everyone in Yatra has paid $200 or more, and nobody is back for another course.' : kind === 'student' ? 'Nobody has paid $200 yet. New people start as leads.' : 'Nobody is in Yatra yet.', kind === 'lead' && !filtered ? '<a class="nx-btn primary" href="#/leads?new=1">' + ico('plus') + 'New lead</a>' : '');
         const from = total ? SL.page * SL.size + 1 : 0, to = SL.page * SL.size + rows.length;
         const more = total != null && to < total;
         $('#slFoot').innerHTML = '<span>' + (total != null ? (total ? from + '–' + to + ' of ' + total.toLocaleString('en-AU') + ' ' + (kind === 'lead' && SL.view === 'back' ? 'returning students' : noun) : '') : rows.length + ' shown') + '</span>' + (SL.page || more ? '<span class="nx-btnrow"><button class="nx-btn sm" id="slPrev"' + (SL.page ? '' : ' disabled') + '>Previous</button><button class="nx-btn sm" id="slNext"' + (more ? '' : ' disabled') + '>Next</button></span>' : '');
@@ -488,7 +513,7 @@ route(/^\/(students|leads|search)(?:\?(.*))?$/, async m => {
     : kind === 'student' ? pageHead('cap', 'Paid $200 or more', 'Students', '')
     : pageHead('search', 'Leads and students', 'Search', '');
   return head +
-    '<div class="nx-card"><div class="nx-toolbar" style="border-top:0">' + (kind === 'lead' ? '<div class="nx-seg" id="slSeg" role="group" aria-label="Show"><button type="button" data-v="all" aria-pressed="' + (SL.view === 'all') + '">All leads</button><button type="button" data-v="new" hidden aria-pressed="' + (SL.view === 'new') + '">New leads</button><button type="button" data-v="back" hidden aria-pressed="' + (SL.view === 'back') + '">Returning students</button><button type="button" data-v="follow" aria-pressed="' + (SL.view === 'follow') + '">No Show <span class="nx-count" id="slFuN" hidden></span></button><button type="button" data-v="forms" aria-pressed="' + (SL.view === 'forms') + '">Unsynced forms <span class="nx-count" id="slUfN" hidden></span></button></div>' : '') + '<input class="nx-in sm" style="min-width:280px" id="slQ" placeholder="Search ' + (kind === 'all' ? 'name, email or phone' : noun + ' by name, email or phone') + '" value="' + esc(SL.q) + '">' + slFilterBar(kind) +
+    '<div class="nx-card"><div class="nx-toolbar" style="border-top:0">' + (kind === 'lead' ? '<div class="nx-seg" id="slSeg" role="group" aria-label="Show"><button type="button" data-v="all" aria-pressed="' + (SL.view === 'all') + '">All leads</button><button type="button" data-v="new" hidden aria-pressed="' + (SL.view === 'new') + '">New leads</button><button type="button" data-v="back" hidden aria-pressed="' + (SL.view === 'back') + '">Returning students</button><button type="button" data-v="follow" aria-pressed="' + (SL.view === 'follow') + '">No Show <span class="nx-count" id="slFuN" hidden></span></button><button type="button" data-v="forms" aria-pressed="' + (SL.view === 'forms') + '">Unsynced forms <span class="nx-count" id="slUfN" hidden></span></button></div>' : kind === 'student' ? '<div class="nx-seg" id="slSeg" role="group" aria-label="Show"><button type="button" data-v="all" aria-pressed="' + (SL.view !== 'fu') + '">All students</button><button type="button" data-v="fu" aria-pressed="' + (SL.view === 'fu') + '">Follow-ups <span class="nx-count" id="slStuN" title="Due now" hidden></span></button></div>' : '') + '<input class="nx-in sm" style="min-width:280px" id="slQ" placeholder="Search ' + (kind === 'all' ? 'name, email or phone' : noun + ' by name, email or phone') + '" value="' + esc(SL.q) + '">' + slFilterBar(kind) +
     '<div id="slBody"></div><div class="nx-foot" id="slFoot"><span></span></div></div>';
 });
 
@@ -916,25 +941,22 @@ function newStudentForm(loading) {
 }
 
 /* ---------- Student record ---------- */
-/* A person's record opens on Activity, the first tab. Saving something redraws the page and stays on the tab being used; opening someone else starts on Activity again.
+/* A person's record opens on Overview, the first tab. Saving something redraws the page and stays on the tab being used; opening someone else starts on Overview again.
    next: a link that wants another tab this once (a name on the Placement lists opens Placement). */
 const SR = { tab: 'details', id: null, next: '' };
 function srOpen(id) { if (SR.next || id !== SR.id) SR.tab = SR.next || 'details'; SR.id = id; SR.next = ''; }
 route(/^\/students\/([0-9a-f-]{36})$/, async m => {
   const id = m[1], readAt = Date.now(); srOpen(id);
   const [two] = await Promise.all([ctReady(), feReady(), psReady(), cwReady(), dsReady(), payMovesReady().then(ok => ok ? payTransferReady() : false).catch(() => false), payStatusReady().catch(() => false)]);   /* payStatusReady: which payment tags the list offers. psReady: the Placement status item on the enrolment card shows for everyone, not only the Placement team */
-  const [stu, det, enr, pays, books, followups, tasks, calls, logs, ppRows, facs, hands] = await Promise.all([
+  const [stu, det, enr, pays, books, followups, tasks, ppRows, facs] = await Promise.all([
     sel('nex_students', 'select=*&id=eq.' + id), api('rpc/nex_get_details', { method: 'POST', body: { p_student: id } }).then(r => r.json()).catch(e => ({ failed: e })),   /* a student that is gone makes this fail first: say "not found" below, not "could not load" */
     sel('nex_enrolments', 'select=*&student_id=eq.' + id + '&deleted_at=is.null&order=enrolled_on.desc.nullslast,created_at.desc'),
     sel('nex_payments', 'select=*&student_id=eq.' + id + '&order=paid_on.desc.nullslast'),
     sel('nex_class_bookings', 'select=*,nex_class_sessions(class_date,kind)&student_id=eq.' + id),
     sel('nex_followups', 'select=*&student_id=eq.' + id + '&order=created_at.desc'),
     sel('nex_tasks', 'select=*&student_id=eq.' + id + '&status=neq.done&order=due_on.asc.nullslast').catch(() => []),
-    sel('call_log', 'select=id,caller_name,phone_e164,reason,note,direction,logged_by,created_at,resolved_at,for_team' + (two ? ',for_other' : '') + '&student_id=eq.' + id + '&deleted_at=is.null&order=created_at.desc&limit=40').catch(() => []),
-    sel('nex_logbook_receipts', 'select=*&student_id=eq.' + id + '&order=received_on.desc&limit=20').catch(() => []),
     sel('nex_placement_profile', 'select=*&student_id=eq.' + id).catch(() => []),
-    facilityOptions().catch(() => []),
-    sel('nex_logbook_handouts', 'select=id,qualification_id,enrolled_qualification_id,note,created_by,created_at&student_id=eq.' + id + '&order=created_at.desc&limit=50').catch(() => [])   /* logbooks handed out from the placement card (table is made by scripts/sql/logbook-qualification.sql) */
+    facilityOptions().catch(() => [])
   ]);
   const s = stu[0]; if (!s) return empty('Student not found', 'They may have been archived.');
   if (det && det.failed) throw det.failed;   /* the student is there, so a real failure (closed, no access) still shows as before */
@@ -942,17 +964,15 @@ route(/^\/students\/([0-9a-f-]{36})$/, async m => {
   /* the sensitive details come through a function that logs who looked (admins see this) and stops bulk opening */
   const limited = !!(det && det.limited), d = (det && det.details) || {};
   const eids = enr.map(e => e.id);
-  const [queue, refunds, reqs, plcs, hist, aud0, docs, delB, welcome, notes, twins, plcMail, plcLog, confMail, formLog, pevents, pnewest, ppending, psInfo, formRows, minPaid, delD, problems, probA, probD] = await Promise.all([
+  const [queue, refunds, reqs, plcs, hist, docs, welcome, notes, twins, plcMail, plcLog, confMail, formLog, pevents, pnewest, ppending, psInfo, formRows, minPaid, problems] = await Promise.all([
     eids.length ? sel('nex_payment_queue', 'select=*&enrolment_id=in.' + inList(eids)) : [],
     eids.length ? sel('nex_refunds', 'select=*&enrolment_id=in.' + inList(eids) + '&order=refunded_on.desc') : [],
     eids.length ? sel('nex_placement_requests', 'select=*,nex_facilities(name)&enrolment_id=in.' + inList(eids) + '&order=created_at.desc') : [],
     eids.length ? sel('nex_placements', 'select=*,nex_facilities(name)&archived_at=is.null&enrolment_id=in.' + inList(eids) + '&order=created_at.desc') : [],
     eids.length ? sel('nex_status_history', 'select=*&entity_id=in.' + inList(eids) + '&order=changed_at.desc&limit=40') : [],
-    sel('nex_audit', 'select=*&row_id=in.' + inList([id].concat(eids, pays.map(p => p.id), books.map(b => b.id), followups.map(f => f.id), tasks.map(t => t.id))) + '&order=changed_at.desc&limit=100'),
     eids.length ? sel('nex_enrolment_docs', 'select=*&enrolment_id=in.' + inList(eids)).catch(() => []) : [],
-    sel('nex_audit', 'select=*&table_name=eq.nex_class_bookings&action=eq.DELETE&old_row->>student_id=eq.' + encodeURIComponent(id) + '&order=changed_at.desc&limit=20').catch(() => []),   /* a deleted booking is no longer in the list above, so its record is found by the student it belonged to */
     sel('nex_welcome_mail', 'select=status,to_email,sent_at,last_error,created_by,attempts&student_id=eq.' + id).catch(() => []),   /* the enrolment email sent when the lead was added */
-    sel('nex_student_notes', 'select=*&student_id=eq.' + id + '&order=created_at.desc&limit=200').catch(() => []),   /* notes staff typed on the Activity tab */
+    sel('nex_student_notes', 'select=*&student_id=eq.' + id + '&order=created_at.desc&limit=200').catch(() => []),   /* notes staff typed on the Overview tab */
     sel('nex_name_twins', 'select=twin_id&student_id=eq.' + id).then(async t => t.length ? sel('nex_students', 'select=id,first_name,last_name,email,phone,student_no,nex_student_paid(paid_total)&deleted_at=is.null&id=in.' + inList(t.map(x => x.twin_id))) : []).catch(() => []),   /* same-name card */
     sel('nex_placement_doc_mail', 'select=to_email,created_by,updated_by,updated_at&status=eq.sent&student_id=eq.' + id).catch(() => []),   /* placement checklist emails sent from the Placement box */
     sel('nex_placement_email_log', 'select=to_email,created_by,updated_by:created_by,updated_at:created_at&status=eq.sent&student_id=eq.' + id).catch(() => []),   /* ...and from this page (table is made by scripts/sql/email-resend-team-lock.sql) */
@@ -964,19 +984,15 @@ route(/^\/students\/([0-9a-f-]{36})$/, async m => {
     psRecordLoad(id).catch(() => null),   /* paid and minimum, for the placement email hint (Placement team and admins only; null until the SQL has been run) */
     sel('nex_enrolment_form_rows', 'select=log_id&student_id=eq.' + id + '&limit=1').catch(() => []),   /* has the enrolment form been recorded? Only people with FormCraft access can see this, and they are the only ones shown the button */   /* the course the student picked on the Google enrolment form (the column is made by scripts/sql/forms-slip-in-yatra.sql) */
     (typeof btMin === 'function' ? btMin() : Promise.resolve(500)).catch(() => 500),   /* the placement minimum: a follow-up is about payment only while the student has paid less than this */
-    eids.length ? sel('nex_audit', 'select=*&table_name=eq.nex_enrolment_docs&action=eq.DELETE&old_row->>enrolment_id=in.' + inList(eids) + '&order=changed_at.desc&limit=40').catch(() => []) : [],   /* unticked documents, so the Activity tab says who unticked what */
     DS.ready && eids.length ? sel('nex_doc_problems', 'select=*&enrolment_id=in.' + inList(eids)).catch(e => { if (e && e.status === 404) { dsOff(); return []; } return null; }) : [],   /* documents with a problem. null: could not be read, which the list says */
-    DS.ready && eids.length ? sel('nex_audit', 'select=*&table_name=eq.nex_doc_problems&action=in.(INSERT,UPDATE)&new_row->>enrolment_id=in.' + inList(eids) + '&order=changed_at.desc&limit=40').catch(() => []) : [],   /* who marked a problem or changed its note... */
-    DS.ready && eids.length ? sel('nex_audit', 'select=*&table_name=eq.nex_doc_problems&action=eq.DELETE&old_row->>enrolment_id=in.' + inList(eids) + '&order=changed_at.desc&limit=40').catch(() => []) : []   /* ...and who cleared it */
   ]);
-  const aud = aud0.concat(delB, delD, probA, probD).sort((a, b) => String(b.changed_at).localeCompare(String(a.changed_at)));
   const main = enr[0] || {};
   const idx = PATH.indexOf(main.stage);
   const totalFee = enr.reduce((t, e) => t + Number(e.fee || 0), 0);
   const grossPaid = sumPaid(pays);
   const isStudent = grossPaid >= STUDENT_MIN;
   const totalPaid = grossPaid - refunds.reduce((t, r) => t + Number(r.amount), 0);
-  const ctx = { pp: ppRows[0] || null, facs, s, d, limited, formText: (det && det.form) || '', formAt: (det && det.form_at) || null, enr, pays, books, followups: followups.filter(f => f.kind !== 'moved_to_task'), tasks, queue, refunds, reqs, plcs, hist, aud, docs, problems: problems || [], probsBad: !problems, readAt, calls, logs, hands, pevents, pnewest, isStudent, welcome: welcome[0] || null, notes, plcMail, plcLog, confMail, formLog, psInfo, hasForm: !!(formRows && formRows.length), paidNet: totalPaid, minPaid };
+  const ctx = { pp: ppRows[0] || null, facs, s, d, limited, formText: (det && det.form) || '', formAt: (det && det.form_at) || null, enr, pays, books, followups: followups.filter(f => f.kind !== 'moved_to_task'), tasks, queue, refunds, reqs, plcs, hist, docs, problems: problems || [], probsBad: !problems, readAt, pevents, pnewest, isStudent, welcome: welcome[0] || null, notes, plcMail, plcLog, confMail, formLog, psInfo, hasForm: !!(formRows && formRows.length), paidNet: totalPaid, minPaid };
 
   afterRender(() => { bindStudent(ctx); setNav(isStudent ? '!/students' : '!/leads'); });
   const fact = (k, v) => '<div><dt>' + k + '</dt><dd>' + (v || '<span class="nx-muted">–</span>') + '</dd></div>';
@@ -987,15 +1003,16 @@ route(/^\/students\/([0-9a-f-]{36})$/, async m => {
   const qprops = '<div class="nx-card nx-qprops"><div class="nx-card-h"><h3>' + (isStudent ? 'Student' : 'Lead') + ' details</h3></div><dl class="nx-qfacts">' +
     (main.stage ? qfact('Status', pill('enrolment', main.stage)) : '') + qfact('Email', esc(s.email || '')) + (s.email2 ? qfact('Second email', esc(s.email2)) : '') + qfact('Phone', esc(fmtPhone(s.phone))) + qfact('Agent', esc(agentName(s.agent_id))) + (s.referred_by ? qfact('Referred by', esc(s.referred_by)) : '') + qfact('Paid and fee', totalFee || totalPaid ? money(totalPaid) + ' of ' + money(totalFee) : '') + qfact('Added', esc(fmtDate(s.created_at))) + (!isStudent && s.first_contact_on ? qfact('First contact', esc(fmtDate(s.first_contact_on))) : '') + '</dl></div>';
   return '<div class="nx-crumbs"><button type="button" class="nx-btn quiet sm nx-back" data-fb="' + (isStudent ? '#/students' : '#/leads') + '">' + ico('back') + 'Back</button><a href="' + (isStudent ? '#/students">Students' : '#/leads">Leads') + '</a> / <span>' + esc(fullName(s)) + '</span></div>' +
-    (twins.length ? '<div class="nx-card nx-unfbar"><div class="nx-note">' + ico('bell') + '<span><b>Same or similar name in Yatra.</b> ' + twins.map(x => '<a href="#/students/' + x.id + '">' + esc(fullName(x)) + '</a> (' + (kindOf(x.nex_student_paid) === 'student' ? 'Student' : 'Lead') + ' ' + esc(String(x.student_no || '')) + (x.email || x.phone ? ' · ' + esc([x.email, fmtPhone(x.phone)].filter(Boolean).join(' · ')) : '') + ')').join(', ') + '. Same or similar name does not always mean the same person; check the email and phone before merging or paying anyone.</span></div></div>' : '') +
+    nameFlag(ctx) +
+    (twins.length ? bigFlag('warn', 'Same or similar name in Yatra', twins.map(x => '<a href="#/students/' + x.id + '">' + esc(fullName(x)) + '</a> (' + (kindOf(x.nex_student_paid) === 'student' ? 'Student' : 'Lead') + ' ' + esc(String(x.student_no || '')) + (x.email || x.phone ? ' · ' + esc([x.email, fmtPhone(x.phone)].filter(Boolean).join(' · ')) : '') + ')').join(', ') + '. Same or similar name does not always mean the same person; check the email and phone before merging or paying anyone.') : '') +
     courseFlag(ctx) +
-    (s.needs_details ? '<div class="nx-card nx-unfbar"><div class="nx-note">' + ico('bell') + '<span><b>Unfinished lead.</b> Started from a call' + (s.flagged_to ? ' logged by <b>' + esc(s.flagged_to) + '</b>' : '') + '. Add their email, course and any other details, then mark it complete.</span> <button class="nx-btn sm primary" data-a="doneDetails">' + ico('check') + 'Mark complete</button></div></div>' : '') +
+    (s.needs_details ? bigFlag('warn', 'Unfinished lead', 'Started from a call' + (s.flagged_to ? ' logged by <b>' + esc(s.flagged_to) + '</b>' : '') + '. Add their email, course and any other details, then mark it complete.', '<button class="nx-btn sm" data-a="doneDetails">' + ico('check') + 'Mark complete</button>') : '') +
     '<div class="nx-card"><div class="nx-hl"><span class="nx-avatar">' + esc(initials(fullName(s))) + '</span><div><div class="nx-eyebrow">' + (isStudent ? 'Student ' : 'Lead ') + esc(String(s.student_no || '')) + '</div><h1 class="nx-title">' + esc(fullName(s)) + ' <span class="nx-pill ' + (isStudent ? 'accent' : 'info') + '">' + (isStudent ? 'Student' : 'Lead') + '</span>' + (isStudent && fuReturning(ctx) ? returnPill() : '') + (s.outside_sydney ? outPill() : '') + '</h1></div>' +
     '<dl class="nx-facts">' + fact('Email', esc(s.email || '')) + (s.email2 ? fact('Second email', esc(s.email2)) : '') + fact('Phone', esc(fmtPhone(s.phone))) + fact('Agent', esc(agentName(s.agent_id))) + (s.referred_by ? fact('Referred by', esc(s.referred_by)) : '') + fact('Paid and fee', totalFee || totalPaid ? money(totalPaid) + ' of ' + money(totalFee) : '') + fact('Added', esc(fmtDate(s.created_at))) + (!isStudent && s.first_contact_on ? fact('First contact', esc(fmtDate(s.first_contact_on))) : '') + '</dl>' +
     '<div class="nx-btnrow"><button class="nx-btn" data-a="editStu">' + ico('edit') + 'Edit</button><button type="button" class="nx-btn" data-a="copyInfo">' + ico('copy') + 'Copy info</button>' + (isStudent ? '' : '<button class="nx-btn primary" data-a="bookFA">' + ico('aid') + 'Book class</button>') + (isStudent ? (!enr.length || enr.some(e => !e.other_college) ? (ctx.hasForm ? '<button class="nx-btn" data-a="fillForm" data-tool="formcraft" style="display:none">' + ico('notebook') + 'Fill form</button>' : '<button class="nx-btn" disabled aria-disabled="true" data-tool="formcraft" style="display:none" title="The student has not filled in the enrolment form yet.">' + ico('notebook') + 'Fill form</button><span class="nx-muted" data-tool="formcraft" style="display:none">Form not filled</span>') : '<span class="nx-pill info" title="They are doing the course at a different college, so no form is needed.">Form not needed: different college</span>') : '') + '' + '<button class="nx-btn quiet' + lockCls(ME.admin) + '" data-a="archive"' + lockIf(ME.admin, LOCK.admin) + '>' + lockIco(ME.admin, 'archive') + 'Archive</button><button class="nx-btn quiet' + lockCls(ME.admin) + '" data-a="wipe"' + lockIf(ME.admin, LOCK.admin) + '>' + lockIco(ME.admin, 'trash') + 'Delete permanently</button>' + '</div></div>' +
     (main.id ? '<div style="padding:0 16px 16px"><ol class="nx-path">' + PATH.map((p, i) => '<li class="' + (i < idx ? 'done' : i === idx ? 'now' : '') + '" title="' + esc(statusLabel('enrolment', p)) + '">' + (i < idx ? ico('check') : '') + esc(statusLabel('enrolment', p)) + '</li>').join('') + '</ol>' + (idx < 0 && main.stage ? '<div style="margin-top:8px">Current stage: ' + pill('enrolment', main.stage) + '</div>' : '') + '</div>' : '') + '</div>' +
     '<div class="nx-cols"><div class="nx-colmain"><div class="nx-card"><div class="nx-tabs" role="tablist">' +
-    [['details', 'Overview'], ['money', 'Enrolments and payments' + docsBadge(ctx)], ['placement', 'Placement' + ppBadge(ctx)], ['activity', 'Activity']].map(([k, l]) => '<button class="nx-tab" role="tab" data-tab="' + k + '" aria-selected="' + (SR.tab === k) + '">' + l + '</button>').join('') + '</div><div id="srTab"></div></div></div>' +
+    [['details', 'Overview'], ['money', 'Enrolments and payments' + docsBadge(ctx)], ['placement', 'Placement' + ppBadge(ctx)]].map(([k, l]) => '<button class="nx-tab" role="tab" data-tab="' + k + '" aria-selected="' + (SR.tab === k) + '">' + l + '</button>').join('') + '</div><div id="srTab"></div></div></div>' +
     '<div class="nx-colside">' + qprops + sideCards(ctx) + '</div></div>';
 });
 
@@ -1029,7 +1046,7 @@ function fuCourseTag(c, f) {
   return e ? '<b>' + esc(qualShort(e.qualification_id) || 'No course yet') + '</b> · ' : '';
 }
 /* paid $200 or more, but a follow-up is still open on an enrolment that is still to be chased: back for another course */
-const fuReturning = c => FE.ready && fuLead(c).some(f => !f.done_at && c.enr.some(e => e.id === f.enrolment_id && !fuStopped(c, e)));
+const fuReturning = c => FE.ready && (fuLead(c).some(f => !f.done_at && c.enr.some(e => e.id === f.enrolment_id && !fuStopped(c, e))) || c.enr.some(e => fuChasePay(c, e)));
 /* the stages that are not chased. KEEP IN STEP: the same list is in nex_enrol_stopped (scripts/sql/followup-per-enrolment.sql); scripts/test-followups.mjs checks it */
 const FU_STAGE_OFF = ['hold', 'not_interested', 'docs_completed', 'processed', 'incomplete_docs', 'placement', 'certificate_issued', 'blended', 'issue'];
 /* paid enough on this enrolment to stop its follow-ups: $200 for Cert III, Cert IV and AIN (or no course yet), any confirmed payment for the rest. The same rule as nex_enrol_paid_stop. */
@@ -1039,10 +1056,14 @@ function fuPaidStop(c, e) {
 }
 /* no longer to be chased, the same rule as nex_enrol_stopped. The database has the last word: it also counts payments and bookings with no enrolment. */
 const fuStopped = (c, e) => FU_STAGE_OFF.includes(e.stage || '') || fuPaidStop(c, e) || c.books.some(b => b.enrolment_id === e.id && ['booked', 'attended'].includes(b.status));
+/* its documents are not in yet: a payment or a class booking does not end its follow-ups. The same rule as nex_enrol_docs_due (scripts/sql/followups-docs-after-payment.sql). */
+const fuDocsDue = e => !!(REF.quals.find(x => x.id === e.qualification_id) || {}).doc_group && ['', 'checklist_sent', 'incomplete_docs'].includes(e.stage || '');
+/* back for another course, documents in, not paid: on Leads until they pay. The same rule as nex_enrol_chase_pay. */
+const fuChasePay = (c, e) => e.stage === 'docs_completed' && !!c.s.relead_at && c.enr.length > 1 && !fuPaidStop(c, e) && (Date.parse(e.created_at) >= Date.parse(c.s.relead_at) || String(e.enrolled_on || '') >= new Date(c.s.relead_at).toLocaleDateString('sv-SE', { timeZone: TZ }));
 /* the live enrolments that never had follow-ups and are still to be chased */
 function fuStartable(c) {
   const lc = fuLead(c);
-  return c.enr.filter(e => !fuStopped(c, e) && !lc.some(f => f.enrolment_id === e.id));
+  return c.enr.filter(e => (!fuStopped(c, e) || fuDocsDue(e) || fuChasePay(c, e)) && !lc.some(f => f.enrolment_id === e.id));
 }
 const fuCanStart = c => FE.ready && c.enr.length ? fuStartable(c).length > 0 : !c.isStudent && !fuLead(c).length;
 function sideCards(c) {
@@ -1071,7 +1092,7 @@ function sideCards(c) {
     '<div class="nx-card"><div class="nx-card-h"><h3>Placement</h3></div>' +
     (c.plcs.length || c.reqs.length ? '<div class="nx-related">' + c.plcs.slice(0, 3).map(p => '<div><span><b>' + esc((p.nex_facilities || {}).name || p.facility_text || 'Placement') + '</b><small>' + (p.start_date ? 'Starts ' + esc(fmtDate(p.start_date)) : 'No start date') + '</small></span>' + pill('placement_stage', p.status) + '</div>').join('') +
       c.reqs.slice(0, 3).map(r => '<div><span><b>' + esc((r.nex_facilities || {}).name || r.facility_text || 'Request') + '</b><small>' + (r.self_placement ? 'Self placement' : 'Request') + (r.emailed_on ? ' · emailed ' + esc(fmtDate(r.emailed_on)) : '') + '</small></span>' + pill('placement', r.status) + '</div>').join('') + '</div>' : empty('No placement yet')) + '</div>' +
-    '<div class="nx-card"><div class="nx-card-h"><h3>Follow-ups</h3><span class="nx-btnrow">' + (fuCanStart(c) ? '<button class="nx-btn sm" data-a="startCycle">Start follow-ups</button>' : '') + (!open.length && (c.isStudent || c.followups.some(f => f.kind === 'lead_cycle')) ? '<button class="nx-btn sm" data-a="addFu">' + ico('plus') + (fuPayDue(c) ? 'Add payment follow-up' : 'Add follow-up') + '</button>' : '') + '</span></div>' +
+    '<div class="nx-card"><div class="nx-card-h"><h3>Follow-ups</h3><span class="nx-btnrow">' + (fuCanStart(c) ? '<button class="nx-btn sm" data-a="startCycle">Start follow-ups</button>' : '') + (!open.length && (c.isStudent || c.followups.some(f => f.kind === 'lead_cycle')) ? '<button class="nx-btn sm" data-a="addFu">' + ico('plus') + (fuPayDue(c) ? 'Add payment follow-up' : c.isStudent && c.enr.some(fuDocsDue) ? 'Add document follow-up' : 'Add follow-up') + '</button>' : '') + '</span></div>' +
     (open.length ? '<div class="nx-related">' + open.slice().sort((a, b) => String(a.due_at || '9').localeCompare(String(b.due_at || '9'))).map(f => { const late = f.due_at && new Date(f.due_at).toLocaleDateString('sv-SE', { timeZone: TZ }) < sydToday(); return '<div><span><b>' + esc(f.note) + '</b><small' + (late ? ' class="nx-neg"' : '') + '>' + fuCourseTag(c, f) + (f.due_at ? 'Due ' + esc(fmtDate(f.due_at)) + (late ? ' (overdue)' : '') : 'No date') + '</small></span><span class="nx-btnrow">' + (f.kind === 'lead_cycle' && f.step ? '<button class="nx-btn sm" data-a="emailFu" data-id="' + f.id + '"' + fuBtnName('Send email', f) + '>' + ico('mail') + 'Send email</button>' : '') + '<button class="nx-btn sm" data-a="doneFu" data-id="' + f.id + '"' + fuBtnName('Done', f) + '>Done</button></span></div>'; }).join('') + '</div>' : (doneFu.length ? '' : empty('Nothing to follow up'))) + fuHistory + '</div>' +
     '<div class="nx-card"><div class="nx-card-h"><h3>Tasks</h3><button class="nx-btn sm" data-a="addTask">Add</button></div>' +
     (c.tasks.length ? '<div class="nx-related">' + c.tasks.map(t => { const late = t.due_on && t.due_on < sydToday(); return '<div><span><b>' + esc(t.title) + '</b><small' + (late ? ' class="nx-neg"' : '') + '>' + (t.due_on ? 'Due ' + esc(fmtDate(t.due_on)) + (late ? ' (overdue)' : '') : 'No date') + ' · ' + esc(tkLabel(TK_PRI, t.priority)) + (t.assigned_to ? ' · ' + esc(t.assigned_to) : '') + '</small></span><button class="nx-btn sm" data-a="doneTask" data-id="' + t.id + '">Done</button></div>'; }).join('') + '</div>' : empty('No open tasks')) + '</div>';
@@ -1104,7 +1125,7 @@ function startFollowups(c) {
     ...(list.length > 1 ? [{ k: 'enrolment', label: 'Course', type: 'select', options: fuEnrOpts(list), value: e0.id, noBlank: true, required: true, full: true }] : []),
     { k: 'first', label: e0 ? 'Count from' : 'First contact', type: 'date', value: e0 ? sydToday() : s.first_contact_on || new Date(s.created_at).toLocaleDateString('sv-SE', { timeZone: TZ }), required: true, full: true, help: (list.length === 1 && c.enr.length > 1 ? 'For ' + (qualShort(e0.qualification_id) || 'the enrolment with no course yet') + '. ' : '') + 'The 1st follow-up is 2 days after this date, the 2nd 4 days after, the 3rd 6 days after.' }], async v => {
     const r = await api('rpc/nex_start_lead_cycle', { method: 'POST', body: Object.assign({ p_student: s.id, p_first: v.first }, e0 ? { p_enrolment: v.enrolment || e0.id } : {}) });
-    if (Number(await r.json()) === 0) throw new Error('No follow-ups were started. This enrolment already has some, or it has been paid, has a class booked, or is on hold. Close this and refresh the page.');
+    if (Number(await r.json()) === 0) throw new Error('No follow-ups were started. This enrolment already has some, or it is finished, paid with nothing missing, or on hold. Close this and refresh the page.');
     toast('3 follow-ups set'); render();
   }, 'Start');
 }
@@ -1112,9 +1133,9 @@ async function addFollowup(c) {
   const s = c.s, pay = fuPayDue(c), lc = fuLead(c);
   const last = lc.slice().sort((a, b) => (b.cycle || 1) - (a.cycle || 1))[0], def = (last && c.enr.find(e => e.id === last.enrolment_id)) || c.enr[0];   /* the enrolment followed up last, else the newest */
   const d2 = new Date(sydToday() + 'T12:00:00Z'); d2.setUTCDate(d2.getUTCDate() + 2);
-  return formModal(pay ? 'Add a payment follow-up' : 'Add a follow-up', [
+  return formModal(pay ? 'Add a payment follow-up' : c.isStudent && c.enr.some(fuDocsDue) ? 'Add a document follow-up' : 'Add a follow-up', [
     ...(FE.ready && c.enr.length > 1 ? [{ k: 'enrolment', label: 'Course', type: 'select', options: fuEnrOpts(c.enr), value: def.id, noBlank: true, required: true, full: true }] : []),
-    { k: 'due', label: pay ? 'Chase the payment on' : 'Follow up on', type: 'date', value: d2.toISOString().slice(0, 10), required: true, full: true, help: pay ? 'Their documents are complete and they have paid less than ' + money(fuMin(c)) + ', so this follow-up is about payment.' : 'It shows on the Leads list when it is due, like the 1st to 3rd follow-ups.' },
+    { k: 'due', label: pay ? 'Chase the payment on' : 'Follow up on', type: 'date', value: d2.toISOString().slice(0, 10), required: true, full: true, help: pay ? 'Their documents are complete and they have paid less than ' + money(fuMin(c)) + ', so this follow-up is about payment.' : 'It shows ' + (c.isStudent && !fuReturning(c) ? 'under Follow-ups on the Students list.' : 'on the Leads list when it is due, like the 1st to 3rd follow-ups.') },
     { k: 'note', label: 'Note (optional)', type: 'textarea', full: true, placeholder: pay ? 'e.g. balance still owing, promised to pay Friday' : 'e.g. waiting on their passport' }], async v => {
     if (!v.due) throw new Error('Pick a date.');
     if (v.due < sydToday()) throw new Error('Pick a date from today on.');
@@ -1128,7 +1149,7 @@ async function doneFollowup(id) {
   try { await done(); toast('Done'); return render(); }
   catch (err) {
     if (!/NEXT_DATE_NEEDED/.test(err.message || '')) throw err;
-    return formModal('When is the next follow-up?', [{ k: 'next', label: 'Next follow-up date', type: 'date', required: true, full: true, help: 'This lead has not booked a class and is not on hold or not interested, so they stay on the follow-up list. They leave it when a class is booked, or their enrolment is put on hold or not interested.' }],
+    return formModal('When is the next follow-up?', [{ k: 'next', label: 'Next follow-up date', type: 'date', required: true, full: true, help: 'They are still being followed up, so there is always a next date. It stops at Docs completed, or when the enrolment is put on hold or not interested. For a course with no documents, it stops when they pay or book a class.' }],
       async v => { await done(v.next); toast('Done. Next follow-up on ' + fmtDate(v.next)); render(); }, 'Save and mark done');
   }
 }
@@ -1182,7 +1203,7 @@ function bindStudent(c) {
   const showTab = () => {
     $$('.nx-tab', view).forEach(t => { t.setAttribute('aria-selected', String(t.dataset.tab === SR.tab)); if (t.dataset.tab === 'money') t.textContent = 'Enrolments and payments' + docsBadge(c); if (t.dataset.tab === 'placement') t.textContent = 'Placement' + ppBadge(c); });
     tabIcons(view);   /* the badge text above replaced the tab's icon */
-    tabBody.innerHTML = SR.tab === 'activity' ? tabActivity(c) : SR.tab === 'money' ? tabMoney(c) : SR.tab === 'placement' ? tabPlacement(c) : tabDetails(c);
+    tabBody.innerHTML = SR.tab === 'money' ? tabMoney(c) : SR.tab === 'placement' ? tabPlacement(c) : tabDetails(c);
     if (SR.tab === 'placement') ppBindTab(c, tabBody, showTab);
     if (ME.viewOnly) $$('[data-a="cneed"],[data-a="plcst"]', tabBody).forEach(b => lockEl(b, LOCK.vo));   /* tidyView only locks the first page draw, not a tab drawn later */
     if (SR.tab === 'money') { pmBind(tabBody, id => c.pays.find(p => p.id === id)); pmSettle(tabBody); }   /* Move, Void, Restore, Delete (hidden until the database has them) */
@@ -1391,8 +1412,9 @@ function tabDetails(c) {
     : pers.length && !formAnswerRows(c.formText).length ? section('Personal details', note + 'No enrolment form in Yatra, so their details are kept here. Every look and every change is logged.</div><dl class="nx-fields">' + pers.map(x => field(x[0], esc(x[1]))).join('') + '</dl>', { open: false }) : '';
   return section('Timeline', noteBox() + timeline(c)) + section('Other information', info) + personal + formSection(c) + section('Emails', welcomeSection(c) + placementMailSection(c) + classMailSection(c));
 }
-/* Timeline: notes and the big moments only (paid, refunded, placement, class, status), newest first, from the records themselves. Edits, ticks, calls and emails stay on the Activity tab. */
-const TL_MAX = 30;
+/* Timeline: notes and the big moments only (paid, moved, voided, refunded, placement, class, status), newest first, from the records themselves. The newest 4 show and the rest are under a fold.
+   There is no Activity tab since Yatra 332 (Sanny, 25 Dec 2026). Every edit is still in nex_audit. feedItem and its helpers above word one; nothing on this page shows them now. */
+const TL_SHOW = 4;
 function timelineItems(c) {
   const out = [], by = who => who && !/^(import|sheet import|class sheet|added )/i.test(who) ? 'by ' + esc(who) : '';
   const day = x => String(x).length <= 10 ? x + 'T12:00:00+10:00' : x;   /* a date with no time sits in the middle of its day */
@@ -1408,11 +1430,12 @@ function timelineItems(c) {
     add(b.created_at, '', 'aid', '<b>Class booked</b>' + on, b.created_by);
     if (b.attendance_at && word) add(b.attendance_at, tone, 'aid', '<b>Class: ' + esc(word) + '</b>' + on, b.attendance_by); });
   (c.hist || []).filter(h => h.context === 'enrolment' && h.to_status).forEach(h => add(h.changed_at, h.to_status === 'certificate_issued' ? 'ok' : '', 'list', '<b>Status:</b> ' + pill('enrolment', h.to_status), h.changed_by));
+  (c.pevents || []).forEach(ev => out.push({ t: new Date(ev.created_at).getTime(), html: pmEventItem(ev, c) }));   /* moves, voids, restores and deletes of this student's payments: who, when and why */
   return out.sort((a, b) => b.t - a.t);
 }
 function timeline(c) {
-  const it = timelineItems(c);
-  return (it.length ? '<ul class="nx-feed">' + it.slice(0, TL_MAX).map(x => x.html).join('') + '</ul>' : empty('Nothing here yet')) + '<div style="padding:0 16px 16px"><button type="button" class="nx-btn sm" data-a="allAct">See all activity</button></div>';
+  const it = timelineItems(c), list = l => '<ul class="nx-feed">' + l.map(x => x.html).join('') + '</ul>', old = it.slice(TL_SHOW);
+  return (it.length ? list(it.slice(0, TL_SHOW)) : empty('Nothing here yet')) + (old.length ? '<details class="nx-fu-more nx-tl-more"><summary><span class="nx-fu-show">Show ' + old.length + ' older</span><span class="nx-fu-hide">Hide older</span></summary>' + list(old) + '</details>' : '');
 }
 /* the enrolment email (steps and documents list, from the support mailbox): sent when staff tick the box on the New lead form, or press the button here */
 /* the enrolment email: leads and students alike (it was held for students until 22 Dec 2026, because the imported ones had already had theirs). Nothing is sent by itself. */
@@ -1608,32 +1631,12 @@ function tabMoney(c) {
   const orphan = c.pays.filter(p => !linked.has(p.id));
   return addBar + cards + (orphan.length ? section('Payments not linked to an enrolment', '<div class="nx-tablewrap"><table class="nx-table auto tight"><tbody>' + orphan.map(p => '<tr' + (p.voided_at ? ' class="nx-voided"' : '') + '><td>' + esc(fmtDate(p.paid_on)) + '</td><td class="nx-money">' + money(p.amount) + '</td><td>' + esc(p.reference || p.payer_name || '–') + '</td><td>' + payStatusHtml(p) + payVoidNote(p) + '</td><td><div class="nx-btnrow nx-pmacts">' + (p.voided_at || pmPendingFor(p.id) ? '' : '<button class="nx-btn sm' + lockCls(canEditPay()) + '" data-a="editPay" data-id="' + p.id + '"' + lockIf(canEditPay(), payLockWhy(LOCK.pay)) + '>' + lockIco(canEditPay(), 'edit') + 'Edit</button>') + pmButtons(p, pev[p.id]) + '</div></td></tr>').join('') + '</tbody></table></div>') : '');
 }
-/* the note box: on the Overview and on the Activity tab */
+/* the note box, at the top of the timeline on the Overview tab */
 function noteBox() { return '<div class="nx-notebox"><label class="nx-lbl" for="noteText">Add a note</label><textarea class="nx-ta" id="noteText" rows="3" maxlength="4000" placeholder="Write something the rest of the team should know. Everyone on staff can see it."></textarea><div class="nx-btnrow"><button type="button" class="nx-btn primary sm" data-a="postNote">Post note</button><span class="nx-muted">Visible to all staff</span></div></div>'; }
 function noteItem(n) {
   const mine = ME.admin || n.created_by === ME.name;
   return '<li><span class="dot info">' + ico('notebook') + '</span><div><b>' + esc(n.created_by || 'Staff') + '</b> added a note<div class="nx-note-body">' + esc(n.body) + '</div><time>' + fmtDT(n.created_at) + (mine ? ' · <button type="button" class="nx-linkbtn" data-a="delNote" data-id="' + n.id + '">Delete</button>' : '') + '</time></div></li>';
 }
-function tabActivity(c) {
-  const items = [];
-  (c.notes || []).forEach(n => items.push({ t: n.created_at, html: noteItem(n) }));
-  const HIST_WORD = { enrolment: 'the enrolment', placement_queue: 'the placement queue', payment_queue: 'the payment tag', processing: 'the processing step', placement: 'the placement request', placement_stage: 'the placement', booking: 'the booking' };
-  c.hist.forEach(h => { const w = HIST_WORD[h.context] || ('the ' + String(h.context).replace(/_/g, ' ')); items.push({ t: h.changed_at, html: '<li><span class="dot">' + ico('list') + '</span><div><b>' + esc(h.changed_by || 'System (automatic)') + '</b> ' + (h.to_status ? 'moved ' + esc(w) + (h.from_status ? ' from <b>' + esc(statusLabel(h.context, h.from_status)) + '</b>' : '') + ' to <b>' + esc(statusLabel(h.context, h.to_status)) + '</b>' : 'cleared ' + esc(w) + (h.from_status ? ' (was <b>' + esc(statusLabel(h.context, h.from_status)) + '</b>)' : '')) + '<time>' + fmtDT(h.changed_at) + '</time></div></li>' }); });
-  c.aud.forEach(a => { if ((a.action === 'UPDATE' && !diffHtml(a, c)) || docFolded(a, c)) return; items.push({ t: a.changed_at, html: feedItem(a, c) }); });
-  /* a receipt says which logbook it was for; when that is not the logbook that was given, it is flagged in words as well as colour. Old receipts have no qualification and read as before. */
-  (c.logs || []).forEach(k => { const lq = k.qualification_id ? (qualName(k.qualification_id) || 'a logbook') : '', flag = !!k.qualification_mismatch;
-    items.push({ t: k.created_at, html: '<li><span class="dot ' + (flag ? 'warn' : 'ok') + '">' + ico('notebook') + '</span><div><b>' + esc(k.receiver || 'System (automatic)') + '</b> received their logbook' + (lq ? ' for ' + esc(lq) : '') + ' on ' + esc(fmtDate(k.received_on)) + (flag ? ' <span class="nx-pill bad">Not the logbook given</span><div class="nx-diff">Different from the logbook given (' + esc(qualName(k.sent_qualification_id) || 'a different logbook') + ')</div>' : '') + (k.comments ? '<div class="nx-diff">' + esc(k.comments) + '</div>' : '') + '<time>' + fmtDT(k.created_at) + '</time></div></li>' }); });
-  /* a logbook handed out at the front desk (Confirmed tab of a placement card); flagged when it was not the course they were enrolled in at the time */
-  (c.hands || []).forEach(h => { const gq = qualName(h.qualification_id), eq = h.enrolled_qualification_id ? (qualName(h.enrolled_qualification_id) || 'a different course') : '', flag = !!(h.enrolled_qualification_id && h.qualification_id !== h.enrolled_qualification_id);
-    items.push({ t: h.created_at, html: '<li><span class="dot ' + (flag ? 'warn' : 'ok') + '">' + ico('notebook') + '</span><div><b>' + esc(h.created_by || 'Staff') + '</b> gave ' + esc(fullName(c.s)) + ' ' + (gq ? 'the ' + esc(gq) + ' logbook' : 'a logbook') + (flag ? ', but they are enrolled in ' + esc(eq) + ' <span class="nx-pill bad">Not the enrolled logbook</span>' : '') + (h.note ? '<div class="nx-diff">' + esc(h.note) + '</div>' : '') + '<time>' + fmtDT(h.created_at) + '</time></div></li>' }); });
-  (c.calls || []).forEach(k => items.push({ t: k.created_at, html: '<li><span class="dot info">' + ico('bell') + '</span><div><b>' + esc(k.logged_by || 'System (automatic)') + '</b> logged a call (' + (k.direction === 'out' ? 'out' : 'in') + '): ' + esc(k.reason) + (k.resolved_at ? '' : ' <span class="nx-pill warn">Waiting for a callback</span>') + (k.for_other ? '<div class="nx-diff">' + esc(k.caller_name || 'Someone') + ' called for ' + esc(fullName(c.s)) + (k.phone_e164 ? ' · ' + esc(callPhoneFmt(k.phone_e164)) : '') + '</div>' : '') + (k.note ? '<div class="nx-diff">' + esc(k.note) + '</div>' : '') + '<time>' + fmtDT(k.created_at) + '</time></div></li>' }));
-  (c.pevents || []).forEach(ev => items.push({ t: ev.created_at, html: pmEventItem(ev, c) }));   /* moves, voids, restores and deletes of this student's payments */
-  (c.books || []).forEach(b => { if (!b.attendance_at || !BK_WORD[b.status]) return; const cd = (b.nex_class_sessions || {}).class_date; items.push({ t: b.attendance_at, html: '<li><span class="dot ' + (b.status === 'attended' ? 'ok' : 'warn') + '">' + ico('aid') + '</span><div><b>' + esc(b.attendance_by || 'System (automatic)') + '</b> marked <b>' + BK_WORD[b.status] + '</b> for First Aid and CPR' + (cd ? ' on ' + esc(fmtDate(cd)) : '') + '<time>' + fmtDT(b.attendance_at) + '</time></div></li>' }); });
-  items.sort((a, b) => String(b.t).localeCompare(String(a.t)));
-  const box = noteBox();
-  return box + (items.length ? '<ul class="nx-feed">' + items.slice(0, 100).map(i => i.html).join('') + '</ul>' : empty('No activity yet'));
-}
-
 async function studentAction(a, ds, c) {
   const s = c.s;
   if (a === 'postNote') {
@@ -1658,7 +1661,6 @@ async function studentAction(a, ds, c) {
     e.care_work = v;
     toast(v === true ? 'Saved. The care work documents are now needed.' : v === false ? 'Saved. The care work documents are no longer asked for.' : 'Saved as not asked yet.'); return render();
   }
-  if (a === 'allAct') { SR.tab = 'activity'; showActivity(c); const t = $('.nx-tab[data-tab="activity"]'); if (t) { t.focus(); t.scrollIntoView({ block: 'nearest' }); } return; }
   if (a === 'copyInfo') return copyInfo(c);
   if (a === 'editStu') return editContact(s);
   if (a === 'editDet') {
