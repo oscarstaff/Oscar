@@ -38,7 +38,8 @@ In load order.
 | `pl-help` | `PIP_HELP`: the only copy of the help text, as strict JSON (`id`, `group`, `q`, `a`, `link`; status words as `{{list.key}}`). `check.mjs` checks it. Change what Yatra does, change its entry here |
 | `pl-piplook` | Pip looks up one person: sorting a typed question, finding the person, the sentence and card (see "Pip looks up a student") |
 | `pl-faq` | Pip's panel: quick questions from `PIP_HELP`, typed questions (see "Pip answers typed questions") and lookups |
-| `pl-convreport` | Conversion report |
+| `pl-convreport` | Conversion report (hub admins only since 24 Dec 2026: the menu and the route; the lists it counts from are still readable by staff) |
+| `pl-emails` | Admin > Emails: hub admins edit the wording of seven emails (`nex_email_templates`, SQL in `scripts/sql/email-templates.sql`). No row = original wording. The tag code is shared letter for letter with `scripts/edge/email-template.ts`, deployed as `template.ts` in the four `nex-send-*` mail functions; a broken or unreadable row falls back to the built-in wording. |
 | `pl-calls` | Call Log (copied from Nexus) |
 | `pl-logbooks` | Logbook receipts |
 | `pl-classes` | Class attendance, booking a lead into a class, no-show follow-ups |

@@ -251,7 +251,8 @@ await T('the email function reads followup_id as the caller, before anything is 
   assert.ok(edge.indexOf('yatraLockOk(jwt)))') < edge.indexOf('const followupId ='), 'after the opening-hours lock'); assert.ok(edge.includes('&done_at=is.null&id=eq.${tickId}`, jwt, {')); assert.ok(edge.includes('&order=cycle.desc&limit=1`, jwt)'));
 });
 if (mod.stripTypeScriptTypes) await T('the email function: a follow-up of someone else, another step, another kind, unreadable or done is refused and nothing is sent; the right one is sent and ticked; without an id only the newest set is ticked', async () => {
-  const js = mod.stripTypeScriptTypes(edge).replace(/^import .*$/m, '').replace(/^export /gm, ''), S = '11111111-1111-4111-8111-111111111111', F = '22222222-2222-4222-8222-222222222222'; let row, calls, handler;
+  const tpl = mod.stripTypeScriptTypes(fs.readFileSync('scripts/edge/email-template.ts', 'utf8')).replace(/^export \{.*$/m, '').replace(/^export /gm, '');   /* the shared email wording code it imports */
+  const js = tpl + mod.stripTypeScriptTypes(edge).replace(/^import .*$/gm, '').replace(/^export /gm, ''), S = '11111111-1111-4111-8111-111111111111', F = '22222222-2222-4222-8222-222222222222'; let row, calls, handler;
   const J = (o, s = 200) => new Response(JSON.stringify(o), { status: s });
   const fetchStub = async (u, o = {}) => {
     calls.push([o.method || 'GET', String(u), (o.headers || {}).Authorization]); u = String(u);

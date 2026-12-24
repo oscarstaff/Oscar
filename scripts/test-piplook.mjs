@@ -67,7 +67,7 @@ await T('rule 6: a how-to goes to Google, with names hidden; every quick questio
 });
 await T('neither: Pip answers by itself, nothing is sent anywhere; "Ask as a how-to" only where it may have been one', async () => {
   for (const [q, kind] of NEITHER) { assert.equal(sort(q).kind, kind, q); const x = await look(q); assert.equal(x.st, 'ok'); assert.ok(x.a); assert.equal(!!x.how, kind === 'close', q); }
-  assert.equal(CALLS.length, 0); assert.match(ask('and her class?').a, /type the name/); assert.match(html(ask('how many paid today')), /#\/convreport/); assert.match(html(ask('no class')), /Did you mean:/);
+  assert.equal(CALLS.length, 0); assert.match(ask('and her class?').a, /type the name/); { const h = html(ask('how many paid today')); assert.match(h, /#\/payments/); assert.ok(!/convreport/.test(h), 'the Conversion report is for hub admins only'); } assert.match(html(ask('no class')), /Did you mean:/);
   const x = ask('robin asked me to email her sister'); assert.match(html(x), /data-how/); assert.doesNotMatch(x.how, /robin/i); assert.ok(ask('').no); assert.equal(ask('what can i ask pip').a, R("PIP_HELP.find(h => h.id === 'pip').a"));
 });
 
@@ -184,6 +184,6 @@ await T('what is drawn is escaped; no "get things wrong" line on a lookup; a slo
   assert.match(html({ q: 'a', st: 'ok', a: 'b', src: ['undo'] }), /get things wrong/); assert.match(read('pipeline/pl-piplook.js'), /Promise\.race\(\[read\(\)/);
 });
 await T('wiring: load order, the hint, the version, the workflow', () => {
-  assert.match(read('nex.html'), /'pl-help','pl-piplook','pl-faq'/); const f = read('pipeline/pl-faq.js'); assert.match(f, /Ask how to do something, or type a student’s name\./); assert.match(f, /How-to questions go to Google\. Student lookups stay in Yatra\./); assert.match(read('index.html'), /nex\.html\?v=319/); assert.match(read('.github/workflows/check.yml'), /test-piplook\.mjs/);
+  assert.match(read('nex.html'), /'pl-help','pl-piplook','pl-faq'/); const f = read('pipeline/pl-faq.js'); assert.match(f, /Ask how to do something, or type a student’s name\./); assert.match(f, /How-to questions go to Google\. Student lookups stay in Yatra\./); assert.match(read('index.html'), /nex\.html\?v=320/); assert.match(read('.github/workflows/check.yml'), /test-piplook\.mjs/);
 });
 console.log(n + ' passed');

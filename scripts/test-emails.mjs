@@ -1,0 +1,70 @@
+// Tests: Admin > Emails (pipeline/pl-emails.js, scripts/edge/email-template.ts and the four senders). No network, no browser. The SQL is proven by scripts/scratch-pg/run-email-templates.sh.
+import fs from 'node:fs'; import vm from 'node:vm'; import mod from 'node:module'; import assert from 'node:assert/strict';
+const read = f => fs.readFileSync(f, 'utf8'), strip = s => mod.stripTypeScriptTypes(s), url = s => 'data:text/javascript;base64,' + Buffer.from(s).toString('base64');
+const page = read('pipeline/pl-emails.js'), edge = read('scripts/edge/email-template.ts'), block = s => s.slice(s.indexOf('/* SHARED-EMAIL-START'), s.indexOf('/* SHARED-EMAIL-END */'));
+const ctx = { console }; vm.createContext(ctx); vm.runInContext(page + ';globalThis.X = { ET_TAGS, etProblem, etFill, etSubject, etPlain, etHtml, EM, EM_ORIG, EM_SAMPLE, emWarn };', ctx); const X = ctx.X;
+const tplUrl = url(strip(edge)), T0 = await import(tplUrl);
+let n = 0; const T = async (name, f) => { await f(); n++; console.log('ok  ' + name); };
+await T('the page and the senders share the same code, letter for letter', () => { assert.ok(block(page).length > 3000); assert.equal(block(page), block(edge)); });
+await T('every email has a name, tags, a usable original and made-up details for each tag', () => {
+  assert.deepEqual(Object.keys(X.EM).sort(), Object.keys(X.ET_TAGS).sort()); assert.deepEqual(Object.keys(X.EM_ORIG).sort(), Object.keys(X.ET_TAGS).sort());
+  for (const k of Object.keys(X.EM_ORIG)) { const o = X.EM_ORIG[k]; assert.equal(X.etProblem(k, o.subject, o.body), '', k); X.ET_TAGS[k].forEach(t => assert.ok(X.EM_SAMPLE[t], t)); assert.ok(!/\[/.test(X.etFill(o.subject + '\n\n' + o.body, X.EM_SAMPLE)), k); assert.equal(X.emWarn(k, o.subject, o.body).length, 0, k); }
+  const sql = read('scripts/sql/email-templates.sql'); Object.keys(X.EM).forEach(k => assert.ok(sql.includes("'" + k + "'")));
+});
+await T('mistakes are refused: unknown and half tags, empty, long, two-line subject', () => {
+  const b = 'Dear [First name], this is long enough.', p = (s, t) => X.etProblem('followup_1', s, t);
+  assert.equal(p('Hello there', b), ''); assert.match(p('Hello there', b + ' [Class date]').msg, /not one of the tags/); assert.match(p('Hello there', 'Dear [first name], this is long enough').msg, /not one/); assert.match(p('Hello there', 'Dear [First name, this is long enough').msg, /other half/);
+  assert.equal(p('Hi [Phone]', b).field, 'subject'); assert.ok(p('', b) && p('Hello', '') && p('a\nb c', b) && p('x'.repeat(151), b) && p('Hello', 'x'.repeat(8001)) && X.etProblem('nope', 'Hello', b));
+});
+await T('filling: one pass, empty parts go, a student detail cannot add a tag, bold or HTML', () => {
+  assert.equal(X.etFill('A [First name]\n[Staff name]\nB\n\n[Sections]\n\nC', { 'First name': '[Staff name]', 'Staff name': '', 'Sections': '' }), 'A [Staff name]\nB\n\nC');
+  assert.equal(T0.etFirst('**Bo<b>b [Year] Smith'), 'Bobb'); const h = X.etHtml(X.etFill('Hi [First name] <script>alert(1)</script> **ok** https://a.test/x?y=1&z="2.', { 'First name': '<img src=x onerror=1>' }), 'class_confirm');
+  assert.ok(!/<script|<img/.test(h)); assert.match(h, /<b>ok<\/b>/); assert.match(h, /<a href="https:\/\/a\.test\/x\?y=1&amp;z=/); assert.ok(!/href="[^"]*javascript/i.test(X.etHtml('javascript:alert(1)', 'welcome')));
+  assert.ok(!/<img/.test(X.etHtml('x', 'class_confirm')), 'the class email has no picture');
+});
+await T('bank details, a missing signature and a missing name are warned about, not refused', () => {
+  assert.match(X.emWarn('class_confirm', 's', 'Dear [First name] BSB: 000000')[0], /bank details/); assert.match(X.emWarn('followup_1', 's', 'Dear [First name]')[0], /Signature/); assert.match(X.emWarn('welcome', 's', 'Dear you')[0], /First name/);
+});
+/* the originals say what the senders say with no saved row */
+const load = async (f, extra = s => s) => import(url(extra(strip(read(f))).replace('"./template.ts"', JSON.stringify(tplUrl)).replace(/^import \{ serve \}.*$/m, 'const serve = () => {};')).replace(/$/, ''));
+globalThis.Deno = { env: { get: () => 'x' } };
+const norm = s => s.replace(/\s+/g, ' ').trim();
+await T('the original wording is what goes out today: class confirmation and every follow-up, in every situation', async () => {
+  const c = await load('scripts/edge/class-confirm-email.ts');
+  for (const lines of [null, ['First Aid: 11 AM - 1 PM', 'CPR: 2 PM - 4 PM']]) { const o = X.EM_ORIG.class_confirm, v = { 'First name': 'Robin', 'Class date': 'Saturday 09/01/2027', 'Class time': '9 AM - 5 PM', 'Sections': lines ? 'Your sections and times:\n' + lines.join('\n') : '' };
+    assert.equal(X.etPlain(X.etFill(o.body, v)), c.classConfirmText('Robin', '09/01/2027', '9 AM - 5 PM', { iso: '2027-01-09', lines })); assert.equal(X.etSubject(o.subject, v), c.classConfirmSubject('09/01/2027', '2027-01-09')); }
+  const f = await load('scripts/edge/nex-send-followup.ts'), G = [[], [{ course: 'Course A', docs: ['Enrolment form', 'Passport'], hasList: true }], [{ course: 'Course A', docs: [], hasList: true }], [{ course: 'Course A', docs: ['Passport'], hasList: true, maybe: ['Payslips'] }, { course: 'Course B', docs: ['Resume'], hasList: true }], [{ course: 'Course C', docs: [], hasList: false }]];
+  for (let step = 1; step <= 8; step++) for (const g of G) for (const form of [null, true, false]) for (const x of [{}, { classCourse: true, classNeeded: 'full', outsideSydney: true, received: 2, total: 4 }]) {
+    const d = f.draftEmail(step, 'Robin', g, form, { ...x, sender: 'S. Staff', today: '2026-12-24', since: '2026-01-05' }), w = f.withTemplate(d, X.EM_ORIG[f.followupKey(step)], 'Robin', 'S. Staff'); assert.equal(w.subject, d.subject); assert.equal(w.body, d.body, 'step ' + step); assert.equal(f.followupHtml(w.body, 'S. Staff'), f.followupHtml(d.body, 'S. Staff')); }
+  assert.equal(f.withTemplate({ subject: 'a', body: 'b' }, null, 'R', '').body, 'b');
+});
+await T('the original welcome and placement wording matches what goes out today', async () => {
+  const w = await load('scripts/edge/welcome-email.ts'), o = X.EM_ORIG.welcome; assert.equal(o.subject, w.WELCOME_SUBJECT);
+  for (const staff of ['S. Staff', '']) assert.equal(norm(X.etPlain(X.etFill(o.body, { 'First name': 'Robin', 'Staff name': staff }))), norm(w.welcomeText('Robin', staff)));
+  const p = await load('scripts/edge/placement-docs-email.ts'), txt = h => norm(h.replace(/<(br|\/p|\/li|li|ul|\/ul)[^>]*>/g, ' ').replace(/<[^>]+>/g, '').replace(/&ldquo;|&rdquo;|&quot;/g, '"').replace(/&rsquo;|&#39;/g, "'").replace(/&amp;/g, '&')).replace(/ (\.|,)/g, '$1');
+  assert.equal(txt(X.etHtml(X.etFill(X.EM_ORIG.placement_docs.body, { 'First name': 'Robin', Year: '2027' }), 'placement_docs')), txt(p.placementDocsHtml('Robin', '2027')));
+});
+await T('a saved email that is broken, missing or cannot be read is ignored: the built-in wording goes out', async () => {
+  const good = { subject: 'Hello there', body: 'Dear [First name], this is long enough.' };
+  assert.deepEqual(await T0.etLoad(async () => [good], 'welcome'), good); assert.equal(await T0.etLoad(async () => [], 'welcome'), null); assert.equal(await T0.etLoad(async () => [{ ...good, body: good.body + ' [Nope]' }], 'welcome'), null); assert.equal(await T0.etLoad(async () => { throw new Error('x'); }, 'welcome'), null);
+});
+await T('after the review: nothing left to send uses the built-in wording; links in quotes; a name cannot be a link; follow-up bullets and previews match', async () => {
+  assert.equal(T0.etMake({ subject: '[Staff name]', body: 'Hello there everyone today' }, 'welcome', { 'Staff name': '' }), null); assert.equal(T0.etMake({ subject: 'Hi', body: '[Sections]' }, 'class_confirm', { Sections: '' }), null);
+  assert.ok(X.etHtml('See "https://a.test/x", ok', 'welcome').includes('&quot;<a href="https://a.test/x">https://a.test/x</a>&quot;, ok')); assert.ok(!/<a /.test(X.etHtml(T0.etFirst('https://evil.test/a'), 'class_confirm')));
+  assert.ok(X.etProblem('followup_1', 'Hello', 'x'.repeat(6001)) && !X.etProblem('welcome', 'Hello', 'x'.repeat(6001)));
+  const f = await load('scripts/edge/nex-send-followup.ts'), h = f.followupHtml('Process:\n* one\n* two', ''); assert.match(h, /Process:<\/p>\n<ul[^>]*><li[^>]*>one<\/li>/); assert.ok(!h.includes('* one'));
+  assert.equal(f.withTemplate({ subject: 'a', body: 'b', tags: { Documents: '' } }, { subject: 'Hi there', body: '[Documents]' }, 'R', '').body, 'b'); assert.ok(!page.includes('m.leave()'));
+});
+await T('a test goes only to the hub admin’s own email: refused for anyone else, when closed, with a bad tag, or with no address', async () => {
+  const uid = '11111111-1111-4111-8111-111111111111', jwt = 'x.' + Buffer.from(JSON.stringify({ sub: uid })).toString('base64') + '.x'; let A, mails;
+  globalThis.fetch = async (u, o = {}) => { u = String(u); const J = (x, s = 200) => new Response(JSON.stringify(x), { status: s }); if (u === 'https://mail.test/') { mails.push(JSON.parse(o.body)); return J({ ok: true }); } assert.equal(o.headers.Authorization, 'Bearer ' + jwt); if (u.includes('hub_admin')) return J(A.hub, A.hub === 'x' ? 401 : 200); if (u.includes('lock_ok')) return J(A.open); if (u.includes('can_act')) return J(true); if (u.includes('nex_open')) return J(A.inn !== false); assert.ok(u.endsWith('staff_credentials?auth_uid=eq.' + uid + '&select=email')); return J([{ email: A.email }]); };
+  const go = async (a, extra) => { A = { hub: true, open: true, email: 'admin@example.com', ...a }; mails = []; return T0.etTest({ SB: 'https://db.test', ANON: 'a', jwt, key: 'welcome', subject: 'Hello there', body: 'Dear [First name], this is long enough.', mailUrl: 'https://mail.test/', mailKey: 'k', fromName: 'F', make: t => T0.etMake(t, 'welcome', { 'First name': 'Robin' }), to: 'student@example.com', ...extra }); };
+  let [r, s] = await go({}); assert.equal(s, 200); assert.equal(mails.length, 1); assert.equal(mails[0].to, 'admin@example.com'); assert.match(mails[0].subject, /^Test: /); assert.match(mails[0].text, /Dear Robin/);
+  for (const [a, x, st] of [[{ hub: false }, {}, 403], [{ hub: 'x' }, {}, 403], [{ open: false }, {}, 403], [{ inn: false }, {}, 403], [{}, { body: 'Dear [Nope], this is long enough.' }, 400], [{ email: 'x@oscars.local' }, {}, 422], [{}, { jwt: 'junk' }, 401], [{}, { mailUrl: '' }, 503]]) { [r, s] = await go(a, x); assert.equal(s, st); assert.equal(mails.length, 0); }
+});
+await T('wiring: loaded, on the Emails section, hub admins only, and each sender reads the saved wording', () => {
+  assert.match(read('nex.html'), /'pl-admin','pl-emails'/); assert.match(read('pipeline/pl-admin.js'), /adPanel\('emails', emailsCard\(\)/); assert.match(page, /b\.onclick = \(\) => \{ if \(ME\.hub\) emailEdit/); assert.match(read('.github/workflows/check.yml'), /test-emails\.mjs/);
+  for (const [f, k] of [['class-confirm', '"class_confirm"'], ['placement-docs', '"placement_docs"'], ['welcome', '"welcome"'], ['followup', 'followupKey(step)']]) { const s = read('scripts/edge/nex-send-' + f + '.ts'); assert.ok(s.includes('etLoad((q: string) => rest(q') && s.includes(k)); assert.ok(s.indexOf('if (b.test)') > 0 || s.indexOf('b.test') > 0); }
+  assert.ok(!/toast\([^)]*true\)/.test(page), 'errors never in a toast');
+});
+console.log(n + ' passed');

@@ -15,8 +15,10 @@
 // receive mail from the internet, so student replies bounced. With no Reply-To, replies go to the From address (support@studentscenter.com.au).
 // 22 Dec 2026: follow-ups belong to an enrolment, so a person can have two 1st follow-ups open. followup_id (optional) says which one this email is for: it is read with the
 // caller's own token, must be an open lead follow-up of this person with this number, and is the only one ticked off. Without it, it works as before.
-// Deployed as one file: index.ts (= this file).
+// 24 Dec 2026: hub admins can edit the wording in Yatra > Admin > Emails (template.ts): follow-ups 1, 2, 3, and one for 4 on. The parts worked out per student are tags (Draft.tags).
+// POST { test: true, key, subject, body } sends a hub admin a test. Deployed as two files: index.ts (= this file) and template.ts (= scripts/edge/email-template.ts).
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { etFill, etFirst, etLoad, etPlain, etSubject, etTest } from "./template.ts";
 
 const SB = Deno.env.get("SUPABASE_URL")!;
 const ANON = Deno.env.get("SUPABASE_ANON_KEY")!;
@@ -92,7 +94,7 @@ async function remainingToday(): Promise<number | null> {
 // maybe: care work documents (nex_doc_types.only_if = 'care_work', 18 Dec 2026) that nobody has asked about yet (nex_enrolments.care_work is null).
 // They are not counted as missing; the email asks for them only "if you have worked in aged care or disability care". Answered No = left out; Yes = in docs.
 type Group = { course: string; docs: string[]; hasList: boolean; maybe?: string[] };
-type Draft = { subject: string; body: string; missing: { course: string; docs: string[] }[] };
+type Draft = { subject: string; body: string; missing: { course: string; docs: string[] }[]; tags?: Record<string, string> };
 
 const DEFAULT_DOCS = ["Completed Enrolment Form", "Passport and Current visa", "1–2 forms of Australian ID", "Academic Certificate", "Editable Resume (Word document)", "Unique Student Identifier (USI)"];
 const FALLBACK_COURSE = "Aged Care/Disability Support";
@@ -164,10 +166,14 @@ export function followupHtml(body: string, sender = ""): string {
     const ls = blk.split("\n");
     if (ls.every((l) => /^\d+\) /.test(l))) { run.push(...ls); continue; }
     flush();
-    if (ls.every((l) => /^\* /.test(l))) {
-      out.push(`<ul style="margin:0 0 16px;padding-left:22px">${ls.map((l) => `<li style="margin:0 0 6px">${linkify(l.slice(2))}</li>`).join("")}</ul>`);
-    } else {
-      out.push(`<p style="margin:0 0 16px">${ls.map(linkify).join("<br>")}</p>`);
+    // a line of text straight above "* " lines is its own paragraph (24 Dec 2026: the bullets used to show as stars)
+    for (let i = 0; i < ls.length;) {
+      const star = ls[i].startsWith("* "); let j = i;
+      while (j < ls.length && ls[j].startsWith("* ") === star) j++;
+      const part = ls.slice(i, j); i = j;
+      out.push(star
+        ? `<ul style="margin:0 0 16px;padding-left:22px">${part.map((l) => `<li style="margin:0 0 6px">${linkify(l.slice(2))}</li>`).join("")}</ul>`
+        : `<p style="margin:0 0 16px">${part.map(linkify).join("<br>")}</p>`);
     }
   }
   flush();
@@ -260,7 +266,7 @@ function laterEmail(step: number, hi: string, sign: string, groups: Group[], lis
     ][r % 2];
 
   const body = [hi, opening, docs, cls, closing, sign].filter(Boolean).join("\n\n");
-  return { subject, body, missing };
+  return { subject, body, missing, tags: { "Course": course || FALLBACK_COURSE, "Subject line": subject, "Opening": opening, "Documents": docs, "Class update": cls, "Closing": closing } };
 }
 
 // formLogged: has this person sent in the enrolment Google Form (a row in nex_enrolment_form_log)? null = could not be read.
@@ -301,6 +307,7 @@ export function draftEmail(step: number, first: string, groups: Group[], formLog
       subject: "Important Reminder: Pending Enrolment Documentation",
       body: `${hi}\n\nI hope you are well.\n\nWe are following up regarding your enrolment for the ${groups.length ? courseText : FALLBACK_COURSE + " Certification"}. ${ask}${careExtra}${groups.length ? "" : "\n\nAlso, please provide us with the name of the certificate you wish to enrol in."}\n\nIf you have any questions or require assistance, please feel free to contact us.\n\n${sign}`,
       missing,
+      tags: { "Course": groups.length ? courseText : FALLBACK_COURSE + " Certification", "Document request": `${ask}${careExtra}${groups.length ? "" : "\n\nAlso, please provide us with the name of the certificate you wish to enrol in."}` },
     };
   }
   if (step >= 4) return laterEmail(step, hi, sign, groups, list, listKnown, ctx, missing, careExtra);
@@ -308,7 +315,17 @@ export function draftEmail(step: number, first: string, groups: Group[], formLog
     subject: "Immediate Action Required to Complete Enrolment",
     body: `${hi}\n\nI hope you are well.\n\nThis is a follow-up regarding your ${courseText} enrolment. Please send any outstanding documents required to finalise your application.${list && listKnown ? `\n\nStill outstanding:\n\n${list}` : formOnly ? `\n\nStill outstanding:\n\n${formOnly}` : ""}${careExtra}\n\nIf you are unsure about the process, please refer to the details below:\n\nProcess:\n\n* Attend the required First Aid & CPR training. (1-2 Days)\n* Complete and return the required placement documents. (We will send the requirement list)\n* We will then arrange 120 hours of placement based on availability, timing and location, with your approval.\n* If you are currently studying and unable to commence placement, we can arrange placement around your study break, provided all required documents and information are completed and submitted beforehand. Alternative options may also be available.\n* Your Certificate will be issued once the placement logbook is completed and full payment has been made.\n\nPlease contact us if you require any assistance.\n\n${sign}`,
     missing,
+    tags: { "Course": courseText, "Missing documents": `${list && listKnown ? `Still outstanding:\n\n${list}` : formOnly ? `Still outstanding:\n\n${formOnly}` : ""}${careExtra}`.trim() },
   };
+}
+
+// the hub admins' own wording for this follow-up (tpl), filled with what draftEmail worked out for this student
+export const followupKey = (step: number) => (step >= 4 ? "followup_later" : "followup_" + step);
+export function withTemplate(d: Draft, tpl: { subject: string; body: string } | null, first: string, sender: string): Draft {
+  if (!tpl) return d;
+  const vals = { ...(d.tags || {}), "First name": etFirst(first) || "Student", "Signature": signText(sender) };
+  const subject = etSubject(tpl.subject, vals), body = etPlain(etFill(tpl.body, vals));
+  return subject && body ? { ...d, subject, body } : d;
 }
 
 serve(async (req) => {
@@ -321,6 +338,14 @@ serve(async (req) => {
     const staffEmail = String(claims.email || "");
 
     const b = await req.json().catch(() => ({}));
+    if (b.test) {
+      const step = ({ followup_1: 1, followup_2: 2, followup_3: 3, followup_later: 4 } as Record<string, number>)[String(b.key)];
+      if (!step) return json({ error: "bad_template", message: "Unknown follow-up email." }, 400);
+      const who = "S. Staff", sample = draftEmail(step, "Robin", [{ course: "Certificate III in Individual Support", docs: ["Enrolment form", "Passport", "Resume"], hasList: true }], null, { sender: who, received: 3, total: 6, classCourse: true, classNeeded: "full" });
+      const [o, st] = await etTest({ SB, ANON, jwt, key: String(b.key), subject: b.subject, body: b.body, mailUrl: MAIL_URL, mailKey: MAIL_KEY, fromName: "Oscars Training Centre",
+        make: (t: any) => { const d = withTemplate(sample, t, "Robin", who); return { subject: d.subject, body: d.body, html: followupHtml(d.body, who) }; } });
+      return json(o, st);
+    }
     if (b.quota) {
       if (!MAIL_URL || !MAIL_KEY) return json({ error: "not_configured", message: "Email sending isn't set up yet. The mail script URL and key still need to be added." }, 503);
       return json({ ok: true, remaining: await remainingToday() });
@@ -404,7 +429,8 @@ serve(async (req) => {
       booking: bk ? { status: String(bk.status || ""), date: ymd(bk.nex_class_sessions && bk.nex_class_sessions.class_date) || null } : null,
       today: new Date(Date.now() + 10 * 3600 * 1000).toISOString().slice(0, 10),   // Sydney date (near enough: AEST)
     };
-    const d = draftEmail(step, String(stu.first_name || "").trim(), groups, formLogged, ctx);
+    const tpl = await etLoad((q: string) => rest(q, jwt), followupKey(step));
+    const d = withTemplate(draftEmail(step, String(stu.first_name || "").trim(), groups, formLogged, ctx), tpl, String(stu.first_name || ""), sender);
     const lastSent = lastRows[0] || null;
 
     if (b.preview) return json({ ok: true, to, subject: d.subject, body: d.body, missing: d.missing, last_sent: lastSent });

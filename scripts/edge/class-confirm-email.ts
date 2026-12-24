@@ -1,19 +1,10 @@
-// The First Aid and CPR class confirmation email (used by the nex-send-class-confirm edge function; deployed as email.ts next to index.ts). Plain HTML rules: no buttons, no tracking,
-// only the logo as a picture (no yellow highlighting: it makes an email look like marketing to spam filters); headings are bold coloured text, the key facts sit in one pale box, and the money details in another.
-const ADDRESS = "Unit 5, 5 King Street, Rockdale, NSW 2216";
+// The First Aid and CPR class confirmation email (used by the nex-send-class-confirm edge function; deployed as email.ts next to index.ts).
+// Kept deliberately plain so it stays out of spam: it is sent from a free Gmail address, so it has no bank details, prices, pictures, coloured boxes or links,
+// and it asks the student to reply (replies tell the mail provider the email is wanted). Do not put payment details back in here.
+// The HTML and the plain-text version are built from the same lines, so they always say the same thing.
+const ADDRESS = "Unit 5, 5 King Street, Rockdale NSW 2216";
 const PARKING = "1 Market Street, Rockdale";
 const PHONE = "0402 462 830";
-const LOGO_URL = "https://oscarstaff.github.io/Oscar/assets/otc-email-logo.png";
-const logo = () => `<p style="margin:0"><img src="${LOGO_URL}" width="160" alt="Oscars Training Centre" style="display:block;width:160px;max-width:100%;height:auto;border:0"></p>`;
-const FEES: [string, string][] = [
-  ["Certificate III in Individual Support (Ageing & Disability) including First Aid & CPR", "$1,300"],
-  ["Certificate IV Ageing Support with Medication including First Aid & CPR", "$1,500"],
-  ["Certificate IV Disability including First Aid & CPR", "$1,500"],
-  ["First Aid CPR and Manual Handling", "$200"],
-  ["First Aid and CPR", "$125"],
-  ["CPR", "$55"],
-  ["Manual Handling", "$80"],
-];
 export function esc(s: string) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 export type ClassInfo = { iso?: string; start?: string; end?: string; lines?: string[]; span?: string };
@@ -21,41 +12,34 @@ function weekday(date: string, iso?: string) {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || "") || (() => { const x = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(date || ""); return x ? [x[0], x[3], x[2], x[1]] : null; })();
   return m ? DAYS[new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))).getUTCDay()] : "";
 }
-const mark = (t: string) => `<b>${t}</b>`;   // key facts are bold, not highlighted
-const H = (t: string) => `<p style="margin:22px 0 8px;font-size:14px;font-weight:bold;color:#1559d6">${t}</p>`;
-const BOX = "margin:0 0 14px;padding:12px 16px;background-color:#f3f6fc;border:1px solid #cfd9ee;border-radius:6px";
+export const classWhen = (date: string, iso?: string) => { const wd = weekday(date, iso); return (wd ? wd + " " : "") + date; };
+
+// one entry per paragraph; each paragraph is a list of lines; a line is [label, value] or plain text
+type Line = string | [string, string];
+function content(first: string, date: string, time: string, c: ClassInfo): Line[][] {
+  const out: Line[][] = [
+    [`Dear ${first || "Student"},`],
+    ["Thank you for booking with Oscars Training Centre. Your class is confirmed."],
+    [["Date", classWhen(date, c.iso)], ["Time", c.span || time], ["Place", ADDRESS], ["Parking", PARKING]],
+  ];
+  if (c.lines && c.lines.length) out.push(["Your sections and times:", ...c.lines]);
+  out.push(
+    ["Please arrive 10 to 15 minutes early to register. The attached PDF explains how to open your quiz."],
+    ["Please reply \"Yes\" to this email so we know you got it."],
+    [`Any questions, including about payment, reply here or call ${PHONE}.`],
+    ["Kind regards,", "First Aid Team", "Oscars Training Centre"],
+  );
+  return out;
+}
+
+export function classConfirmSubject(date: string, iso?: string): string { return `Your First Aid and CPR class on ${classWhen(date, iso)}`; }
+
+export function classConfirmText(first: string, date: string, time: string, c: ClassInfo = {}): string {
+  return content(first, date, time, c).map((para) => para.map((l) => typeof l === "string" ? l : `${l[0]}: ${l[1]}`).join("\n")).join("\n\n");
+}
 
 export function classConfirmHtml(first: string, date: string, time: string, c: ClassInfo = {}): string {
-  const name = esc(first || "Student");
-  const wd = weekday(date, c.iso);
-  const when = esc((wd ? wd + " " : "") + date);
-  const p = (t: string) => `<p style="margin:0 0 14px">${t}</p>`;
-  const li = (t: string) => `<li style="margin:0 0 4px">${t}</li>`;
-  const row = (k: string, v: string) => `<p style="margin:0 0 6px"><span style="color:#555555">${k}:</span> ${v}</p>`;
-  const sections = c.lines && c.lines.length
-    ? `<p style="margin:10px 0 4px"><span style="color:#555555">Your sections and times:</span></p><ul style="margin:0;padding-left:22px">${c.lines.map((l) => li(`<b>${esc(l)}</b>`)).join("")}</ul>` : "";
-  const fees = FEES.map(([n, pr]) => li(`${esc(n)}: <b>${esc(pr)}</b>`)).join("");
-  return `<div style="font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:1.55;color:#222222">
-${p(`Dear ${name},`)}
-${p(`Thank you for choosing us for your training certificate. As discussed, <b>your class is confirmed</b>. Here are the details:`)}
-<div style="${BOX}">
-${row("Date", mark(when))}${row("Time", mark(esc(c.span || time)))}${row("Place", esc(ADDRESS))}${row("Parking", esc(PARKING))}
-<p style="margin:0">Please <b>arrive 10 - 15 minutes early</b> for your registration, so you do not have to line up.</p>
-${sections}
-</div>
-${H("Quiz for First Aid / CPR / Manual Handling")}
-${p("Please check the attached PDF for quiz access guidance.")}
-${H("Fees")}
-<ul style="margin:0 0 14px;padding-left:22px">${fees}</ul>
-${H("Payment")}
-${p(`Please make your ${mark("payment the day before")} the class. Payment details (Commonwealth Bank):`)}
-<div style="${BOX}">
-${row("Account name", "<b>Oscar Training Centre</b>")}${row("BSB", mark("062235"))}${row("Account number", mark("11104627"))}
-<p style="margin:0"><span style="color:#555555">Reference:</span> <b>[Your Name] + the certificate you are proceeding with</b></p>
-</div>
-${p(`Once paid, kindly send us a ${mark("screenshot of the payment")} before you attend the class. If you are paying from someone else's account, ask them to include your full name and date of birth in the reference.`)}
-${p(`For any assistance please contact us on <b>${PHONE}</b>.`)}
-<p style="margin:0 0 14px">Kind Regards,<br>Oscars Training Centre<br>First Aid Team<br>P: 0402 462 830<br>E: <a href="mailto:firstaidcpr.oscarstraining@gmail.com">firstaidcpr.oscarstraining@gmail.com</a></p>
-${logo()}
-</div>`;
+  const line = (l: Line) => typeof l === "string" ? esc(l) : `<b>${esc(l[0])}:</b> ${esc(l[1])}`;
+  return `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.55;color:#222222">\n` +
+    content(first, date, time, c).map((para) => `<p style="margin:0 0 14px">${para.map(line).join("<br>")}</p>`).join("\n") + `\n</div>`;
 }

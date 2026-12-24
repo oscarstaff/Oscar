@@ -48,7 +48,7 @@ function page(o = {}) {   // o.noView: pl-view.js did not load; o.after: code ru
   const zoom = () => ({ small: 0.7, medium: 0.85, large: 1 })[att['data-size']] || (att['data-look'] === 'quiet' ? 0.85 : 1);
   const ctx = { console: { ...console, warn() {} }, document, localStorage, navigator: {}, Date, JSON, Math, setTimeout, location: { hash: o.hash || '' }, matchMedia: () => ({ matches: true }), innerWidth: 1366, innerHeight: 800, scrollY: 700, scrollTo: (x, y) => S.scrolled.push(y), dispatchEvent: e => { S.resized = (S.resized || 0) + 1; }, Event: class {},
     addEventListener: (t, f) => { (win[t] = win[t] || []).push(f); }, history: { state: o.state || null, replaceState: (s, t, u) => { S.went.push(u); ctx.location.hash = u; } },
-    ME: { name: o.name || 'Test Staff', admin: !!o.admin }, $: (s, r) => (r || document).querySelector(s), $$: (s, r) => [...(r || document).querySelectorAll(s)], esc: s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'), ico: n => '<svg class="nx-ico" data-i="' + n + '"></svg>',
+    ME: { name: o.name || 'Test Staff', admin: !!o.admin, hub: o.hub !== false }, $: (s, r) => (r || document).querySelector(s), $$: (s, r) => [...(r || document).querySelectorAll(s)], esc: s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'), ico: n => '<svg class="nx-ico" data-i="' + n + '"></svg>',
     bodyZoom: zoom, plMapResize: () => { S.map = (S.map || 0) + 1; }, hidToggle: (l, on) => { l.hidden = !on; }, pageFade: f => f(), navDrawer() {}, navSideInit() {}, tourStart() {}, isRecord: () => false, canDecideTransfer: () => true, payTransferReady: async () => true, payTransferCount: async () => { S.asked++; return S.count; } };
   ctx.window = ctx; ctx.globalThis = ctx; vm.createContext(ctx); if (o.old) store.yl_look = 'pro';
   vm.runInContext(read('pipeline/theme.js'), ctx); vm.runInContext(CODE, ctx); if (!o.noView) vm.runInContext(VIEW, ctx); if (o.after) vm.runInContext(o.after, ctx);
@@ -74,6 +74,12 @@ await T('2. damaged, unknown and repeated entries are dropped; missing pages go 
   const L = p.j('viewLayout()'); assert.deepEqual(L.groups.map(g => g.id), ['main', 'work']); assert.deepEqual(L.hidden, ['/calls']);
   assert.deepEqual(L.groups[0].items, ['/tasks', '/students', '/payments', '/firstaid', '/placement', '/teamreport', '/convreport', '/quizzes', '/achievements'], 'pages of a removed group join the first'); assert.deepEqual(L.groups[1].items, ['/leads', '/calls', '/documents', '/logbooks']);
   assert.equal(L.groups.flatMap(g => g.items).length, STD.length);
+});
+await T('2b. the Conversion report is in the menu, the hidden list and the start pages of hub admins only, even when it was saved there, and its page refuses everyone else', () => {
+  const store = groups([{ id: 'main', name: 'Main', items: ['/convreport', '/tasks'] }], ['/convreport']); const p = page({ store: { ...store }, hub: false, admin: true });
+  assert.ok(!p.links().includes('/convreport')); assert.ok(!p.r('JSON.stringify([viewMenu(), viewStarts(), viewStd(), navStd()])').includes('convreport')); assert.ok(page({}).links().includes('/convreport'));
+  assert.ok(!page({ hub: false, noView: true }).links().includes('/convreport'));
+  assert.match(read('pipeline/pl-convreport.js'), /route\(\/\^\\\/convreport\$\/, async \(\) => \{\n  if \(!ME\.hub\) \{ go\('#\/'\); return null; \}/);
 });
 await T('3. a non-admin with /admin saved gets no Admin link or start page, and the route still refuses', () => {
   const store = { 'yl_view_Test Staff': JSON.stringify({ start: '/admin', menu: { groups: [{ id: 'main', name: 'Main', items: ['/admin'] }], hidden: ['/admin'] } }) };
