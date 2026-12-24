@@ -1,5 +1,5 @@
 #!/bin/sh
-# Proves followups-docs-after-payment.sql on a THROWAWAY Postgres 16 (not Supabase, not the live project). Needs Postgres 16 in /usr/lib/postgresql/16/bin and root.
+# Proves followups-docs-after-payment.sql and followups-payment-when-docs-done.sql on a THROWAWAY Postgres 16 (not Supabase, not the live project). Needs Postgres 16 in /usr/lib/postgresql/16/bin and root.
 #   sh scripts/scratch-pg/run-followup-docs-paid.sh
 # Loads the same stand-in as run-followup-enrolment.sh, then the change, twice, then followup_docs_paid_tests.py.
 set -e
@@ -16,6 +16,6 @@ trap '$PG $B/pg_ctl -D "$PT_DIR/data" -m fast stop >/dev/null; rm -rf "$PT_DIR"'
 PSQL="$PG $B/psql -h $PT_DIR -p 5549 -v ON_ERROR_STOP=1 -q"
 $PSQL -d postgres -c "create database scratch" >/dev/null
 for f in followup-per-enrolment followup-per-enrolment-rollback; do python3 -I "$HERE/strip_hours_guard.py" "$SQL/$f.sql" "$PT_DIR/$f.sql"; done
-cp "$HERE/followup_enrolment_stub.sql" "$HERE/followup_enrolment_triggers.sql" "$SQL/followups-docs-after-payment.sql" "$PT_DIR/"; chmod 644 "$PT_DIR"/*.sql
+cp "$HERE/followup_enrolment_stub.sql" "$HERE/followup_enrolment_triggers.sql" "$SQL/followups-docs-after-payment.sql" "$SQL/followups-payment-when-docs-done.sql" "$PT_DIR/"; chmod 644 "$PT_DIR"/*.sql
 export PT_PSQL="$PSQL -d scratch"
 python3 -I "$HERE/followup_docs_paid_tests.py"

@@ -16,6 +16,7 @@
 // 22 Dec 2026: follow-ups belong to an enrolment, so a person can have two 1st follow-ups open. followup_id (optional) says which one this email is for: it is read with the
 // caller's own token, must be an open lead follow-up of this person with this number, and is the only one ticked off. Without it, it works as before.
 // 24 Dec 2026: hub admins can edit the wording in Yatra > Admin > Emails (template.ts): follow-ups 1, 2, 3, and one for 4 on. The parts worked out per student are tags (Draft.tags).
+// 25 Dec 2026: a payment follow-up (documents completed, not paid) has its own three emails with the fee, what is paid and what is left: see paymentDraft.
 // POST { test: true, key, subject, body } sends a hub admin a test. Deployed as two files: index.ts (= this file) and template.ts (= scripts/edge/email-template.ts).
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { etFill, etFirst, etLoad, etPlain, etSubject, etTest } from "./template.ts";
@@ -131,7 +132,10 @@ const signHtml = (sender = "") => `<p style="margin:22px 0 0;color:#d9640a"><b>B
 <p style="margin:0"><img src="${LOGO_URL}" width="190" alt="Students Center, Journey to Excellence" style="display:block;width:190px;max-width:100%;height:auto;border:0"></p>`;
 
 const escH = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-const linkify = (s: string) => escH(s).replace(/https?:\/\/[^\s<]+/g, (u) => `<a href="${u}" style="${BLUE}">${u}</a>`);
+// the fee and bank lines of a payment email: the label is bold
+const PAY_LINE = /^(Course fee|Paid so far|Left to pay|Bank|Account name|BSB|Account number|Reference): /;
+const linkify = (s: string): string => PAY_LINE.test(s) ? s.replace(PAY_LINE, (x) => `<b>${x.trim()}</b> `).replace(/^(<b>[^<]*<\/b> )([\s\S]*)$/, (_x, a, r) => a + linkText(r)) : linkText(s);
+const linkText = (s: string) => escH(s).replace(/https?:\/\/[^\s<]+/g, (u) => `<a href="${u}" style="${BLUE}">${u}</a>`);
 // The email frame (18 Dec 2026, Sanny: no yellow highlight, not hugging the left edge): a white card, 600px wide, centred on a
 // light grey page, with room around the text. Tables, because that is what centres reliably in Gmail, Outlook and phone mail apps.
 const frame = (inner: string) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f3f4f6;border-collapse:collapse">
@@ -319,6 +323,46 @@ export function draftEmail(step: number, first: string, groups: Group[], formLog
   };
 }
 
+// ---------- payment follow-ups (25 Dec 2026): documents completed, not paid ----------
+// Used when the follow-up's note says "follow-up: Payment" and its enrolment really is past the documents. Which of the three emails: how many payment follow-ups this enrolment has had, this one included.
+// The built-in wording has NO bank details (this file is public): they are in the saved wording, Yatra > Admin > Emails.
+const PAY_STAGES = ["docs_completed", "processed", "placement", "certificate_issued"];
+export const isPaymentFollowup = (note: unknown, stage: unknown) => String(note || "").includes("follow-up: Payment") && PAY_STAGES.includes(String(stage || ""));
+export const paymentKey = (n: number) => (n >= 3 ? "followup_pay_later" : n === 2 ? "followup_pay_2" : "followup_pay_1");
+export function paymentNumber(rows: any[] | null, cycle: number, step: number): number {
+  return Math.max(1, (rows || []).filter((r) => String(r.note || "").includes("follow-up: Payment") && (r.cycle < cycle || (r.cycle === cycle && r.step <= step))).length);
+}
+const dollars = (n: number) => "$" + n.toLocaleString("en-AU", { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 });
+// paid: what is confirmed on this enrolment less refunds; null = not certain, so only the fee is shown. Never a guessed amount.
+export type PayInfo = { name?: string; code?: string; fee?: unknown; defaultFee?: unknown; paid?: number | null; agent?: boolean; placement?: boolean; min?: number | null };
+export function paymentTags(p: PayInfo): Record<string, string> {
+  const open = p.code === "AIN-PLACEHOLDER", fee = Number(p.fee) > 0 ? Number(p.fee) : 0, paid = typeof p.paid === "number" && isFinite(p.paid) ? Math.max(0, p.paid) : null;
+  const course = open ? "aged care course" : String(p.name || "").replace(/[*\[\]<>]/g, "").replace(/\s+/g, " ").trim() || "course";
+  let lines: string[];
+  if (p.agent) lines = ["Course fee: as agreed with your agent"];
+  else if (open && (!fee || fee === Number(p.defaultFee))) lines = ["Course fee: $1,300 for Certificate III or $1,500 for Certificate IV"];   // the certificate is not chosen yet
+  else if (!fee) lines = ["Course fee: please ask us how much to pay"];
+  else lines = [`Course fee: ${dollars(fee)}`, ...(paid === null || paid >= fee ? [] : [`Paid so far: ${dollars(paid)}`, `Left to pay: ${dollars(fee - paid)}`])];
+  const min = Number(p.min) > 0 ? Number(p.min) : 0;
+  return {
+    "Course": course,
+    "Fee details": lines.join("\n"),
+    "Placement note": p.placement && !p.agent && min && (paid || 0) < min ? `You don't need to pay it all in one go. Once you have paid ${dollars(min)}, we can start looking at your placement.` : "",
+    "Paid note": p.agent || paid === null ? "Your payment is the next step." : paid > 0 ? `Thank you for the ${dollars(paid)} you have paid so far. There is still some left to pay.` : "We haven't seen your payment yet.",
+  };
+}
+export function paymentDraft(n: number, first: string, p: PayInfo, sender = ""): Draft {
+  const tags = paymentTags(p), key = paymentKey(n), name = etFirst(first) || "Student";
+  const subject = key === "followup_pay_1" ? `Good news, ${name}! Your documents are all done` : key === "followup_pay_2" ? `A quick reminder about your ${tags["Course"]}` : `Still keen to start your ${tags["Course"]}?`;
+  const opening = key === "followup_pay_1" ? `Great news: we have all your documents for the ${tags["Course"]}. Thank you for getting them to us!\n\nThe next step is your payment. Here is where things are:`
+    : key === "followup_pay_2" ? "Hope you're having a good week! Your documents are all in, so we're ready for the next step as soon as your payment comes through. Here are the details again to make it easy:"
+    : `Just checking in, as we'd love to have you with us! ${tags["Paid note"]} If money is tight or the timing isn't right, that's okay. Let us know and we can talk about paying in parts, or put your enrolment on hold until you're ready.`;
+  const body = [`Hi ${name},`, opening, tags["Fee details"], tags["Placement note"], "Reply to this email and we will send you our bank details. Please use your full name and your course as the reference.",
+    "Once you've paid, just reply with a screenshot and we'll take it from there. Already paid? Thank you! Send us the screenshot so we can match it to you.",
+    "Want to pay in parts, or have a question? Reply here or call us on 0481 487 715. We're happy to help.", signText(sender)].filter(Boolean).join("\n\n");
+  return { subject, body, missing: [], tags };
+}
+
 // the hub admins' own wording for this follow-up (tpl), filled with what draftEmail worked out for this student
 export const followupKey = (step: number) => (step >= 4 ? "followup_later" : "followup_" + step);
 export function withTemplate(d: Draft, tpl: { subject: string; body: string } | null, first: string, sender: string): Draft {
@@ -326,6 +370,23 @@ export function withTemplate(d: Draft, tpl: { subject: string; body: string } | 
   const vals = { ...(d.tags || {}), "First name": etFirst(first) || "Student", "Signature": signText(sender) };
   const subject = etSubject(tpl.subject, vals), body = etPlain(etFill(tpl.body, vals));
   return subject && body ? { ...d, subject, body } : d;
+}
+
+// what a payment email needs to know, read as the caller. null = not a payment email after all.
+async function payFor(fu: any, enrolments: number, jwt: string): Promise<{ n: number; info: PayInfo } | null> {
+  const e = (await rest(`nex_enrolments?id=eq.${fu.enrolment_id}&deleted_at=is.null&select=id,stage,fee,agent_id,nex_students(agent_id),nex_qualifications(name,code,default_fee,doc_group)`, jwt))[0];
+  if (!e || !isPaymentFollowup(fu.note, e.stage)) return null;
+  const q = e.nex_qualifications || {};
+  const [rows, pays, refs, min] = await Promise.all([
+    rest(`nex_followups?enrolment_id=eq.${e.id}&kind=eq.lead_cycle&select=cycle,step,note`, jwt).catch(() => null),
+    rest(`nex_payments?student_id=eq.${fu.student_id}&verify_status=eq.confirmed&select=amount,enrolment_id`, jwt).catch(() => null),
+    rest(`nex_refunds?enrolment_id=eq.${e.id}&select=amount`, jwt).catch(() => null),
+    rest("rpc/nex_placement_min_paid", jwt, { method: "POST", body: "{}" }).catch(() => null),
+  ]);
+  // a payment on no course counts when this is their only one; with two or more it could be for either, so no amount is shown
+  const loose = Array.isArray(pays) && pays.some((p: any) => !p.enrolment_id), sum = (l: any[]) => l.reduce((t, x) => t + Number(x.amount || 0), 0);
+  const paid = !Array.isArray(pays) || !Array.isArray(refs) || (loose && enrolments > 1) ? null : sum(pays.filter((p: any) => !p.enrolment_id || p.enrolment_id === e.id)) - sum(refs);
+  return { n: paymentNumber(rows, Number(fu.cycle), Number(fu.step)), info: { name: q.name, code: q.code, fee: e.fee, defaultFee: q.default_fee, paid, agent: !!(e.agent_id || (e.nex_students && e.nex_students.agent_id)), placement: ["care", "childcare"].includes(q.doc_group), min: min === null ? null : Number(min) } };
 }
 
 serve(async (req) => {
@@ -340,8 +401,9 @@ serve(async (req) => {
     const b = await req.json().catch(() => ({}));
     if (b.test) {
       const step = ({ followup_1: 1, followup_2: 2, followup_3: 3, followup_later: 4 } as Record<string, number>)[String(b.key)];
-      if (!step) return json({ error: "bad_template", message: "Unknown follow-up email." }, 400);
-      const who = "S. Staff", sample = draftEmail(step, "Robin", [{ course: "Certificate III in Individual Support", docs: ["Enrolment form", "Passport", "Resume"], hasList: true }], null, { sender: who, received: 3, total: 6, classCourse: true, classNeeded: "full" });
+      const payN = ({ followup_pay_1: 1, followup_pay_2: 2, followup_pay_later: 3 } as Record<string, number>)[String(b.key)];
+      if (!step && !payN) return json({ error: "bad_template", message: "Unknown follow-up email." }, 400);
+      const who = "S. Staff", sample = payN ? paymentDraft(payN, "Robin", { name: "Certificate III in Individual Support", fee: 1300, paid: 0, placement: true, min: 500 }, who) : draftEmail(step, "Robin", [{ course: "Certificate III in Individual Support", docs: ["Enrolment form", "Passport", "Resume"], hasList: true }], null, { sender: who, received: 3, total: 6, classCourse: true, classNeeded: "full" });
       const [o, st] = await etTest({ SB, ANON, jwt, key: String(b.key), subject: b.subject, body: b.body, mailUrl: MAIL_URL, mailKey: MAIL_KEY, fromName: "Oscars Training Centre",
         make: (t: any) => { const d = withTemplate(sample, t, "Robin", who); return { subject: d.subject, body: d.body, html: followupHtml(d.body, who) }; } });
       return json(o, st);
@@ -362,11 +424,13 @@ serve(async (req) => {
 
     // which follow-up is this? Read as the caller, so the database's access rules decide whether they can see it.
     const followupId = b.followup_id == null || b.followup_id === "" ? "" : String(b.followup_id);
+    let fuRow: any = null;
     if (followupId) {
       if (!UUID_RE.test(followupId)) return json({ error: "bad_followup", message: "That follow-up was not recognised. Refresh the page and try again." }, 400);
-      const fu = (await rest(`nex_followups?id=eq.${followupId}&select=id,student_id,step,kind,done_at`, jwt))[0];
+      const fu = (await rest(`nex_followups?id=eq.${followupId}&select=id,student_id,step,kind,done_at,note,cycle,enrolment_id`, jwt))[0];
       if (!fu || fu.student_id !== studentId || fu.kind !== "lead_cycle" || Number(fu.step) !== step) return json({ error: "bad_followup", message: "That follow-up does not match this person. Refresh the page and try again." }, 400);
       if (fu.done_at) return json({ error: "followup_done", message: "That follow-up is already done, so nothing was sent. Refresh the page." }, 409);
+      fuRow = fu;
     }
 
     // everything below is independent, so read it at the same time instead of one after another.
@@ -429,11 +493,13 @@ serve(async (req) => {
       booking: bk ? { status: String(bk.status || ""), date: ymd(bk.nex_class_sessions && bk.nex_class_sessions.class_date) || null } : null,
       today: new Date(Date.now() + 10 * 3600 * 1000).toISOString().slice(0, 10),   // Sydney date (near enough: AEST)
     };
-    const tpl = await etLoad((q: string) => rest(q, jwt), followupKey(step));
-    const d = withTemplate(draftEmail(step, String(stu.first_name || "").trim(), groups, formLogged, ctx), tpl, String(stu.first_name || ""), sender);
+    // a payment follow-up of an enrolment whose documents are done gets a payment email; anything else, or anything that cannot be read, gets the usual one
+    const pay = fuRow && fuRow.enrolment_id && String(fuRow.note || "").includes("follow-up: Payment") ? await payFor(fuRow, enr.length, jwt) : null;
+    const tpl = await etLoad((q: string) => rest(q, jwt), pay ? paymentKey(pay.n) : followupKey(step));
+    const d = withTemplate(pay ? paymentDraft(pay.n, String(stu.first_name || "").trim(), pay.info, sender) : draftEmail(step, String(stu.first_name || "").trim(), groups, formLogged, ctx), tpl, String(stu.first_name || ""), sender);
     const lastSent = lastRows[0] || null;
 
-    if (b.preview) return json({ ok: true, to, subject: d.subject, body: d.body, missing: d.missing, last_sent: lastSent });
+    if (b.preview) return json({ ok: true, to, subject: d.subject, body: d.body, missing: d.missing, last_sent: lastSent, payment: !!pay });
 
     // view-only lock: only admins may send while it is on
     const canAct = await rest("rpc/nex_can_act", jwt, { method: "POST", body: "{}" }).then((v) => v === true).catch(() => false);

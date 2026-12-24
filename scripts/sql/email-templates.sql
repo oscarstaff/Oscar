@@ -4,7 +4,7 @@
 -- ROLLBACK: drop table public.nex_email_templates; drop function public.nex_email_templates_stamp();   (every email goes back to its original wording)
 begin;
 create table if not exists public.nex_email_templates (
-  id text primary key check (id in ('class_confirm','placement_docs','followup_1','followup_2','followup_3','followup_later','welcome')),
+  id text primary key check (id in ('class_confirm','placement_docs','followup_1','followup_2','followup_3','followup_later','followup_pay_1','followup_pay_2','followup_pay_later','welcome')),
   subject text not null check (char_length(btrim(subject)) between 3 and 150 and subject !~ '[\r\n]'),
   body text not null check (char_length(btrim(body)) between 20 and 8000),
   updated_at timestamptz not null default now(),
