@@ -4,7 +4,7 @@
 // @ts-nocheck
 /* SHARED-EMAIL-START: this block is the same, letter for letter, in scripts/edge/email-template.ts and pipeline/pl-emails.js (scripts/test-emails.mjs checks it). Plain JavaScript on purpose. */
 const ET_TAGS = {
-  class_confirm: ['First name', 'Class date', 'Class time', 'Sections', 'Staff name'],
+  class_confirm: ['First name', 'Class date', 'Class time', 'Sections', 'Course and fee', 'Staff name'],
   placement_docs: ['First name', 'Year'],
   followup_1: ['First name', 'Signature'],
   followup_2: ['First name', 'Course', 'Document request', 'Signature'],
