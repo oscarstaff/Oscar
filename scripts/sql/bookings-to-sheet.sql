@@ -1,4 +1,4 @@
--- APPLIED on live 24 Dec 2026, with Sanny's go-ahead (both versions: the second adds notes and the class days, for the team's own layout). Safe to run again. Changes no booking, student or payment.
+-- APPLIED on live 24 Dec 2026, with Sanny's go-ahead (three versions: the third says whether the confirmation email was sent, so the name can go green). Safe to run again. Changes no booking, student or payment.
 -- WHAT IT DOES: lets the First Aid Google Sheet read the class bookings (scripts/bookings-to-sheet.gs). One way only: nothing in the sheet can change Yatra.
 -- The sheet sends a long random key that it made itself. Only the key's hash (its fingerprint) is stored here, in its own table, so this key cannot send forms and the form key cannot read bookings.
 -- To let a sheet in:   insert into public.nex_sheet_keys(name, key_hash) values ('First Aid sheet', '<the code from bookingsSetup>');
@@ -19,10 +19,11 @@ begin
   if k is null then raise exception 'Not allowed' using errcode = '42501'; end if;
   update public.nex_sheet_keys set last_used_at = now() where name = k and (last_used_at is null or last_used_at < now() - interval '1 hour');
   select coalesce(jsonb_agg(jsonb_build_array(
-      q.class_date, q.kind, q.trainer, q.nm, q.seat_no, q.agent, q.phone, q.created_by, q.att, q.pay, q.email, q.quiz, q.pp, q.ep, q.sec, q.note, q.session_id
+      q.class_date, q.kind, q.trainer, q.nm, q.seat_no, q.agent, q.phone, q.created_by, q.att, q.pay, q.email, q.quiz, q.pp, q.ep, q.sec, q.note, q.session_id, q.conf
     ) order by q.class_date, q.kind, lower(q.nm), q.id), '[]'::jsonb) into r
   from (
-    select b.id, b.session_id, coalesce(btrim(b.note), '') note, c.class_date::text class_date, case when c.kind = 'renewal' then 'Renewal and signature' else 'Full class' end kind, coalesce(c.trainer, '') trainer,
+    select b.id, b.session_id, exists (select 1 from public.nex_class_confirm_mail m where m.booking_id = b.id and m.status = 'sent') conf,   -- staff send it only after the student says yes
+      coalesce(btrim(b.note), '') note, c.class_date::text class_date, case when c.kind = 'renewal' then 'Renewal and signature' else 'Full class' end kind, coalesce(c.trainer, '') trainer,
       coalesce(nullif(btrim(concat_ws(' ', nullif(btrim(s.first_name), ''), nullif(btrim(s.last_name), ''))), ''), b.name, '') nm,   -- the student's record wins over what was typed on the booking, as on the First Aid page
       coalesce(b.seat_no::text, '') seat_no, coalesce(a.name, '') agent, coalesce(nullif(btrim(s.phone), ''), b.phone, '') phone,
       coalesce(case when b.use_email2 then nullif(btrim(s.email2), '') end, nullif(btrim(s.email), ''), b.email, '') email, coalesce(b.created_by, '') created_by,

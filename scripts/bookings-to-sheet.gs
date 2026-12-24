@@ -1,4 +1,8 @@
-/* Yatra class bookings -> the "Yatra bookings" tab of the First Aid Google Sheet. One way: nothing typed in the sheet goes back to Yatra.
+/**
+ * @OnlyCurrentDoc
+ * The line above limits this script to the one spreadsheet it is pasted into: Google does not let it open any other file.
+ */
+/* Yatra class bookings -> a "Yatra bookings" tab, best in a spreadsheet of its own. One way: nothing typed in the sheet goes back to Yatra.
    In the sheet: Extensions > Apps Script > + > Script (a NEW file; leave any other file there as it is), paste this in, press Save. Then:
    1. Pick bookingsSetup at the top, press Run, and allow access. The log shows a 64 letter code. Send that code to whoever looks after Yatra.
       The code is only a fingerprint of the key, so it is safe to send. The key itself stays in this script and is never shown.
@@ -64,27 +68,27 @@ function bookingsSide_(d) {
   return [day, "Trainer's Name: " + (d.trainer ? d.trainer.toUpperCase() : 'NOT SET'), ''].concat(parts);
 }
 
-/* a booking in the team's columns. Yatra sends: 3 name, 4 seat, 5 agent, 6 phone, 7 booked by, 8 attendance, 9 payment, 10 email, 11 quiz, 12 and 13 plans, 14 parts of the day, 15 note. */
+/* a booking in the team's columns. Yatra sends: 3 name, 4 seat, 5 agent, 6 phone, 7 booked by, 8 attendance, 9 payment, 10 email, 11 quiz, 12 and 13 plans, 14 parts of the day, 15 note, 16 class day, 17 true when the confirmation email was sent. */
 function bookingsRow_(r) {
   const up = v => String(v || '').toUpperCase(), a = String(r[8] || ''), who = a.indexOf('Yes - ') === 0 ? a.slice(6) : '';
-  const att = /^Yes/.test(a) ? (who && !/import/i.test(who) ? 'YES - ' + up(who.split(' ')[0]) : 'YES') : up(a);
+  const att = /^Yes/.test(a) ? (who && !/import/i.test(who) ? 'YES - ' + up(who.split(' ')[0]) : 'YES') : up(a).replace(/_/g, ' ');
   const part = r[14] && r[14] !== 'Whole day' ? up(r[14]).replace('FIRST AID, CPR', 'FCPR').replace('MANUAL HANDLING', 'MH') + ' ONLY' : '';
   let by = r[7], note = String(r[15] || '');
-  if (/import|sheet/i.test(by)) { const m = /(?:^|\. )Booked by (.+) \(First Aid sheet\)$/.exec(note); by = m ? m[1] : ''; if (m) note = note.slice(0, m.index); }   // brought in from the team's sheet: show who booked it, not the name of the import
+  if (/import|sheet/i.test(by)) { const m = /(?:^|\. )Booked by (.+?) \(First Aid sheet\)/.exec(note); by = m ? m[1] : ''; if (m) note = (note.slice(0, m.index) + note.slice(m.index + m[0].length)).replace(/^ · /, ''); }   // brought in from the team's sheet: show who booked it, not the name of the import. Marking a booking adds words after it, so it can be in the middle.
   return ['', '', '', r[3], r[4], [part, note].filter(String).join(' - '), r[5], bookingsPhone_(r[6]), by, att, up(r[9]), r[10], up(r[11]), up(r[12]), up(r[13])];
 }
 
-/* the whole tab as rows. bar = a coloured line between days. A coming day is numbered up to its seats, so the free places show; a booking that is off (cancelled, rescheduled, no show) is listed without a number. */
+/* the whole tab as rows. bar = a coloured line between days. green = the student said yes (the confirmation email is only sent after that), so their name is green. A coming day is numbered up to its seats, so the free places show; a booking that is off (cancelled, rescheduled, no show) is listed without a number. */
 function bookingsLay_(got) {
   const by = {}, out = []; got.rows.forEach(r => (by[r[16]] = by[r[16]] || []).push(r));
   const next = got.days.filter(d => d.date >= got.today), past = got.days.filter(d => d.date < got.today && by[d.id]).sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : 0);
   next.concat(past).forEach(d => {
     const off = r => /^(No show|Cancelled|Rescheduled)$/.test(r[8]), mine = by[d.id] || [], live = mine.filter(r => !off(r)), side = bookingsSide_(d);
-    const rows = live.map((r, i) => { const y = bookingsRow_(r); y[2] = i + 1; return y; }).concat(mine.filter(off).map(bookingsRow_));
+    const rows = live.map((r, i) => { const y = bookingsRow_(r); y[2] = i + 1; y.green = r[17] === true; return y; }).concat(mine.filter(off).map(bookingsRow_));
     if (d.date >= got.today) for (let n = live.length + 1; n <= (d.renewal ? 10 : Number(d.seats) || 50); n++) { const y = BK_HEAD.map(() => ''); y[2] = n; rows.push(y); }
     while (rows.length < side.length) rows.push(BK_HEAD.map(() => ''));
     side.forEach((t, i) => { rows[i][1] = t; });
-    out.push({ bar: true, v: BK_HEAD.map(() => '') }); rows.forEach(v => out.push({ v: v.map(bookingsCell_) }));
+    out.push({ bar: true, v: BK_HEAD.map(() => '') }); rows.forEach(v => out.push({ green: !!v.green, v: v.map(bookingsCell_) }));
   });
   return out;
 }
@@ -99,7 +103,7 @@ function bookingsWrite_(rows) {
   if (sh.getMaxColumns() < w) sh.insertColumnsAfter(sh.getMaxColumns(), w - sh.getMaxColumns());
   if (sh.getMaxRows() < need) sh.insertRowsAfter(sh.getMaxRows(), need - sh.getMaxRows());
   if (sh.getFrozenRows() !== 1) { sh.setFrozenRows(1); BK_WIDTH.forEach((n, i) => sh.setColumnWidth(i + 1, n)); }
-  if (rows.length) sh.getRange(2, 1, rows.length, w).setNumberFormat('@').setFontWeight('normal').setHorizontalAlignment('center').setBackgrounds(rows.map(r => BK_HEAD.map(() => r.bar ? '#c27ba0' : '#ffffff'))).setValues(rows.map(r => r.v));   // plain text, so a phone keeps its first 0
+  if (rows.length) sh.getRange(2, 1, rows.length, w).setNumberFormat('@').setFontWeight('normal').setHorizontalAlignment('center').setBackgrounds(rows.map(r => BK_HEAD.map((h, i) => r.bar ? '#c27ba0' : r.green && i === 3 ? '#6aa84f' : '#ffffff'))).setValues(rows.map(r => r.v));   // plain text, so a phone keeps its first 0
   const old = sh.getMaxRows(); if (old > need) sh.getRange(need + 1, 1, old - need, w).clearContent().setBackground('#ffffff');   // what is left of the last run, below the new rows
   const head = BK_HEAD.slice(); head[1] = 'FROM YATRA, UPDATED ' + Utilities.formatDate(new Date(), 'Australia/Sydney', 'd MMM, h:mm a') + '. BOOK IN YATRA, NOT HERE: ANYTHING TYPED HERE IS OVERWRITTEN';
   sh.getRange(1, 1, 1, w).setNumberFormat('@').setValues([head]).setFontWeight('bold').setHorizontalAlignment('center').setBackground('#a64d79');

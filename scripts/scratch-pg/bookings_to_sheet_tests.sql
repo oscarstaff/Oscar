@@ -4,6 +4,7 @@ create table nex_agents(id uuid primary key default gen_random_uuid(), name text
 create table nex_students(id uuid primary key default gen_random_uuid(), first_name text, last_name text, email text, email2 text, phone text, agent_id uuid, deleted_at timestamptz);
 create table nex_class_sessions(id uuid primary key default gen_random_uuid(), class_date date, kind text, trainer text, seats int default 50, schedule jsonb, created_at timestamptz default now());
 create table nex_class_bookings(id uuid primary key default gen_random_uuid(), session_id uuid, student_id uuid, name text, phone text, email text, agent_id uuid, seat_no int, status text, quiz_sent boolean, quiz_done boolean, created_by text, placement_plan text, education_plan text, attendance_by text, sections text[], use_email2 boolean, note text);
+create table nex_class_confirm_mail(booking_id uuid, status text);
 create table nex_payments(student_id uuid, amount numeric, verify_status text, voided_at timestamptz);
 \i :rule
 \i :rule
@@ -16,11 +17,13 @@ insert into nex_class_bookings(session_id, name, phone, email, status, note) sel
 insert into nex_class_bookings(session_id, name, status) select id, 'Long Ago', 'attended' from nex_class_sessions where trainer is null;
 insert into nex_payments select id, x.a, x.v, x.d from nex_students, (values (150.00, 'confirmed', null::timestamptz), (50.50, 'confirmed', null), (75, 'pending_verification', null), (999, 'confirmed', now())) x(a, v, d);
 insert into nex_sheet_keys(name, key_hash) values ('First Aid sheet', encode(sha256(convert_to(repeat('k', 64), 'utf8')), 'hex'));
+insert into nex_class_confirm_mail select id, 'sent' from nex_class_bookings where status = 'attended' and seat_no = 4; insert into nex_class_confirm_mail select id, 'failed' from nex_class_bookings where name = 'Walk In';
 set role anon;
+select ok('confirmed only when the email really went', (ask(repeat('k', 64))::jsonb->0->>17) || (ask(repeat('k', 64))::jsonb->1->>17), 'truefalse');
 select ok('no key', ask(null), 'Not allowed'); select ok('wrong key', ask(repeat('x', 64)), 'Not allowed'); select ok('the stored fingerprint is not a key', ask(encode(sha256(convert_to(repeat('k', 64), 'utf8')), 'hex')), 'Not allowed');
 select ok('two bookings, the old day is left out', jsonb_array_length(ask(repeat('k', 64))::jsonb)::text, '2'); select ok('more days on request', jsonb_array_length(ask(repeat('k', 64), 9999)::jsonb)::text, '3');
-select ok('the record wins, second email used, money right', ((ask(repeat('k', 64))::jsonb->0) - 16 - 0)::text, '["Full class", "T. Trainer", "Robin Sample", "4", "Sample Agents", "0400000001", "Test Staff", "Yes - Test Staff", "Paid $200.50, $75 pending", "second@example.com", "Sent", "Yes", "", "CPR, Manual Handling", ""]');
-select ok('no student record: what was typed', ((ask(repeat('k', 64))::jsonb->1) - 16 - 0)::text, '["Full class", "T. Trainer", "Walk In", "", "", "0400000009", "", "", "", "w@example.com", "", "", "", "Whole day", "Bring ID"]');
+select ok('the record wins, second email used, money right', ((ask(repeat('k', 64))::jsonb->0) - 17 - 16 - 0)::text, '["Full class", "T. Trainer", "Robin Sample", "4", "Sample Agents", "0400000001", "Test Staff", "Yes - Test Staff", "Paid $200.50, $75 pending", "second@example.com", "Sent", "Yes", "", "CPR, Manual Handling", ""]');
+select ok('no student record: what was typed', ((ask(repeat('k', 64))::jsonb->1) - 17 - 16 - 0)::text, '["Full class", "T. Trainer", "Walk In", "", "", "0400000009", "", "", "", "w@example.com", "", "", "", "Whole day", "Bring ID"]');
 select ok('class days come too, the old one only on request', jsonb_array_length(nex_bookings_for_sheet(repeat('k', 64))->'days')::text || jsonb_array_length(nex_bookings_for_sheet(repeat('k', 64), 90)->'days')::text, '12');
 reset role;
 select ok('the keys table and staff access', has_table_privilege('anon', 'nex_sheet_keys', 'select')::text || has_table_privilege('authenticated', 'nex_sheet_keys', 'select')::text || has_function_privilege('authenticated', 'nex_bookings_for_sheet(text,integer)', 'execute')::text, 'falsefalsefalse');
