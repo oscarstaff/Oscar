@@ -19,7 +19,7 @@ await T('mistakes are refused: unknown and half tags, empty, long, two-line subj
 await T('filling: one pass, empty parts go, a student detail cannot add a tag, bold or HTML', () => {
   assert.equal(X.etFill('A [First name]\n[Staff name]\nB\n\n[Sections]\n\nC', { 'First name': '[Staff name]', 'Staff name': '', 'Sections': '' }), 'A [Staff name]\nB\n\nC');
   assert.equal(T0.etFirst('**Bo<b>b [Year] Smith'), 'Bobb'); const h = X.etHtml(X.etFill('Hi [First name] <script>alert(1)</script> **ok** https://a.test/x?y=1&z="2.', { 'First name': '<img src=x onerror=1>' }), 'class_confirm');
-  assert.ok(!/<script|<img src=x/.test(h)); assert.match(h, /<b>ok<\/b>/); assert.match(h, /<a href="https:\/\/a\.test\/x\?y=1&amp;z=/); assert.ok(!/href="[^"]*javascript/i.test(X.etHtml('javascript:alert(1)', 'welcome')));
+  assert.ok(!/<script|<img src=x/.test(h)); assert.match(h, /<b style="color:#21477d">ok<\/b>/); assert.match(h, /<a href="https:\/\/a\.test\/x\?y=1&amp;z=/); assert.ok(!/href="[^"]*javascript/i.test(X.etHtml('javascript:alert(1)', 'welcome')));
   { const c = X.etHtml('x', 'class_confirm'); assert.ok(/max-width:100%;background-color:#ffffff/.test(c) && /otc-email-logo\.png/.test(c) && (c.match(/<img /g) || []).length === 1, 'the class email: the welcome card and one logo'); }
 });
 await T('bank details, a missing signature and a missing name are warned about, not refused', () => {
@@ -31,8 +31,8 @@ globalThis.Deno = { env: { get: () => 'x' } };
 const norm = s => s.replace(/\s+/g, ' ').trim();
 await T('the original wording is what goes out today: class confirmation and every follow-up, in every situation', async () => {
   const c = await load('scripts/edge/class-confirm-email.ts');
-  for (const lines of [null, ['First Aid: 11 AM - 1 PM', 'CPR: 2 PM - 4 PM']]) { const o = X.EM_ORIG.class_confirm, v = { 'First name': 'Robin', 'Class date': 'Saturday 09/01/2027', 'Class time': '9 AM - 5 PM', 'Sections': lines ? 'Your sections and times:\n' + lines.join('\n') : '' };
-    assert.equal(X.etPlain(X.etFill(o.body, v)), c.classConfirmText('Robin', '09/01/2027', '9 AM - 5 PM', { iso: '2027-01-09', lines })); assert.equal(X.etSubject(o.subject, v), c.classConfirmSubject('09/01/2027', '2027-01-09')); }
+  for (const lines of [null, ['First Aid: 11 AM - 1 PM', 'CPR: 2 PM - 4 PM']]) { const o = X.EM_ORIG.class_confirm, v = { 'First name': 'Robin', 'Class date': 'Saturday 09/01/2027', 'Class time': '9 AM - 5 PM', 'Sections': c.classSections(lines), 'Staff name': c.classSigner(lines ? 'Sample Person' : '') };
+    assert.equal(X.etPlain(X.etFill(o.body, v)), c.classConfirmText('Robin', '09/01/2027', '9 AM - 5 PM', { iso: '2027-01-09', lines }, lines ? 'Sample Person' : '')); assert.equal(X.etHtml(X.etFill(o.body, v), 'class_confirm'), c.classConfirmHtml('Robin', '09/01/2027', '9 AM - 5 PM', { iso: '2027-01-09', lines }, lines ? 'Sample Person' : '')); assert.equal(X.etSubject(o.subject, v), c.classConfirmSubject('09/01/2027', '2027-01-09')); }
   const f = await load('scripts/edge/nex-send-followup.ts'), G = [[], [{ course: 'Course A', docs: ['Enrolment form', 'Passport'], hasList: true }], [{ course: 'Course A', docs: [], hasList: true }], [{ course: 'Course A', docs: ['Passport'], hasList: true, maybe: ['Payslips'] }, { course: 'Course B', docs: ['Resume'], hasList: true }], [{ course: 'Course C', docs: [], hasList: false }]];
   for (let step = 1; step <= 8; step++) for (const g of G) for (const form of [null, true, false]) for (const x of [{}, { classCourse: true, classNeeded: 'full', outsideSydney: true, received: 2, total: 4 }]) {
     const d = f.draftEmail(step, 'Robin', g, form, { ...x, sender: 'S. Staff', today: '2026-12-24', since: '2026-01-05' }), w = f.withTemplate(d, X.EM_ORIG[f.followupKey(step)], 'Robin', 'S. Staff'); assert.equal(w.subject, d.subject); assert.equal(w.body, d.body, 'step ' + step); assert.equal(f.followupHtml(w.body, 'S. Staff'), f.followupHtml(d.body, 'S. Staff')); }
