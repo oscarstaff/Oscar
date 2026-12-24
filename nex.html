@@ -2168,6 +2168,10 @@ input.nx-in:disabled,input.nx-in:disabled:not(:focus),.nx-in[readonly],.nx-in[re
 .nx-vobar{margin:12px var(--nx-gutter) 0;padding:10px 16px;background:var(--nx-warn-weak);color:var(--nx-warn);border:1px solid var(--nx-warn);font-size:14px}
 .nx-vobar b{font-weight:600}
 /* student profile payments table: date, amount and status stay on one line */
+.nx-tag.resched{background:var(--nx-warn-weak);color:var(--nx-warn);white-space:nowrap}
+.nx-paytbl td:has(.nx-srq){padding-top:8px;padding-bottom:8px}
+.nx-srq{display:flex;flex-direction:column;gap:6px;min-width:150px}.nx-srq .nx-sel{width:100%;max-width:210px}.nx-srq .nx-pytag.is-blank:not(:focus){color:var(--nx-ink-3)}
+@media (max-width:760px),(pointer:coarse){.nx-srq .nx-sel.sm{min-height:44px;max-width:none}}
 .nx-paytbl td:nth-child(1),.nx-paytbl td:nth-child(2),.nx-paytbl td:nth-child(6){white-space:nowrap}
 /* Refresh button in the top bar, with how long ago the page was updated (5 Dec 2026). Same look as the appearance buttons beside it. */
 .nx-rf{display:flex;align-items:center;gap:8px;flex:none}

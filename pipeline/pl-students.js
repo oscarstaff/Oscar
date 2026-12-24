@@ -872,7 +872,7 @@ const SR = { tab: 'activity', id: null, next: '' };
 function srOpen(id) { if (SR.next || id !== SR.id) SR.tab = SR.next || 'activity'; SR.id = id; SR.next = ''; }
 route(/^\/students\/([0-9a-f-]{36})$/, async m => {
   const id = m[1], readAt = Date.now(); srOpen(id);
-  const [two] = await Promise.all([ctReady(), feReady(), psReady(), cwReady(), dsReady(), payMovesReady().then(ok => ok ? payTransferReady() : false).catch(() => false)]);   /* psReady: the Placement status item on the enrolment card shows for everyone, not only the Placement team */
+  const [two] = await Promise.all([ctReady(), feReady(), psReady(), cwReady(), dsReady(), payMovesReady().then(ok => ok ? payTransferReady() : false).catch(() => false), payStatusReady().catch(() => false)]);   /* payStatusReady: which payment tags the list offers. psReady: the Placement status item on the enrolment card shows for everyone, not only the Placement team */
   const [stu, det, enr, pays, books, followups, tasks, calls, logs, ppRows, facs, hands] = await Promise.all([
     sel('nex_students', 'select=*&id=eq.' + id), api('rpc/nex_get_details', { method: 'POST', body: { p_student: id } }).then(r => r.json()).catch(e => ({ failed: e })),   /* a student that is gone makes this fail first: say "not found" below, not "could not load" */
     sel('nex_enrolments', 'select=*&student_id=eq.' + id + '&deleted_at=is.null&order=enrolled_on.desc.nullslast,created_at.desc'),
@@ -1017,7 +1017,7 @@ function sideCards(c) {
     '<ol class="nx-fu-list">' + doneFu.slice(0, fuShown).map(fuDoneRow).join('') + '</ol>' +
     (doneFu.length > fuShown ? '<details class="nx-fu-more"><summary><span class="nx-fu-show">Show ' + (doneFu.length - fuShown) + ' earlier</span><span class="nx-fu-hide">Hide earlier</span></summary><ol class="nx-fu-list">' + doneFu.slice(fuShown).map(fuDoneRow).join('') + '</ol></details>' : '') + '</div>' : '';
   return '<div class="nx-card"><div class="nx-card-h"><h3>First Aid and CPR</h3><button class="nx-btn sm" data-a="bookFA">Book</button></div>' +
-    (bk.length ? '<div class="nx-related">' + bk.slice(0, 4).map(b => { const ss_ = b.nex_class_sessions || {}; return '<div><span><a href="#/firstaid/' + b.session_id + '"><b>' + esc(fmtDate(ss_.class_date)) + '</b></a><small>' + (ss_.kind === 'renewal' ? 'Renewal' : 'Full class') + (b.seat_no && canFlag() ? ' · seat ' + b.seat_no : '') + (b.created_by ? ' · booked by ' + esc(b.created_by) : '') + (b.attendance_by && BK_WORD[b.status] ? ' · marked by ' + esc(b.attendance_by) : '') + '</small></span>' + (b.status ? pill('booking', b.status) : '') + '</div>'; }).join('') + '</div>' : empty(c.enr.length && c.enr.every(e => e.class_needed === 'none') ? 'No class needed' : 'No class booked')) + '</div>' +
+    (bk.length ? '<div class="nx-related">' + bk.slice(0, 4).map(b => { const ss_ = b.nex_class_sessions || {}; return '<div><span><a href="#/firstaid/' + b.session_id + '"><b>' + esc(fmtDate(ss_.class_date)) + '</b></a><small>' + (ss_.kind === 'renewal' ? 'Renewal' : 'Full class') + (b.seat_no && canFlag() ? ' · seat ' + b.seat_no : '') + (b.created_by ? ' · booked by ' + esc(b.created_by) : '') + (b.attendance_by && BK_WORD[b.status] ? ' · marked by ' + esc(b.attendance_by) : '') + '</small>' + bkFromTag(b.rescheduled_from ? Object.assign({ from_day: ((c.books.find(x => x.id === b.rescheduled_from) || {}).nex_class_sessions || {}).class_date }, b) : null) + '</span>' + (b.status ? pill('booking', b.status) : '') + '</div>'; }).join('') + '</div>' : empty(c.enr.length && c.enr.every(e => e.class_needed === 'none') ? 'No class needed' : 'No class booked')) + '</div>' +
     '<div class="nx-card"><div class="nx-card-h"><h3>Placement</h3></div>' +
     (c.plcs.length || c.reqs.length ? '<div class="nx-related">' + c.plcs.slice(0, 3).map(p => '<div><span><b>' + esc((p.nex_facilities || {}).name || p.facility_text || 'Placement') + '</b><small>' + (p.start_date ? 'Starts ' + esc(fmtDate(p.start_date)) : 'No start date') + '</small></span>' + pill('placement_stage', p.status) + '</div>').join('') +
       c.reqs.slice(0, 3).map(r => '<div><span><b>' + esc((r.nex_facilities || {}).name || r.facility_text || 'Request') + '</b><small>' + (r.self_placement ? 'Self placement' : 'Request') + (r.emailed_on ? ' · emailed ' + esc(fmtDate(r.emailed_on)) : '') + '</small></span>' + pill('placement', r.status) + '</div>').join('') + '</div>' : empty('No placement yet')) + '</div>' +
@@ -1164,6 +1164,7 @@ function bindStudent(c) {
       } catch (err) { showError(err); }
       showTab(); return;
     }
+    const qe = e.target.closest('select[data-qe]'); if (qe) return srQueueSave(qe, c);
     const sel_ = e.target.closest('[data-stage]'); if (!sel_) return;
     const was = (c.enr.find(x => x.id === sel_.dataset.stage) || {}).stage || '';
     sel_.disabled = true; sel_.setAttribute('aria-busy', 'true');
@@ -1482,6 +1483,30 @@ function plcStatusItem(e) {
   return '<div class="nx-cnitem"><div class="nx-lbl">Placement status</div><div class="nx-cnval">' + val +
     '<button type="button" class="nx-btn sm' + lockCls(!ME.viewOnly) + '" data-a="plcst" data-id="' + e.id + '" data-w aria-label="' + lockLabel(!ME.viewOnly, 'Change placement status', LOCK.vo) + '"' + lockIf(!ME.viewOnly, LOCK.vo) + '>' + lockIco(!ME.viewOnly, 'edit') + 'Change</button></div></div>';
 }
+/* A payment's place in the payment queue, on the student page: the same Application and payment tag lists as on Payments (pyQSel), for the same people (Processing, Accounts, admins).
+   Everyone else sees them greyed with the reason. One queue row for the payment, or it is only shown. */
+function srQueueRows(c, p) { return c.queue.filter(q => q.payment_id === p.id); }
+function srAppCell(c, p) {
+  if (p.voided_at) return '<span class="nx-muted">Voided</span>';
+  const qr = srQueueRows(c, p), st = pyInlineState(p, qr), who = money(p.amount) + ' paid ' + fmtDate(p.paid_on);
+  if (st === 'none') return '<span class="nx-muted">–</span>';
+  if (st === 'many') return qr.map(q => q.processing_step ? pill('processing', q.processing_step) : '').join(' ') + ' <span class="nx-muted">In the queue ' + qr.length + ' times</span>';
+  return '<div class="nx-srq">' + pyQSel(qr[0], 'processing_step', st, who) + (st === 'ro' ? '' : pyQSel(qr[0], 'queue_status', st, who)) + '</div>';
+}
+/* save one of the two. A failed save puts the old value back and says why. Processed also moves the other payments of the enrolment and its status (the database does that), so the page is drawn again. */
+async function srQueueSave(s, c) {
+  const k = s.dataset.qf, tag = k === 'queue_status', old = s.dataset.old || '', v = s.value || null, q = c.queue.find(x => x.id === s.dataset.qe);
+  if (!q || (!tag && k !== 'processing_step') || (v || '') === old) return;
+  if (!canEditPay()) { s.value = old; return showError(new Error(ME.viewOnly ? VIEW_ONLY_MSG : 'Only the Processing and Accounts teams can change the payment queue.')); }
+  if (!tag && !v) { s.value = old; return; }
+  const at = (c.enr.find(e => e.id === q.enrolment_id) || {}).stage || null;
+  if (!tag && v === 'processed' && pyStays(at) && !(await confirmBox('Mark the application as Processed?', pyStayAsk(at), 'Mark as Processed'))) { s.value = old; return; }
+  s.disabled = true; s.setAttribute('aria-busy', 'true');
+  try {
+    await upd('nex_payment_queue', 'id=eq.' + q.id, tag ? { queue_status: v, updated_by: ME.name } : { processing_step: v, updated_by: ME.name });
+    toast((tag ? payTagWord() : 'Application') + ' saved', false, pyTagNoUndo(tag, old) ? false : undefined); render();
+  } catch (e) { s.value = old; s.disabled = false; s.removeAttribute('aria-busy'); showError(e, 'That did not save, so it is back as it was'); }
+}
 function tabMoney(c) {
   /* + Enrolment lives here, not in the page header. With no enrolment the empty state below has its own Add enrolment button. */
   const addBar = '<div class="nx-btnrow nx-enradd"><button type="button" class="nx-btn sm' + lockCls(!ME.viewOnly) + '" data-a="addEnr" data-w aria-label="' + lockLabel(!ME.viewOnly, 'Add an enrolment', LOCK.vo) + '"' + lockIf(!ME.viewOnly, LOCK.vo) + '>' + lockIco(!ME.viewOnly, 'plus') + 'Enrolment</button></div>';
@@ -1502,7 +1527,7 @@ function tabMoney(c) {
       classPlacementBlock(c, e) +
       (e.notes || e.follow_up_note ? '<div style="padding:0 16px 12px" class="nx-muted">' + esc(e.notes || '') + '</div>' : '') +
       (ps.length || rf.length ? '<div class="nx-tablewrap"><table class="nx-table auto tight nx-paytbl"><thead><tr><th>Date</th><th>Amount</th><th>Instalment</th><th>Method</th><th>Reference</th><th>Payment check</th><th>Application</th><th></th></tr></thead><tbody>' +
-        ps.map(p => { const q = c.queue.find(x => x.payment_id === p.id); return '<tr' + (p.voided_at ? ' class="nx-voided"' : '') + '><td>' + esc(fmtDate(p.paid_on)) + '</td><td class="nx-money">' + money(p.amount) + (q && q.queue_status && !p.voided_at ? ' ' + payTagPill(q.queue_status) : '') + '</td><td>' + (x => x ? esc(x.label) : '–')(instalmentOf(e.fee, ps, p.id)) + '</td><td>' + esc(p.method || '–') + '</td><td>' + esc(p.reference || p.payer_name || '–') + '</td><td>' + payStatusHtml(p) + payVoidNote(p) + '</td><td>' + (p.voided_at ? '<span class="nx-muted">Voided</span>' : q && q.processing_step ? pill('processing', q.processing_step) : '<span class="nx-muted">–</span>') + '</td><td><div class="nx-btnrow nx-pmacts">' + (p.voided_at || pmPendingFor(p.id) ? '' : '<button class="nx-btn sm' + lockCls(canEditPay()) + '" data-a="editPay" data-id="' + p.id + '"' + lockIf(canEditPay(), payLockWhy(LOCK.pay)) + '>' + lockIco(canEditPay(), 'edit') + 'Edit</button>') + pmButtons(p, pev[p.id]) + '</div></td></tr>'; }).join('') +
+        ps.map(p => { const qr = srQueueRows(c, p), q = qr[0], own = ['edit', 'locked'].includes(pyInlineState(p, qr)); return '<tr' + (p.voided_at ? ' class="nx-voided"' : '') + '><td>' + esc(fmtDate(p.paid_on)) + '</td><td class="nx-money">' + money(p.amount) + (q && q.queue_status && !p.voided_at && !own ? ' ' + payTagPill(q.queue_status) : '') + '</td><td>' + (x => x ? esc(x.label) : '–')(instalmentOf(e.fee, ps, p.id)) + '</td><td>' + esc(p.method || '–') + '</td><td>' + esc(p.reference || p.payer_name || '–') + '</td><td>' + payStatusHtml(p) + payVoidNote(p) + '</td><td>' + srAppCell(c, p) + '</td><td><div class="nx-btnrow nx-pmacts">' + (p.voided_at || pmPendingFor(p.id) ? '' : '<button class="nx-btn sm' + lockCls(canEditPay()) + '" data-a="editPay" data-id="' + p.id + '"' + lockIf(canEditPay(), payLockWhy(LOCK.pay)) + '>' + lockIco(canEditPay(), 'edit') + 'Edit</button>') + pmButtons(p, pev[p.id]) + '</div></td></tr>'; }).join('') +
         rf.map(r => '<tr><td>' + esc(fmtDate(r.refunded_on)) + '</td><td class="nx-money nx-neg">-' + money(r.amount).replace('-', '') + '</td><td></td><td>Refund</td><td>' + esc(r.reason || '–') + '</td><td></td><td>Approved by ' + esc(r.approved_by || '–') + '</td><td></td></tr>').join('') + '</tbody></table></div>' : '<div style="padding:0 16px 16px" class="nx-muted">No payments recorded.</div>') + docs.html, { key: 'enr:' + e.id });
   }).join('');
   const orphan = c.pays.filter(p => !linked.has(p.id));

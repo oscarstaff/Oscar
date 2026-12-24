@@ -427,7 +427,7 @@ t('the lists recover when voided_at goes away, and the ready check is a plain re
 t('Back to step 1 keeps the reason; the newest event comes from the shown payments; a voided payment shows no processing pills', () => {
   assert.match(src['pl-payments'], /draft\.reason = r\.value; back\(\)/); assert.match(src['pl-payments'], /pmReasonHtml\(draft\.reason\)/);
   assert.match(src['pl-students'], /pmNewest\(pays\.map\(x => x\.id\)\)/); assert.match(src['pl-students'], /pev = c\.pnewest \|\| \{\}/); assert.ok(!/pmNewestOf\(c\.pevents\)/.test(src['pl-students']));
-  assert.match(src['pl-students'], /p\.voided_at \? '<span class="nx-muted">Voided<\/span>' : q && q\.processing_step \?/);
+  assert.match(src['pl-students'], /if \(p\.voided_at\) return '<span class="nx-muted">Voided<\/span>';/);
 });
 t('the public repo files carry no real person: only Test and example names', () => {
   [s1, s2, read('scripts/test-paymoves.mjs'), read('pipeline/pl-payments.js')].forEach(s => assert.ok(!/@(gmail|hotmail|outlook|yahoo)\./i.test(s)));
