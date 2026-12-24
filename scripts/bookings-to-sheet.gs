@@ -69,7 +69,9 @@ function bookingsRow_(r) {
   const up = v => String(v || '').toUpperCase(), a = String(r[8] || ''), who = a.indexOf('Yes - ') === 0 ? a.slice(6) : '';
   const att = /^Yes/.test(a) ? (who && !/import/i.test(who) ? 'YES - ' + up(who.split(' ')[0]) : 'YES') : up(a);
   const part = r[14] && r[14] !== 'Whole day' ? up(r[14]).replace('FIRST AID, CPR', 'FCPR').replace('MANUAL HANDLING', 'MH') + ' ONLY' : '';
-  return ['', '', '', r[3], r[4], [part, r[15]].filter(String).join(' - '), r[5], bookingsPhone_(r[6]), r[7], att, up(r[9]), r[10], up(r[11]), up(r[12]), up(r[13])];
+  let by = r[7], note = String(r[15] || '');
+  if (/import|sheet/i.test(by)) { const m = /(?:^|\. )Booked by (.+) \(First Aid sheet\)$/.exec(note); by = m ? m[1] : ''; if (m) note = note.slice(0, m.index); }   // brought in from the team's sheet: show who booked it, not the name of the import
+  return ['', '', '', r[3], r[4], [part, note].filter(String).join(' - '), r[5], bookingsPhone_(r[6]), by, att, up(r[9]), r[10], up(r[11]), up(r[12]), up(r[13])];
 }
 
 /* the whole tab as rows. bar = a coloured line between days. A coming day is numbered up to its seats, so the free places show; a booking that is off (cancelled, rescheduled, no show) is listed without a number. */
