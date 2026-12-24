@@ -294,8 +294,8 @@ await ok('Find someone who is not on this list: one student search, and the mone
 await ok('a record opens on Activity; a save keeps the tab; the next person starts on Activity; a name on this list opens Placement', () => {
   const stu = fs.readFileSync('pipeline/pl-students.js', 'utf8'), c = vm.createContext({}); vm.runInContext(line(stu, 'const SR = ') + '\n' + lift(stu, 'srOpen'), c);
   const SR = c.SR, open = id => { c.srOpen(id); return SR.tab; };
-  assert.equal(open('a'), 'activity'); SR.tab = 'money'; assert.equal(open('a'), 'money'); assert.equal(open('b'), 'activity');
-  SR.next = 'placement'; assert.equal(open('c'), 'placement'); assert.equal(open('c'), 'placement'); assert.equal(open('d'), 'activity'); SR.next = 'placement'; assert.equal(open('d'), 'placement');
-  assert.match(stu, /\[\['activity', 'Activity'\], \['details', 'Details'\]/); assert.equal((src.match(/SR\.next = 'placement'/g) || []).length, 2); assert.doesNotMatch(src, /SR\.tab =/);
+  assert.equal(open('a'), 'details'); SR.tab = 'money'; assert.equal(open('a'), 'money'); assert.equal(open('b'), 'details');
+  SR.next = 'placement'; assert.equal(open('c'), 'placement'); assert.equal(open('c'), 'placement'); assert.equal(open('d'), 'details'); SR.next = 'placement'; assert.equal(open('d'), 'placement');
+  assert.match(stu, /\[\['details', 'Overview'\], .*\['activity', 'Activity'\]\]/); assert.equal((src.match(/SR\.next = 'placement'/g) || []).length, 2); assert.doesNotMatch(src, /SR\.tab =/);
 });
 console.log(n + ' passed');

@@ -918,8 +918,8 @@ function newStudentForm(loading) {
 /* ---------- Student record ---------- */
 /* A person's record opens on Activity, the first tab. Saving something redraws the page and stays on the tab being used; opening someone else starts on Activity again.
    next: a link that wants another tab this once (a name on the Placement lists opens Placement). */
-const SR = { tab: 'activity', id: null, next: '' };
-function srOpen(id) { if (SR.next || id !== SR.id) SR.tab = SR.next || 'activity'; SR.id = id; SR.next = ''; }
+const SR = { tab: 'details', id: null, next: '' };
+function srOpen(id) { if (SR.next || id !== SR.id) SR.tab = SR.next || 'details'; SR.id = id; SR.next = ''; }
 route(/^\/students\/([0-9a-f-]{36})$/, async m => {
   const id = m[1], readAt = Date.now(); srOpen(id);
   const [two] = await Promise.all([ctReady(), feReady(), psReady(), cwReady(), dsReady(), payMovesReady().then(ok => ok ? payTransferReady() : false).catch(() => false), payStatusReady().catch(() => false)]);   /* payStatusReady: which payment tags the list offers. psReady: the Placement status item on the enrolment card shows for everyone, not only the Placement team */
@@ -995,7 +995,7 @@ route(/^\/students\/([0-9a-f-]{36})$/, async m => {
     '<div class="nx-btnrow"><button class="nx-btn" data-a="editStu">' + ico('edit') + 'Edit</button><button type="button" class="nx-btn" data-a="copyInfo">' + ico('copy') + 'Copy info</button>' + (isStudent ? '' : '<button class="nx-btn primary" data-a="bookFA">' + ico('aid') + 'Book class</button>') + (isStudent ? (!enr.length || enr.some(e => !e.other_college) ? (ctx.hasForm ? '<button class="nx-btn" data-a="fillForm" data-tool="formcraft" style="display:none">' + ico('notebook') + 'Fill form</button>' : '<button class="nx-btn" disabled aria-disabled="true" data-tool="formcraft" style="display:none" title="The student has not filled in the enrolment form yet.">' + ico('notebook') + 'Fill form</button><span class="nx-muted" data-tool="formcraft" style="display:none">Form not filled</span>') : '<span class="nx-pill info" title="They are doing the course at a different college, so no form is needed.">Form not needed: different college</span>') : '') + '' + '<button class="nx-btn quiet' + lockCls(ME.admin) + '" data-a="archive"' + lockIf(ME.admin, LOCK.admin) + '>' + lockIco(ME.admin, 'archive') + 'Archive</button><button class="nx-btn quiet' + lockCls(ME.admin) + '" data-a="wipe"' + lockIf(ME.admin, LOCK.admin) + '>' + lockIco(ME.admin, 'trash') + 'Delete permanently</button>' + '</div></div>' +
     (main.id ? '<div style="padding:0 16px 16px"><ol class="nx-path">' + PATH.map((p, i) => '<li class="' + (i < idx ? 'done' : i === idx ? 'now' : '') + '" title="' + esc(statusLabel('enrolment', p)) + '">' + (i < idx ? ico('check') : '') + esc(statusLabel('enrolment', p)) + '</li>').join('') + '</ol>' + (idx < 0 && main.stage ? '<div style="margin-top:8px">Current stage: ' + pill('enrolment', main.stage) + '</div>' : '') + '</div>' : '') + '</div>' +
     '<div class="nx-cols"><div class="nx-colmain"><div class="nx-card"><div class="nx-tabs" role="tablist">' +
-    [['activity', 'Activity'], ['details', 'Details'], ['money', 'Enrolments and payments' + docsBadge(ctx)], ['placement', 'Placement' + ppBadge(ctx)]].map(([k, l]) => '<button class="nx-tab" role="tab" data-tab="' + k + '" aria-selected="' + (SR.tab === k) + '">' + l + '</button>').join('') + '</div><div id="srTab"></div></div></div>' +
+    [['details', 'Overview'], ['money', 'Enrolments and payments' + docsBadge(ctx)], ['placement', 'Placement' + ppBadge(ctx)], ['activity', 'Activity']].map(([k, l]) => '<button class="nx-tab" role="tab" data-tab="' + k + '" aria-selected="' + (SR.tab === k) + '">' + l + '</button>').join('') + '</div><div id="srTab"></div></div></div>' +
     '<div class="nx-colside">' + qprops + sideCards(ctx) + '</div></div>';
 });
 
@@ -1136,7 +1136,7 @@ async function doneFollowup(id) {
 async function emailFollowup(s, f) {
   if (!f) return;
   const step = f.step;
-  if (!s.email) { toast('Add an email address on the Details tab first.', true); return; }
+  if (!s.email) { toast('Add an email address with Edit first.', true); return; }
   let force = false, sending = false;
   const m = openModal({ title: 'Email ' + FU_NTH(step) + ' follow-up', wide: true, noFocus: true,
     body: '<div class="nx-md"><div class="nx-muted" data-ef="top">Preparing the email…</div><div data-ef="note"></div><div><label class="nx-lbl" for="efSub">Subject</label><input class="nx-in" id="efSub" disabled></div><div style="flex:1;display:flex;flex-direction:column"><label class="nx-lbl" for="efBody">Message</label><textarea class="nx-ta" id="efBody" style="flex:1;min-height:250px" disabled></textarea><div class="nx-help">You can edit this before it goes. Replies come to you.</div></div><div class="nx-err" data-ef="err" role="alert" hidden></div></div>' });
@@ -1182,7 +1182,7 @@ function bindStudent(c) {
   const showTab = () => {
     $$('.nx-tab', view).forEach(t => { t.setAttribute('aria-selected', String(t.dataset.tab === SR.tab)); if (t.dataset.tab === 'money') t.textContent = 'Enrolments and payments' + docsBadge(c); if (t.dataset.tab === 'placement') t.textContent = 'Placement' + ppBadge(c); });
     tabIcons(view);   /* the badge text above replaced the tab's icon */
-    tabBody.innerHTML = SR.tab === 'details' ? tabDetails(c) : SR.tab === 'money' ? tabMoney(c) : SR.tab === 'placement' ? tabPlacement(c) : tabActivity(c);
+    tabBody.innerHTML = SR.tab === 'activity' ? tabActivity(c) : SR.tab === 'money' ? tabMoney(c) : SR.tab === 'placement' ? tabPlacement(c) : tabDetails(c);
     if (SR.tab === 'placement') ppBindTab(c, tabBody, showTab);
     if (ME.viewOnly) $$('[data-a="cneed"],[data-a="plcst"]', tabBody).forEach(b => lockEl(b, LOCK.vo));   /* tidyView only locks the first page draw, not a tab drawn later */
     if (SR.tab === 'money') { pmBind(tabBody, id => c.pays.find(p => p.id === id)); pmSettle(tabBody); }   /* Move, Void, Restore, Delete (hidden until the database has them) */
@@ -1379,15 +1379,40 @@ function formSection(c) {
 }
 /* one email inside the Emails section: its name, then what has happened to it and its button */
 function mailBlock(title, inner) { return '<div class="nx-subblock"><h4 class="nx-sub-t">' + title + '</h4>' + inner + '</div>'; }
+/* The Overview tab (Sanny, 25 Dec 2026): what staff wrote and the big moments, then what the card on the right does not show, then the emails. Contact and personal details are not repeated here:
+   contact is on the card, and the personal answers are in the enrolment form. Someone with no enrolment form in Yatra still has their personal details here, closed, or nobody could see them. */
 function tabDetails(c) {
   const s = c.s, d = c.d;
-  const sens = c.limited ? section('Personal and sensitive', '<div class="nx-note">' + ico('lock') + ' You have opened a lot of student records in a short time, so personal details are paused for now. Try again later, or ask an admin.</div>') : section('Personal and sensitive', '<div class="nx-note">' + ico('lock') + ' Visible to all Yatra staff. Every look and every change is logged.</div><dl class="nx-fields">' + field('Date of birth', esc(fmtDate(d.dob))) + field('USI', esc(d.usi)) + field('Address', esc([d.address, d.suburb, d.state, d.postcode].filter(Boolean).join(', '))) +
-      field('Emergency contact', esc([d.emergency_name, d.emergency_relation && '(' + d.emergency_relation + ')', fmtPhone(d.emergency_phone)].filter(Boolean).join(' '))) + field('Disability', esc(d.disability)) + field('Indigenous status', esc(d.indigenous_status)) + '</dl><div style="padding:0 16px 16px"><button class="nx-btn sm" data-a="editDet">' + ico('edit') + 'Edit personal details</button></div>');
-  return section('Contact', '<dl class="nx-fields">' + field('First name', esc(s.first_name)) + field('Last name', esc(s.last_name)) + field('Email', esc(s.email)) + (CT.ready ? field('Second email', esc(s.email2)) : '') + field('Phone', esc(fmtPhone(s.phone))) + field('Second phone', esc(fmtPhone(s.phone2))) + field('Agent', esc(agentName(s.agent_id))) + field('Outside Sydney', s.outside_sydney ? 'Yes' : 'No') + (PS.ready ? field('Course type', esc((PS_COURSE.find(x => x.id === s.course_type) || {}).label || '')) : '') + '</dl><div style="padding:0 16px 16px"><button class="nx-btn sm" data-a="editStu">' + ico('edit') + 'Edit contact</button></div>') +
-    sens +
-    formSection(c) +
-    section('Emails', welcomeSection(c) + placementMailSection(c) + classMailSection(c)) +
-    (c.s.source_note ? section('Source note', '<div style="padding:16px">' + esc(c.s.source_note) + '</div>') : '');
+  const info = '<dl class="nx-fields">' + (CT.ready ? field('Second email', esc(s.email2)) : '') + field('Second phone', esc(fmtPhone(s.phone2))) + field('Outside Sydney', s.outside_sydney ? 'Yes' : 'No') + (PS.ready ? field('Course type', esc((PS_COURSE.find(x => x.id === s.course_type) || {}).label || '')) : '') + field('Added by', esc(s.created_by)) + (s.source_note ? field('Source note', esc(s.source_note)) : '') +
+    '</dl><div class="nx-btnrow" style="padding:0 16px 16px"><button class="nx-btn sm" data-a="editStu">' + ico('edit') + 'Edit contact</button>' + (c.limited ? '' : '<button class="nx-btn sm" data-a="editDet">' + ico('edit') + 'Edit personal details</button>') + '</div>';
+  const pers = [['Date of birth', d.dob ? fmtDate(d.dob) : ''], ['USI', d.usi], ['Address', [d.address, d.suburb, d.state, d.postcode].filter(Boolean).join(', ')], ['Emergency contact', [d.emergency_name, d.emergency_relation && '(' + d.emergency_relation + ')', fmtPhone(d.emergency_phone)].filter(Boolean).join(' ')], ['Disability', d.disability], ['Indigenous status', d.indigenous_status]].filter(x => x[1]);
+  const note = '<div class="nx-note">' + ico('lock') + ' ';
+  const personal = c.limited ? section('Personal details', note + 'You have opened a lot of student records in a short time, so personal details are paused for now. Try again later, or ask an admin.</div>')
+    : pers.length && !formAnswerRows(c.formText).length ? section('Personal details', note + 'No enrolment form in Yatra, so their details are kept here. Every look and every change is logged.</div><dl class="nx-fields">' + pers.map(x => field(x[0], esc(x[1]))).join('') + '</dl>', { open: false }) : '';
+  return section('Timeline', noteBox() + timeline(c)) + section('Other information', info) + personal + formSection(c) + section('Emails', welcomeSection(c) + placementMailSection(c) + classMailSection(c));
+}
+/* Timeline: notes and the big moments only (paid, refunded, placement, class, status), newest first, from the records themselves. Edits, ticks, calls and emails stay on the Activity tab. */
+const TL_MAX = 30;
+function timelineItems(c) {
+  const out = [], by = who => who && !/^(import|sheet import|class sheet|added )/i.test(who) ? 'by ' + esc(who) : '';
+  const day = x => String(x).length <= 10 ? x + 'T12:00:00+10:00' : x;   /* a date with no time sits in the middle of its day */
+  const add = (t, tone, icon, html, who, more) => { if (t) out.push({ t: new Date(day(t)).getTime(), html: '<li><span class="dot ' + tone + '">' + ico(icon) + '</span><div>' + html + (more ? '<div class="nx-diff">' + more + '</div>' : '') + '<time>' + [esc(fmtDate(t)), by(who)].filter(Boolean).join(' · ') + '</time></div></li>' }); };
+  (c.notes || []).forEach(n => out.push({ t: new Date(n.created_at).getTime(), html: noteItem(n) }));
+  add(c.s.created_at, '', 'users', '<b>Added to Yatra</b>', c.s.created_by);
+  (c.pays || []).forEach(p => { const off = !!p.voided_at, wait = !off && p.verify_status === 'pending_verification', no = !off && p.verify_status && !['confirmed', 'pending_verification'].includes(p.verify_status);
+    add(p.paid_on || p.created_at, off || no ? 'warn' : 'ok', 'cash', '<b>' + (no ? 'Payment not received: ' : 'Paid ') + money(p.amount) + '</b>' + (p.method ? ' · ' + esc(p.method) : '') + (off ? ' <span class="nx-pill bad">Voided</span>' : wait ? ' <span class="nx-pill warn">Not verified yet</span>' : ''), p.created_by); });
+  (c.refunds || []).forEach(r => add(r.refunded_on || r.created_at, 'warn', 'cash', '<b>Refunded ' + money(r.amount) + '</b>', r.created_by, esc(r.reason)));
+  (c.plcs || []).forEach(p => add(p.created_at, 'ok', 'flag', '<b>Placement allotted</b>' + ((p.nex_facilities || {}).name || p.facility_text ? ' at ' + esc((p.nex_facilities || {}).name || p.facility_text) : '') + (p.status ? ' ' + pill('placement_stage', p.status) : ''), p.created_by, p.start_date ? 'Starts ' + esc(fmtDate(p.start_date)) : ''));
+  (c.books || []).forEach(b => { const cd = (b.nex_class_sessions || {}).class_date, on = cd ? ' for ' + esc(fmtDate(cd)) : '', word = BK_WORD[b.status], tone = b.status === 'attended' ? 'ok' : 'warn';
+    if (cd && b.created_at && cd < new Date(b.created_at).toLocaleDateString('sv-SE', { timeZone: TZ })) { if (word) add(cd, tone, 'aid', '<b>Class: ' + esc(word) + '</b>', b.attendance_by); return; }   /* put into Yatra after the class (an old sheet): the class day is what counts, not the day it was typed in */
+    add(b.created_at, '', 'aid', '<b>Class booked</b>' + on, b.created_by);
+    if (b.attendance_at && word) add(b.attendance_at, tone, 'aid', '<b>Class: ' + esc(word) + '</b>' + on, b.attendance_by); });
+  (c.hist || []).filter(h => h.context === 'enrolment' && h.to_status).forEach(h => add(h.changed_at, h.to_status === 'certificate_issued' ? 'ok' : '', 'list', '<b>Status:</b> ' + pill('enrolment', h.to_status), h.changed_by));
+  return out.sort((a, b) => b.t - a.t);
+}
+function timeline(c) {
+  const it = timelineItems(c);
+  return (it.length ? '<ul class="nx-feed">' + it.slice(0, TL_MAX).map(x => x.html).join('') + '</ul>' : empty('Nothing here yet')) + '<div style="padding:0 16px 16px"><button type="button" class="nx-btn sm" data-a="allAct">See all activity</button></div>';
 }
 /* the enrolment email (steps and documents list, from the support mailbox): sent when staff tick the box on the New lead form, or press the button here */
 /* the enrolment email: leads and students alike (it was held for students until 22 Dec 2026, because the imported ones had already had theirs). Nothing is sent by itself. */
@@ -1524,7 +1549,7 @@ function classPlacementBlock(c, e) {
   return '<div class="nx-cnblock"><div class="nx-cnitem"><div class="nx-lbl">Class needed</div><div class="nx-cnval">' + val +
     '<button type="button" class="nx-btn sm' + lockCls(ok) + '" data-a="cneed" data-id="' + e.id + '" data-w aria-label="' + lockLabel(ok, 'Change class needed', LOCK.classNeed) + '"' + lockIf(ok, LOCK.classNeed) + '>' + lockIco(ok, 'edit') + 'Change</button></div></div>' +
     (PS.plc ? plcStatusItem(e) : '') +
-    (mine === 'none' ? '<p class="nx-muted nx-cnhint">Send the placement documents email yourself, from the Placement email section on the Details tab.</p>' : '') + '</div>';
+    (mine === 'none' ? '<p class="nx-muted nx-cnhint">Send the placement documents email yourself, from the Placement email section on the Overview tab.</p>' : '') + '</div>';
 }
 /* the Placement status item of that block: the status as a pill (the word is in the pill) or Not decided (a blank status), and Change. Anyone may change it; a view-only sign-in is locked (data-w). */
 function plcStatusItem(e) {
@@ -1583,6 +1608,8 @@ function tabMoney(c) {
   const orphan = c.pays.filter(p => !linked.has(p.id));
   return addBar + cards + (orphan.length ? section('Payments not linked to an enrolment', '<div class="nx-tablewrap"><table class="nx-table auto tight"><tbody>' + orphan.map(p => '<tr' + (p.voided_at ? ' class="nx-voided"' : '') + '><td>' + esc(fmtDate(p.paid_on)) + '</td><td class="nx-money">' + money(p.amount) + '</td><td>' + esc(p.reference || p.payer_name || '–') + '</td><td>' + payStatusHtml(p) + payVoidNote(p) + '</td><td><div class="nx-btnrow nx-pmacts">' + (p.voided_at || pmPendingFor(p.id) ? '' : '<button class="nx-btn sm' + lockCls(canEditPay()) + '" data-a="editPay" data-id="' + p.id + '"' + lockIf(canEditPay(), payLockWhy(LOCK.pay)) + '>' + lockIco(canEditPay(), 'edit') + 'Edit</button>') + pmButtons(p, pev[p.id]) + '</div></td></tr>').join('') + '</tbody></table></div>') : '');
 }
+/* the note box: on the Overview and on the Activity tab */
+function noteBox() { return '<div class="nx-notebox"><label class="nx-lbl" for="noteText">Add a note</label><textarea class="nx-ta" id="noteText" rows="3" maxlength="4000" placeholder="Write something the rest of the team should know. Everyone on staff can see it."></textarea><div class="nx-btnrow"><button type="button" class="nx-btn primary sm" data-a="postNote">Post note</button><span class="nx-muted">Visible to all staff</span></div></div>'; }
 function noteItem(n) {
   const mine = ME.admin || n.created_by === ME.name;
   return '<li><span class="dot info">' + ico('notebook') + '</span><div><b>' + esc(n.created_by || 'Staff') + '</b> added a note<div class="nx-note-body">' + esc(n.body) + '</div><time>' + fmtDT(n.created_at) + (mine ? ' · <button type="button" class="nx-linkbtn" data-a="delNote" data-id="' + n.id + '">Delete</button>' : '') + '</time></div></li>';
@@ -1603,7 +1630,7 @@ function tabActivity(c) {
   (c.pevents || []).forEach(ev => items.push({ t: ev.created_at, html: pmEventItem(ev, c) }));   /* moves, voids, restores and deletes of this student's payments */
   (c.books || []).forEach(b => { if (!b.attendance_at || !BK_WORD[b.status]) return; const cd = (b.nex_class_sessions || {}).class_date; items.push({ t: b.attendance_at, html: '<li><span class="dot ' + (b.status === 'attended' ? 'ok' : 'warn') + '">' + ico('aid') + '</span><div><b>' + esc(b.attendance_by || 'System (automatic)') + '</b> marked <b>' + BK_WORD[b.status] + '</b> for First Aid and CPR' + (cd ? ' on ' + esc(fmtDate(cd)) : '') + '<time>' + fmtDT(b.attendance_at) + '</time></div></li>' }); });
   items.sort((a, b) => String(b.t).localeCompare(String(a.t)));
-  const box = '<div class="nx-notebox"><label class="nx-lbl" for="noteText">Add a note</label><textarea class="nx-ta" id="noteText" rows="3" maxlength="4000" placeholder="Write something the rest of the team should know. Everyone on staff can see it."></textarea><div class="nx-btnrow"><button type="button" class="nx-btn primary sm" data-a="postNote">Post note</button><span class="nx-muted">Visible to all staff</span></div></div>';
+  const box = noteBox();
   return box + (items.length ? '<ul class="nx-feed">' + items.slice(0, 100).map(i => i.html).join('') + '</ul>' : empty('No activity yet'));
 }
 
@@ -1631,6 +1658,7 @@ async function studentAction(a, ds, c) {
     e.care_work = v;
     toast(v === true ? 'Saved. The care work documents are now needed.' : v === false ? 'Saved. The care work documents are no longer asked for.' : 'Saved as not asked yet.'); return render();
   }
+  if (a === 'allAct') { SR.tab = 'activity'; showActivity(c); const t = $('.nx-tab[data-tab="activity"]'); if (t) { t.focus(); t.scrollIntoView({ block: 'nearest' }); } return; }
   if (a === 'copyInfo') return copyInfo(c);
   if (a === 'editStu') return editContact(s);
   if (a === 'editDet') {
