@@ -1,4 +1,4 @@
--- NOT APPLIED. Run only with Sanny's go-ahead. Safe to run again. Changes no rows.
+-- APPLIED 24 Dec 2026 with Sanny's go-ahead. Safe to run again. Changes no rows.
 -- WHAT IT DOES: a payment an admin adds is no longer verified at once, unless it is cash.
 --   Bank transfer, card, agent and other: Pending verification, for Accounts (or a different admin) to check. Hub admins and Yatra admins alike.
 --   (Without the CASH ONLY lines a hub admin's payment is auto-verified, and an admin's card, agent or other payment is confirmed by nex_pay_status.)
