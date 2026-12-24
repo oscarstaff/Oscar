@@ -1,4 +1,4 @@
--- NOT APPLIED. The three payment follow-up emails (Sanny, 25 Dec 2026) can be saved in Admin > Emails. Apply BEFORE nex-send-followup and Yatra 333.
+-- APPLIED to the live project 25 Dec 2026. The three payment follow-up emails (Sanny, 25 Dec 2026) can be saved in Admin > Emails. Apply BEFORE nex-send-followup and Yatra 333.
 -- The saved wording, with the bank details, is put in by hand in the live table and is never in this repo.
 -- ROLLBACK: delete from public.nex_email_templates where id like 'followup_pay_%'; then put the old check back without the three names.
 begin;
