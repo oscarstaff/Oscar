@@ -1,4 +1,8 @@
-/* Yatra class bookings -> the "Yatra bookings" tab of the First Aid Google Sheet. One way: nothing typed in the sheet goes back to Yatra.
+/**
+ * @OnlyCurrentDoc
+ * The line above limits this script to the one spreadsheet it is pasted into: Google does not let it open any other file.
+ */
+/* Yatra class bookings -> a "Yatra bookings" tab, best in a spreadsheet of its own. One way: nothing typed in the sheet goes back to Yatra.
    In the sheet: Extensions > Apps Script > + > Script (a NEW file; leave any other file there as it is), paste this in, press Save. Then:
    1. Pick bookingsSetup at the top, press Run, and allow access. The log shows a 64 letter code. Send that code to whoever looks after Yatra.
       The code is only a fingerprint of the key, so it is safe to send. The key itself stays in this script and is never shown.
