@@ -19,7 +19,8 @@ function etProblem(key, subject, body) {
   if (s.length < 3) return { field: 'subject', msg: 'Write a subject.' };
   if (s.length > 150 || /[\r\n]/.test(s)) return { field: 'subject', msg: 'Keep the subject to one line, up to 150 characters.' };
   if (b.length < 20) return { field: 'body', msg: 'Write the email.' };
-  if (b.length > 8000) return { field: 'body', msg: 'The email is too long. Keep it under 8,000 characters.' };
+  const max = /^followup_/.test(key) ? 6000 : 8000;   /* a follow-up grows when its tags are filled, and is cut at 8,000 */
+  if (b.length > max) return { field: 'body', msg: 'The email is too long. Keep it under ' + max.toLocaleString('en-AU') + ' characters.' };
   for (const [field, t] of [['subject', s], ['body', b]]) {
     for (const m of t.matchAll(/\[([^\[\]\n]*)\]/g)) if (ok.indexOf(m[1]) < 0) return { field, msg: '[' + m[1] + '] is not one of the tags for this email. Use the buttons to add a tag, or take the square brackets out.' };
     if (/[\[\]]/.test(t.replace(/\[[^\[\]\n]*\]/g, ''))) return { field, msg: 'A square bracket is missing its other half. Check your tags.' };
@@ -38,7 +39,7 @@ const etPlain = t => String(t).replace(/\*\*([^*\n]+)\*\*/g, '$1');
 const etEsc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 /* Filled wording -> the styled copy. Blank line = new paragraph, "* " = bullet, "1. " = numbered, **words** = bold, web addresses become links. Nothing else: typed HTML is shown as text. */
 function etHtml(text, key) {
-  const inl = s => etEsc(s).replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>').replace(/https?:\/\/[^\s<]*[^\s<.,;:!?)]/g, u => '<a href="' + u + '">' + u + '</a>');
+  const inl = s => etEsc(s).replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>').replace(/https?:\/\/(?:(?!&quot;|&lt;|&gt;)[^\s<])+/g, w => { const u = w.replace(/[.,;:!?)]+$/, ''); return '<a href="' + u + '">' + u + '</a>' + w.slice(u.length); });
   const out = [];
   String(text).split(/\n{2,}/).forEach(p => {
     let run = [], kind = '', start = 1;
@@ -50,7 +51,7 @@ function etHtml(text, key) {
       run = [];
     };
     p.split('\n').forEach(l => {
-      const u = /^\s*\* (.*)$/.exec(l), o = /^\s*(\d{1,2})[.)] (.*)$/.exec(l), k = u ? 'ul' : o ? 'ol' : 'p';
+      const u = /^\s*\* (.*)$/.exec(l), o = (/^followup_/.test(key) ? /^(\d{1,2})\) (.*)$/ : /^\s*(\d{1,2})[.)] (.*)$/).exec(l), k = u ? 'ul' : o ? 'ol' : 'p';
       if (k !== kind) { flush(); kind = k; if (o) start = Number(o[1]); }
       run.push(u ? u[1] : o ? o[2] : l);
     });
@@ -98,6 +99,7 @@ function emWarn(key, subject, body) {
   const w = [], t = subject + '\n' + body;
   if (/\bBSB\b|\baccount\s*(no|num|number|name)\b/i.test(t)) w.push('It looks like bank details. They make an email look like a scam, so it is more likely to land in spam.');
   if (/^followup_/.test(key) && !/\[Signature\]\s*$/.test(body)) w.push('It does not end with [Signature], so it goes out without the staff member’s name and the contact details.');
+  if (/^followup_/.test(key) && /\*\*/.test(body)) w.push('Follow-up emails have no bold, so the ** marks are left out.');
   if (body.indexOf('[First name]') < 0) w.push('It does not use [First name], so it will not greet the student by name.');
   return w;
 }
@@ -115,7 +117,7 @@ async function bindEmails() {
   $$('[data-em]', box).forEach(b => b.onclick = () => { if (ME.hub) emailEdit(b.dataset.em, by[b.dataset.em] || null); });
 }
 function emailEdit(key, row) {
-  const orig = EM_ORIG[key], cur = row || orig, tags = ET_TAGS[key];
+  const orig = EM_ORIG[key], cur = row || orig, tags = ET_TAGS[key], fup = /^followup_/.test(key);   /* follow-ups are shown to staff as plain text first, so they have no bold */
   const read = m => ({ subject: $('#emSubj', m.el).value.trim(), body: $('#emBody', m.el).value.replace(/\r\n?/g, '\n').trim() });
   const check = m => { const v = read(m), bad = etProblem(key, v.subject, v.body); if (bad) throw fieldError(bad.field === 'subject' ? '#emSubj' : '#emBody', bad.msg); return v; };
   const buttons = [{ label: 'Cancel', close: true }];
@@ -137,16 +139,18 @@ function emailEdit(key, row) {
     body: '<div class="nx-form"><div class="full"><label class="nx-lbl" for="emSubj">Subject</label><input class="nx-in" id="emSubj" maxlength="150"></div>' +
       '<div class="full"><label class="nx-lbl" for="emBody">Email</label><div class="nx-btnrow" style="margin:0 0 8px;flex-wrap:wrap" role="group" aria-label="Add a tag">' + tags.map(t => '<button type="button" class="nx-chip" data-tag="' + esc(t) + '">[' + esc(t) + ']</button>').join('') + '</div>' +
       '<textarea class="nx-in" id="emBody" rows="16" maxlength="8000" style="height:auto;min-height:300px;line-height:1.5" aria-describedby="emHow"></textarea>' +
-      '<div class="nx-help" id="emHow">Press a tag to add it where your cursor is. Yatra fills it in for each student. Leave an empty line between paragraphs. Put ** on both sides of words to make them bold, and start a line with * for a bullet.</div></div></div>' +
+      '<div class="nx-help" id="emHow">Press a tag to add it where your cursor is. Yatra fills it in for each student. Leave an empty line between paragraphs. ' + (fup ? '' : 'Put ** on both sides of words to make them bold. ') + 'Start a line with * and a space for a bullet.</div></div></div>' +
       '<div id="emWarn" role="status"></div><div class="nx-help" id="emSent" role="status" hidden></div>' +
       '<h4 style="margin:16px 0 8px">Preview, with made-up details</h4><div class="nx-help" id="emPSub" style="margin-bottom:8px"></div><iframe id="emPrev" title="Preview of the email" sandbox="" style="width:100%;height:420px;border:1px solid var(--nx-line);border-radius:8px;background:#fff"></iframe>' });
   const S = $('#emSubj', m.el), B = $('#emBody', m.el); S.value = cur.subject; B.value = cur.body;
+  const leave = m.leave; let asking = false;   /* closing with changes that are not saved asks first */
+  m.leave = async () => { const v = read(m); if (asking) return; if (v.subject !== cur.subject.trim() || v.body !== cur.body.trim()) { asking = true; const ok = await confirmBox('Close without saving?', 'Your changes to this email will be lost.', 'Close without saving', true); asking = false; if (!ok) return; } leave(); };
   let last = B, t = 0; S.onfocus = () => { last = S; }; B.onfocus = () => { last = B; };
   const paint = () => {
     if (m.gone) return;
     const v = read(m);
     $('#emPSub', m.el).textContent = 'Subject: ' + etSubject(v.subject, EM_SAMPLE);
-    $('#emPrev', m.el).srcdoc = '<!DOCTYPE html><meta charset="utf-8"><body style="margin:16px;background:#fff">' + etHtml(etFill(v.body, EM_SAMPLE), key) + '</body>';
+    $('#emPrev', m.el).srcdoc = '<!DOCTYPE html><meta charset="utf-8"><body style="margin:16px;background:#fff">' + etHtml(fup ? etPlain(etFill(v.body, EM_SAMPLE)) : etFill(v.body, EM_SAMPLE), key) + '</body>';
     $('#emWarn', m.el).innerHTML = emWarn(key, v.subject, v.body).map(x => '<div class="nx-help" style="color:var(--nx-warn);margin-top:8px"><b>Check this:</b> ' + esc(x) + '</div>').join('');
   };
   S.oninput = B.oninput = () => { $('#emSent', m.el).hidden = true; clearTimeout(t); t = setTimeout(paint, 250); };

@@ -93,7 +93,7 @@ serve(async (req) => {
         } catch { /* keep the first name */ }
       }
       try {
-        const m = tpl ? etMake(tpl, "welcome", { "First name": etFirst(first) || "Student", "Staff name": sender }) : { subject: WELCOME_SUBJECT, body: welcomeText(first, sender), html: welcomeHtml(first, sender) };
+        const m = (tpl && etMake(tpl, "welcome", { "First name": etFirst(first) || "Student", "Staff name": sender })) || { subject: WELCOME_SUBJECT, body: welcomeText(first, sender), html: welcomeHtml(first, sender) };
         const mr = await fetch(MAIL_URL, {
           method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, redirect: "follow",
           body: JSON.stringify({ key: MAIL_KEY, to, subject: m.subject, text: m.body, html: m.html, fromName: FROM_NAME }),

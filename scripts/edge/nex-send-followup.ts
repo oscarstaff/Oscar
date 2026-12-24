@@ -166,10 +166,14 @@ export function followupHtml(body: string, sender = ""): string {
     const ls = blk.split("\n");
     if (ls.every((l) => /^\d+\) /.test(l))) { run.push(...ls); continue; }
     flush();
-    if (ls.every((l) => /^\* /.test(l))) {
-      out.push(`<ul style="margin:0 0 16px;padding-left:22px">${ls.map((l) => `<li style="margin:0 0 6px">${linkify(l.slice(2))}</li>`).join("")}</ul>`);
-    } else {
-      out.push(`<p style="margin:0 0 16px">${ls.map(linkify).join("<br>")}</p>`);
+    // a line of text straight above "* " lines is its own paragraph (24 Dec 2026: the bullets used to show as stars)
+    for (let i = 0; i < ls.length;) {
+      const star = ls[i].startsWith("* "); let j = i;
+      while (j < ls.length && ls[j].startsWith("* ") === star) j++;
+      const part = ls.slice(i, j); i = j;
+      out.push(star
+        ? `<ul style="margin:0 0 16px;padding-left:22px">${part.map((l) => `<li style="margin:0 0 6px">${linkify(l.slice(2))}</li>`).join("")}</ul>`
+        : `<p style="margin:0 0 16px">${part.map(linkify).join("<br>")}</p>`);
     }
   }
   flush();
@@ -320,7 +324,8 @@ export const followupKey = (step: number) => (step >= 4 ? "followup_later" : "fo
 export function withTemplate(d: Draft, tpl: { subject: string; body: string } | null, first: string, sender: string): Draft {
   if (!tpl) return d;
   const vals = { ...(d.tags || {}), "First name": etFirst(first) || "Student", "Signature": signText(sender) };
-  return { ...d, subject: etSubject(tpl.subject, vals), body: etPlain(etFill(tpl.body, vals)) };
+  const subject = etSubject(tpl.subject, vals), body = etPlain(etFill(tpl.body, vals));
+  return subject && body ? { ...d, subject, body } : d;
 }
 
 serve(async (req) => {

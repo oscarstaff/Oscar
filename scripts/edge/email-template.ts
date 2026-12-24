@@ -19,7 +19,8 @@ function etProblem(key, subject, body) {
   if (s.length < 3) return { field: 'subject', msg: 'Write a subject.' };
   if (s.length > 150 || /[\r\n]/.test(s)) return { field: 'subject', msg: 'Keep the subject to one line, up to 150 characters.' };
   if (b.length < 20) return { field: 'body', msg: 'Write the email.' };
-  if (b.length > 8000) return { field: 'body', msg: 'The email is too long. Keep it under 8,000 characters.' };
+  const max = /^followup_/.test(key) ? 6000 : 8000;   /* a follow-up grows when its tags are filled, and is cut at 8,000 */
+  if (b.length > max) return { field: 'body', msg: 'The email is too long. Keep it under ' + max.toLocaleString('en-AU') + ' characters.' };
   for (const [field, t] of [['subject', s], ['body', b]]) {
     for (const m of t.matchAll(/\[([^\[\]\n]*)\]/g)) if (ok.indexOf(m[1]) < 0) return { field, msg: '[' + m[1] + '] is not one of the tags for this email. Use the buttons to add a tag, or take the square brackets out.' };
     if (/[\[\]]/.test(t.replace(/\[[^\[\]\n]*\]/g, ''))) return { field, msg: 'A square bracket is missing its other half. Check your tags.' };
@@ -38,7 +39,7 @@ const etPlain = t => String(t).replace(/\*\*([^*\n]+)\*\*/g, '$1');
 const etEsc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 /* Filled wording -> the styled copy. Blank line = new paragraph, "* " = bullet, "1. " = numbered, **words** = bold, web addresses become links. Nothing else: typed HTML is shown as text. */
 function etHtml(text, key) {
-  const inl = s => etEsc(s).replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>').replace(/https?:\/\/[^\s<]*[^\s<.,;:!?)]/g, u => '<a href="' + u + '">' + u + '</a>');
+  const inl = s => etEsc(s).replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>').replace(/https?:\/\/(?:(?!&quot;|&lt;|&gt;)[^\s<])+/g, w => { const u = w.replace(/[.,;:!?)]+$/, ''); return '<a href="' + u + '">' + u + '</a>' + w.slice(u.length); });
   const out = [];
   String(text).split(/\n{2,}/).forEach(p => {
     let run = [], kind = '', start = 1;
@@ -50,7 +51,7 @@ function etHtml(text, key) {
       run = [];
     };
     p.split('\n').forEach(l => {
-      const u = /^\s*\* (.*)$/.exec(l), o = /^\s*(\d{1,2})[.)] (.*)$/.exec(l), k = u ? 'ul' : o ? 'ol' : 'p';
+      const u = /^\s*\* (.*)$/.exec(l), o = (/^followup_/.test(key) ? /^(\d{1,2})\) (.*)$/ : /^\s*(\d{1,2})[.)] (.*)$/).exec(l), k = u ? 'ul' : o ? 'ol' : 'p';
       if (k !== kind) { flush(); kind = k; if (o) start = Number(o[1]); }
       run.push(u ? u[1] : o ? o[2] : l);
     });
@@ -72,12 +73,13 @@ export async function etLoad(get, key) {
     return r && !etProblem(key, r.subject, r.body) ? { subject: String(r.subject), body: String(r.body) } : null;
   } catch { return null; }
 }
+/* null when nothing is left once the tags are filled (a subject that is only an empty tag, say): the caller then uses the built-in wording */
 export function etMake(tpl, key, vals) {
-  const filled = etFill(tpl.body, vals);
-  return { subject: etSubject(tpl.subject, vals), body: etPlain(filled), html: etHtml(filled, key) };
+  const filled = etFill(tpl.body, vals), subject = etSubject(tpl.subject, vals);
+  return subject && filled ? { subject, body: etPlain(filled), html: etHtml(filled, key) } : null;
 }
-/* made-up details for a test email and the preview */
-export const etFirst = (s) => String(s || "").replace(/[*\[\]<>\u0000-\u001f]/g, "").trim().split(/\s+/)[0].slice(0, 40);
+/* the first name as it goes into an email: one word, nothing that could become a tag, bold, a link or HTML */
+export const etFirst = (s) => String(s || "").replace(/[*\[\]<>:/\u0000-\u001f]/g, "").trim().split(/\s+/)[0].slice(0, 40);
 
 /* "Send me a test": only a hub admin, only to their own email on file, never to a student. Returns [result, status].
    o: { SB, ANON, jwt, key, subject, body, mailUrl, mailKey, fromName, make(tpl) -> { subject, body, html } } */
@@ -91,9 +93,9 @@ export async function etTest(o) {
   try { uid = String(JSON.parse(atob(o.jwt.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).sub || ""); } catch { /* not a token */ }
   if (!/^[0-9a-f-]{36}$/i.test(uid)) return [{ error: "Please sign in again." }, 401];
   // the database checks the token's signature on each of these, so a made-up token gets no further
-  const [hub, open, act] = await Promise.all([call("rpc/is_current_user_hub_admin", {}), call("rpc/yatra_lock_ok", {}), call("rpc/nex_can_act", {})].map((p) => p.catch(() => false)));
+  const [hub, open, act, inn] = await Promise.all([call("rpc/is_current_user_hub_admin", {}), call("rpc/yatra_lock_ok", {}), call("rpc/nex_can_act", {}), call("rpc/nex_open", {})].map((p) => p.catch(() => false)));
   if (hub !== true) return [{ error: "forbidden", message: "Only hub admins can edit emails." }, 403];
-  if (open !== true || act !== true) return [{ error: "yatra_closed", message: "Yatra is closed, locked or view-only for you right now, so nothing was sent." }, 403];
+  if (open !== true || act !== true || inn !== true) return [{ error: "yatra_closed", message: "Yatra is closed, locked or view-only for you right now, so nothing was sent." }, 403];
   const bad = etProblem(o.key, o.subject, o.body);
   if (bad) return [{ error: "bad_template", field: bad.field, message: bad.msg }, 400];
   const me = (await call(`staff_credentials?auth_uid=eq.${uid}&select=email`).catch(() => []))[0];
@@ -101,6 +103,7 @@ export async function etTest(o) {
   if (!/^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]{2,}$/.test(to) || /\.local$/i.test(to)) return [{ error: "no_email", message: "There is no email address on your staff profile, so the test has nowhere to go." }, 422];
   if (!o.mailUrl || !o.mailKey) return [{ error: "not_configured", message: "The mailbox for this email isn't connected." }, 503];
   const m = o.make({ subject: o.subject, body: o.body });
+  if (!m || !m.subject || !m.body) return [{ error: "bad_template", field: "body", message: "There is nothing left to send once the tags are filled in. Add some words of your own." }, 400];
   const r = await fetch(o.mailUrl, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, redirect: "follow", body: JSON.stringify({ key: o.mailKey, to, subject: ("Test: " + m.subject).slice(0, 200), text: m.body, html: m.html, fromName: o.fromName }) });
   let j = null; try { j = JSON.parse(await r.text()); } catch { /* not json */ }
   if (j && j.error === "daily_limit") return [{ error: "daily_limit", message: "This mailbox has reached its daily sending limit. Try the test again tomorrow." }, 429];
