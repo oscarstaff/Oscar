@@ -161,7 +161,7 @@ function getDeviceConflicts(){
 async function pickSharedFolder(){
   if(!window.shiftops)return;
   // Ask if they want to migrate existing data
-  const migrate=confirm('Copy your current data to the shared folder?\n\nClick OK to bring your existing roster with you, or Cancel to start fresh in the shared folder.');
+  const migrate=await soConfirm('Copy your data to the shared folder?','Copy brings your existing roster with you. Cancel starts fresh in the shared folder.','Copy');
   const res=await window.shiftops.setSharedFolder(migrate);
   if(res.canceled)return;
   if(!res.ok){showToast('Could not set folder: '+(res.error||''));return;}

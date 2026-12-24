@@ -28,6 +28,7 @@ function _defaultRosterWeekStart(){
   return rollForward ? addDays(thisMon, 7) : thisMon;
 }
 let currentWeekStart=_defaultRosterWeekStart();
+let _weekPending='';   // the Monday (ISO) of a week whose shifts are on their way. Until they are in, the grid keeps the last week, dimmed, instead of going blank and redrawing three times
 let editingShift=null,editingStaffId=null,isDirty=false,activeRoleFilter=null,staffSortOrder='asc';
 
 // ── PERSISTENCE ───────────────────────────────────────────────────────────
@@ -590,7 +591,39 @@ function staffRoleLabel(s){
   return s.team;
 }
 function getUniqueTeams(){return[...teams].sort();}
-function showToast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');clearTimeout(t._to);t._to=setTimeout(()=>t.classList.remove('show'),2800);}
+/* A message that something went wrong, or was not accepted, is never a toast (it is gone in 3 seconds): it opens in a box in the middle that stays until it is read. */
+const SO_BAD=/couldn.t|could not|can.t (?!drop)|cannot|fail|\berror|not saved|not sent|not written|did not save|may not|not allowed|not updated|skipped . staff|session (ended|expired)|expired|unavailable|out of date|already exists?|please |^\s*(pick|enter|select) |must be|invalid|not loaded|kept\. try|reassign /i;
+let _soLast={m:'',t:0};
+function showToast(msg,kind){
+  const m=String(msg==null?'':msg).trim(); if(!m) return;
+  if(kind==='error'||SO_BAD.test(m)){
+    if(_soLast.m===m && Date.now()-_soLast.t<120000 && !document.querySelector('.so-dlg')) return;   // the same problem from a background retry is said once
+    _soLast={m:m,t:Date.now()}; soSay(m); return;
+  }
+  const t=document.getElementById('toast');t.textContent=m;t.classList.add('show');clearTimeout(t._to);t._to=setTimeout(()=>t.classList.remove('show'),2800);}
+
+/* One box at a time, in the middle on every screen size. soSay = just OK. soConfirm = resolves true or false. A second message while one is open waits for it. */
+let _soDlgQ=Promise.resolve();
+function soDialog(o){
+  const run=function(){ return new Promise(function(done){
+    const back=document.activeElement, w=document.createElement('div'); w.className='so-dlg-back';
+    const box=document.createElement('div'); box.className='so-dlg'; box.setAttribute('role',o.cancel?'alertdialog':'dialog'); box.setAttribute('aria-modal','true'); box.setAttribute('aria-labelledby','soDlgT'); box.setAttribute('aria-describedby','soDlgM');
+    const h=document.createElement('div'); h.className='so-dlg-t'; h.id='soDlgT'; h.textContent=o.title||'Please check';
+    const p=document.createElement('div'); p.className='so-dlg-m'; p.id='soDlgM'; p.textContent=o.msg||'';
+    const f=document.createElement('div'); f.className='so-dlg-f'; box.append(h,p,f); w.append(box);
+    let over=false; const close=function(v){ if(over) return; over=true; document.removeEventListener('keydown',key,true); w.remove(); try{ if(back&&back.isConnected) back.focus({preventScroll:true}); }catch(e){} done(v); };
+    const btn=function(label,cls,v){ const b=document.createElement('button'); b.type='button'; b.className='btn '+cls; b.textContent=label; b.onclick=function(){ close(v); }; f.append(b); return b; };
+    const c=o.cancel?btn(o.cancel,'btn-ghost',false):null, ok=btn(o.ok||'OK',o.danger?'so-dlg-danger':'btn-primary',true);
+    const key=function(e){ if(e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); close(!o.cancel); }
+      else if(e.key==='Tab'){ const l=[...f.children], i=l.indexOf(document.activeElement); e.preventDefault(); l[(i+(e.shiftKey?-1:1)+l.length)%l.length].focus(); } };
+    document.addEventListener('keydown',key,true);
+    w.onmousedown=function(e){ if(e.target===w) close(!o.cancel); };
+    document.body.append(w); (o.danger&&c?c:ok).focus({preventScroll:true});
+  }); };
+  const r=_soDlgQ.then(run); _soDlgQ=r.catch(function(){}); return r;
+}
+function soSay(msg,title){ return soDialog({title:title||'Please check',msg:msg}); }
+function soConfirm(title,msg,ok,danger){ return soDialog({title:title,msg:msg,ok:ok||'Yes',cancel:'Cancel',danger:!!danger}); }
 
 /**
  * Run an async action while showing a loading state on the button that
@@ -620,7 +653,7 @@ async function withBtnLoading(btn, fn){
 // Week watch. Flags who is over their max hours and who has nothing rostered; hides itself when the
 // week is empty (still loading) so it never flashes a false alarm. Tapping a row opens Hours balance.
 function renderWeekWatch(){
-  const el=document.getElementById('weekWatch'); if(!el) return;
+  const el=document.getElementById('weekWatch'); if(!el || _weekPending) return;   // a week that is still loading looks empty: keep the last line until the shifts are in
   const people=_rtPeople(), over=[], none=[]; let total=0;
   people.forEach(function(s){
     const h=staffHoursWeek(s.id), mx=Number(s.maxHours)||0, sw=shifts[s.id]||{};
@@ -629,7 +662,9 @@ function renderWeekWatch(){
     let any=false; for(let d=0;d<7;d++){ if((sw[d]||[]).length){ any=true; break; } }
     if(!any) none.push(s);
   });
-  if(!people.length || none.length===people.length){ el.hidden=true; el.innerHTML=''; return; }
+  /* it always keeps its place: hiding it moved the whole page up and down */
+  if(!people.length) return;
+  if(none.length===people.length){ el.innerHTML='<div class="ww-row ww-ok ww-none"><span class="ww-dot"></span><span class="ww-l">Nobody is rostered for this week yet</span></div>'; el.hidden=false; return; }
   const f=function(n){ return String(Math.round(n*10)/10); };
   const list=function(arr,fn){ return arr.slice(0,3).map(fn).join(' \u00b7 ')+(arr.length>3?' \u00b7 +'+(arr.length-3)+' more':''); };
   const row=function(cls,n,label,who){
@@ -646,6 +681,7 @@ function renderWeekWatch(){
 }
 function updateStats(){
   try{ renderWeekWatch(); }catch(e){ console.warn('weekWatch', e); }
+  if(_weekPending) return;
   let conflict=false;
   staff.forEach(s=>{if(!shifts[s.id])return;for(let d=0;d<7;d++)if(shifts[s.id][d]&&shifts[s.id][d].some(sh=>sh.type!=='leave')&&getAvail(s.id,d).type==='no')conflict=true;});
   // Show straight away, but wait before hiding: while a week is loading the shifts are briefly empty, which used to

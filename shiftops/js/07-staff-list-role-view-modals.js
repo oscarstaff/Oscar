@@ -13,6 +13,7 @@ function renderStaffList(){
       <button class="btn btn-primary" onclick="openAddStaff()">Onboard New Employee</button>
     </div>
   </div>
+  <div class="hr-find"><input class="form-input" type="search" id="staffFind" placeholder="Search by name or team" aria-label="Search employees" value="${_cdEsc(window._staffFind||'')}" oninput="staffFindRun(this.value)"><span id="staffFindN" class="hr-dim" aria-live="polite"></span></div>
   <div class="staff-list-head"><div class="col-head">ID</div><div class="col-head">Employee</div><div class="col-head">Type</div><div class="col-head">Max Hrs</div><div class="col-head">Scheduled</div><div class="col-head">Utilisation</div><div class="col-head">Actions</div></div>`;
   const sortedStaff=[...staff].sort((a,b)=>{
     const cmp=a.first.localeCompare(b.first)||a.last.localeCompare(b.last);
@@ -27,10 +28,10 @@ function renderStaffList(){
     const roleBadge = isAdmin
       ? ` <span style="background:rgba(61,158,255,.2);color:var(--accent2);border:1px solid rgba(61,158,255,.4);border-radius:3px;padding:1px 5px;font-size:8px;font-weight:700;font-family:var(--mono)">ADMIN</span>`
       : (isTeamLead ? ` <span style="background:var(--accent-dim);color:var(--accent-text);border:1px solid var(--accent-border);border-radius:3px;padding:1px 5px;font-size:8px;font-weight:700;font-family:var(--mono)">TEAM LEAD</span>` : '');
-    html+=`<div class="staff-list-row" data-team="${(s.team||'').replace(/"/g,'&quot;')}">
+    html+=`<div class="staff-list-row" data-find="${_cdEsc((s.first+' '+s.last+' '+(s.team||'')).toLowerCase())}" data-team="${(s.team||'').replace(/"/g,'&quot;')}">
       <div class="emp-id">${_rowNo}</div>
       <div style="display:flex;align-items:center;gap:11px;cursor:pointer" onclick="openEmpProfile(${s.id})" title="Open profile"><div class="avatar" style="background:${s.color}">${initials(s)}</div><div><div class="emp-name">${s.first} ${s.last}${roleBadge}</div><div class="emp-team">${s.team||'No team'}</div></div></div>
-      <div><span class="badge ${tb[s.type]}">${tl[s.type]}</span></div>
+      <div><span class="badge ${tb[s.type]||'badge-casual'}">${tl[s.type]||'Not set'}</span></div>
       <div style="font-family:var(--mono);font-size:12.5px">${s.maxHours}h</div>
       <div style="font-family:var(--mono);font-size:12.5px;color:${pct>100?'var(--warn)':'inherit'}">${hrs.toFixed(1)}h</div>
       <div style="display:flex;align-items:center;gap:7px"><div class="hours-bar-bg" style="width:58px"><div class="hours-bar-fill${pct>100?' warn':''}" style="width:${pct}%"></div></div><span style="font-family:var(--mono);font-size:9.5px;color:var(--text-dim)">${pct}%</span></div>
@@ -41,6 +42,7 @@ function renderStaffList(){
     </div>`;
   });
   el.innerHTML=html;
+  if(window._staffFind) staffFindRun(window._staffFind);
   try{ if(typeof applyTeamLeadLock==='function' && document.body.classList.contains('tl-readonly')) applyTeamLeadLock(); }catch(e){}
 }
 
@@ -54,6 +56,12 @@ document.addEventListener('click',function(e){
   }
 });
 
+/* Search the employee list: hides rows in place, so the box keeps the cursor and nothing is redrawn. */
+function staffFindRun(q){
+  window._staffFind=q; const w=String(q||'').trim().toLowerCase().split(/\s+/).filter(Boolean), rows=[...document.querySelectorAll('#staffList .staff-list-row')]; let n=0;
+  rows.forEach(function(r){ const t=r.getAttribute('data-find')||'', on=w.every(function(x){ return t.indexOf(x)>=0; }); r.classList.toggle('hr-off',!on); if(on) n++; });
+  const c=document.getElementById('staffFindN'); if(c) c.textContent=w.length?(n?n+(n===1?' person':' people'):'Nobody matches'):'';
+}
 function setStaffSort(order){staffSortOrder=order;renderStaffList();}
 
 // ── ROLE VIEW ─────────────────────────────────────────────────────────────

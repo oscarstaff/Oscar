@@ -15,11 +15,12 @@ function _sydToday(){ return new Date().toLocaleDateString('sv-SE',{timeZone:'Au
   if(t==='light') document.documentElement.setAttribute('data-theme','light'); }catch(e){} })();
 </script>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%230071e3'/><rect x='6.5' y='8' width='19' height='17' rx='2.5' fill='%23fff'/><path d='M6.5 12.5h19' stroke='%230071e3' stroke-width='1.6'/><path d='M11 6v4M21 6v4' stroke='%23fff' stroke-width='2' stroke-linecap='round'/><circle cx='16' cy='19' r='4.3' fill='%230071e3'/><path d='M16 16.6V19l1.7 1' stroke='%23fff' stroke-width='1.5' stroke-linecap='round' fill='none'/></svg>" />
-<link rel="stylesheet" href="shiftops/css/01-base.css?v=1">
+<link rel="stylesheet" href="shiftops/css/01-base.css?v=2">
 <link rel="stylesheet" href="shiftops/css/02-polish.css?v=1">
 <link rel="stylesheet" href="shiftops/css/03-v2.css?v=1">
 <link rel="stylesheet" href="shiftops/css/04-early.css?v=1">
 <link rel="stylesheet" href="shiftops/css/05-apple-layer.css?v=1">
+<link rel="stylesheet" href="shiftops/css/06-hr.css?v=1">
 <script src="oldsession.js?v=1"></script>
 <script src="idleguard.js?v=4"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -209,7 +210,7 @@ function _sydToday(){ return new Date().toLocaleDateString('sv-SE',{timeZone:'Au
     <style>@keyframes soSpin{to{transform:rotate(360deg)}}</style>
 
     <div class="content">
-      <div class="week-watch" id="weekWatch" hidden></div>
+      <div class="week-watch" id="weekWatch"><div class="ww-row ww-ok ww-none"><span class="ww-l">&nbsp;</span></div></div>
 
       <div class="conflict-banner cb-off" id="conflictBanner" role="status"> <strong>Conflicts detected.</strong>&nbsp; Some staff are rostered on unavailable days.</div>
 
@@ -229,6 +230,7 @@ function _sydToday(){ return new Date().toLocaleDateString('sv-SE',{timeZone:'Au
         <!-- At-a-glance strip. Each tile is a question asked before 9am, and
              each one clicks through to the screen that answers it. -->
         <div class="dash-strip" id="dashStrip"></div>
+        <div class="hr-todo" id="hrTodo" hidden></div>
         <div class="so-early" id="soEarly" hidden></div>
         <div class="coverage" id="coverage" hidden></div>
         <div class="morning-board" id="morningBoard"></div>
@@ -327,6 +329,8 @@ function _sydToday(){ return new Date().toLocaleDateString('sv-SE',{timeZone:'Au
           <div class="sub-tab" id="subtab-manageteams" onclick="showSubTab('manageteams')">Manage Teams</div>
           <div class="sub-tab" id="subtab-leave" onclick="showSubTab('leave')" style="position:relative">Leave Requests<span id="leaveSubBadge" style="display:none;background:var(--warn);color:#fff;border-radius:10px;padding:1px 6px;font-size:8px;font-weight:800;font-family:var(--mono);margin-left:5px"></span></div>
           <div class="sub-tab" id="subtab-leavesummary" onclick="showSubTab('leavesummary')">Leave Summary</div>
+          <div class="sub-tab" id="subtab-attendance" data-tl-hide="1" onclick="showSubTab('attendance')">Attendance</div>
+          <div class="sub-tab" id="subtab-hrfiles" data-tl-hide="1" style="display:none" onclick="showSubTab('hrfiles')">HR files</div>
           <div class="sub-tab" id="subtab-health" onclick="showSubTab('health')" style="position:relative">Health<span id="healthBadge" style="display:none;background:var(--danger,#e5484d);color:#fff;border-radius:10px;padding:1px 6px;font-size:8px;font-weight:800;font-family:var(--mono);margin-left:5px"></span></div>
           <div class="sub-tab" id="subtab-wellbeing" data-tl-hide="1" onclick="showSubTab('wellbeing')">Wellbeing</div>
         </div>
@@ -346,6 +350,8 @@ function _sydToday(){ return new Date().toLocaleDateString('sv-SE',{timeZone:'Au
         <div id="subsection-leavesummary" style="display:none">
           <div id="leaveSummaryContent"></div>
         </div>
+        <div id="subsection-attendance" style="display:none"><div id="hrAtt"></div></div>
+        <div id="subsection-hrfiles" style="display:none"><div id="hrFiles"></div></div>
         <div id="subsection-health" style="display:none">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px;flex-wrap:wrap;">
             <div>
@@ -795,20 +801,21 @@ function _sydToday(){ return new Date().toLocaleDateString('sv-SE',{timeZone:'Au
 <div class="toast" id="toast"></div>
 
 <script src="shiftops/js/01-shim-config.js?v=3"></script>
-<script src="shiftops/js/02-state-helpers.js?v=2"></script>
-<script src="shiftops/js/03-roster.js?v=2"></script>
+<script src="shiftops/js/02-state-helpers.js?v=3"></script>
+<script src="shiftops/js/03-roster.js?v=3"></script>
 <script src="shiftops/js/04-availability.js?v=1"></script>
-<script src="shiftops/js/05-class-days.js?v=1"></script>
+<script src="shiftops/js/05-class-days.js?v=2"></script>
 <script src="shiftops/js/06-availability-pdf-edit.js?v=1"></script>
-<script src="shiftops/js/07-staff-list-role-view-modals.js?v=3"></script>
-<script src="shiftops/js/08-employee-profile-staff-form.js?v=3"></script>
+<script src="shiftops/js/07-staff-list-role-view-modals.js?v=4"></script>
+<script src="shiftops/js/08-employee-profile-staff-form.js?v=4"></script>
 <script src="shiftops/js/09-auto-allocate-export.js?v=8"></script>
-<script src="shiftops/js/10-nav-wellbeing-health.js?v=2"></script>
-<script src="shiftops/js/11-team-lead-devices.js?v=1"></script>
-<script src="shiftops/js/12-leave.js?v=3"></script>
-<script src="shiftops/js/13-password-sync-auth.js?v=2"></script>
-<script src="shiftops/js/14-init-conflict-radar-morning-board.js?v=11"></script>
+<script src="shiftops/js/10-nav-wellbeing-health.js?v=3"></script>
+<script src="shiftops/js/11-team-lead-devices.js?v=2"></script>
+<script src="shiftops/js/12-leave.js?v=4"></script>
+<script src="shiftops/js/13-password-sync-auth.js?v=3"></script>
+<script src="shiftops/js/14-init-conflict-radar-morning-board.js?v=12"></script>
 <script src="payroll.js?v=11"></script>
+<script src="shiftops/js/15-hr.js?v=1"></script>
 <script id="so-early-js">
 /* ── EARLY CLOCK-INS ──────────────────────────────────────────────────────
    Nexus files a row in clock_early_notices when someone clocks in more than
@@ -888,7 +895,6 @@ async function soEarlyAckAll(){
   const ok=await _soeAckIds(_soeRows.map(function(x){ return x.id; })).catch(function(){ return false; });
   if(!ok && typeof showToast==='function') showToast('Couldn\u2019t acknowledge — your session may have expired');
 }
-setTimeout(soEarlyLoad, 1500);
 setInterval(function(){ if(!document.hidden) soEarlyLoad(); }, 2*60*1000);   // skip while the tab is hidden (egress)
 document.addEventListener('visibilitychange', function(){ if(!document.hidden) soEarlyLoad(); });
 </script>

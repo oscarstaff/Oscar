@@ -739,6 +739,10 @@ function renderLeave(filterName){
     </div>
   </div>`;
 
+  // List or calendar (shiftops/js/15-hr.js). The calendar uses the same person filter.
+  const _cal=window._leaveView==='cal' && typeof hrLeaveCal==='function';
+  html+=`<div class="hr-seg" role="group" aria-label="Show leave as"><button type="button" aria-pressed="${!_cal}" onclick="window._leaveView='list';renderLeave()">List</button><button type="button" aria-pressed="${_cal}" onclick="window._leaveView='cal';renderLeave()">Calendar</button></div>`;
+
   // Staff and status filters now share ONE row and ONE visual language. They
   // were two separate mechanisms — a native select with a red text link, and a
   // chip bar — doing the same job while looking unrelated.
@@ -762,6 +766,7 @@ function renderLeave(filterName){
     rows.map(r=>renderRow(r,true)).join('')+
     `</tbody></table></div>`;
 
+  if(_cal){ html+=hrLeaveCal((showS('pending')?pending:[]).concat(showS('approved')?approved:[])); el.innerHTML=html; updateLeaveBadge(); return; }
   if(pending.length && showS('pending'))  html+=section('Pending','var(--gold)',pending);
   if(approved.length && showS('approved'))html+=section('Approved','var(--success)',approved);
   if(declined.length && showS('declined'))html+=section('Declined','var(--warn)',declined);

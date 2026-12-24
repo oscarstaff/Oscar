@@ -366,3 +366,13 @@ Status: the template exists. The importer that reads it (preview, then confirm, 
 - The staff profile in Oprs EMS (`shiftops/js/08-employee-profile-staff-form.js`) still shows the caller name as logged, not the record's current name.
 - Scalabrini and Ashfield Baptist Homes have no `brand_color` yet.
 - Payment edits made in the app are not yet checked against the processing sheet automatically.
+
+## Oprs EMS: HR and the steady page (25 Dec 2026)
+
+- **HR module** `shiftops/js/15-hr.js`, styles `shiftops/css/06-hr.css`, tests `scripts/test-opshr.mjs`. Admins only; team leads never see it.
+  - **Attendance** (Employees > Attendance): `hrAttend` does the sums from `roster_shifts`, `clock_log`, `clock_overrides` and approved leave, up to yesterday. Late uses the timesheet rounding, worked hours use `_pExtras` from `payroll.js`: keep them the same. `hrAll` reads 1,000 rows at a time and throws if any page fails.
+  - **To do** on the Dashboard (`hrTodoLoad`): leave waiting, next week not published (from Thursday), missed shifts, forgotten clock-outs, documents running out, birthdays.
+  - **Leave calendar** (`hrLeaveCal`): the List | Calendar switch on Leave Requests.
+  - **HR files** (`staff_hr_files`, `staff_hr_expiries`, `staff_hr_log`; `scripts/sql/staff-hr-files.sql`, tests `sh scripts/scratch-pg/run-staff-hr-files.sh`): hub admins only. Hidden by itself until the SQL has been run.
+- **Messages:** `soSay` and `soConfirm` (`02-state-helpers.js`) are the only dialogs; no `alert` or `confirm`. `showToast` sends anything that reads as a problem (`SO_BAD`) to a box in the middle.
+- **Nothing jumps:** `_weekPending` keeps the old grid, dimmed, until the new week is in; `renderWeekWatch` never hides its line; `_secScroll` gives each page its own scroll place; the loading screen stays until the dashboard is complete (4 seconds at most); a selected tab never changes its font weight.

@@ -278,8 +278,18 @@ async function openLeaveClash(id){
   document.getElementById('lcBody').innerHTML=html;
 }
 
+function _weekWait(on){
+  const g=document.getElementById('rosterGrid'); if(g){ g.classList.toggle('wk-wait',!!on); g.setAttribute('aria-busy',on?'true':'false'); }
+}
+function _weekLabels(){
+  const wl=`${fmtDate(currentWeekStart)} – ${fmtDate(addDays(currentWeekStart,6))}`;
+  document.getElementById('weekLabel').textContent=wl;
+  const tb=document.getElementById('topbarWeek'); if(tb){tb.textContent=wl;tb.style.display='';}
+}
 function renderRoster(){
   const grid=document.getElementById('rosterGrid');
+  if(_weekPending && grid.firstChild){ _weekLabels(); _weekWait(true); return; }
+  _weekWait(false);
   try{ waSync(); }catch(e){}
   // Derive this week's leaves straight from leave_submissions: match by name,
   // strip anything that doesn't belong, add every approved leave that does.
@@ -383,10 +393,7 @@ function renderRoster(){
   window.__rgHold=setTimeout(function(){ grid.style.minHeight=''; },900);
   // Totals must track every render — editing a shift changes them too.
   try{ if(typeof renderWeekTotal==='function') renderWeekTotal(); }catch(e){}
-  const wl=`${fmtDate(currentWeekStart)} – ${fmtDate(addDays(currentWeekStart,6))}`;
-  document.getElementById('weekLabel').textContent=wl;
-  const tb=document.getElementById('topbarWeek');
-  if(tb){tb.textContent=wl;tb.style.display='';}
+  _weekLabels();
   updateStats();
   try{ if(typeof applyTeamLeadLock==='function' && document.body.classList.contains('tl-readonly')) applyTeamLeadLock(); }catch(e){}
 }
@@ -704,7 +711,7 @@ async function loadWeekShiftsFromDB(weekStart){
       });
     });
 
-    _dbShiftsFails=0; _rosterLoadBar(false); _soSessionBanner(false);
+    _dbShiftsFails=0; _weekPending=''; _rosterLoadBar(false); _soSessionBanner(false);
     try{ loadChangeNotices(); }catch(_){}
     if(typeof renderRoster==='function') renderRoster();
     if(typeof updateStats==='function') updateStats();
@@ -712,6 +719,7 @@ async function loadWeekShiftsFromDB(weekStart){
   }catch(e){
     console.warn('loadWeekShiftsFromDB failed', e);
     _dbShiftsFails++;
+    if(_weekPending && _isoDate(currentWeekStart)===wk){ _weekPending=''; try{ renderRoster(); }catch(_){} }   // never leave last week's shifts on show under this week's name
     // Quietly retry a few times (token still settling, brief network drop)
     // before bothering anyone; then leave a visible Retry bar instead of a
     // blank grid that looks like an empty week.
@@ -788,6 +796,7 @@ function renderPublishState(){
  * other hours figure on this screen.
  */
 function renderWeekTotal(){
+  if(_weekPending) return;
   const el=document.getElementById('wsTotal');
   if(!el) return;
   let total=0, people=0;
@@ -812,7 +821,7 @@ async function togglePublishWeek(){
   if(btn) btn.disabled=true;
   try{
     if(pub){
-      if(!confirm('Unpublish this week? Staff will stop seeing these shifts in Nexus.')){ if(btn) btn.disabled=false; return; }
+      if(!await soConfirm('Unpublish this week?','Staff will stop seeing these shifts in Nexus.','Unpublish',true)){ if(btn) btn.disabled=false; return; }
       const r=await fetch(SUPABASE_URL+'/rest/v1/roster_published?week_start=eq.'+wk,
         {method:'DELETE',headers:_DB_H});
       if(!r.ok){
@@ -911,7 +920,7 @@ async function fillFromPreviousWeek(){
       ' from week of '+fmt(srcFrom)+' into week of '+fmt(tgtFrom)+'?'+
       (tgtRows.length?('\n\nThis week already has '+tgtRows.length+
         ' shift'+(tgtRows.length===1?'':'s')+'. Copies will be ADDED alongside them.'):'');
-    if(!confirm(msg)) return;
+    if(!await soConfirm('Fill from last week?',msg,'Copy shifts')) return;
 
     const payload=srcRows.map(function(r){
       const d=new Date(r.shift_date+'T00:00:00');
@@ -991,6 +1000,7 @@ function switchWeek(newStart){
     _syncAvailabilityCore(true).then(function(){ try{ renderRoster(); renderAvailability(); }catch(e){} });
   }
   // Shifts come from roster_shifts, not the blob — pull the new week.
+  _weekPending=_isoDate(currentWeekStart);
   loadWeekShiftsFromDB(currentWeekStart);
   renderPublishState();
 }
