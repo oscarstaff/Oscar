@@ -1,4 +1,4 @@
--- NOT APPLIED. Run only with Sanny's go-ahead. Safe to run again. Changes no rows.
+-- APPLIED 24 Dec 2026 with Sanny's go-ahead. Safe to run again. Changes no rows.
 -- WHAT IT DOES: missing placement documents no longer stop staff putting a student in an aged care. The app flags them instead (pl-readyq.js ppGate / ppMissPill).
 -- Kept as they were: Yatra must be open (that check used to run inside nex_placement_docs_gate, so it is written out here), the shift, the aged care belonging to the batch,
 --   and the minimum received ($500) for everyone but admins. Placement REQUESTS still need every document (nex_placement_request_docs_guard is not touched).
