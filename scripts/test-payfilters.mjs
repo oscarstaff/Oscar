@@ -408,7 +408,7 @@ await t('the page source: plan rules that live in the route and the bind', () =>
   assert.match(js, /order=nex_payments\(paid_on\)\.desc\.nullslast/, 'Drafts and Processed: newest paid first'); assert.ok(!/order=nex_payments\(paid_on\)\.asc/.test(js), 'no list is oldest first');
   assert.match(js, /e\.target\.closest\('select,input,label,a,button'\)\) return; openQueueDrawer/, 'a list or tick box in a row does not open the drawer');
   assert.ok(!/Agreed fee/.test(js)); assert.match(js, /id="pdNote"/); assert.match(js, /Link to student/);
-  assert.match(html, /nex\.html\?v=327/);
+  assert.match(html, /nex\.html\?v=328/);
   ['.nx-fpop{', '.nx-fpop:not(.is-on){display:none}', '.nx-pybulk{', '.nx-pymail{', '.nx-pymeth{', '.nx-table.nx-pytable td[data-l]::before'].forEach(k => assert.ok(css.includes(k), k));
   assert.equal(NET.length, 0, 'no network call was made');
 });
