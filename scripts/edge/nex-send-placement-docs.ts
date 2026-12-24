@@ -15,10 +15,12 @@
 // They are read from the private placement-files bucket with the CALLER's token, so storage rules still apply.
 // Auth: the caller's token must say role=authenticated and not be expired; every read and write goes through RLS with that token,
 // so a forged token reads nothing. Only the Placement team and admins may send.
-// Deployed as two files: index.ts (this file) and email.ts (= scripts/edge/placement-docs-email.ts).
+// 24 Dec 2026: hub admins can edit the wording in Yatra > Admin > Emails (template.ts). POST { test: true, subject, body } sends a hub admin a test of it.
+// Deployed as three files: index.ts (this file), email.ts (= scripts/edge/placement-docs-email.ts) and template.ts (= scripts/edge/email-template.ts).
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { encode as b64 } from "https://deno.land/std@0.168.0/encoding/base64.ts";
 import { placementDocsHtml } from "./email.ts";
+import { etFirst, etLoad, etMake, etTest } from "./template.ts";
 
 const SB = Deno.env.get("SUPABASE_URL")!;
 const ANON = Deno.env.get("SUPABASE_ANON_KEY")!;
@@ -102,6 +104,11 @@ serve(async (req) => {
     if (!claims || claims.role !== "authenticated" || !claims.sub || (claims.exp && claims.exp * 1000 < Date.now())) return json({ error: "Please sign in again." }, 401);
 
     const b = await req.json().catch(() => ({}));
+    if (b.test) {
+      const [o, st] = await etTest({ SB, ANON, jwt, key: "placement_docs", subject: b.subject, body: b.body, mailUrl: MAIL_URL, mailKey: MAIL_KEY, fromName: "Oscars Training Centre Placement Team",
+        make: (t: any) => etMake(t, "placement_docs", { "First name": "Robin", "Year": String(new Date(Date.now() + 10 * 3600 * 1000).getUTCFullYear()) }) });
+      return json(o, st);
+    }
     const bookingId = String(b.booking_id || "");
     const studentId = String(b.student_id || "");
     const byStudent = !UUID_RE.test(bookingId) && UUID_RE.test(studentId);
@@ -154,8 +161,10 @@ serve(async (req) => {
     if (!EMAIL_RE.test(to)) return json({ error: "no_email", message: "There is no valid email address on file." }, 422);
 
     const year = new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Sydney", year: "numeric" }).format(new Date());
-    const d = draft(first, year);
-    const html = placementDocsHtml(first, year);
+    const tpl = await etLoad((q: string) => rest(q, jwt), "placement_docs");   // the hub admins' own wording, if they saved one
+    const made = tpl ? etMake(tpl, "placement_docs", { "First name": etFirst(first) || "Student", "Year": year }) : null;
+    const d = made || draft(first, year);
+    const html = made ? made.html : placementDocsHtml(first, year);
     const attachments = list.map((a: any) => ({ file_name: a.file_name, size_bytes: a.size_bytes }));
     if (b.preview) return json({ ok: true, to, subject: d.subject, body: d.body, html, prior, attachments });
     if (prior && prior.status === "sent" && !b.force) return json({ error: "already_sent", message: `This email was already sent${prior.created_by ? " by " + prior.created_by : ""}.`, prior }, 409);

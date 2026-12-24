@@ -15,7 +15,7 @@ function viewKey() { return 'yl_view_' + (ME.name || 'me'); }
 /* every page that can be moved, from the two lists in pl-router.js, so a page added there turns up here by itself in its own group */
 function viewPages() {
   return NAV.filter(n => !n[2] && n[0] !== '#/').map(n => ({ k: n[0].slice(1), label: n[1], ico: NAV_ICO[n[0]] || 'list', g: VW_MAIN }))
-    .concat(MISC.map(x => ({ k: x[0].slice(1), label: x[1], ico: MISC_ICO[x[0]] || 'list', g: x[2] })));
+    .concat(miscPages().map(x => ({ k: x[0].slice(1), label: x[1], ico: MISC_ICO[x[0]] || 'list', g: x[2] })));
 }
 function viewStd() {
   const gs = [];

@@ -136,6 +136,7 @@ function crHtml(d, from, to) {
 }
 
 route(/^\/convreport$/, async () => {
+  if (!ME.hub) { go('#/'); return null; }   /* hub admins only (Sanny, 24 Dec 2026) */
   if (!CR.from) { const p = crPreset('week'); CR.from = p[0]; CR.to = p[1]; }
   afterRender(() => {
     const out = $('#crOut'), f = $('#crFrom'), t = $('#crTo'), pr = $('#crPrint');

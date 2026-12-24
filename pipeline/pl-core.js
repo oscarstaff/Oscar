@@ -54,6 +54,7 @@ const payMethodHelp = () => ME.hub && PAYX.auto ? 'Cash you record is verified a
 /* what to tell the person after saving. p is the saved payment as the database returned it, so the words follow what really happened, not who the browser thinks the person is */
 function payDoneMsg(method, p) {
   if (p && p.auto_verified) return 'Recorded and verified. Accounts will check it later.';
+  if (p && p.verify_status === 'pending_verification') return 'Payment recorded. It stays Pending verification until ' + (ME.admin ? 'Accounts or a different admin check it.' : 'Accounts check it.');
   const m = String(method || '').toLowerCase();
   return m.indexOf('bank') >= 0 || (m && m !== 'cash' && !canPay()) ? 'Payment recorded. It stays Pending verification until Accounts check it.'
     : m === 'cash' ? 'Cash recorded and confirmed. The admins have it in their cash receipts to check the handover.' : 'Payment recorded';

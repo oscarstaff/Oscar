@@ -12,7 +12,7 @@ function weekday(date: string, iso?: string) {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || "") || (() => { const x = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(date || ""); return x ? [x[0], x[3], x[2], x[1]] : null; })();
   return m ? DAYS[new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))).getUTCDay()] : "";
 }
-const whenOf = (date: string, iso?: string) => { const wd = weekday(date, iso); return (wd ? wd + " " : "") + date; };
+export const classWhen = (date: string, iso?: string) => { const wd = weekday(date, iso); return (wd ? wd + " " : "") + date; };
 
 // one entry per paragraph; each paragraph is a list of lines; a line is [label, value] or plain text
 type Line = string | [string, string];
@@ -20,7 +20,7 @@ function content(first: string, date: string, time: string, c: ClassInfo): Line[
   const out: Line[][] = [
     [`Dear ${first || "Student"},`],
     ["Thank you for booking with Oscars Training Centre. Your class is confirmed."],
-    [["Date", whenOf(date, c.iso)], ["Time", c.span || time], ["Place", ADDRESS], ["Parking", PARKING]],
+    [["Date", classWhen(date, c.iso)], ["Time", c.span || time], ["Place", ADDRESS], ["Parking", PARKING]],
   ];
   if (c.lines && c.lines.length) out.push(["Your sections and times:", ...c.lines]);
   out.push(
@@ -32,7 +32,7 @@ function content(first: string, date: string, time: string, c: ClassInfo): Line[
   return out;
 }
 
-export function classConfirmSubject(date: string, iso?: string): string { return `Your First Aid and CPR class on ${whenOf(date, iso)}`; }
+export function classConfirmSubject(date: string, iso?: string): string { return `Your First Aid and CPR class on ${classWhen(date, iso)}`; }
 
 export function classConfirmText(first: string, date: string, time: string, c: ClassInfo = {}): string {
   return content(first, date, time, c).map((para) => para.map((l) => typeof l === "string" ? l : `${l[0]}: ${l[1]}`).join("\n")).join("\n\n");

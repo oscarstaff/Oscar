@@ -9,7 +9,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 20 }
+        with: { node-version: 22 }
       - run: node scripts/check.mjs
       - run: node scripts/test-clock.mjs
       - run: node scripts/test-yatra-signin.mjs
@@ -47,3 +47,5 @@ jobs:
       - run: node scripts/test-piplook.mjs
       - run: node scripts/test-pipplay.mjs
       - run: node scripts/test-leadaddress.mjs
+      - run: node scripts/test-classconfirm.mjs
+      - run: node scripts/test-emails.mjs

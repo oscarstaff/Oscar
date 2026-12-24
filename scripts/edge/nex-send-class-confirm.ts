@@ -9,10 +9,12 @@
 // They are read from the private class-files bucket with the CALLER's token, so storage rules still apply.
 // Auth: the caller's token must say role=authenticated and not be expired; every read and write goes through RLS with that token,
 // so a forged token reads nothing. Only the Evershine team and admins may send.
-// Deployed as two files: index.ts (this file) and email.ts (= scripts/edge/class-confirm-email.ts).
+// 24 Dec 2026: hub admins can edit the wording in Yatra > Admin > Emails (template.ts). POST { test: true, subject, body } sends a hub admin a test of it.
+// Deployed as three files: index.ts (this file), email.ts (= scripts/edge/class-confirm-email.ts) and template.ts (= scripts/edge/email-template.ts).
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { encode as b64 } from "https://deno.land/std@0.168.0/encoding/base64.ts";
-import { classConfirmHtml, classConfirmSubject, classConfirmText } from "./email.ts";
+import { classConfirmHtml, classConfirmSubject, classConfirmText, classWhen } from "./email.ts";
+import { etFirst, etLoad, etMake, etTest } from "./template.ts";
 
 const SB = Deno.env.get("SUPABASE_URL")!;
 const ANON = Deno.env.get("SUPABASE_ANON_KEY")!;
@@ -134,6 +136,11 @@ serve(async (req) => {
     if (!claims || claims.role !== "authenticated" || !claims.sub || (claims.exp && claims.exp * 1000 < Date.now())) return json({ error: "Please sign in again." }, 401);
 
     const b = await req.json().catch(() => ({}));
+    if (b.test) {
+      const [o, st] = await etTest({ SB, ANON, jwt, key: "class_confirm", subject: b.subject, body: b.body, mailUrl: MAIL_URL, mailKey: MAIL_KEY, fromName: "Oscars Training Centre First Aid and CPR Team",
+        make: (t: any) => etMake(t, "class_confirm", { "First name": "Robin", "Class date": "Saturday 09/01/2027", "Class time": "11 AM - 4 PM", "Sections": "Your sections and times:\nFirst Aid: 11 AM - 1 PM\nCPR: 2 PM - 4 PM" }) });
+      return json(o, st);
+    }
     const bookingId = String(b.booking_id || "");
     if (!b.quota && !UUID_RE.test(bookingId)) return json({ error: "Missing booking." }, 400);
 
@@ -168,8 +175,10 @@ serve(async (req) => {
     const pt = personalTimes(ses, Array.isArray(bk.sections) ? bk.sections : null);
     const time = pt ? pt.span : classTime(ses);   // the overall span; the sections this person attends are listed separately
     const info = pt ? { iso: ses.class_date, start: pt.start, end: pt.end, lines: pt.lines, span: pt.span } : { iso: ses.class_date, start: ses.start_time, end: ses.end_time };
-    const d = { subject: classConfirmSubject(date, ses.class_date), body: classConfirmText(first, date, time, info) };
-    const html = classConfirmHtml(first, date, time, info);
+    const tpl = await etLoad((q: string) => rest(q, jwt), "class_confirm");   // the hub admins' own wording, if they saved one
+    const made = tpl ? etMake(tpl, "class_confirm", { "First name": etFirst(first) || "Student", "Class date": classWhen(date, ses.class_date), "Class time": time, "Sections": pt && pt.lines.length ? "Your sections and times:\n" + pt.lines.join("\n") : "" }) : null;
+    const d = made || { subject: classConfirmSubject(date, ses.class_date), body: classConfirmText(first, date, time, info) };
+    const html = made ? made.html : classConfirmHtml(first, date, time, info);
     const prior = priorRows[0] || null;
     const attachments = list.map((a: any) => ({ file_name: a.file_name, size_bytes: a.size_bytes }));
     if (b.preview) return json({ ok: true, to, subject: d.subject, body: d.body, html, prior, attachments });

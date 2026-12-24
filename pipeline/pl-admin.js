@@ -21,7 +21,7 @@ route(/^\/admin$/, async () => {
       adSub('agents', '<div class="nx-card"><div class="nx-card-h"><h3>Agents</h3><button class="nx-btn primary sm" id="adNewAgent">' + ico('plus') + 'Add</button></div>' + (REF.agents.length ? '<ul class="nx-list">' + REF.agents.map(a => '<li><span><b>' + esc(a.name) + '</b><small>' + esc([a.phone, a.email].filter(Boolean).join(' · ') || 'No contact details') + (a.active ? '' : ' · hidden') + '</small></span><button class="nx-btn sm" data-ag="' + a.id + '">Edit</button></li>').join('') + '</ul>' : empty('No agents yet', 'Add the agents students come through.')) + '</div>') +
       adSub('trainers', '<div class="nx-card"><div class="nx-card-h"><div><h3>Trainers</h3><div class="nx-muted">The Class page picks the trainer from this list, so every class day (and the pay history built from it) uses the same spelling. Renaming a trainer here renames them on their class days too.</div></div><button class="nx-btn primary sm" id="adNewTrainer">' + ico('plus') + 'Add</button></div>' + (REF.trainers.length ? '<ul class="nx-list">' + REF.trainers.map(t => '<li><span><b>' + esc(t.name) + '</b>' + (t.active ? '' : '<small>Hidden from the dropdown. Past class days keep the name.</small>') + '</span><button class="nx-btn sm" data-tr="' + t.id + '">Edit</button></li>').join('') + '</ul>' : empty('No trainers yet', 'Add the trainers who run the classes.')) + '</div>')) +
     adPanel('people', yaCard() + secCard() + '<div class="nx-card"><div class="nx-card-b"><b>Who can open Yatra</b><div class="nx-muted">Access is the Yatra card on the Nodes page. Admins give it to staff with the Yatra tick in ShiftOps, on each person’s edit panel.</div></div></div>') +
-    adPanel('emails', mailFilesCard('class') + mailFilesCard('placement')) +
+    adPanel('emails', emailsCard() + mailFilesCard('class') + mailFilesCard('placement')) +
     adPanel('hours', lockCard()) +
     adPanel('views', '<div class="nx-card"><div class="nx-card-h"><div><h3>Who opened student records</h3><div class="nx-muted">The latest 100 times a staff member opened a student. A repeat look within 10 minutes is counted once. More than 150 different students in an hour (or 800 in a day) pauses a person’s access to personal details and shows here as Blocked. Only admins can see this.</div></div></div><div id="adViews"><div class="nx-card-b"><div class="nx-skel" style="width:60%"></div></div></div></div>');
 });
@@ -42,7 +42,7 @@ function bindAdmin() {
   $$('[data-q]').forEach(b => b.onclick = () => qualForm(REF.quals.find(x => x.id === b.dataset.q)));
   $$('[data-ag]').forEach(b => b.onclick = () => agentForm(REF.agents.find(x => x.id === b.dataset.ag)));
   showStatus();
-  const load = { people: () => { bindYa(); bindSec(); }, emails: bindMailFiles, hours: bindLock, views: adViewsLoad }, done = {};
+  const load = { people: () => { bindYa(); bindSec(); }, emails: () => { bindEmails(); bindMailFiles(); }, hours: bindLock, views: adViewsLoad }, done = {};
   const pick = (seg, attr, k) => { $$('#' + seg + ' button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === k))); $$('[data-' + attr + ']').forEach(d => { d.hidden = d.getAttribute('data-' + attr) !== k; }); };
   const open = k => { AD.tab = k; pick('adTabs', 'adp', k); if (load[k] && !done[k]) { done[k] = 1; load[k](); } };
   $$('#adTabs button').forEach(b => b.onclick = () => open(b.dataset.v));

@@ -285,7 +285,7 @@ function pipTalk(kind, raw) {
   const can = PIP_HELP.find(h => h.id === 'pip');
   return kind === 'can' ? { a: pipFill(can.a) } : kind === 'hi' ? { a: 'Hi! Ask how to do something, or type a student’s name.' } : kind === 'thanks' ? { a: 'You’re welcome.' } : kind === 'ok' ? { a: 'OK. Ask me anything else about Yatra, or type a student’s name.' }
     : kind === 'ask' ? { a: 'Who is it about? Each question stands alone, so type the name, email or phone too, like “Robin Sample balance”.', near: pipClose(raw) }
-    : kind === 'many' ? { a: 'I can look up one person at a time, not count many. For totals, use the Conversion report or Payments.', links: [['#/convreport', 'Open Conversion report'], ['#/payments', 'Open Payments']] }
+    : kind === 'many' ? { a: 'I can look up one person at a time, not count many. For totals, use ' + (ME.hub ? 'the Conversion report or ' : '') + 'Payments.', links: (ME.hub ? [['#/convreport', 'Open Conversion report']] : []).concat([['#/payments', 'Open Payments']]) }
     : { a: 'I’m not sure what you mean. Ask how to do something, or type only the student’s name.', near: pipClose(raw) };
 }
 /* the search page with what was typed, set there directly so no name goes in the address */

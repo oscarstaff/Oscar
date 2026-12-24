@@ -30,10 +30,11 @@ function navMark() {
 }
 /* tabs: Admin is only listed for Yatra admins. Task Manager is general tasks; the 1st, 2nd and 3rd lead follow-ups are on the Leads tab. */
 const NAV = [['#/', 'Overview'], ['#/leads', 'Leads'], ['#/students', 'Students'], ['#/payments', 'Payments'], ['#/firstaid', 'Class'], ['#/placement', 'Placement'], ['#/tasks', 'Task Manager'], ['misc', 'More', 'menu'], ['#/admin', 'Admin', 'admin']];
-/* the staff pages copied from Nexus sit together under the More button, in three labelled groups */
+/* the staff pages copied from Nexus sit together under the More button, in three labelled groups. A fourth word 'hub' = only hub admins see the page (its route checks too) */
 const NAV_ICO = { '#/': 'home', '#/leads': 'user', '#/students': 'cap', '#/payments': 'cash', '#/firstaid': 'aid', '#/placement': 'pin', '#/tasks': 'list', '#/admin': 'admin' };
 const MISC_ICO = { '#/quizzes': 'book', '#/documents': 'doc', '#/calls': 'phone', '#/logbooks': 'notebook', '#/teamreport': 'users', '#/convreport': 'trend', '#/achievements': 'trophy' };
-const MISC = [['#/calls', 'Calls', 'Work'], ['#/documents', 'Documents', 'Work'], ['#/logbooks', 'Logbook receipts', 'Work'], ['#/teamreport', 'Team report', 'Reports'], ['#/convreport', 'Conversion report', 'Reports'], ['#/quizzes', 'Quizzes', 'Staff'], ['#/achievements', 'Achievements', 'Staff']];
+const MISC = [['#/calls', 'Calls', 'Work'], ['#/documents', 'Documents', 'Work'], ['#/logbooks', 'Logbook receipts', 'Work'], ['#/teamreport', 'Team report', 'Reports'], ['#/convreport', 'Conversion report', 'Reports', 'hub'], ['#/quizzes', 'Quizzes', 'Staff'], ['#/achievements', 'Achievements', 'Staff']];
+const miscPages = () => MISC.filter(x => x[3] !== 'hub' || ME.hub);
 /* icon and title per section, so a loading page can show its real heading straight away */
 const HEADS = { '/': ['home', 'Overview'], '/leads': ['user', 'Leads'], '/students': ['cap', 'Students'], '/search': ['search', 'Search'], '/payments': ['cash', 'Payment queue'], '/firstaid': ['aid', 'Class'], '/placement': ['pin', 'Placement'], '/tasks': ['list', 'Task Manager'], '/followups': ['list', 'Task Manager'], '/admin': ['admin', 'Lists and settings'], '/quizzes': ['book', 'Quizzes'], '/documents': ['doc', 'Documents'], '/calls': ['phone', 'Calls'], '/logbooks': ['notebook', 'Logbook receipts'], '/teamreport': ['users', 'Team report'], '/convreport': ['trend', 'Conversion report'], '/profile': ['user', 'Profile'], '/achievements': ['trophy', 'Team achievements'], '/staff': ['user', 'Profile'] };
 function baseOf(h) { return '/' + ((h.split('/')[1] || '').split('?')[0]); }
@@ -76,7 +77,7 @@ let NAV_CUR = null, NAV_HIDOPEN = false;
 /* My view is an extra: whatever goes wrong in it, or if its file did not load, the menu falls back to the standard one. The menu is only ever read through these. */
 function navStd() {
   const more = [];
-  MISC.forEach(x => { let g = more.find(y => y.name === x[2]); if (!g) more.push(g = { name: x[2], items: [] }); g.items.push({ k: x[0].slice(1), label: x[1], ico: MISC_ICO[x[0]] || 'list' }); });
+  miscPages().forEach(x => { let g = more.find(y => y.name === x[2]); if (!g) more.push(g = { name: x[2], items: [] }); g.items.push({ k: x[0].slice(1), label: x[1], ico: MISC_ICO[x[0]] || 'list' }); });
   return { top: { name: '', head: false, items: NAV.filter(n => !n[2] && n[0] !== '#/').map(n => ({ k: n[0].slice(1), label: n[1], ico: NAV_ICO[n[0]] || 'list' })) }, more, hidden: [] };
 }
 function navMenu() {

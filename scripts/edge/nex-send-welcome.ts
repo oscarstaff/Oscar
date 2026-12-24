@@ -5,11 +5,14 @@
 // the record has none, is archived or cannot be read; nothing in the request can change it. A valid address used is written back to to_email.
 // Sent through the same Nex mail relay as the follow-up emails (NEX_MAIL_URL / NEX_MAIL_KEY, the support mailbox). Set NEX_MAIL4_URL / NEX_MAIL4_KEY only to use a different sender. The relay (scripts/nex-mail-relay.gs) uses the html field when it is sent, otherwise it turns the text into simple HTML.
 // Deploy with verify_jwt OFF (the caller is the database; the secret above is the check). Needs the usual SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.
-// Deployed as two files: index.ts (this file) and email.ts (= scripts/edge/welcome-email.ts).
+// 24 Dec 2026: hub admins can edit the wording in Yatra > Admin > Emails (template.ts). POST { test: true, subject, body } with a hub admin's own sign-in sends them a test of it (etTest checks who they are).
+// Deployed as three files: index.ts (this file), email.ts (= scripts/edge/welcome-email.ts) and template.ts (= scripts/edge/email-template.ts).
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { welcomeText, welcomeHtml, WELCOME_SUBJECT } from "./email.ts";
+import { etFirst, etLoad, etMake, etTest } from "./template.ts";
 
 const SB = Deno.env.get("SUPABASE_URL")!;
+const ANON = Deno.env.get("SUPABASE_ANON_KEY")!;
 const SRK = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const MAIL_URL = Deno.env.get("NEX_MAIL4_URL") || Deno.env.get("NEX_MAIL_URL") || "";   // the follow-up sender (support mailbox) unless a separate one is set
 const MAIL_KEY = Deno.env.get("NEX_MAIL4_KEY") || Deno.env.get("NEX_MAIL_KEY") || "";
@@ -17,7 +20,8 @@ const FROM_NAME = "Oscars Training Centre Support";
 const MAX_TRIES = 3;
 const MAX_AGE_MS = 3 * 24 * 3600 * 1000;   // a row waiting longer than this (the mailbox was never connected) is not sent by surprise days later; use Send again on the student
 
-const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { "Content-Type": "application/json" } });
+const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" };   // the page calls this function only for a test
+const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...CORS, "Content-Type": "application/json" } });
 const EMAIL_RE = /^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]{2,}$/;
 
 async function rest(path: string, init: RequestInit = {}) {
@@ -33,8 +37,15 @@ async function rest(path: string, init: RequestInit = {}) {
 }
 
 serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return json({ error: "Use POST." }, 405);
   try {
+    const b = await req.json().catch(() => ({}));
+    if (b && b.test) {
+      const [o, st] = await etTest({ SB, ANON, jwt: (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, ""), key: "welcome", subject: b.subject, body: b.body, mailUrl: MAIL_URL, mailKey: MAIL_KEY, fromName: FROM_NAME,
+        make: (t: any) => etMake(t, "welcome", { "First name": "Robin", "Staff name": "S. Staff" }) });
+      return json(o, st);
+    }
     const secret = req.headers.get("x-cron-secret") || "";
     const ok = await rest("rpc/cron_secret_ok", { method: "POST", body: JSON.stringify({ p: secret }) }).catch(() => false);
     if (ok !== true) return json({ error: "forbidden" }, 403);
@@ -45,6 +56,7 @@ serve(async (req) => {
     await rest(`nex_welcome_mail?status=eq.sending&updated_at=lt.${stale}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ status: "pending" }) }).catch(() => null);
 
     const rows: any[] = await rest(`nex_welcome_mail?or=(status.eq.pending,and(status.eq.failed,attempts.lt.${MAX_TRIES}))&select=student_id,to_email,attempts,created_at,created_by&order=created_at&limit=20`);
+    const tpl = rows.length ? await etLoad((q: string) => rest(q), "welcome") : null;   // the hub admins' own wording, if they saved one
     let sent = 0, failed = 0, skipped = 0;
     for (const row of rows) {
       // take the row: only one run can win this update
@@ -81,9 +93,10 @@ serve(async (req) => {
         } catch { /* keep the first name */ }
       }
       try {
+        const m = tpl ? etMake(tpl, "welcome", { "First name": etFirst(first) || "Student", "Staff name": sender }) : { subject: WELCOME_SUBJECT, body: welcomeText(first, sender), html: welcomeHtml(first, sender) };
         const mr = await fetch(MAIL_URL, {
           method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, redirect: "follow",
-          body: JSON.stringify({ key: MAIL_KEY, to, subject: WELCOME_SUBJECT, text: welcomeText(first, sender), html: welcomeHtml(first, sender), fromName: FROM_NAME }),
+          body: JSON.stringify({ key: MAIL_KEY, to, subject: m.subject, text: m.body, html: m.html, fromName: FROM_NAME }),
         });
         const mt = await mr.text();
         let mj: any = null;
