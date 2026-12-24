@@ -48,7 +48,7 @@ function payStatusHtml(p) {
 function payVoidNote(p) { return p && p.voided_at ? '<div class="nx-muted nx-voidnote">' + esc('Voided' + (p.voided_by ? ' by ' + p.voided_by : '') + ' on ' + fmtDate(p.voided_at) + (p.void_reason ? ': ' + p.void_reason : '')) + '</div>' : ''; }
 const PAY_METHODS = ['Bank transfer', 'Cash', 'Card', 'Agent', 'Other'];
 const payMethodOpts = () => PAY_METHODS;
-const payMethodHelp = () => ME.hub && PAYX.auto ? 'A payment you record is verified at once, cash too. Accounts check it later.'   /* ME.hub is only a hint (and only once the columns exist): the database decides, and the message after saving says what happened */
+const payMethodHelp = () => ME.hub && PAYX.auto ? 'Cash you record is verified at once. Anything else waits as Pending verification until Accounts or a different admin check it.'   /* ME.hub is only a hint (and only once the columns exist): the database decides, and the message after saving says what happened */
   : canPay() ? 'Bank transfer waits as Pending verification until Accounts check it against the bank statement. Cash is confirmed straight away and goes to the admins to check the handover.'
   : 'Cash is confirmed straight away and goes to the admins to check the handover. Anything else waits as Pending verification until Accounts check it.';
 /* what to tell the person after saving. p is the saved payment as the database returned it, so the words follow what really happened, not who the browser thinks the person is */
