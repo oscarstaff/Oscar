@@ -13,7 +13,7 @@
 // Deployed as three files: index.ts (this file), email.ts (= scripts/edge/class-confirm-email.ts) and template.ts (= scripts/edge/email-template.ts).
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { encode as b64 } from "https://deno.land/std@0.168.0/encoding/base64.ts";
-import { classConfirmHtml, classConfirmSubject, classConfirmText, classSections, classSigner, classWhen } from "./email.ts";
+import { classConfirmHtml, classConfirmSubject, classConfirmText, classCourseFee, classSections, classSigner, classWhen } from "./email.ts";
 import { etFirst, etLoad, etMake, etTest } from "./template.ts";
 
 const SB = Deno.env.get("SUPABASE_URL")!;
@@ -138,7 +138,7 @@ serve(async (req) => {
     const b = await req.json().catch(() => ({}));
     if (b.test) {
       const [o, st] = await etTest({ SB, ANON, jwt, key: "class_confirm", subject: b.subject, body: b.body, mailUrl: MAIL_URL, mailKey: MAIL_KEY, fromName: "Oscars Training Centre First Aid and CPR Team",
-        make: (t: any) => etMake(t, "class_confirm", { "First name": "Robin", "Class date": "Saturday 09/01/2027", "Class time": "11 AM - 4 PM", "Sections": classSections(["First Aid: 11 AM - 1 PM", "CPR: 2 PM - 4 PM"]), "Staff name": classSigner("S. Staff") }) });
+        make: (t: any) => etMake(t, "class_confirm", { "First name": "Robin", "Class date": "Saturday 09/01/2027", "Class time": "11 AM - 4 PM", "Sections": classSections(["First Aid: 11 AM - 1 PM", "CPR: 2 PM - 4 PM"]), "Course and fee": classCourseFee({ enrolments: [{ id: "x", fee: 1300, nex_qualifications: { name: "Certificate III in Individual Support (Ageing/Disability)" } }] }), "Staff name": classSigner("S. Staff") }) });
       return json(o, st);
     }
     const bookingId = String(b.booking_id || "");
@@ -180,7 +180,11 @@ serve(async (req) => {
     const time = pt ? pt.span : classTime(ses);   // the overall span; the sections this person attends are listed separately
     const info = pt ? { iso: ses.class_date, start: pt.start, end: pt.end, lines: pt.lines, span: pt.span } : { iso: ses.class_date, start: ses.start_time, end: ses.end_time };
     const tpl = await etLoad((q: string) => rest(q, jwt), "class_confirm");   // the hub admins' own wording, if they saved one
-    const made = tpl ? etMake(tpl, "class_confirm", { "First name": etFirst(first) || "Student", "Class date": classWhen(date, ses.class_date), "Class time": time, "Sections": classSections(pt && pt.lines), "Staff name": classSigner(sender) }) : null;
+    // the course and fee are read only when the wording asks for them; if they cannot be read, it says to ask
+    const wantsFee = !!tpl && (tpl.subject + tpl.body).includes("[Course and fee]");
+    const enrolments = wantsFee && rec ? await rest(`nex_enrolments?student_id=eq.${rec.id}&deleted_at=is.null&select=id,fee,agent_id,nex_qualifications(name,code,default_fee)`, jwt).catch(() => []) : [];
+    const courseFee = wantsFee ? classCourseFee({ enrolments, enrolmentId: bk.enrolment_id, classOnly: !!rec && rec.course_type === "class_only", agent: !!(bk.agent_id || (rec && rec.agent_id)) }) : "";
+    const made = tpl ? etMake(tpl, "class_confirm", { "First name": etFirst(first) || "Student", "Class date": classWhen(date, ses.class_date), "Class time": time, "Sections": classSections(pt && pt.lines), "Course and fee": courseFee, "Staff name": classSigner(sender) }) : null;
     const d = made || { subject: classConfirmSubject(date, ses.class_date), body: classConfirmText(first, date, time, info, sender) };
     const html = made ? made.html : classConfirmHtml(first, date, time, info, sender);
     const prior = priorRows[0] || null;

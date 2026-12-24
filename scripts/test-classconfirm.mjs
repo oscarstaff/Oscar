@@ -25,7 +25,15 @@ assert(m.classConfirmText('Robin', '09/01/2027', '9').includes('Kind regards,\nF
 assert(!m.classConfirmHtml('Robin', '09/01/2027', '9', {}, '<img src=x>').includes('<img src=x'));
 assert(!m.classConfirmHtml('<b>x', '09/01/2027', '9').includes('<b>x'));
 assert.equal(m.classConfirmSubject('09/01/2027', '2027-01-09'), 'Your First Aid and CPR class on Saturday 09/01/2027');
+// the course and fee of the one student, from their own enrolment
+{ const f = m.classCourseFee, c3 = { id: 'a', fee: 1180, nex_qualifications: { name: 'Certificate III in Sample Support', code: 'C3', default_fee: 1300 } }, c4 = { id: 'b', fee: null, nex_qualifications: { name: 'Certificate IV in Sample [First name] **Support**', code: 'C4', default_fee: 1500 } }, INC = '\n**Included:** First Aid, CPR and Manual Handling';
+  assert.equal(f({ enrolments: [c3] }), '**Your course:** Certificate III in Sample Support\n**Course fee:** $1,180' + INC, 'the fee agreed on the enrolment, not the usual one');
+  assert.equal(f({ enrolments: [c3, c4], enrolmentId: 'b' }), '**Your course:** Certificate IV in Sample First name Support\n**Course fee:** $1,500' + INC, 'the booking says which; no fee yet = the usual fee; nothing in a name can act as a tag or bold');
+  for (const o of [{ enrolments: [c3, c4] }, { enrolments: [] }, { enrolments: null }, {}, { enrolments: [c3], classOnly: true }]) assert.equal(f(o), '**Fee:** please ask us how much to pay');
+  const ain = fee => ({ id: 'n', fee, nex_qualifications: { name: 'AIN course (Cert III or IV)', code: 'AIN-PLACEHOLDER', default_fee: 1500 } }); assert.match(f({ enrolments: [ain(1500)] }), /Certificate III or IV\)\n\*\*Course fee:\*\* \$1,300 for Certificate III or \$1,500 for Certificate IV\n/); assert.match(f({ enrolments: [ain(1180)] }), /fee:\*\* \$1,180\n/);
+  assert.match(f({ enrolments: [c3], agent: true }), /fee:\*\* as agreed with your agent/); assert.match(f({ enrolments: [{ id: 'x', fee: 0, nex_qualifications: { name: 'Bakery', default_fee: null } }] }), /fee:\*\* please ask us before you pay$/); assert.equal(f({ enrolments: [{ id: 'u', fee: 125, nex_qualifications: { name: 'HLTAID011 Provide First Aid', default_fee: 125 } }] }), '**Your course:** HLTAID011 Provide First Aid\n**Course fee:** $125', 'a unit does not say Included'); }
 const fn = readFileSync(new URL('./edge/nex-send-class-confirm.ts', import.meta.url), 'utf8');
 stripTypeScriptTypes(fn);
+assert(/course_type === "class_only"/.test(fn), 'the word Yatra uses'); assert(/wantsFee \?/.test(fn));
 assert(!/draft\(|062235|11104627/.test(fn));
 console.log('class confirmation email: ok');

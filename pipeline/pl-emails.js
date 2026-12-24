@@ -4,7 +4,7 @@
    No row = the original wording. The four senders in scripts/edge read the same table and fill the tags with the same code. */
 /* SHARED-EMAIL-START: this block is the same, letter for letter, in scripts/edge/email-template.ts and pipeline/pl-emails.js (scripts/test-emails.mjs checks it). Plain JavaScript on purpose. */
 const ET_TAGS = {
-  class_confirm: ['First name', 'Class date', 'Class time', 'Sections', 'Staff name'],
+  class_confirm: ['First name', 'Class date', 'Class time', 'Sections', 'Course and fee', 'Staff name'],
   placement_docs: ['First name', 'Year'],
   followup_1: ['First name', 'Signature'],
   followup_2: ['First name', 'Course', 'Document request', 'Signature'],
@@ -87,7 +87,7 @@ const EM_ORIG = {
 };
 /* made-up details for the preview */
 const EM_SAMPLE = {
-  'First name': 'Robin', 'Staff name': 'S. Staff', 'Class date': 'Saturday 09/01/2027', 'Class time': '11 AM - 4 PM', 'Sections': '**Your sections and times:**\n* First Aid: 11 AM - 1 PM\n* CPR: 2 PM - 4 PM', 'Year': '2027',
+  'First name': 'Robin', 'Staff name': 'S. Staff', 'Class date': 'Saturday 09/01/2027', 'Class time': '11 AM - 4 PM', 'Sections': '**Your sections and times:**\n* First Aid: 11 AM - 1 PM\n* CPR: 2 PM - 4 PM', 'Course and fee': '**Your course:** Certificate III in Individual Support (Ageing/Disability)\n**Course fee:** $1,300\n**Included:** First Aid, CPR and Manual Handling', 'Year': '2027',
   'Course': 'Certificate III in Individual Support', 'Subject line': 'Checking In: Your Certificate III in Individual Support Enrolment',
   'Document request': 'To finalise your enrolment, please provide the following outstanding documents:\n\n1) Passport\n\n2) Resume', 'Missing documents': 'Still outstanding:\n\n1) Passport\n\n2) Resume',
   'Opening': 'I hope you are well. I am following up on your Certificate III in Individual Support enrolment.', 'Documents': 'Thank you for the 3 documents you have sent so far. To finalise your application, we still need:\n\n1) Passport\n\n2) Resume',
