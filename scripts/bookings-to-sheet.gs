@@ -4,12 +4,17 @@
       The code is only a fingerprint of the key, so it is safe to send. The key itself stays in this script and is never shown.
    2. Once the code has been added to Yatra, run bookingsSync. After that it runs by itself every 5 minutes.
    Only the "Yatra bookings" tab is written, never another tab. Anything typed in that tab is overwritten.
-   It shows class days from 30 days ago onwards. To change that, add the script property BOOKINGS_DAYS (0 to 120).
+   It is laid out like MAIN BOOKING SHEET: a block for each class day, today and later first, then the last 30 days (newest first).
+   To change the 30, add the script property BOOKINGS_DAYS (0 to 120).
    To stop it, run bookingsStop. */
 const BK_URL = 'https://kokvtrlhdbxwtbcppzuo.supabase.co/rest/v1/rpc/nex_bookings_for_sheet';
 const BK_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imtva3Z0cmxoZGJ4d3RiY3BwenVvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc2NTQxMjQsImV4cCI6MjExMzIzMDEyNH0.zt0BUhXnh6Kv3dXY87dxJp2b-7UDI-65ugXZ39pY2io';   // public anon key, already in the Yatra page; it opens nothing on its own
 const BK_TAB = 'Yatra bookings';
-const BK_HEAD = ['DATE', 'CLASS', 'TRAINER', 'NAME', 'SEAT NO.', 'AGENT', 'NUMBER', 'BOOKED BY', 'ATTENDANCE', 'PAYMENT', 'EMAIL', 'QUIZ', 'PLACEMENT PLAN', 'EDUCATION PLAN', 'SECTIONS'];
+const BK_HEAD = ['', '', '', 'NAME', 'SEAT NO.', 'NOTES', 'AGENT', 'NUMBER', 'BOOKED BY', 'ATTENDENCE', 'PAYMENT', 'EMAIL', 'QUIZ', 'PLACEMENT PLAN', 'Education PLan'];   // the same columns, in the same places and with the same words, as MAIN BOOKING SHEET
+const BK_WIDTH = [46, 506, 24, 349, 110, 541, 241, 155, 116, 165, 300, 419, 128, 136, 118];
+/* the usual times of a class day; keep in step with FA_PLANS in pipeline/pl-firstaid.js */
+const BK_STD = { info: ['09:00', '11:00'], first_aid: ['11:00', '13:00'], cpr: ['14:00', '16:00'], manual: ['16:00', '17:00'] };
+const BK_ANJU = { first_aid: ['09:00', '12:00'], cpr: ['12:00', '14:15'], manual: ['14:15', '15:00'], info: ['15:00', '17:00'] };
 
 function bookingsSetup() {
   const p = PropertiesService.getScriptProperties();
@@ -42,29 +47,58 @@ function bookingsSync() {
     const code = r ? r.getResponseCode() : 0;
     if (/Not allowed/.test(txt)) throw new Error('Yatra does not know this sheet yet. Run bookingsSetup and send the code from the log.');
     if (code !== 200) throw new Error('Yatra did not answer (' + code + '). The tab keeps the last bookings and tries again in 5 minutes.');
-    const got = JSON.parse(txt); if (!got || !Array.isArray(got.rows)) throw new Error('Yatra sent something unexpected. Nothing was changed.');
-    bookingsWrite_(got.rows);
+    const got = JSON.parse(txt); if (!got || !Array.isArray(got.rows) || !Array.isArray(got.days)) throw new Error('Yatra sent something unexpected. Nothing was changed.');
+    bookingsWrite_(bookingsLay_(got));
   } finally { lock.releaseLock(); }
 }
 
+function bookingsTime_(t) { const m = /^(\d\d?):(\d\d)/.exec(t || ''); if (!m) return ''; const h = Number(m[1]); return (h % 12 || 12) + (m[2] === '00' ? '' : ':' + m[2]) + (h < 12 ? 'am' : 'pm'); }
+
+/* the words down the left of a class day: the day, the trainer, and the times of each part, in the order they happen */
+function bookingsSide_(d) {
+  const x = new Date(d.date + 'T00:00:00Z'), M = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'], W = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const day = M[x.getUTCMonth()] + ' ' + x.getUTCDate() + ', ' + W[x.getUTCDay()];
+  if (d.renewal) return [day + ', SIGNATURE'];
+  const p = d.plan || (/\banju\b/i.test(d.trainer) ? BK_ANJU : BK_STD), part = (n, a, b) => a && b ? [[a[0], n + ': ' + bookingsTime_(a[0]) + ' - ' + bookingsTime_(b[1])]] : [];
+  const parts = [].concat(part('INFO SESSION', p.info, p.info), part('FCPR', p.first_aid, p.cpr), part('MH', p.manual, p.manual)).sort((a, b) => a[0] < b[0] ? -1 : 1).map(a => a[1]);
+  return [day, "Trainer's Name: " + (d.trainer ? d.trainer.toUpperCase() : 'NOT SET'), ''].concat(parts);
+}
+
+/* a booking in the team's columns. Yatra sends: 3 name, 4 seat, 5 agent, 6 phone, 7 booked by, 8 attendance, 9 payment, 10 email, 11 quiz, 12 and 13 plans, 14 parts of the day, 15 note. */
+function bookingsRow_(r) {
+  const up = v => String(v || '').toUpperCase(), a = String(r[8] || ''), who = a.indexOf('Yes - ') === 0 ? a.slice(6) : '';
+  const att = /^Yes/.test(a) ? (who && !/import/i.test(who) ? 'YES - ' + up(who.split(' ')[0]) : 'YES') : up(a);
+  const part = r[14] && r[14] !== 'Whole day' ? up(r[14]).replace('FIRST AID, CPR', 'FCPR').replace('MANUAL HANDLING', 'MH') + ' ONLY' : '';
+  return ['', '', '', r[3], r[4], [part, r[15]].filter(String).join(' - '), r[5], bookingsPhone_(r[6]), r[7], att, up(r[9]), r[10], up(r[11]), up(r[12]), up(r[13])];
+}
+
+/* the whole tab as rows. bar = a coloured line between days. A coming day is numbered up to its seats, so the free places show; a booking that is off (cancelled, rescheduled, no show) is listed without a number. */
+function bookingsLay_(got) {
+  const by = {}, out = []; got.rows.forEach(r => (by[r[16]] = by[r[16]] || []).push(r));
+  const next = got.days.filter(d => d.date >= got.today), past = got.days.filter(d => d.date < got.today && by[d.id]).sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : 0);
+  next.concat(past).forEach(d => {
+    const off = r => /^(No show|Cancelled|Rescheduled)$/.test(r[8]), mine = by[d.id] || [], live = mine.filter(r => !off(r)), side = bookingsSide_(d);
+    const rows = live.map((r, i) => { const y = bookingsRow_(r); y[2] = i + 1; return y; }).concat(mine.filter(off).map(bookingsRow_));
+    if (d.date >= got.today) for (let n = live.length + 1; n <= (d.renewal ? 10 : Number(d.seats) || 50); n++) { const y = BK_HEAD.map(() => ''); y[2] = n; rows.push(y); }
+    while (rows.length < side.length) rows.push(BK_HEAD.map(() => ''));
+    side.forEach((t, i) => { rows[i][1] = t; });
+    out.push({ bar: true, v: BK_HEAD.map(() => '') }); rows.forEach(v => out.push({ v: v.map(bookingsCell_) }));
+  });
+  return out;
+}
+
 function bookingsWrite_(rows) {
-  const ss = SpreadsheetApp.getActive(), w = BK_HEAD.length;
+  const ss = SpreadsheetApp.getActive(), w = BK_HEAD.length, need = rows.length + 1;
   let sh = ss.getSheetByName(BK_TAB);
   if (!sh) {
     sh = ss.insertSheet(BK_TAB, ss.getNumSheets());
-    sh.setFrozenRows(2);
     sh.protect().setWarningOnly(true).setDescription('Filled from Yatra. Anything typed here is overwritten.');
   }
-  const out = rows.map(x => { const y = BK_HEAD.map((h, i) => bookingsCell_(x[i])); y[6] = bookingsCell_(bookingsPhone_(x[6])); return y; });
-  const need = out.length + 2;
   if (sh.getMaxColumns() < w) sh.insertColumnsAfter(sh.getMaxColumns(), w - sh.getMaxColumns());
   if (sh.getMaxRows() < need) sh.insertRowsAfter(sh.getMaxRows(), need - sh.getMaxRows());
-  if (out.length) {
-    sh.getRange(3, 2, out.length, w - 1).setNumberFormat('@');            // plain text, so a phone keeps its first 0
-    sh.getRange(3, 1, out.length, 1).setNumberFormat('ddd d mmm yyyy');    // a real date, so it sorts
-    sh.getRange(3, 1, out.length, w).setValues(out);
-  }
-  const old = sh.getLastRow(); if (old > need) sh.getRange(need + 1, 1, old - need, w).clearContent();   // rows that are gone; the new ones are already written, so the tab is never empty
-  sh.getRange(2, 1, 1, w).setValues([BK_HEAD]).setFontWeight('bold');
-  sh.getRange(1, 1).setValue('From Yatra, updated ' + Utilities.formatDate(new Date(), 'Australia/Sydney', 'd MMM yyyy, h:mm a') + '. Make changes in Yatra: anything typed here is overwritten.');
+  if (sh.getFrozenRows() !== 1) { sh.setFrozenRows(1); BK_WIDTH.forEach((n, i) => sh.setColumnWidth(i + 1, n)); }
+  if (rows.length) sh.getRange(2, 1, rows.length, w).setNumberFormat('@').setFontWeight('normal').setHorizontalAlignment('center').setBackgrounds(rows.map(r => BK_HEAD.map(() => r.bar ? '#c27ba0' : '#ffffff'))).setValues(rows.map(r => r.v));   // plain text, so a phone keeps its first 0
+  const old = sh.getMaxRows(); if (old > need) sh.getRange(need + 1, 1, old - need, w).clearContent().setBackground('#ffffff');   // what is left of the last run, below the new rows
+  const head = BK_HEAD.slice(); head[1] = 'FROM YATRA, UPDATED ' + Utilities.formatDate(new Date(), 'Australia/Sydney', 'd MMM, h:mm a') + '. BOOK IN YATRA, NOT HERE: ANYTHING TYPED HERE IS OVERWRITTEN';
+  sh.getRange(1, 1, 1, w).setNumberFormat('@').setValues([head]).setFontWeight('bold').setHorizontalAlignment('center').setBackground('#a64d79');
 }
