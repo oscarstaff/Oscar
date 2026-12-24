@@ -6,9 +6,9 @@
    2. Run setup() once and allow access. It installs the "on form submit" trigger.
    3. (Optional) Run sendAllRows() to tick the form for everyone who submitted it in the last 90 days. Safe to run again: it carries on where it stopped and repeats are ignored.
    What happens: when the student submits the form, their name, primary email, sign-in email, mobile number, the qualification they chose and the answers on the form
-   (the same lines FormCraft reads when it autofills) are sent to YatraLine. The answers are kept in a table only people with FormCraft access can read. They are matched by email, then mobile number, then exact full name (only when one student has that name).
+   (the same lines FormCraft reads when it autofills) are sent to YatraLine. The answers are kept in a table only people with FormCraft access can read. They are matched by email (main or second), then mobile number, never by name.
    Their "Enrolment form" box is ticked on every enrolment they have. If they have no enrolment yet, it ticks the moment one is added.
-   If nobody matches, nothing is ticked and the submission is kept in nex_enrolment_form_log with the reason. */
+   If nobody matches, nothing is ticked and the submission waits in nex_enrolment_form_log. It links by itself when a student with that email or mobile number is added. */
 
 const SB_URL = 'https://kokvtrlhdbxwtbcppzuo.supabase.co';
 const SB_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imtva3Z0cmxoZGJ4d3RiY3BwenVvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc2NTQxMjQsImV4cCI6MjExMzIzMDEyNH0.zt0BUhXnh6Kv3dXY87dxJp2b-7UDI-65ugXZ39pY2io';   // public anon key, already in the app
