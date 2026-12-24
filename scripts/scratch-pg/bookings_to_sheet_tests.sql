@@ -36,4 +36,8 @@ update nex_class_bookings set status = 'booked' where id = '00000000-0000-4000-8
 select ok('old booking put back to Booked shows again', names(), 'Mo Ved, Mo Ved');
 update nex_class_bookings set status = 'rescheduled' where id = '00000000-0000-4000-8000-000000000001'; delete from nex_class_bookings where rescheduled_from is not null;
 select ok('new booking removed: the old one is back, so it is not lost', names(), 'Mo Ved Rescheduled');
+insert into nex_class_confirmed(booking_id, created_by) values ('00000000-0000-4000-8000-000000000001', 'x');
+select ok('said yes, not emailed: green too', (select z->>17 from jsonb_array_elements(ask(repeat('k', 64))::jsonb) z where z->>3 = 'Mo Ved'), 'true');
+select ok('nobody reads that list through the app', has_table_privilege('authenticated', 'nex_class_confirmed', 'select')::text || has_table_privilege('anon', 'nex_class_confirmed', 'select')::text, 'falsefalse');
+delete from nex_class_bookings where id = '00000000-0000-4000-8000-000000000001'; select ok('it goes with the booking', (select count(*)::text from nex_class_confirmed), '0');
 delete from nex_sheet_keys; select ok('a sheet can be shut out', ask(repeat('k', 64)), 'Not allowed');
