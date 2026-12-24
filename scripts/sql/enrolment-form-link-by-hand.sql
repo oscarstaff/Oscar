@@ -1,4 +1,4 @@
--- NOT APPLIED. Run only with Sanny's go-ahead. Safe to run again. Changes no rows.
+-- APPLIED on live 24 Dec 2026, with Sanny's go-ahead. Safe to run again. Changes no rows.
 -- WHAT IT DOES: Leads > Unsynced forms. Staff can link an enrolment form that nobody matched to the student they pick. It ticks Enrolment form on that student's enrolments and fills only their empty details.
 -- A form that is already on a student cannot be moved with this. Who linked it is kept in matched_by. Needs enrolment-form-match-email.sql.
 -- ROLLBACK: drop function public.nex_enrolment_form_link_by_hand(uuid, uuid);
