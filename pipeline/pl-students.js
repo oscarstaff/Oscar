@@ -1059,7 +1059,7 @@ const fuStopped = (c, e) => FU_STAGE_OFF.includes(e.stage || '') || fuPaidStop(c
 /* its documents are not in yet: a payment or a class booking does not end its follow-ups. The same rule as nex_enrol_docs_due (scripts/sql/followups-docs-after-payment.sql). */
 const fuDocsDue = e => !!(REF.quals.find(x => x.id === e.qualification_id) || {}).doc_group && ['', 'checklist_sent', 'incomplete_docs'].includes(e.stage || '');
 /* back for another course, documents in, not paid: on Leads until they pay. The same rule as nex_enrol_chase_pay. */
-const fuChasePay = (c, e) => e.stage === 'docs_completed' && !!c.s.relead_at && c.enr.length > 1 && !fuPaidStop(c, e) && (Date.parse(e.created_at) >= Date.parse(c.s.relead_at) || String(e.enrolled_on || '') >= new Date(c.s.relead_at).toLocaleDateString('sv-SE', { timeZone: TZ }));
+const fuChasePay = (c, e) => e.stage === 'docs_completed' && !!(c.s && c.s.relead_at) && c.enr.length > 1 && !fuPaidStop(c, e) && (Date.parse(e.created_at) >= Date.parse(c.s.relead_at) || String(e.enrolled_on || '') >= new Date(c.s.relead_at).toLocaleDateString('sv-SE', { timeZone: TZ }));
 /* the live enrolments that never had follow-ups and are still to be chased */
 function fuStartable(c) {
   const lc = fuLead(c);
@@ -1109,7 +1109,7 @@ function fuDocsDone(c) { return c.enr.some(e => ['docs_completed', 'processed', 
 /* a payment follow-up only while the documents are done AND the student has paid less than the placement minimum in total (confirmed payments less refunds,
    the Paid figure on this page). Once they have paid that much a payment follow-up is rare, so it is just a follow-up. The minimum is btMin(), $500 if it cannot be read. */
 const fuMin = c => c && c.minPaid != null && Number(c.minPaid) >= 0 && !isNaN(Number(c.minPaid)) ? Number(c.minPaid) : 500;
-function fuPayDue(c) { return fuDocsDone(c) && Number(c.paidNet || 0) < fuMin(c); }
+function fuPayDue(c) { return (fuDocsDone(c) && Number(c.paidNet || 0) < fuMin(c)) || c.enr.some(e => fuChasePay(c, e)); }
 function fuDueAt(d) { return d + 'T09:00:00' + crOffset(d); }
 /* where the next follow-up goes: the newest cycle of that enrolment, or a new cycle number when the enrolment has none. Cycle numbers run per person (1, 2, 3 ...). */
 function fuNextSlot(lc, enrId) {
@@ -1170,7 +1170,7 @@ async function emailFollowup(s, f) {
   catch (e) { if (!m.gone) { q('top').textContent = e.code === 'no_email' ? 'There is no valid email address on file.' : e.message; q('top').classList.add('nx-neg'); } return; }
   if (m.gone) return;
   const miss = (pv.missing || []).reduce((n, g) => n + g.docs.length, 0);
-  const topText = () => 'To ' + pv.to + ' · ' + (miss ? miss + ' document' + (miss === 1 ? '' : 's') + ' still missing' : 'no documents missing') + (pv.last_sent ? ' · sent before by ' + (pv.last_sent.sent_by || 'someone') + ' on ' + fmtDate(pv.last_sent.sent_at) : '') + (typeof left === 'number' ? ' · ' + left + ' more can be sent today' : '');
+  const topText = () => 'To ' + pv.to + ' · ' + (pv.payment ? 'about their payment' : miss ? miss + ' document' + (miss === 1 ? '' : 's') + ' still missing' : 'no documents missing') + (pv.last_sent ? ' · sent before by ' + (pv.last_sent.sent_by || 'someone') + ' on ' + fmtDate(pv.last_sent.sent_at) : '') + (typeof left === 'number' ? ' · ' + left + ' more can be sent today' : '');
   q('top').textContent = topText();
   $('#efSub', m.el).value = pv.subject; $('#efBody', m.el).value = pv.body;
   $('#efSub', m.el).disabled = false; $('#efBody', m.el).disabled = false; go.disabled = false;
