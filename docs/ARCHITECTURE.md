@@ -97,7 +97,7 @@ Training (quizzes) and Documents no longer exist in Nexus (`index.html`, `nexus-
 
 Other things in the repo:
 - `scripts/edge/` : Supabase edge functions that send email (`nex-send-welcome`, `nex-send-followup`, `nex-send-class-confirm`, `nex-send-placement-docs`, plus the email templates). Emails are plain HTML, not designed, never text-only, with the key parts highlighted.
-- `scripts/*.gs` : Google Apps Script files (mail relays and the form-sync scripts for the enrolment and self-placement forms). These are pasted into Apps Script by hand and redeployed; merging a PR does not update them.
+- `scripts/*.gs` : Google Apps Script files (mail relays and the form-sync scripts for the enrolment and self-placement forms). These are pasted into Apps Script by hand and redeployed; merging a PR does not update them. `bookings-to-sheet.gs` goes the other way: every 5 minutes it copies the class bookings into the "Yatra bookings" tab of the First Aid sheet, through `nex_bookings_for_sheet` (`scripts/sql/bookings-to-sheet.sql`), with a key only that sheet has (`nex_sheet_keys`).
 - `scripts/sql/` : SQL kept for reference.
 - `scripts/test-clock.mjs` : date-logic test.
 
