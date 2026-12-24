@@ -649,7 +649,7 @@ function bookingForm(cur, b, books) {
   if (b.id) {
     /* the booking actions sit in the footer; Cancel booking and Email confirmation are icon buttons (label shows on hover and is read out by screen readers) */
     const iconBtn = (icon, label) => { const x = document.createElement('button'); x.type = 'button'; x.className = 'nx-btn icon'; x.title = label; x.setAttribute('aria-label', label); x.innerHTML = ico(icon); return x; };
-    const foot = $('.modal-f', m.el); const cb = iconBtn('ban', 'Cancel booking'); cb.style.marginRight = 'auto';
+    const foot = $('.modal-f', m.el); foot.classList.add('bk-foot'); const cb = iconBtn('ban', 'Cancel booking'); cb.style.marginRight = 'auto';
     cb.onclick = async () => { try { await bkMark(b, 'cancelled'); m.close(); toast('Booking cancelled. Follow-up task added.'); render(); } catch (e) { showErr(m, e); } };
     foot.prepend(cb);
     {   /* the one with words on it, so it is easy to find; locked with the reason for anyone who cannot use it */
