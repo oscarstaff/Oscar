@@ -1,4 +1,4 @@
--- Versions 1 and 2 APPLIED on live 24 Dec 2026, with Sanny's go-ahead. Version 3 (says whether the confirmation email was sent, so the name can go green) is NOT APPLIED yet. Safe to run again. Changes no booking, student or payment.
+-- APPLIED on live 24 Dec 2026, with Sanny's go-ahead (three versions: the third says whether the confirmation email was sent, so the name can go green). Safe to run again. Changes no booking, student or payment.
 -- WHAT IT DOES: lets the First Aid Google Sheet read the class bookings (scripts/bookings-to-sheet.gs). One way only: nothing in the sheet can change Yatra.
 -- The sheet sends a long random key that it made itself. Only the key's hash (its fingerprint) is stored here, in its own table, so this key cannot send forms and the form key cannot read bookings.
 -- To let a sheet in:   insert into public.nex_sheet_keys(name, key_hash) values ('First Aid sheet', '<the code from bookingsSetup>');
