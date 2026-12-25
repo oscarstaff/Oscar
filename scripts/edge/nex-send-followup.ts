@@ -195,6 +195,7 @@ function numbered(items: string[]) { return items.map((d, i) => `${i + 1}) ${d}`
 
 // What the personal emails (follow-up 4 on) know about the student. Everything is optional: a missing fact just leaves its sentence out.
 export type Ctx = {
+  noPlacement?: boolean;           // the Placement status of the enrolment being chased is No (all of theirs, when the follow-up is not for one)
   sender?: string;                 // first name of the staff member sending
   since?: string | null;           // the day they first got in touch / enrolled (YYYY-MM-DD)
   outsideSydney?: boolean;
@@ -315,11 +316,15 @@ export function draftEmail(step: number, first: string, groups: Group[], formLog
     };
   }
   if (step >= 4) return laterEmail(step, hi, sign, groups, list, listKnown, ctx, missing, careExtra);
+  // Placement status No: nothing about placement (Sanny, 25 Dec 2026)
+  const process = ctx.noPlacement
+    ? "Process:\n\n* Attend the required First Aid & CPR training. (1-2 Days)\n* Send us any documents still outstanding.\n* Your Certificate will be issued once everything for your course is complete and full payment has been made."
+    : "Process:\n\n* Attend the required First Aid & CPR training. (1-2 Days)\n* Complete and return the required placement documents. (We will send the requirement list)\n* We will then arrange 120 hours of placement based on availability, timing and location, with your approval.\n* If you are currently studying and unable to commence placement, we can arrange placement around your study break, provided all required documents and information are completed and submitted beforehand. Alternative options may also be available.\n* Your Certificate will be issued once the placement logbook is completed and full payment has been made.";
   return {
     subject: "Immediate Action Required to Complete Enrolment",
-    body: `${hi}\n\nI hope you are well.\n\nThis is a follow-up regarding your ${courseText} enrolment. Please send any outstanding documents required to finalise your application.${list && listKnown ? `\n\nStill outstanding:\n\n${list}` : formOnly ? `\n\nStill outstanding:\n\n${formOnly}` : ""}${careExtra}\n\nIf you are unsure about the process, please refer to the details below:\n\nProcess:\n\n* Attend the required First Aid & CPR training. (1-2 Days)\n* Complete and return the required placement documents. (We will send the requirement list)\n* We will then arrange 120 hours of placement based on availability, timing and location, with your approval.\n* If you are currently studying and unable to commence placement, we can arrange placement around your study break, provided all required documents and information are completed and submitted beforehand. Alternative options may also be available.\n* Your Certificate will be issued once the placement logbook is completed and full payment has been made.\n\nPlease contact us if you require any assistance.\n\n${sign}`,
+    body: `${hi}\n\nI hope you are well.\n\nThis is a follow-up regarding your ${courseText} enrolment. Please send any outstanding documents required to finalise your application.${list && listKnown ? `\n\nStill outstanding:\n\n${list}` : formOnly ? `\n\nStill outstanding:\n\n${formOnly}` : ""}${careExtra}\n\nIf you are unsure about the process, please refer to the details below:\n\n${process}\n\nPlease contact us if you require any assistance.\n\n${sign}`,
     missing,
-    tags: { "Course": courseText, "Missing documents": `${list && listKnown ? `Still outstanding:\n\n${list}` : formOnly ? `Still outstanding:\n\n${formOnly}` : ""}${careExtra}`.trim() },
+    tags: { "Course": courseText, "Process": process, "Missing documents": `${list && listKnown ? `Still outstanding:\n\n${list}` : formOnly ? `Still outstanding:\n\n${formOnly}` : ""}${careExtra}`.trim() },
   };
 }
 
@@ -334,7 +339,7 @@ export function paymentNumber(rows: any[] | null, cycle: number, step: number): 
 }
 const dollars = (n: number) => "$" + n.toLocaleString("en-AU", { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 });
 // paid: what is confirmed on this enrolment less refunds; null = not certain, so only the fee is shown. Never a guessed amount.
-export type PayInfo = { name?: string; code?: string; fee?: unknown; defaultFee?: unknown; paid?: number | null; agent?: boolean; placement?: boolean; min?: number | null };
+export type PayInfo = { name?: string; code?: string; fee?: unknown; defaultFee?: unknown; paid?: number | null; agent?: boolean; placement?: boolean; plc?: string | null; min?: number | null };
 export function paymentTags(p: PayInfo): Record<string, string> {
   const open = p.code === "AIN-PLACEHOLDER", fee = Number(p.fee) > 0 ? Number(p.fee) : 0, paid = typeof p.paid === "number" && isFinite(p.paid) ? Math.max(0, p.paid) : null;
   const course = open ? "aged care course" : String(p.name || "").replace(/[*\[\]<>]/g, "").replace(/\s+/g, " ").trim() || "course";
@@ -343,11 +348,18 @@ export function paymentTags(p: PayInfo): Record<string, string> {
   else if (open && (!fee || fee === Number(p.defaultFee))) lines = ["Course fee: $1,300 for Certificate III or $1,500 for Certificate IV"];   // the certificate is not chosen yet
   else if (!fee) lines = ["Course fee: please ask us how much to pay"];
   else lines = [`Course fee: ${dollars(fee)}`, ...(paid === null || paid >= fee ? [] : [`Paid so far: ${dollars(paid)}`, `Left to pay: ${dollars(fee - paid)}`])];
-  const min = Number(p.min) > 0 ? Number(p.min) : 0;
+  const min = Number(p.min) > 0 ? Number(p.min) : 0, none = p.plc === "confirmed_no_plc" && !p.agent, owes = !fee || (paid || 0) < fee;
+  // Placement status No: the full fee, no $500 and no paying in parts (Sanny, 25 Dec 2026). Not decided: both are said, as the answer is not known. Done: nothing about looking for one.
+  const note = p.agent ? "" : none ? (owes ? `Since you won't be doing a placement with us, please pay ${paid ? "the rest" : "the full amount"} in one go. Once it's in, we'll get straight on to the next step for you.` : "")
+    : !p.placement || !min || (paid || 0) >= min || p.plc === "plc_done" ? ""
+    : p.plc === "plc_interested" ? `You don't need to pay it all in one go. Once you have paid ${dollars(min)}, we can start looking at your placement.`
+    : `Would you like us to find your placement? Once you have paid ${dollars(min)}, we can start looking. If you don't need one, please pay the full amount.`;
   return {
     "Course": course,
     "Fee details": lines.join("\n"),
-    "Placement note": p.placement && !p.agent && min && (paid || 0) < min ? `You don't need to pay it all in one go. Once you have paid ${dollars(min)}, we can start looking at your placement.` : "",
+    "Placement note": note,
+    "Hold offer": none ? "If the timing isn't right, that's okay. Let us know and we can put your enrolment on hold until you're ready." : "If money is tight or the timing isn't right, that's okay. Let us know and we can talk about paying in parts, or put your enrolment on hold until you're ready.",
+    "Questions": `${none ? "Have a question?" : "Want to pay in parts, or have a question?"} Reply here or call us on 0481 487 715. We're happy to help.`,
     "Paid note": p.agent || paid === null ? "Your payment is the next step." : paid > 0 ? `Thank you for the ${dollars(paid)} you have paid so far. There is still some left to pay.` : "We haven't seen your payment yet.",
   };
 }
@@ -356,10 +368,10 @@ export function paymentDraft(n: number, first: string, p: PayInfo, sender = ""):
   const subject = key === "followup_pay_1" ? `Good news, ${name}! Your documents are all done` : key === "followup_pay_2" ? `A quick reminder about your ${tags["Course"]}` : `Still keen to start your ${tags["Course"]}?`;
   const opening = key === "followup_pay_1" ? `Great news: we have all your documents for the ${tags["Course"]}. Thank you for getting them to us!\n\nThe next step is your payment. Here is where things are:`
     : key === "followup_pay_2" ? "Hope you're having a good week! Your documents are all in, so we're ready for the next step as soon as your payment comes through. Here are the details again to make it easy:"
-    : `Just checking in, as we'd love to have you with us! ${tags["Paid note"]} If money is tight or the timing isn't right, that's okay. Let us know and we can talk about paying in parts, or put your enrolment on hold until you're ready.`;
+    : `Just checking in, as we'd love to have you with us! ${tags["Paid note"]} ${tags["Hold offer"]}`;
   const body = [`Hi ${name},`, opening, tags["Fee details"], tags["Placement note"], "Reply to this email and we will send you our bank details. Please use your full name and your course as the reference.",
     "Once you've paid, just reply with a screenshot and we'll take it from there. Already paid? Thank you! Send us the screenshot so we can match it to you.",
-    "Want to pay in parts, or have a question? Reply here or call us on 0481 487 715. We're happy to help.", signText(sender)].filter(Boolean).join("\n\n");
+    tags["Questions"], signText(sender)].filter(Boolean).join("\n\n");
   return { subject, body, missing: [], tags };
 }
 
@@ -374,7 +386,7 @@ export function withTemplate(d: Draft, tpl: { subject: string; body: string } | 
 
 // what a payment email needs to know, read as the caller. null = not a payment email after all.
 async function payFor(fu: any, enrolments: number, jwt: string): Promise<{ n: number; info: PayInfo } | null> {
-  const e = (await rest(`nex_enrolments?id=eq.${fu.enrolment_id}&deleted_at=is.null&select=id,stage,fee,agent_id,nex_students(agent_id),nex_qualifications(name,code,default_fee,doc_group)`, jwt))[0];
+  const e = (await rest(`nex_enrolments?id=eq.${fu.enrolment_id}&deleted_at=is.null&select=id,stage,fee,agent_id,placement_status,nex_students(agent_id),nex_qualifications(name,code,default_fee,doc_group)`, jwt))[0];
   if (!e || !isPaymentFollowup(fu.note, e.stage)) return null;
   const q = e.nex_qualifications || {};
   const [rows, pays, refs, min] = await Promise.all([
@@ -386,7 +398,7 @@ async function payFor(fu: any, enrolments: number, jwt: string): Promise<{ n: nu
   // a payment on no course counts when this is their only one; with two or more it could be for either, so no amount is shown
   const loose = Array.isArray(pays) && pays.some((p: any) => !p.enrolment_id), sum = (l: any[]) => l.reduce((t, x) => t + Number(x.amount || 0), 0);
   const paid = !Array.isArray(pays) || !Array.isArray(refs) || (loose && enrolments > 1) ? null : sum(pays.filter((p: any) => !p.enrolment_id || p.enrolment_id === e.id)) - sum(refs);
-  return { n: paymentNumber(rows, Number(fu.cycle), Number(fu.step)), info: { name: q.name, code: q.code, fee: e.fee, defaultFee: q.default_fee, paid, agent: !!(e.agent_id || (e.nex_students && e.nex_students.agent_id)), placement: ["care", "childcare"].includes(q.doc_group), min: min === null ? null : Number(min) } };
+  return { n: paymentNumber(rows, Number(fu.cycle), Number(fu.step)), info: { name: q.name, code: q.code, fee: e.fee, defaultFee: q.default_fee, paid, agent: !!(e.agent_id || (e.nex_students && e.nex_students.agent_id)), placement: ["care", "childcare"].includes(q.doc_group), plc: e.placement_status, min: min === null ? null : Number(min) } };
 }
 
 serve(async (req) => {
@@ -403,7 +415,7 @@ serve(async (req) => {
       const step = ({ followup_1: 1, followup_2: 2, followup_3: 3, followup_later: 4 } as Record<string, number>)[String(b.key)];
       const payN = ({ followup_pay_1: 1, followup_pay_2: 2, followup_pay_later: 3 } as Record<string, number>)[String(b.key)];
       if (!step && !payN) return json({ error: "bad_template", message: "Unknown follow-up email." }, 400);
-      const who = "S. Staff", sample = payN ? paymentDraft(payN, "Robin", { name: "Certificate III in Individual Support", fee: 1300, paid: 0, placement: true, min: 500 }, who) : draftEmail(step, "Robin", [{ course: "Certificate III in Individual Support", docs: ["Enrolment form", "Passport", "Resume"], hasList: true }], null, { sender: who, received: 3, total: 6, classCourse: true, classNeeded: "full" });
+      const who = "S. Staff", sample = payN ? paymentDraft(payN, "Robin", { name: "Certificate III in Individual Support", fee: 1300, paid: 0, placement: true, plc: "plc_interested", min: 500 }, who) : draftEmail(step, "Robin", [{ course: "Certificate III in Individual Support", docs: ["Enrolment form", "Passport", "Resume"], hasList: true }], null, { sender: who, received: 3, total: 6, classCourse: true, classNeeded: "full" });
       const [o, st] = await etTest({ SB, ANON, jwt, key: String(b.key), subject: b.subject, body: b.body, mailUrl: MAIL_URL, mailKey: MAIL_KEY, fromName: "Oscars Training Centre",
         make: (t: any) => { const d = withTemplate(sample, t, "Robin", who); return { subject: d.subject, body: d.body, html: followupHtml(d.body, who) }; } });
       return json(o, st);
@@ -440,8 +452,8 @@ serve(async (req) => {
       rest(`nex_students?id=eq.${studentId}&deleted_at=is.null&select=id,first_name,last_name,email,first_contact_on,created_at,outside_sydney`, jwt),
       rest("rpc/current_staff_name", jwt, { method: "POST", body: "{}" }).catch(() => ""),
       // care_work and only_if come from scripts/sql/care-work-docs.sql; until it has run the read without them is used and every document counts as before
-      rest(`nex_enrolments?student_id=eq.${studentId}&deleted_at=is.null&select=id,qualification_id,class_needed,enrolled_on,created_at,care_work&order=created_at.asc`, jwt)
-        .catch(() => { cwOff = true; return rest(`nex_enrolments?student_id=eq.${studentId}&deleted_at=is.null&select=id,qualification_id,class_needed,enrolled_on,created_at&order=created_at.asc`, jwt); }),
+      rest(`nex_enrolments?student_id=eq.${studentId}&deleted_at=is.null&select=id,qualification_id,class_needed,enrolled_on,created_at,placement_status,care_work&order=created_at.asc`, jwt)
+        .catch(() => { cwOff = true; return rest(`nex_enrolments?student_id=eq.${studentId}&deleted_at=is.null&select=id,qualification_id,class_needed,enrolled_on,created_at,placement_status&order=created_at.asc`, jwt); }),
       rest("nex_qualifications?select=id,name,doc_group", jwt),
       rest("nex_doc_types?active=eq.true&select=id,group_key,name,only_if&order=position", jwt)
         .catch(() => rest("nex_doc_types?active=eq.true&select=id,group_key,name&order=position", jwt)),
@@ -485,7 +497,9 @@ serve(async (req) => {
 
     const formLogged = Array.isArray(formRows) ? formRows.length > 0 : null;
     const bk = Array.isArray(bookRows) && bookRows[0] ? bookRows[0] : null;
+    const own = fuRow && fuRow.enrolment_id ? enr.filter((e: any) => e.id === fuRow.enrolment_id) : [], chased = own.length ? own : enr;
     const ctx: Ctx = {
+      noPlacement: chased.length > 0 && chased.every((e: any) => e.placement_status === "confirmed_no_plc"),
       sender,
       since: stu.first_contact_on || (enr[0] && enr[0].enrolled_on) || stu.created_at || null,
       outsideSydney: stu.outside_sydney === true,
