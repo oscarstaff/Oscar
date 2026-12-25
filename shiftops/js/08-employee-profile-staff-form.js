@@ -461,15 +461,26 @@ let _epPage={clockins:0, calls:0, leave:0, punctuality:0};
 function openEmpProfile(id,tab){
   const s=staff.find(x=>x.id===id); if(!s) return;
   if(_epStaff && _epStaff.id!==id && !_epAvGuard(function(){ openEmpProfile(id,tab); })) return;
+  const pg=document.getElementById('empProfilePage'), was=!!(pg&&pg.style.display==='block'), sc=was?pg.scrollTop:0;
   _epAvDraft=null; _epAvBase='';
-  _epStaff=s; _epTab=tab||'overview';
+  _epStaff=s; _epTab=(tab&&_epTabs().some(function(t){ return t[0]===tab; }))?tab:'overview';
   _epPage={clockins:0, calls:0, leave:0, punctuality:0};
-  _epRenderHeader(); _epRenderStats(); _epRenderTabs(); _epRenderBody();
-  const pg=document.getElementById('empProfilePage');
-  if(pg){ pg.style.display='block'; pg.scrollTop=0; }
+  _epRenderHeader(); _epRenderStats(); _epRenderTabs();
+  if(!was){ const b=document.getElementById('empProfBody'); try{ _epReturnForm(); }catch(e){} if(b) b.innerHTML=''; }   // never the last person's page
+  if(pg) pg.style.display='block';
+  _epRenderBody(!was);
+  if(pg) pg.scrollTop=was?Math.min(sc,_epAnchor()):0;
+}
+/* where the tab strip sits when it has reached the top */
+function _epAnchor(){ const b=document.getElementById('empProfBody'), t=document.getElementById('empProfTabs'); return b&&t?Math.max(0,b.offsetTop-t.offsetHeight-20):0; }
+/* the person before or after this one, by name, on the same tab */
+function _epStep(n){
+  const L=staff.slice().sort(function(a,b){ return _hrFull(a).localeCompare(_hrFull(b)); }), i=L.findIndex(function(x){ return _epStaff&&x.id===_epStaff.id; });
+  if(i>=0) openEmpProfile(L[(i+n+L.length)%L.length].id,_epTab);
 }
 function closeEmpProfile(){
   if(!_epAvGuard(closeEmpProfile)) return;
+  _epSeq++;                           // anything still loading has nowhere to go
   try{ _epReturnForm(); }catch(e){}   // ensure the shared form is back in the modal
   const pg=document.getElementById('empProfilePage');
   if(pg) pg.style.display='none';
@@ -478,81 +489,54 @@ function closeEmpProfile(){
 
 function _epRenderHeader(){
   const s=_epStaff; if(!s) return;
-  const isAdmin=!!s.isHubAdmin, isLead=!isAdmin&&!!s.isTeamLead;
-  const roleTxt=isAdmin?'Admin':(isLead?'Team Lead':'Team Member');
-  const roleCol=isAdmin?'var(--accent-dim);color:var(--accent-text)':(isLead?'var(--accent-dim);color:var(--accent-text)':'rgba(127,127,127,.15);color:var(--text-dim)');
+  const role=s.isHubAdmin?'Admin':(s.isTeamLead?'Team Lead':'Team Member'), full=_cdEsc(s.first+' '+s.last);
   document.getElementById('empProfHeader').innerHTML=
-    '<div class="avatar" style="background:'+s.color+';width:64px;height:64px;font-size:22px;">'+initials(s)+'</div>'+
-    '<div><div style="font-size:22px;font-weight:700;letter-spacing:-.01em;">'+_cdEsc(s.first+' '+s.last)+'</div>'+
-    '<div style="display:flex;align-items:center;gap:8px;margin-top:4px;flex-wrap:wrap;">'+
-      '<span style="font-family:var(--mono);font-size:12px;color:var(--text-dim);">'+_cdEsc(s.team||'')+'</span>'+
-      '<span style="font-size:9px;font-weight:700;font-family:var(--mono);padding:2px 8px;border-radius:4px;background:'+roleCol+';">'+roleTxt.toUpperCase()+'</span>'+
-    '</div></div>';
+    '<div class="avatar ep-av" style="background:'+s.color+'">'+initials(s)+'</div>'+
+    '<div class="ep-id"><h2>'+full+'</h2><div class="ep-meta"><span>'+_cdEsc(s.team||'No team')+'</span><span class="ep-role'+(s.isHubAdmin||s.isTeamLead?' on':'')+'">'+role+'</span>'+
+      (s.email?'<a href="mailto:'+_cdEsc(s.email)+'">'+_cdEsc(s.email)+'</a>':'')+'</div></div>'+
+    '<div class="ep-now" id="epNow"><span>Today</span><b>&nbsp;</b></div>';
+  const st=document.getElementById('epStepper'); if(st) st.hidden=!_hrAdmin();
 }
 
-function _epRenderStats(){
-  const s=_epStaff; if(!s) return;
-  const hrs=staffHoursWeek(s.id);
-  const pct=Math.min(100,Math.round((hrs/s.maxHours)*100));
-  const tl={full:'Full-time',part:'Part-time',casual:'Casual'};
-  const stat=(label,val,sub)=>
-    '<div style="flex:1;min-width:120px;background:var(--card,rgba(127,127,127,.06));border:1px solid var(--border);border-radius:11px;padding:12px 15px;">'+
-      '<div style="font-family:var(--mono);font-size:8.5px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:var(--text-dim);">'+label+'</div>'+
-      '<div style="font-size:19px;font-weight:700;margin-top:4px;">'+val+'</div>'+
-      (sub?'<div style="font-size:10.5px;color:var(--text-dim);margin-top:1px;">'+sub+'</div>':'')+'</div>';
-  document.getElementById('empProfStats').innerHTML=
-    stat('This week', hrs.toFixed(1)+'h', pct+'% of '+s.maxHours+'h')+
-    stat('Type', tl[s.type]||s.type, 'max '+s.maxHours+'h')+
-    stat('Punctuality', '<span id="epStatPunc">…</span>', 'clock-ins, 30d')+
-    stat('Next leave', '<span id="epStatLeave">…</span>', 'upcoming');
-  _epFillHeaderStats();
+/* the tabs this person may see */
+function _epTabs(){
+  return [['overview','Overview'],...(epYatraOn()?[['yatra','Yatra']]:[]),...(hrFileOn()?[['hrfile','HR file']]:[]),['availability','Availability'],['clockins','Clock-ins'],['punctuality','Punctuality'],['calls','Call Logs'],['leave','Leave'],['details','Employee information']];
 }
-
-async function _epFillHeaderStats(){
-  const s=_epStaff, full=(s.first+' '+s.last).trim();
-  try{
-    const since=new Date(Date.now()-30*86400000).toISOString().slice(0,10);
-    const rows=await _cdGet('clock_log?staff_name=eq.'+encodeURIComponent(full)+'&action=eq.in&ts=gte.'+since+'&select=ts');
-    const el=document.getElementById('epStatPunc'); if(el) el.textContent=(rows?rows.length:0)+' days';
-  }catch(e){}
-  try{
-    const today=_sydToday();
-    const rows=await _cdGet('leave_submissions?staff_name=eq.'+encodeURIComponent(full)+'&status=eq.approved&to_date=gte.'+today+'&order=from_date.asc&select=from_date&limit=1');
-    const el=document.getElementById('epStatLeave');
-    if(el) el.textContent=(rows&&rows.length)?new Date(rows[0].from_date+'T00:00:00').toLocaleDateString('en-AU',{day:'numeric',month:'short'}):'None';
-  }catch(e){}
-}
-
 function _epRenderTabs(){
-  const tabs=[['overview','Overview'],...(typeof hrFileOn==='function'&&hrFileOn()?[['hrfile','HR file']]:[]),['availability','Availability'],['clockins','Clock-ins'],['punctuality','Punctuality'],['calls','Call Logs'],['leave','Leave'],['details','Employee information']];
-  document.getElementById('empProfTabs').innerHTML=tabs.map(function(t){
-    const on=_epTab===t[0];
-    return '<button data-eptab="'+t[0]+'" onclick="_epSwitch(\''+t[0]+'\')" style="padding:9px 16px;font-size:12.5px;font-weight:600;font-family:inherit;cursor:pointer;background:none;border:none;white-space:nowrap;color:'+(on?'var(--accent,#3d9eff)':'var(--text-dim)')+';border-bottom:2px solid '+(on?'var(--accent,#3d9eff)':'transparent')+';">'+t[1]+'</button>';
-  }).join('');
+  const el=document.getElementById('empProfTabs');
+  el.innerHTML=_epTabs().map(function(t){ const on=_epTab===t[0]; return '<button type="button" role="tab" id="ept_'+t[0]+'" aria-controls="empProfBody" aria-selected="'+on+'" tabindex="'+(on?0:-1)+'" data-eptab="'+t[0]+'" onclick="_epSwitch(\''+t[0]+'\')">'+t[1]+'</button>'; }).join('');
+  _epShowTab();
+}
+/* bring the chosen tab into view sideways only */
+function _epShowTab(){
+  const el=document.getElementById('empProfTabs'), b=document.getElementById('ept_'+_epTab); if(!el||!b) return;
+  if(b.offsetLeft<el.scrollLeft||b.offsetLeft+b.offsetWidth>el.scrollLeft+el.clientWidth) el.scrollLeft=b.offsetLeft-40;
+}
+function _epTabKey(e){
+  const k={ArrowRight:1,ArrowLeft:-1}[e.key]; if(!k) return; e.preventDefault();
+  const T=_epTabs(), i=T.findIndex(function(t){ return t[0]===_epTab; }), n=T[(i+k+T.length)%T.length][0];
+  _epSwitch(n); const b=document.getElementById('ept_'+n); if(b&&_epTab===n) b.focus({preventScroll:true});
 }
 function _epSwitch(tab){
   const prev=_epTab;
   if(prev===tab) return;   // already on this tab — no rebuild, no jump
   if(prev==='availability' && !_epAvGuard(function(){ _epSwitch(tab); })) return;   // unsaved availability edits
-  // Leaving the Details tab → put the edit form back in the modal shell.
-  if(prev==='details' && tab!=='details') _epReturnForm();
   _epTab=tab;
-  const strip=document.getElementById('empProfTabs');
-  if(strip){
-    Array.prototype.forEach.call(strip.children, function(btn){
-      const on=(btn.getAttribute('data-eptab')===tab);
-      btn.style.color = on ? 'var(--accent,#3d9eff)' : 'var(--text-dim)';
-      btn.style.borderBottom = '2px solid '+(on ? 'var(--accent,#3d9eff)' : 'transparent');
-    });
-  }
-  _epRenderBody();
-  // Anchor the view at the top of the profile so switching tabs never strands
-  // you mid-page or throws you to the bottom.
-  try{
-    const pg=document.getElementById('empProfilePage');
-    if(pg) pg.scrollTop=0;
-  }catch(e){}
+  document.querySelectorAll('#empProfTabs [data-eptab]').forEach(function(btn){ const on=btn.dataset.eptab===tab; btn.setAttribute('aria-selected',on); btn.tabIndex=on?0:-1; });
+  _epShowTab();
+  // The page stays where it is. Only when it is scrolled past the tabs does the new tab start right under them.
+  const pg=document.getElementById('empProfilePage'), a=_epAnchor();
+  _epRenderBody(prev==='details');
+  if(pg && pg.scrollTop>a) pg.scrollTop=a;
 }
+/* What is on the page stays, dimmed, until the new tab is ready, then it is swapped once. A slow answer for a tab or a person that is no longer open is dropped. */
+let _epSeq=0;
+const _epAlive=function(n){ return n===_epSeq&&!!_epStaff; };
+function _epWait(b,blank){
+  if(blank||!b.firstElementChild){ b.innerHTML='<div class="ep-skel" role="status" aria-label="Loading">'+new Array(9).join('<i></i>')+'</div>'; return; }
+  b.classList.add('ep-wait'); b.inert=true;
+}
+function _epPut(html){ const b=document.getElementById('empProfBody'); if(!b) return b; b.classList.remove('ep-wait'); b.inert=false; if(html!=null) b.innerHTML=html; return b; }
 // Details edits inline (no popup). Reuses the exact same fields + saveStaff()
 // logic — nothing is duplicated. _epReturnForm() puts it back.
 function _epMountForm(){
@@ -587,16 +571,17 @@ function _epMountForm(){
 var _epPayState=null; // {full, structure, std_rate, prem_rate, pay_cap}
 async function _epDetailsPayroll(){
   const box=document.getElementById('epDetailsPayroll'); if(!box) return;
-  const s=_epStaff; if(!s) return;
+  const s=_epStaff, n=_epSeq; if(!s) return;
   const full=(s.first+' '+s.last).trim();
   const head='<div style="font-family:var(--mono);font-size:9px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;color:var(--muted);margin-bottom:10px;border-top:1px solid var(--border);padding-top:18px;">Payroll</div>';
   if(!(typeof _canPayroll==='function' && _canPayroll())){
     box.innerHTML=head+'<div style="color:var(--text-dim);font-size:12.5px;">Visible to the Accounts team only.</div>';
     return;
   }
-  box.innerHTML=head+'<div style="color:var(--text-dim);font-size:12.5px;">Loading…</div>';
+  if(!box.querySelector('.ep-pay-card')) box.innerHTML=head+'<div class="ep-pay-card" style="min-height:330px;color:var(--text-dim);font-size:12.5px;">Loading…</div>';
   try{
-    const rows=await _cdGet('payroll_rates?staff_name=eq.'+encodeURIComponent(full)+'&select=structure,std_rate,prem_rate,pay_cap&limit=1');
+    const rows=await _epGet('payroll_rates?staff_name=eq.'+encodeURIComponent(full)+'&select=structure,std_rate,prem_rate,pay_cap&limit=1');
+    if(!_epAlive(n)) return;
     const r=(rows&&rows.length)?rows[0]:{structure:'flat',std_rate:0,prem_rate:0,pay_cap:48};
     const unset=!(rows&&rows.length);
     _epPayState={
@@ -732,46 +717,47 @@ function _epReturnForm(){
 // Save the inline Details edits — reuses the exact saveStaff() the modal used,
 // then refreshes the profile header/stats and returns to Overview.
 async function _epSaveDetails(){
-  const id=_epStaff?_epStaff.id:null;
-  try{ await saveStaff(); }catch(e){ console.warn('inline save',e); }
-  _epReturnForm();                       // move the form back to the modal shell
-  // Re-sync _epStaff to the updated record and re-render the page chrome.
+  const id=_epStaff?_epStaff.id:null, n=_epSeq; let ok=false;
+  try{ ok=await saveStaff(); }catch(e){ console.warn('inline save',e); showToast('The changes were not saved. Try again.'); }
+  if(!ok || !_epAlive(n)) return;        // not saved: what was typed stays on the page
   if(id!=null){ const s=staff.find(x=>x.id===id); if(s) _epStaff=s; }
   _epRenderHeader(); _epRenderStats();
-  _epTab='overview'; _epRenderTabs(); _epRenderBody();
+  _epMountForm();                        // stay here, with the saved details
 }
 
-function _epRenderBody(){
+function _epRenderBody(blank){
   const b=document.getElementById('empProfBody'); if(!b) return;
+  _epSeq++;
+  b.setAttribute('aria-labelledby','ept_'+_epTab);
   // Before wiping the body, always rescue the shared edit form back into the
   // modal shell — otherwise setting innerHTML destroys it (that's the "click
   // Employee information twice and it collapses to just Save/Cancel" bug).
-  try{ _epReturnForm(); }catch(e){}
-  if(_epTab==='overview'){ _epOverview(b); return; }
-  if(_epTab==='hrfile'){ hrFileTab(b,_epStaff); return; }
+  if(document.getElementById('epDetailsHost')){ try{ _epReturnForm(); }catch(e){} blank=true; }
+  const load={clockins:_epLoadClockins,punctuality:_epLoadPunctuality,calls:_epLoadCalls,leave:_epLoadLeave}[_epTab];
+  if(load){ _epWait(b,blank); load(true); return; }
+  if(_epTab==='yatra'){ _epWait(b,blank); epYatraTab(); return; }
+  if(_epTab==='hrfile'){ _epWait(b,blank); hrFileTab(b,_epStaff); return; }
+  _epPut();
+  if(_epTab==='overview'){ epOverview(b); return; }
   if(_epTab==='availability'){ _epAvRender(); return; }
-  if(_epTab==='clockins'){ b.innerHTML=_epLoading(); _epLoadClockins(true); return; }
-  if(_epTab==='punctuality'){ b.innerHTML=_epLoading(); _epLoadPunctuality(true); return; }
-  if(_epTab==='calls'){ b.innerHTML=_epLoading(); _epLoadCalls(true); return; }
-  if(_epTab==='leave'){ b.innerHTML=_epLoading(); _epLoadLeave(true); return; }
   if(_epTab==='details'){
-    b.innerHTML='<div id="epDetailsHost" style="max-width:640px;"></div>'+
-      '<div id="epDetailsPayroll" style="max-width:640px;margin-top:22px;"></div>'+
-      '<div style="display:flex;gap:10px;margin-top:20px;max-width:640px;">'+
-        '<button class="btn btn-primary" style="padding:9px 20px;" onclick="_epSaveDetails()">Save changes</button>'+
-        '<button class="btn btn-ghost" style="padding:9px 16px;" onclick="_epSwitch(\'overview\')">Cancel</button>'+
-      '</div>';
+    b.innerHTML='<div class="ep-form"><div id="epDetailsHost"></div>'+
+      '<div id="epDetailsPayroll"></div>'+
+      '<div class="ep-form-f">'+
+        '<button type="button" class="btn btn-primary" id="epDetSave" onclick="withBtnLoading(this,_epSaveDetails)">Save changes</button>'+
+        '<button type="button" class="btn btn-ghost" onclick="_epSwitch(\'overview\')">Cancel</button>'+
+      '</div></div>';
     _epMountForm();
     _epDetailsPayroll();
     return;
   }
 }
-function _epLoading(){ return '<div style="padding:40px;text-align:center;color:var(--text-dim);font-size:13px;">Loading…</div>'; }
-function _epEmpty(msg){ return '<div style="padding:40px;text-align:center;color:var(--text-dim);font-size:13px;">'+msg+'</div>'; }
+function _epEmpty(msg){ return '<div class="hr-empty"><b>'+msg+'</b></div>'; }
 function _epMoreBtn(kind){
-  return '<div style="text-align:center;margin-top:14px;"><button onclick="_epMore(\''+kind+'\')" class="btn btn-ghost" style="padding:7px 18px;font-size:12px;">Load more</button></div>';
+  return '<div class="ep-more"><button type="button" onclick="_epMore(\''+kind+'\')" class="btn btn-ghost">Load more</button></div>';
 }
 function _epMore(kind){
+  const mb=document.querySelector('.ep-more .btn'); if(mb){ if(mb.disabled) return; mb.disabled=true; }
   _epPage[kind]++;
   if(kind==='clockins') _epLoadClockins(false);
   else if(kind==='calls') _epLoadCalls(false);
@@ -793,106 +779,53 @@ function _epHm(t){ if(!t) return ''; try{
   const p=t.split(':'); const d=new Date(); d.setHours(+p[0],+p[1]||0,0,0);
   return d.toLocaleTimeString('en-AU',{hour:'numeric',minute:'2-digit'});
 }catch(e){ return t; } }
+/* a read that says so when it fails (_cdGet answers with an empty list, which would read as "no clock-ins") */
+async function _epGet(path){
+  const r=await fetch(SUPABASE_URL+'/rest/v1/'+path,{headers:{apikey:SUPABASE_KEY,Authorization:'Bearer '+SUPABASE_KEY}});
+  if(!r.ok) throw new Error('HTTP '+r.status); const j=await r.json(); if(!Array.isArray(j)) throw new Error('no list'); return j;
+}
 function _epRow(cells){
-  return '<div style="display:grid;grid-template-columns:'+cells.map(c=>c.w||'1fr').join(' ')+';gap:12px;align-items:center;padding:11px 14px;border-bottom:1px solid var(--border);font-size:12.5px;">'+
-    cells.map(c=>'<div style="'+(c.style||'')+'">'+c.v+'</div>').join('')+'</div>';
+  return '<div class="ep-row" style="grid-template-columns:'+cells.map(c=>c.w||'1fr').join(' ')+'">'+cells.map(c=>'<div>'+c.v+'</div>').join('')+'</div>';
 }
-
-function _epOverview(b){
-  const s=_epStaff;
-  b.innerHTML=
-    '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;">'+
-      '<div style="border:1px solid var(--border);border-radius:11px;padding:16px;">'+
-        '<div style="font-family:var(--mono);font-size:9px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:var(--muted);margin-bottom:10px;">Employment</div>'+
-        _epKV('Team', s.team||'—')+_epKV('Type', ({full:'Full-time',part:'Part-time',casual:'Casual'})[s.type]||s.type)+_epKV('Max hours', s.maxHours+'h/week')+
-        _epKV('Role', s.isHubAdmin?'Admin':(s.isTeamLead?'Team Lead':'Team Member'))+
-      '</div>'+
-      '<div id="epOvPay" style="border:1px solid var(--border);border-radius:11px;padding:16px;">'+
-        '<div style="font-family:var(--mono);font-size:9px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:var(--muted);margin-bottom:10px;">Payroll (this week)</div>'+
-        '<div style="color:var(--text-dim);font-size:12.5px;">Loading…</div>'+
-      '</div>'+
-    '</div>'+
-    '<div style="margin-top:16px;color:var(--text-dim);font-size:12px;">Use the tabs above to see full clock-in history, punctuality, call logs and leave.</div>';
-  _epOverviewPay();
+function _epHead(cells){ return '<div class="ep-row ep-rowh" style="grid-template-columns:'+cells.map(c=>c[1]||'1fr').join(' ')+'">'+cells.map(c=>'<div>'+c[0]+'</div>').join('')+'</div>'; }
+/* first page: swap the tab once. Next pages: add under it, and take the button away at the end. */
+function _epRows(kind,reset,head,rowsHtml,n,top){
+  const more=n===_EP_PAGE;
+  if(reset){ _epPut((top||'')+'<div class="ep-list" id="_epRowsBox">'+_epHead(head)+rowsHtml+'</div>'+(more?_epMoreBtn(kind):'')); return; }
+  const c=document.getElementById('_epRowsBox'); if(c) c.insertAdjacentHTML('beforeend',rowsHtml);
+  const w=document.querySelector('.ep-more'); if(w){ if(more) w.firstChild.disabled=false; else w.remove(); }
 }
-function _epKV(k,v){ return '<div style="display:flex;justify-content:space-between;padding:5px 0;font-size:12.5px;"><span style="color:var(--text-dim);">'+k+'</span><span style="font-weight:600;">'+_cdEsc(String(v))+'</span></div>'; }
-
-async function _epOverviewPay(){
-  const box=document.getElementById('epOvPay'); if(!box) return;
-  const s=_epStaff, full=(s.first+' '+s.last).trim();
-  if(!(typeof _canPayroll==='function' && _canPayroll())){
-    box.innerHTML='<div style="font-family:var(--mono);font-size:9px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:var(--muted);margin-bottom:10px;">Payroll</div><div style="color:var(--text-dim);font-size:12px;">Visible to the Accounts team only.</div>';
-    return;
-  }
-  try{
-    const rows=await _cdGet('payroll_rates?staff_name=eq.'+encodeURIComponent(full)+'&select=structure,std_rate,prem_rate,pay_cap&limit=1');
-    if(!rows||!rows.length){ box.innerHTML='<div style="font-family:var(--mono);font-size:9px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:var(--muted);margin-bottom:10px;">Payroll</div><div style="color:var(--text-dim);font-size:12px;">No pay rate set.</div>'; return; }
-    const r=rows[0], hrs=staffHoursWeek(s.id), cap=Number(r.pay_cap||0), std=Number(r.std_rate||0), prem=Number(r.prem_rate||0);
-    let stdHrs,premHrs,stdPay,premPay;
-    if(r.structure==='flat'){ stdHrs=hrs;premHrs=0;stdPay=hrs*std;premPay=0; }
-    else { stdHrs=Math.min(hrs,cap);premHrs=Math.max(0,hrs-cap);stdPay=stdHrs*std;premPay=premHrs*prem; }
-    const m=v=>'$'+v.toFixed(2);
-    box.innerHTML='<div style="font-family:var(--mono);font-size:9px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:var(--muted);margin-bottom:10px;">Payroll (this week)</div>'+
-      _epKV((r.structure==='flat'?'Flat':'Standard')+' '+m(std)+'/h', stdHrs.toFixed(1)+'h · '+m(stdPay))+
-      (r.structure!=='flat'?_epKV('Premium '+m(prem)+'/h (>'+cap+'h)', premHrs>0?premHrs.toFixed(1)+'h · '+m(premPay):'—'):'')+
-      '<div style="border-top:1px solid var(--border);margin-top:6px;padding-top:6px;">'+_epKV('Total', m(stdPay+premPay))+'</div>';
-  }catch(e){ box.innerHTML='<div style="color:var(--text-dim);font-size:12px;">Couldn\'t load payroll.</div>'; }
+function _epFail(kind,reset,what){
+  if(reset){ _epPut('<div class="hr-empty" role="alert"><b>'+what+' could not be loaded</b><button type="button" class="btn btn-ghost" onclick="_epRenderBody()">Try again</button></div>'); return; }
+  _epPage[kind]--; const b=document.querySelector('.ep-more .btn'); if(b) b.disabled=false; showToast(what+' could not be loaded. Try again.');
 }
+const _epDot=function(c,t){ return '<span class="ep-dot '+c+'">'+t+'</span>'; };
 
 async function _epLoadClockins(reset){
-  const s=_epStaff, full=(s.first+' '+s.last).trim();
+  const s=_epStaff, full=(s.first+' '+s.last).trim(), n=_epSeq;
   const off=_epPage.clockins*_EP_PAGE;
   try{
-    const rows=await _cdGet('clock_log?staff_name=eq.'+encodeURIComponent(full)+'&order=ts.desc&limit='+_EP_PAGE+'&offset='+off+'&select=action,ts,origin,edited_by');
-    const b=document.getElementById('empProfBody');
-    let html = (reset ? '<div style="border:1px solid var(--border);border-radius:11px;overflow:hidden;">'+_epRow([{v:'Date',w:'1.4fr',style:'font-weight:700;color:var(--text-dim);font-size:10px;text-transform:uppercase;letter-spacing:.5px;'},{v:'Action',style:'font-weight:700;color:var(--text-dim);font-size:10px;text-transform:uppercase;letter-spacing:.5px;'},{v:'Time',style:'font-weight:700;color:var(--text-dim);font-size:10px;text-transform:uppercase;letter-spacing:.5px;'},{v:'Source',style:'font-weight:700;color:var(--text-dim);font-size:10px;text-transform:uppercase;letter-spacing:.5px;'}])
-                        : (document.getElementById('_epClkRows')? '' : '')) ;
-    if(reset && (!rows||!rows.length)){ b.innerHTML=_epEmpty('No clock-ins recorded.'); return; }
-    const rowsHtml=(rows||[]).map(function(r){
-      const inOut = r.action==='in'
-        ? '<span style="color:#10b981;font-weight:700;">● In</span>'
-        : '<span style="color:#f59e0b;font-weight:700;">● Out</span>';
-      const src = r.edited_by ? ('manual · '+_cdEsc(r.edited_by)) : (r.origin||'app');
-      return _epRow([{v:_epDate(r.ts),w:'1.4fr'},{v:inOut},{v:_epTime(r.ts)},{v:'<span style="color:var(--text-dim);font-size:11px;">'+_cdEsc(src)+'</span>'}]);
-    }).join('');
-    if(reset){
-      b.innerHTML='<div id="_epClkWrap" style="border:1px solid var(--border);border-radius:11px;overflow:hidden;"><div id="_epClkRows">'+
-        _epRow([{v:'Date',w:'1.4fr',style:'font-weight:700;color:var(--text-dim);font-size:10px;text-transform:uppercase;letter-spacing:.5px;'},{v:'Status',style:'font-weight:700;color:var(--text-dim);font-size:10px;text-transform:uppercase;letter-spacing:.5px;'},{v:'Time',style:'font-weight:700;color:var(--text-dim);font-size:10px;text-transform:uppercase;letter-spacing:.5px;'},{v:'Source',style:'font-weight:700;color:var(--text-dim);font-size:10px;text-transform:uppercase;letter-spacing:.5px;'}])+
-        rowsHtml+'</div></div>'+
-        ((rows&&rows.length===_EP_PAGE)?_epMoreBtn('clockins'):'');
-    }else{
-      const cont=document.getElementById('_epClkRows'); if(cont) cont.insertAdjacentHTML('beforeend', rowsHtml);
-      const oldBtn=document.querySelector('#empProfBody .btn'); // remove old load-more
-      if(!rows||rows.length<_EP_PAGE){ if(oldBtn&&oldBtn.parentNode) oldBtn.parentNode.remove(); }
-    }
-  }catch(e){ const b=document.getElementById('empProfBody'); if(reset&&b) b.innerHTML=_epEmpty('Couldn\'t load clock-ins.'); }
+    const rows=await _epGet('clock_log?staff_name=eq.'+encodeURIComponent(full)+'&order=ts.desc&limit='+_EP_PAGE+'&offset='+off+'&select=action,ts,origin,edited_by');
+    if(!_epAlive(n)) return;
+    if(reset && (!rows||!rows.length)){ _epPut(_epEmpty('No clock-ins recorded.')); return; }
+    _epRows('clockins',reset,[['Date','1.4fr'],['Status'],['Time'],['Source']],(rows||[]).map(function(r){
+      const src = r.edited_by ? ('manual · '+_cdEsc(r.edited_by)) : _cdEsc(r.origin||'app');
+      return _epRow([{v:_epDate(r.ts),w:'1.4fr'},{v:r.action==='in'?_epDot('ok','In'):_epDot('warn','Out')},{v:_epTime(r.ts)},{v:'<span class="hr-dim">'+src+'</span>'}]);
+    }).join(''),(rows||[]).length);
+  }catch(e){ if(_epAlive(n)) _epFail('clockins',reset,'Clock-ins'); }
 }
 
 async function _epLoadCalls(reset){
-  const s=_epStaff, full=(s.first+' '+s.last).trim();
+  const s=_epStaff, full=(s.first+' '+s.last).trim(), n=_epSeq;
   const off=_epPage.calls*_EP_PAGE;
   try{
-    const rows=await _cdGet('call_log?logged_by=eq.'+encodeURIComponent(full)+'&deleted_at=is.null&order=created_at.desc&limit='+_EP_PAGE+'&offset='+off+'&select=caller_name,phone_e164,reason,note,created_at,resolved_at,for_team');
-    const b=document.getElementById('empProfBody');
-    if(reset && (!rows||!rows.length)){ b.innerHTML=_epEmpty('No calls logged by this employee.'); return; }
-    const rowsHtml=(rows||[]).map(function(r){
-      const status=r.resolved_at?'<span style="color:#10b981;">Handled</span>':'<span style="color:#f59e0b;">Waiting</span>';
-      return _epRow([
-        {v:_epDate(r.created_at),w:'1.1fr'},
-        {v:'<span style="font-weight:600;">'+_cdEsc(r.caller_name||'—')+'</span><div style="font-size:11px;color:var(--text-dim);">'+_cdEsc(r.reason||'')+'</div>',w:'1.4fr'},
-        {v:'<span style="font-size:11px;color:var(--text-dim);">'+_cdEsc(r.for_team||r.team||'')+'</span>'},
-        {v:status}
-      ]);
-    }).join('');
-    if(reset){
-      b.innerHTML='<div style="border:1px solid var(--border);border-radius:11px;overflow:hidden;"><div id="_epCallRows">'+
-        _epRow([{v:'Date',w:'1.1fr',style:'font-weight:700;color:var(--text-dim);font-size:10px;text-transform:uppercase;letter-spacing:.5px;'},{v:'Caller / Reason',w:'1.4fr',style:'font-weight:700;color:var(--text-dim);font-size:10px;text-transform:uppercase;letter-spacing:.5px;'},{v:'Team',style:'font-weight:700;color:var(--text-dim);font-size:10px;text-transform:uppercase;letter-spacing:.5px;'},{v:'Status',style:'font-weight:700;color:var(--text-dim);font-size:10px;text-transform:uppercase;letter-spacing:.5px;'}])+
-        rowsHtml+'</div></div>'+((rows&&rows.length===_EP_PAGE)?_epMoreBtn('calls'):'');
-    }else{
-      const cont=document.getElementById('_epCallRows'); if(cont) cont.insertAdjacentHTML('beforeend', rowsHtml);
-      if(!rows||rows.length<_EP_PAGE){ const btn=document.querySelector('#empProfBody .btn'); if(btn&&btn.parentNode) btn.parentNode.remove(); }
-    }
-  }catch(e){ const b=document.getElementById('empProfBody'); if(reset&&b) b.innerHTML=_epEmpty('Couldn\'t load call logs.'); }
+    const rows=await _epGet('call_log?logged_by=eq.'+encodeURIComponent(full)+'&deleted_at=is.null&order=created_at.desc&limit='+_EP_PAGE+'&offset='+off+'&select=caller_name,phone_e164,reason,note,created_at,resolved_at,for_team');
+    if(!_epAlive(n)) return;
+    if(reset && (!rows||!rows.length)){ _epPut(_epEmpty('No calls logged by this employee.')); return; }
+    _epRows('calls',reset,[['Date','1.1fr'],['Caller and reason','1.4fr'],['Team'],['Status']],(rows||[]).map(function(r){
+      return _epRow([{v:_epDate(r.created_at),w:'1.1fr'},{v:'<b>'+_cdEsc(r.caller_name||'—')+'</b><div class="hr-dim">'+_cdEsc(r.reason||'')+'</div>',w:'1.4fr'},{v:'<span class="hr-dim">'+_cdEsc(r.for_team||r.team||'')+'</span>'},{v:r.resolved_at?_epDot('ok','Handled'):_epDot('warn','Waiting')}]);
+    }).join(''),(rows||[]).length);
+  }catch(e){ if(_epAlive(n)) _epFail('calls',reset,'Call logs'); }
 }
 
 // "Added by …" / "Requested … · Approved by …" line under each leave, so every leave shows who put it there.
@@ -916,7 +849,7 @@ function _epLeaveAudit(r,full){
 }
 
 async function _epLoadLeave(reset){
-  const s=_epStaff, full=(s.first+' '+s.last).trim();
+  const s=_epStaff, full=(s.first+' '+s.last).trim(), n=_epSeq;
   const off=_epPage.leave*_EP_PAGE;
   try{
     // created_by exists once security_08 is applied; until then ask without it so the list never breaks.
@@ -926,16 +859,17 @@ async function _epLoadLeave(reset){
       const r1=await fetch(SUPABASE_URL+'/rest/v1/'+_lvBase+',created_by',{headers:{apikey:SUPABASE_KEY,Authorization:'Bearer '+SUPABASE_KEY}});
       if(r1.ok) rows=await r1.json();
     }catch(e){}
-    if(rows===null) rows=await _cdGet(_lvBase);
-    const b=document.getElementById('empProfBody');
+    if(rows===null) rows=await _epGet(_lvBase);
+    if(!_epAlive(n)) return;
     // Note: even with no records we still render the add-leave form below.
-    const badge=st=>{ const c={approved:'#10b981',pending:'#f59e0b',declined:'#ef4444'}[st]||'var(--text-dim)'; return '<span style="color:'+c+';font-weight:700;text-transform:capitalize;">'+(st||'—')+'</span>'; };
+    const badge=st=>_epDot({approved:'ok',pending:'warn',declined:'bad'}[st]||'',_cdEsc(st?st[0].toUpperCase()+st.slice(1):'—'));
     const rowsHtml=(rows||[]).map(function(r){
       const range=r.from_date===r.to_date?_epDate(r.from_date):(_epDate(r.from_date)+' → '+_epDate(r.to_date));
-      return _epRow([{v:range,w:'1.6fr'},{v:'<span style="color:var(--text-dim);">'+_cdEsc(r.reason||r.reason_type||'')+'</span>'+_epLeaveAudit(r,full)},{v:badge(r.status)}]);
+      return _epRow([{v:range,w:'1.6fr'},{v:_cdEsc(r.reason||r.reason_type||'')+_epLeaveAudit(r,full)},{v:badge(r.status)}]);
     }).join('');
+    let addForm='';
     if(reset){
-      const addForm=
+      addForm=
         '<div style="border:1px solid var(--border);border-radius:11px;padding:14px 16px;margin-bottom:14px;background:var(--panel,rgba(255,255,255,.02));">'+
           '<div style="display:flex;align-items:center;justify-content:space-between;cursor:pointer;" onclick="_epToggleAddLeave()">'+
             '<div style="font-size:12.5px;font-weight:700;color:var(--text,#e6e9ef);">Add leave for '+_cdEsc(full)+'</div>'+
@@ -964,14 +898,9 @@ async function _epLoadLeave(reset){
             '</div>'+
           '</div>'+
         '</div>';
-      b.innerHTML=addForm+'<div style="border:1px solid var(--border);border-radius:11px;overflow:hidden;"><div id="_epLvRows">'+
-        _epRow([{v:'Dates',w:'1.6fr',style:'font-weight:700;color:var(--text-dim);font-size:10px;text-transform:uppercase;letter-spacing:.5px;'},{v:'Reason',style:'font-weight:700;color:var(--text-dim);font-size:10px;text-transform:uppercase;letter-spacing:.5px;'},{v:'Status',style:'font-weight:700;color:var(--text-dim);font-size:10px;text-transform:uppercase;letter-spacing:.5px;'}])+
-        rowsHtml+'</div></div>'+((rows&&rows.length===_EP_PAGE)?_epMoreBtn('leave'):'');
-    }else{
-      const cont=document.getElementById('_epLvRows'); if(cont) cont.insertAdjacentHTML('beforeend', rowsHtml);
-      if(!rows||rows.length<_EP_PAGE){ const btn=document.querySelector('#empProfBody .btn'); if(btn&&btn.parentNode) btn.parentNode.remove(); }
     }
-  }catch(e){ const b=document.getElementById('empProfBody'); if(reset&&b) b.innerHTML=_epEmpty('Couldn\'t load leave.'); }
+    _epRows('leave',reset,[['Dates','1.6fr'],['Reason'],['Status']],rowsHtml||(reset?'<div class="ep-row hr-dim">No leave recorded.</div>':''),(rows||[]).length,addForm);
+  }catch(e){ if(_epAlive(n)) _epFail('leave',reset,'Leave'); }
 }
 
 // Add-leave form controls (admin adds an already-approved leave for this staffer).
@@ -1043,7 +972,7 @@ async function _epAddLeave(){
     document.getElementById('_epLvReason').value='';
     const ow=document.getElementById('_epLvOtherWrap'); if(ow) ow.style.display='none';
     _epPage.leave=0;
-    setTimeout(function(){ _epLoadLeave(true); }, 500);
+    const n=_epSeq; setTimeout(function(){ if(_epAlive(n)&&_epTab==='leave') _epLoadLeave(true); }, 500);
   }catch(e){
     setMsg('Could not add leave — try again.');
     if(btn){ btn.disabled=false; btn.textContent='Add as approved'; }
@@ -1053,57 +982,28 @@ async function _epAddLeave(){
 // Punctuality: pair each day's first clock-in against the rostered start isn't
 // trivially available here, so we show each clock-in day with its first punch
 // time and flag notably late mornings (after 9:30) as a light heuristic.
+/* Late here means the same as on the Attendance page and the timesheet: the first clock-in of the day, rounded the way the timesheet rounds it, is after the rostered start. */
 async function _epLoadPunctuality(reset){
-  const s=_epStaff, full=(s.first+' '+s.last).trim();
+  const s=_epStaff, full=(s.first+' '+s.last).trim(), n=_epSeq;
   const off=_epPage.punctuality*_EP_PAGE;
   try{
-    // Pull 'in' punches, newest first; each row is a day's clock-in.
-    const rows=await _cdGet('clock_log?staff_name=eq.'+encodeURIComponent(full)+'&action=eq.in&order=ts.desc&limit='+_EP_PAGE+'&offset='+off+'&select=ts');
-    const b=document.getElementById('empProfBody');
-    if(reset && (!rows||!rows.length)){ b.innerHTML=_epEmpty('No clock-ins to assess.'); return; }
-    // Fetch this person's rostered starts for the dates in view, so we compare
-    // each clock-in against their ACTUAL rostered start — not a fixed 9am guess.
-    const dates=(rows||[]).map(function(r){ return _epYmd(r.ts); });
-    const uniqDates=Array.from(new Set(dates));
-    let rosterByDate={};
-    if(uniqDates.length){
-      try{
-        const inList=uniqDates.map(function(d){return '"'+d+'"';}).join(',');
-        const rs=await _cdGet('roster_shifts?staff_name=eq.'+encodeURIComponent(full)+
-          '&shift_date=in.('+inList+')&select=shift_date,start_time');
-        (rs||[]).forEach(function(r){ if(r.shift_date && r.start_time) rosterByDate[r.shift_date]=r.start_time; });
-      }catch(e){}
+    // Pull 'in' punches, newest first
+    const rows=await _epGet('clock_log?staff_name=eq.'+encodeURIComponent(full)+'&action=eq.in&order=ts.desc&limit='+_EP_PAGE+'&offset='+off+'&select=ts');
+    if(!_epAlive(n)) return;
+    if(reset && (!rows||!rows.length)){ _epPut(_epEmpty('No clock-ins to check.')); return; }
+    const dates=(rows||[]).map(function(r){ return _epYmd(r.ts); }), uniq=Array.from(new Set(dates)), start={};
+    if(uniq.length){
+      const rs=await _epGet('roster_shifts?staff_name=eq.'+encodeURIComponent(full)+'&status=neq.open&shift_date=in.('+uniq.map(function(d){return '"'+d+'"';}).join(',')+')&select=shift_date,start_time');
+      (rs||[]).forEach(function(r){ if(r.shift_date && r.start_time && (!start[r.shift_date]||r.start_time<start[r.shift_date])) start[r.shift_date]=r.start_time; });
     }
-    const rowsHtml=(rows||[]).map(function(r){
-      const d=new Date(r.ts);
-      const inMins=d.getHours()*60+d.getMinutes();
-      const ymd=_epYmd(r.ts);
-      const st=rosterByDate[ymd];
-      let tag;
-      if(!st){
-        // No rostered shift on record for that day → can't assess honestly.
-        tag='<span style="color:var(--text-dim);">No roster</span>';
-      }else{
-        const parts=st.split(':');
-        const startMins=(+parts[0])*60+(+parts[1]);
-        const late=inMins-startMins;           // minutes after rostered start
-        if(late<=5) tag='<span style="color:#10b981;font-weight:700;">On time</span>';
-        else if(late<=15) tag='<span style="color:#f59e0b;font-weight:700;">'+late+' min late</span>';
-        else tag='<span style="color:#ef4444;font-weight:700;">'+late+' min late</span>';
-      }
-      const startLabel=st?(' · rostered '+_epHm(st)):'';
-      return _epRow([{v:_epDate(r.ts),w:'1.4fr'},{v:_epTime(r.ts)+'<span style="color:var(--text-dim);font-size:10px;">'+startLabel+'</span>'},{v:tag}]);
-    }).join('');
-    if(reset){
-      b.innerHTML='<div style="font-size:11.5px;color:var(--text-dim);margin-bottom:12px;">Each day\'s first clock-in compared against that person\'s rostered start (5-min grace). Days with no rostered shift on record show \u201cNo roster.\u201d</div>'+
-        '<div style="border:1px solid var(--border);border-radius:11px;overflow:hidden;"><div id="_epPunRows">'+
-        _epRow([{v:'Date',w:'1.4fr',style:'font-weight:700;color:var(--text-dim);font-size:10px;text-transform:uppercase;letter-spacing:.5px;'},{v:'Clock-in',style:'font-weight:700;color:var(--text-dim);font-size:10px;text-transform:uppercase;letter-spacing:.5px;'},{v:'Assessment',style:'font-weight:700;color:var(--text-dim);font-size:10px;text-transform:uppercase;letter-spacing:.5px;'}])+
-        rowsHtml+'</div></div>'+((rows&&rows.length===_EP_PAGE)?_epMoreBtn('punctuality'):'');
-    }else{
-      const cont=document.getElementById('_epPunRows'); if(cont) cont.insertAdjacentHTML('beforeend', rowsHtml);
-      if(!rows||rows.length<_EP_PAGE){ const btn=document.querySelector('#empProfBody .btn'); if(btn&&btn.parentNode) btn.parentNode.remove(); }
-    }
-  }catch(e){ const b=document.getElementById('empProfBody'); if(reset&&b) b.innerHTML=_epEmpty('Couldn\'t load punctuality.'); }
+    if(!_epAlive(n)) return;
+    const mins=function(t){ const p=t.split(':'); return (+p[0])*60+(+p[1]); };
+    _epRows('punctuality',reset,[['Date','1.4fr'],['Clock-in'],['Result']],(rows||[]).map(function(r,i){
+      const st=start[dates[i]], late=st?mins(_hhmmFlexSydney(r.ts))-mins(st):0;
+      const tag=dates[i+1]===dates[i]?'<span class="hr-dim">Clocked in again</span>':!st?'<span class="hr-dim">Not rostered</span>':late<=0?_epDot('ok','On time'):_epDot(late<=15?'warn':'bad',hrMin(late)+' late');
+      return _epRow([{v:_epDate(r.ts),w:'1.4fr'},{v:_epTime(r.ts)+(st?'<span class="hr-dim"> · rostered '+_epHm(st)+'</span>':'')},{v:tag}]);
+    }).join(''),(rows||[]).length,'<p class="hr-dim ep-note">The first clock-in of each day against the rostered start, rounded the same way as the timesheet: up to 7 minutes is on time.</p>');
+  }catch(e){ if(_epAlive(n)) _epFail('punctuality',reset,'Punctuality'); }
 }
 
 function editStaff(id){
@@ -1139,33 +1039,23 @@ async function loadStaffExtraTeams(fullName, primaryTeam){ /* no-op: single-team
 
 // Load one staff member's app access + admin flag into the edit panel
 async function loadStaffAccess(s){
-  const full = (s.first + ' ' + s.last).trim();
-  const adminBox = document.getElementById('saAccess_admin');
-  // Read the admin flag fresh from the DB (the in-memory staff object can be
-  // stale, which left the Admin box unticked for real admins).
-  if(adminBox){
-    adminBox.checked = !!s.isHubAdmin; // optimistic, corrected below
-    try{
-      const arows = await aaGet('staff_settings?select=is_hub_admin,is_shift_admin&name=eq.'+encodeURIComponent(full));
-      if(arows && arows.length){
-        adminBox.checked = arows[0].is_hub_admin === true;
-        // Remember the lead flag so the Team Lead box below can reflect it.
-        window._saLeadFlag = arows[0].is_shift_admin === true;
-      } else { window._saLeadFlag = false; }
-    }catch(e){ console.warn('loadStaffAccess admin flag', e); window._saLeadFlag = false; }
-  }
-  // app access — read this person's rows from app_access
-  ['formcraft','slip','nex','borekade','shiftops'].forEach(a=>{ const b=document.getElementById('saAccess_'+a); if(b) b.checked=false; });
+  const full=(s.first+' '+s.last).trim(), turn=window._saTurn=(window._saTurn||0)+1, el=a=>document.getElementById('saAccess_'+a), APPS=['formcraft','slip','nex','borekade','shiftops'];
+  // Saving before the ticks are in would take the person's access away, so saveStaff waits for this.
+  window._saReady=false;
+  const boxes=['staffAccessChecks','staffPermChecks'].map(i=>document.getElementById(i)).filter(Boolean);
+  if(window._saFor!==full){ APPS.concat('admin').forEach(a=>{ const b=el(a); if(b) b.checked=false; }); boxes.forEach(b=>{ b.style.opacity='.45'; }); }
   try{
-    const rows = await aaGet('app_access?select=app&staff_name=eq.'+encodeURIComponent(full));
-    (rows||[]).forEach(r=>{ const b=document.getElementById('saAccess_'+r.app); if(b) b.checked=true; });
-  }catch(e){ console.warn('loadStaffAccess', e); }
-  // Team Lead box reflects is_shift_admin (the flag both apps now use), not just
-  // the raw app_access row — a lead may predate this and lack one or the other.
-  { const so=document.getElementById('saAccess_shiftops'); if(so && window._saLeadFlag) so.checked=true; }
-  // if admin, shiftops is implied + locked on
-  if(adminBox && adminBox.checked){ onStaffAdminToggle(adminBox); }
-  else{ const so=document.getElementById('saAccess_shiftops'); if(so){ so.disabled=false; so.parentElement.style.opacity='1'; } }
+    // Read both fresh from the DB (the in-memory staff object can be stale), then tick everything once.
+    const [arows,rows]=await Promise.all([_epGet('staff_settings?select=is_hub_admin,is_shift_admin&name=eq.'+encodeURIComponent(full)),_epGet('app_access?select=app&staff_name=eq.'+encodeURIComponent(full))]);
+    if(turn!==window._saTurn) return;
+    const has=new Set(rows.map(r=>r.app)), st=arows[0]||{}, admin=st.is_hub_admin===true;
+    window._saLeadFlag=st.is_shift_admin===true;
+    // Team Lead box reflects is_shift_admin (the flag both apps now use), not just the raw app_access row
+    APPS.forEach(a=>{ const b=el(a); if(b) b.checked=has.has(a)||(a==='shiftops'&&window._saLeadFlag); });
+    const ab=el('admin'), so=el('shiftops'); if(ab) ab.checked=admin;
+    if(ab&&admin) onStaffAdminToggle(ab); else if(so){ so.disabled=false; so.parentElement.style.opacity='1'; }
+    window._saFor=full; window._saReady=true; boxes.forEach(b=>{ b.style.opacity=''; });
+  }catch(e){ console.warn('loadStaffAccess',e); if(turn===window._saTurn){ window._saReady='failed'; window._saFor=null; } }
 }
 
 // Admin checkbox forces ShiftOps access on (and locks the box while Admin)
@@ -1281,6 +1171,7 @@ async function saveStaff(){
   if(!first||!last){showToast('Please enter a full name');return;}
   // Multiple office managers allowed
   if(editingStaffId){
+    if(window._saReady!==true){ showToast(window._saReady==='failed'?'Their app access could not be loaded, so nothing was saved. Open this person again.':'Their app access is not loaded yet, so nothing was saved. Try again in a moment.'); return false; }
     const s=staff.find(x=>x.id===editingStaffId);
     const oldName = (window._editingOldName||'').trim();
     const newName = (first+' '+last).trim();
@@ -1313,6 +1204,7 @@ async function saveStaff(){
     // so the read-only lock updates this session instead of only after reload.
     try{ _tlResolved=false; if(typeof applyTeamLeadLock==='function') applyTeamLeadLock(); }catch(e){}
     closeModal('staffModal');forceSave();renderAll();showToast('Staff updated');pushStaffNames();
+    return true;
   }else{
     const s={id:nextStaffId++,first,last,team,isManager:isOfficeManager?'office':isManager,isOfficeManager,type,maxHours,birthday,pronouns,email,color:COLORS[(nextStaffId-2)%COLORS.length]};
     staff.push(s);shifts[s.id]={};availability[s.id]={};

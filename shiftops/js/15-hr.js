@@ -209,9 +209,9 @@ function hrDue(n){
   return out.sort(function(a,b){ return a.n-b.n; });
 }
 async function hrFileTab(b,s){
-  b.innerHTML=_epLoading(); const name=_hrFull(s);
-  try{ await hrFileLoad(); }catch(e){ if(_epStaff===s&&_epTab==='hrfile') b.innerHTML='<div class="hr-empty" role="alert"><b>The HR file could not be loaded</b><span>'+_hrE(e.message)+'</span></div>'; return; }
-  if(_epStaff!==s||_epTab!=='hrfile') return;
+  const name=_hrFull(s), n=_epSeq;
+  try{ await hrFileLoad(); }catch(e){ if(_epAlive(n)) _epPut('<div class="hr-empty" role="alert"><b>The HR file could not be loaded</b><span>'+_hrE(e.message)+'</span></div>'); return; }
+  if(!_epAlive(n)) return; _epPut();
   const f=HRF.files[_normName(name)]||{}, x=HRF.exp[_normName(name)]||{}, fld=function(k,l,t,m){ return '<label class="hr-f"><span>'+l+'</span><input class="form-input" type="'+(t||'text')+'" id="hrf_'+k+'" value="'+_hrE(f[k]||'')+'"'+(m?' maxlength="'+m+'"':'')+'></label>'; };
   b.innerHTML='<div class="hr-file"><h3>Job</h3><div class="hr-g">'+fld('start_date','Start date','date')+fld('position','Position','text',120)+fld('phone','Phone','tel',40)+'</div><h3>Emergency contact</h3><div class="hr-g">'+fld('emergency_name','Name','text',120)+fld('emergency_relation','Relationship','text',60)+fld('emergency_phone','Phone','tel',40)+'</div>'+
     '<h3>Dates that run out</h3><p class="hr-dim">Leave a date empty if it does not apply. The dashboard reminds you 30 days before.</p><div class="hr-g">'+HR_KINDS.map(function(k){ const e=x[k[0]], i=hrExp(e&&e.expires_on); return '<label class="hr-f"><span>'+k[1]+(i.t&&e?' <em class="hr-ex '+i.c+'">'+i.t+'</em>':'')+'</span><input class="form-input" type="date" min="2000-01-01" max="2100-01-01" data-hrk="'+k[0]+'" value="'+_hrE(e?e.expires_on:'')+'"></label>'; }).join('')+'</div>'+
@@ -254,7 +254,7 @@ async function hrTodoLoad(){
   if(pend.length) it.push({k:'leave',c:soon.length?'bad':'warn',t:pl(pend.length,'leave request is','leave requests are')+' waiting',s:soon.length?pl(soon.length,'starts','start')+' within 7 days':names(pend.map(function(r){ return r.staff_name||r.staffName||''; })),b:'Review'});
   if(_pubWeeks===null){ try{ await loadPublishedWeeks(); }catch(e){} }
   const dow=(_hrDate(t).getDay()+6)%7, nxt=_hrAdd(t,7-dow); if(dow>=3&&_pubWeeks&&!_pubWeeks.has(nxt)) it.push({k:'publish',c:dow>=5?'bad':'warn',t:'Next week is not published',s:'Staff cannot see their shifts from '+_hrDay(nxt),b:'Open roster'});
-  await hrFileReady();
+  await Promise.all([hrFileReady(),epYatraReady()]);
   try{
     const d=await hrAttLoad(_hrAdd(t,-7),t), m=d.rows.filter(function(r){ return r.missed.length; }), f=d.rows.filter(function(r){ return r.forgot.length; }), sum=function(a,k){ return a.reduce(function(n,r){ return n+r[k].length; },0); };
     if(m.length) it.push({k:'missed',c:'bad',t:pl(sum(m,'missed'),'missed shift','missed shifts')+' in the last 7 days',s:names(m.map(function(r){ return r.name; })),b:'See who'});
