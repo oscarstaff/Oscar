@@ -195,6 +195,7 @@ function numbered(items: string[]) { return items.map((d, i) => `${i + 1}) ${d}`
 
 // What the personal emails (follow-up 4 on) know about the student. Everything is optional: a missing fact just leaves its sentence out.
 export type Ctx = {
+  noPlacement?: boolean;           // the Placement status of the enrolment being chased is No (all of theirs, when the follow-up is not for one)
   sender?: string;                 // first name of the staff member sending
   since?: string | null;           // the day they first got in touch / enrolled (YYYY-MM-DD)
   outsideSydney?: boolean;
@@ -315,11 +316,15 @@ export function draftEmail(step: number, first: string, groups: Group[], formLog
     };
   }
   if (step >= 4) return laterEmail(step, hi, sign, groups, list, listKnown, ctx, missing, careExtra);
+  // Placement status No: nothing about placement (Sanny, 25 Dec 2026)
+  const process = ctx.noPlacement
+    ? "Process:\n\n* Attend the required First Aid & CPR training. (1-2 Days)\n* Send us any documents still outstanding.\n* Your Certificate will be issued once everything for your course is complete and full payment has been made."
+    : "Process:\n\n* Attend the required First Aid & CPR training. (1-2 Days)\n* Complete and return the required placement documents. (We will send the requirement list)\n* We will then arrange 120 hours of placement based on availability, timing and location, with your approval.\n* If you are currently studying and unable to commence placement, we can arrange placement around your study break, provided all required documents and information are completed and submitted beforehand. Alternative options may also be available.\n* Your Certificate will be issued once the placement logbook is completed and full payment has been made.";
   return {
     subject: "Immediate Action Required to Complete Enrolment",
-    body: `${hi}\n\nI hope you are well.\n\nThis is a follow-up regarding your ${courseText} enrolment. Please send any outstanding documents required to finalise your application.${list && listKnown ? `\n\nStill outstanding:\n\n${list}` : formOnly ? `\n\nStill outstanding:\n\n${formOnly}` : ""}${careExtra}\n\nIf you are unsure about the process, please refer to the details below:\n\nProcess:\n\n* Attend the required First Aid & CPR training. (1-2 Days)\n* Complete and return the required placement documents. (We will send the requirement list)\n* We will then arrange 120 hours of placement based on availability, timing and location, with your approval.\n* If you are currently studying and unable to commence placement, we can arrange placement around your study break, provided all required documents and information are completed and submitted beforehand. Alternative options may also be available.\n* Your Certificate will be issued once the placement logbook is completed and full payment has been made.\n\nPlease contact us if you require any assistance.\n\n${sign}`,
+    body: `${hi}\n\nI hope you are well.\n\nThis is a follow-up regarding your ${courseText} enrolment. Please send any outstanding documents required to finalise your application.${list && listKnown ? `\n\nStill outstanding:\n\n${list}` : formOnly ? `\n\nStill outstanding:\n\n${formOnly}` : ""}${careExtra}\n\nIf you are unsure about the process, please refer to the details below:\n\n${process}\n\nPlease contact us if you require any assistance.\n\n${sign}`,
     missing,
-    tags: { "Course": courseText, "Missing documents": `${list && listKnown ? `Still outstanding:\n\n${list}` : formOnly ? `Still outstanding:\n\n${formOnly}` : ""}${careExtra}`.trim() },
+    tags: { "Course": courseText, "Process": process, "Missing documents": `${list && listKnown ? `Still outstanding:\n\n${list}` : formOnly ? `Still outstanding:\n\n${formOnly}` : ""}${careExtra}`.trim() },
   };
 }
 
@@ -447,8 +452,8 @@ serve(async (req) => {
       rest(`nex_students?id=eq.${studentId}&deleted_at=is.null&select=id,first_name,last_name,email,first_contact_on,created_at,outside_sydney`, jwt),
       rest("rpc/current_staff_name", jwt, { method: "POST", body: "{}" }).catch(() => ""),
       // care_work and only_if come from scripts/sql/care-work-docs.sql; until it has run the read without them is used and every document counts as before
-      rest(`nex_enrolments?student_id=eq.${studentId}&deleted_at=is.null&select=id,qualification_id,class_needed,enrolled_on,created_at,care_work&order=created_at.asc`, jwt)
-        .catch(() => { cwOff = true; return rest(`nex_enrolments?student_id=eq.${studentId}&deleted_at=is.null&select=id,qualification_id,class_needed,enrolled_on,created_at&order=created_at.asc`, jwt); }),
+      rest(`nex_enrolments?student_id=eq.${studentId}&deleted_at=is.null&select=id,qualification_id,class_needed,enrolled_on,created_at,placement_status,care_work&order=created_at.asc`, jwt)
+        .catch(() => { cwOff = true; return rest(`nex_enrolments?student_id=eq.${studentId}&deleted_at=is.null&select=id,qualification_id,class_needed,enrolled_on,created_at,placement_status&order=created_at.asc`, jwt); }),
       rest("nex_qualifications?select=id,name,doc_group", jwt),
       rest("nex_doc_types?active=eq.true&select=id,group_key,name,only_if&order=position", jwt)
         .catch(() => rest("nex_doc_types?active=eq.true&select=id,group_key,name&order=position", jwt)),
@@ -492,7 +497,9 @@ serve(async (req) => {
 
     const formLogged = Array.isArray(formRows) ? formRows.length > 0 : null;
     const bk = Array.isArray(bookRows) && bookRows[0] ? bookRows[0] : null;
+    const own = fuRow && fuRow.enrolment_id ? enr.filter((e: any) => e.id === fuRow.enrolment_id) : [], chased = own.length ? own : enr;
     const ctx: Ctx = {
+      noPlacement: chased.length > 0 && chased.every((e: any) => e.placement_status === "confirmed_no_plc"),
       sender,
       since: stu.first_contact_on || (enr[0] && enr[0].enrolled_on) || stu.created_at || null,
       outsideSydney: stu.outside_sydney === true,

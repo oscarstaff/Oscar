@@ -8,7 +8,7 @@ const ET_TAGS = {
   placement_docs: ['First name', 'Year'],
   followup_1: ['First name', 'Signature'],
   followup_2: ['First name', 'Course', 'Document request', 'Signature'],
-  followup_3: ['First name', 'Course', 'Missing documents', 'Signature'],
+  followup_3: ['First name', 'Course', 'Missing documents', 'Process', 'Signature'],
   followup_later: ['First name', 'Course', 'Subject line', 'Opening', 'Documents', 'Class update', 'Closing', 'Signature'],
   followup_pay_1: ['First name', 'Course', 'Fee details', 'Placement note', 'Questions', 'Signature'],
   followup_pay_2: ['First name', 'Course', 'Fee details', 'Placement note', 'Questions', 'Signature'],

@@ -1,4 +1,4 @@
--- NOT APPLIED. Run only with Sanny's go-ahead, and only AFTER nex-send-followup is redeployed (an older one does not know these tags and would use its built-in wording).
+-- APPLIED to the live project 25 Dec 2026, AFTER nex-send-followup was redeployed (an older one does not know these tags and would use its built-in wording).
 -- The saved payment follow-ups: two sentences about paying in parts become tags, so a student whose Placement status is No is asked for the full fee.
 -- ROLLBACK: put the two sentences back in Yatra > Admin > Emails.
 update public.nex_email_templates set body = replace(replace(body,
