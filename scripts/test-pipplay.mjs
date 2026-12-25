@@ -261,7 +261,7 @@ await T('20. a broken drawing takes the pet away and Yatra carries on', async ()
   assert.equal(out(P), false); assert.equal(P.stage(), 'wait'); assert.equal(P.warns.length, 1);
 });
 await T('21. wired into the build: the version bump, the CI job, and the architecture notes', async () => {
-  assert.match(read('index.html'), /nex\.html\?v=335/); assert.match(read('.github/workflows/check.yml'), /test-pipplay\.mjs/); assert.match(read('docs/ARCHITECTURE.md'), /`pl-pipplay`/);
+  assert.match(read('index.html'), /nex\.html\?v=336/); assert.match(read('.github/workflows/check.yml'), /test-pipplay\.mjs/); assert.match(read('docs/ARCHITECTURE.md'), /`pl-pipplay`/);
   assert.doesNotMatch(read('pipeline/pl-pipplay.js'), /debug|PET_DEBUG|\?pets=/i, 'no debug switch shipped');
 });
 await T('22. Yognose, Nekky and Ibby have Pip’s life on the button: eyes that look and blink, a reaction on hover, and a nap', async () => {

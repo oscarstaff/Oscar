@@ -214,7 +214,7 @@ await T('Returning on the record: an open step on a live enrolment that is not p
   assert.equal(r({ followups: open, pays: [{ enrolment_id: 'e2', amount: 1 }] }), false); assert.ok(src.includes("(isStudent && fuReturning(ctx) ? returnPill() : '')"));
 });
 await T('C. the stages that are not chased are the same list in the app and in the database, and take someone off Returning', () => {
-  const sql = fs.readFileSync('scripts/sql/followup-per-enrolment.sql', 'utf8'), list = [...between(sql, 'function public.nex_enrol_stopped(', '$fn$;').matchAll(/e\.stage in \(([^)]*)\)/g)][0][1].match(/[a-z_]+/g);
+  const sql = fs.readFileSync('scripts/sql/incomplete-docs-leads.sql', 'utf8'), list = [...between(sql, 'function public.nex_enrol_stopped(', '$fn$;').matchAll(/e\.stage in \(([^)]*)\)/g)][0][1].match(/[a-z_]+/g);
   assert.deepEqual(list, plain(R('FU_STAGE_OFF')));
   for (const st of list) assert.equal(R('fuReturning')(C({ isStudent: true, enr: [E('e2', 'fa', { stage: st })], followups: [fu({ step: 1, enrolment_id: 'e2' })] })), false, st);
 });

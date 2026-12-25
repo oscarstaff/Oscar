@@ -87,13 +87,13 @@ function pill(ctx, key) {
   return '<span' + (ctx === 'enrolment' ? ' data-stk="' + esc(key) + '"' : '') + ' class="nx-pill ' + t + '">' + esc(statusLabel(ctx, key)) + '</span>';
 }
 /* Stages a person can be moved to by hand.
-   Leads (paid under $200) can be at Checklist sent or Docs completed (documents can come in before any payment), with Hold and Lost as ways out. Evershine is for students only.
-   Incomplete docs (set in Payments, by Processing, Accounts and admins) and Placement (the database sets it when a placement gets a batch, trigger nex_placement_stage_sync, and puts it back when the last live one ends) are set by the system, so they are only listed
+   Leads (paid under $200) can be at Checklist sent, Incomplete docs (some documents in; it sets itself at the first one, scripts/sql/incomplete-docs-leads.sql) or Docs completed, with Hold and Lost as ways out. Evershine is for students only.
+   Once paid, Incomplete docs (set in Payments, by Processing, Accounts and admins) and Placement (the database sets it when a placement gets a batch, trigger nex_placement_stage_sync, and puts it back when the last live one ends) are set by the system, so they are only listed
    while a record is already on them. Retired stages stay listed only on records that still have them. */
-const STAGE_LEAD_OK = new Set(['checklist_sent', 'docs_completed', 'hold', 'blended']);
+const STAGE_LEAD_OK = new Set(['checklist_sent', 'incomplete_docs', 'docs_completed', 'hold', 'blended']);
 const STAGE_AUTO = new Set(['incomplete_docs', 'placement']);
-function stageOpts(isStudent, cur) {
-  return opts('enrolment', false).filter(o => o.key === cur || (o.active && (isStudent ? !STAGE_AUTO.has(o.key) : STAGE_LEAD_OK.has(o.key))));
+function stageOpts(isStudent, cur, unpaid) {   /* unpaid: a student back for a course they have not paid for can be at Incomplete docs too */
+  return opts('enrolment', false).filter(o => o.key === cur || (o.active && (isStudent ? !STAGE_AUTO.has(o.key) || (unpaid && o.key === 'incomplete_docs') : STAGE_LEAD_OK.has(o.key))));
 }
 /* for the list filters: everything that can be searched on, retired stages marked */
 function stageFilterOpts(kind) {
