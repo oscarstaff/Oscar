@@ -812,6 +812,32 @@ function renderWeekTotal(){
   el.classList.toggle('ws-total-empty', !total);
 }
 
+/* what to look at before a week is published: who is rostered, and what looks wrong. wk is the Monday. */
+function pubCheck(wk,people,sh,leave){
+  const r={people:0,hours:0,open:0,away:[],over:[]}, mon=new Date(wk+'T12:00:00'), D=[];
+  for(let d=0;d<7;d++){ const x=new Date(mon); x.setDate(x.getDate()+d); D.push(_isoDate(x)); }
+  const lv={}; (leave||[]).forEach(function(l){ if(l.status!=='approved') return; const k=_normName(l.staff_name||l.staffName||''); (lv[k]=lv[k]||[]).push([String(l.from||l.from_date||'').slice(0,10),String(l.to||l.to_date||l.from||l.from_date||'').slice(0,10)]); });
+  (people||[]).forEach(function(s){
+    const name=(s.first+' '+s.last).trim(), L=lv[_normName(name)]||[], away=[]; let h=0, on=false;
+    D.forEach(function(iso,d){ const real=((sh[s.id]||{})[d]||[]).filter(function(x){ if(x.type==='leave') return false; if(x._status==='open'){ r.open++; return false; } return true; });
+      if(!real.length) return; on=true; real.forEach(function(x){ h+=shiftHours(x); });
+      if(L.some(function(l){ return l[0]<=iso&&l[1]>=iso; })) away.push(DAYS[d]); });
+    if(!on) return; r.people++; r.hours+=h; const max=Number(s.maxHours)||0;
+    if(away.length) r.away.push(name+' ('+away.join(', ')+')');
+    if(max&&h>max+0.01) r.over.push(name+' ('+_pubH(h)+' of '+max+'h)');
+  });
+  return r;
+}
+const _pubH=function(n){ return (Math.round(n*10)/10).toString()+'h'; };
+function pubText(wk,r,today){
+  const end=new Date(wk+'T12:00:00'); end.setDate(end.getDate()+6); const past=_isoDate(end)<today, n=function(c,a,b){ return c+' '+(c===1?a:b); };
+  const list=function(t,a){ return a.length?'\n\n'+t+'\n'+a.slice(0,6).map(function(x){ return '• '+x; }).join('\n')+(a.length>6?'\n• and '+(a.length-6)+' more':''):''; };
+  return (r.people?n(r.people,'person','people')+' rostered, '+_pubH(r.hours)+' in total.':'Nobody is rostered this week.')+(r.open?' '+n(r.open,'shift is','shifts are')+' still open for pickup.':'')+
+    list('Rostered while on approved leave:',r.away)+list('Over their weekly hours:',r.over)+
+    (r.people&&!r.away.length&&!r.over.length?'\n\nNobody is rostered on approved leave or over their weekly hours.':'')+
+    '\n\n'+(past?'This week has already finished, so nobody gets a notice.':'Everyone rostered will see their shifts and get a notice in Nexus.');
+}
+
 async function togglePublishWeek(){
   if(document.body.classList.contains('tl-readonly')) return;   // read-only leads can't edit
   if(_pubWeeks===null) return;
@@ -834,6 +860,9 @@ async function togglePublishWeek(){
       _pubWeeks.delete(wk);
       showToast('Week unpublished — hidden from staff');
     }else{
+      if(_weekPending){ showToast('This week could not be checked, it is still loading. Try again in a moment.'); if(btn) btn.disabled=false; return; }
+      const c=pubCheck(wk,staff,shifts,leaveRequests), f=function(n,o){ const x=new Date(wk+'T12:00:00'); x.setDate(x.getDate()+n); return x.toLocaleDateString('en-AU',o); };
+      if(!await soDialog({title:'Publish '+f(0,{weekday:'short',day:'numeric',month:'short'})+' to '+f(6,{weekday:'short',day:'numeric',month:'short'})+'?',msg:pubText(wk,c,_todayIsoSydney()),ok:'Publish',cancel:'Go back'})){ if(btn) btn.disabled=false; return; }
       const r=await fetch(SUPABASE_URL+'/rest/v1/roster_published',{
         method:'POST',
         headers:Object.assign({Prefer:'resolution=merge-duplicates,return=representation'},_DB_H),
