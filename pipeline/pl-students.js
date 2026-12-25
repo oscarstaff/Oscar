@@ -294,10 +294,29 @@ async function stuFuCount() {
   const r = await api('nex_students?select=id,nex_student_paid!inner(paid_total),nex_lead_followup!inner(step)&deleted_at=is.null' + kindQ('student') + fuFilter('due', sydToday()), { method: 'HEAD', headers: { Prefer: 'count=exact', Range: '0-0', 'Range-Unit': 'items' } });
   const n = parseInt((r.headers.get('Content-Range') || '').split('/')[1], 10); return isNaN(n) ? 0 : n;
 }
+/* A lead at Incomplete docs: which documents are still missing, the same rule as the checklist (docNeed). null = the course has no document list. */
+function ldDocs(e) {
+  const ts = e ? docTypesFor(e).filter(t => docNeed(t, e) === 'need') : []; if (!ts.length) return null;
+  const got = new Set((e.nex_enrolment_docs || []).map(d => d.doc_type_id)), miss = ts.filter(t => !got.has(t.id)).map(t => t.name.trim());
+  return { miss, none: miss.length === ts.length };
+}
+/* for the sort: the fewest missing first; nothing ticked, or no list, last */
+const ldMiss = s => Math.min(...(s.nex_enrolments || []).filter(e => e.stage === 'incomplete_docs').map(e => { const d = ldDocs(e); return !d || d.none ? 999 : d.miss.length; }), 1000);
+function ldLine(e) {
+  const d = e && e.stage === 'incomplete_docs' ? ldDocs(e) : null; if (!d) return '';
+  const all = d.miss.join(', '), t = d.none ? 'No documents ticked' : !d.miss.length ? 'All in. Check, then set Docs completed' : d.miss.length + ' missing: ' + d.miss.slice(0, 2).join(', ') + (d.miss.length > 2 ? ' and ' + (d.miss.length - 2) + ' more' : '');
+  return '<div class="nx-sub nx-ldmiss"' + (d.miss.length ? ' title="Missing: ' + esc(all) + '"' : '') + '>' + esc(t) + '</div>';
+}
+/* how many leads are at Incomplete docs, for the button above the list */
+async function leadDocsCount(view) {
+  await feReady();
+  const r = await api('nex_students?select=id,nex_student_paid!inner(paid_total),nex_enrolments!inner(id)&deleted_at=is.null&nex_enrolments.deleted_at=is.null&nex_enrolments.stage=eq.incomplete_docs' + kindQ('lead') + leadWho(view), { method: 'HEAD', headers: { Prefer: 'count=exact', Range: '0-0', 'Range-Unit': 'items' } });
+  const n = parseInt((r.headers.get('Content-Range') || '').split('/')[1], 10); return isNaN(n) ? null : n;
+}
 /* the follow-up controls on the Leads toolbar */
 function fuControlsHtml() {
   const st = [['due', 'Any follow-up due now'], ['1', '1st Follow Up Due'], ['2', '2nd Follow Up Due'], ['3', '3rd or later Follow Up Due'], ['upcoming', 'Follow-up coming up, not due yet'], ['complete', 'Follow-ups finished'], ['none', 'No follow-ups set']].map(([id, label]) => ({ id, label }));
-  const sorts = [['newest', 'Sort: newest first'], ['due', 'Sort: follow-up due soonest'], ['step', 'Sort: latest follow-up first'], ['name', 'Sort: name A to Z']].map(([id, label]) => ({ id, label }));
+  const sorts = [['newest', 'Sort: newest first'], ['due', 'Sort: follow-up due soonest'], ['step', 'Sort: latest follow-up first'], ['name', 'Sort: name A to Z'], ['docs', 'Sort: fewest documents missing']].map(([id, label]) => ({ id, label }));
   return {
     fu: '<select class="nx-sel sm" id="slFu" aria-label="Follow-up status">' + selectOpts(st, SL.fu, 'All follow-up statuses') + '</select>',
     sort: '<select class="nx-sel sm" id="slSort" aria-label="Sort leads">' + selectOpts(sorts, SL.sort) + '</select>'
@@ -404,21 +423,25 @@ route(/^\/(students|leads|search)(?:\?(.*))?$/, async m => {
     const drawChips = (n) => {
       const el = $('#slChips'); if (!el) return;
       const items = [['due', 'Due now'], ['1', '1st Follow Up Due'], ['2', '2nd Follow Up Due'], ['3', '3rd Follow Up Due']];
-      el.innerHTML = '<span class="nx-muted" style="font-size:12px">Follow-ups due</span>' + items.map(([k, l]) => '<button type="button" class="nx-chip" data-fu="' + k + '" aria-pressed="' + (SL.fu === k) + '">' + esc(l) + ' <b>' + (n[k] != null ? n[k] : '–') + '</b></button>').join('');
+      el.innerHTML = '<span class="nx-muted" style="font-size:12px">Follow-ups due</span>' + items.map(([k, l]) => '<button type="button" class="nx-chip" data-fu="' + k + '" aria-pressed="' + (SL.fu === k) + '">' + esc(l) + ' <b>' + (n[k] != null ? n[k] : '–') + '</b></button>').join('') +
+        '<span class="nx-muted" style="font-size:12px;margin-left:8px">Documents</span><button type="button" class="nx-chip" id="slDocs" aria-pressed="' + (SL.stage === 'incomplete_docs') + '">' + esc(statusLabel('enrolment', 'incomplete_docs')) + ' <b>' + (n.docs != null ? n.docs : '–') + '</b></button>';
+      $('#slDocs').onclick = () => { slStage(SL.stage === 'incomplete_docs' ? '' : 'incomplete_docs'); load(); };
       $$('[data-fu]', el).forEach(b => b.onclick = () => { SL.fu = SL.fu === b.dataset.fu ? '' : b.dataset.fu; SL.page = 0; if (SL.fu && SL.sort === 'newest') SL.sort = 'due'; const f = $('#slFu'), so = $('#slSort'); if (f) f.value = SL.fu; if (so) so.value = SL.sort; $$('[data-fu]', el).forEach(x => x.setAttribute('aria-pressed', String(x.dataset.fu === SL.fu))); load(); });
     };
+    /* the status filter and the sort go together: fewest missing first is for Incomplete docs only */
+    const slStage = v => { SL.stage = v; SL.page = 0; if (kind === 'lead') { if (v === 'incomplete_docs') SL.sort = 'docs'; else if (SL.sort === 'docs') SL.sort = 'newest'; } const a = $('#slStage'), b = $('#slSort'); if (a) a.value = SL.stage; if (b) b.value = SL.sort; };
     const refreshChips = async () => {
       if (kind !== 'lead') return;
-      const view = SL.view, n = {}; await Promise.all(['due', '1', '2', '3'].map(async k => { try { n[k] = await leadFuCount(k, view); } catch (e) {} }));
+      const view = SL.view, n = {}; await Promise.all(['due', '1', '2', '3'].map(async k => { try { n[k] = await leadFuCount(k, view); } catch (e) {} }).concat(leadDocsCount(view).then(x => { n.docs = x; }).catch(() => {})));
       if (view === SL.view) drawChips(n);   /* they moved to another tab meanwhile: its own counts are on the way */
     };
     const refreshN = async () => { const n = await leadsFollowupCount(); const c = $('#slFuN'); if (c && n != null) { c.textContent = n; c.hidden = !n; } const f = await ufCount(), fc = $('#slUfN'); if (fc && f != null) { fc.textContent = f; fc.hidden = !f; } };
     const CTL = { stage: '#slStage', qual: '#slQual', year: '#slYear', unf: '#slUnf', out: '#slOut', fu: '#slFu', from: '#slFrom', to: '#slTo' };
-    const clearAll = () => { Object.keys(CTL).forEach(k => { SL[k] = ''; const el = $(CTL[k]); if (el) el.value = ''; }); SL.page = 0; load(); };
+    const clearAll = () => { Object.keys(CTL).forEach(k => { SL[k] = ''; const el = $(CTL[k]); if (el) el.value = ''; }); slStage(''); load(); };
     const syncMore = () => {   /* the count on the Filters button and the chips of what is on */
       const on = slOn(kind), l = $('#slMore span'), c = $('#slOn'); if (l) l.textContent = fpLabel(on.length); if (!c) return;
       c.innerHTML = fpChips(on);
-      $$('[data-clr]', c).forEach(b => b.onclick = () => { const k = b.dataset.clr, el = $(CTL[k]); SL[k] = ''; if (el) el.value = ''; SL.page = 0; load(); ($('.nx-chip', c) || $('#slMore')).focus({ preventScroll: true }); });
+      $$('[data-clr]', c).forEach(b => b.onclick = () => { const k = b.dataset.clr, el = $(CTL[k]); SL[k] = ''; if (el) el.value = ''; SL.page = 0; if (k === 'stage') slStage(''); load(); ($('.nx-chip', c) || $('#slMore')).focus({ preventScroll: true }); });
       const x = $('[data-fpclear]', c); if (x) x.onclick = () => { clearAll(); $('#slMore').focus({ preventScroll: true }); };
     };
     fpBind('slPanel', clearAll);
@@ -435,7 +458,7 @@ route(/^\/(students|leads|search)(?:\?(.*))?$/, async m => {
         if (kind === 'lead') syncView();   /* the New leads and Returning students buttons show once the check above has answered */
         const q = safeQ(SL.q); const digits = cleanPhone(q); const today = sydToday();
         const fuInner = kind === 'lead' && ['due', '1', '2', '3', 'upcoming', 'complete'].includes(SL.fu);
-        let query = 'select=id,student_no,first_name,last_name,email,phone,agent_id,referred_by,outside_sydney,created_at,needs_details,flagged_to,nex_student_paid!inner(paid_total),nex_enrolments' + (SL.stage || SL.qual || SL.year ? '!inner' : '') + '(id,stage,qualification_id,fee,year,enrolled_on)' + (fuCol ? ',' + (fuInner || stuFu ? FU_EMBED.replace('nex_lead_followup(', 'nex_lead_followup!inner(') : FU_EMBED) : '') + '&deleted_at=is.null&order=' + (kind === 'lead' ? fuOrder(SL.sort) : stuFu ? FU_SORT.due : 'created_at.desc') + (stuFu ? FU_STU : '');
+        let query = 'select=id,student_no,first_name,last_name,email,phone,agent_id,referred_by,outside_sydney,created_at,needs_details,flagged_to,nex_student_paid!inner(paid_total),nex_enrolments' + (SL.stage || SL.qual || SL.year ? '!inner' : '') + '(id,stage,qualification_id,fee,year,enrolled_on' + (kind === 'lead' ? (CW.ready ? ',care_work' : '') + ',nex_enrolment_docs(doc_type_id)' : '') + ')' + (fuCol ? ',' + (fuInner || stuFu ? FU_EMBED.replace('nex_lead_followup(', 'nex_lead_followup!inner(') : FU_EMBED) : '') + '&deleted_at=is.null&order=' + (kind === 'lead' ? fuOrder(SL.sort) : stuFu ? FU_SORT.due : 'created_at.desc') + (stuFu ? FU_STU : '');
         if (kind !== 'all') query += kindQ(kind);
         if (kind === 'lead') query += leadWho(SL.view);
         if (kind === 'lead' && SL.out) query += '&outside_sydney=is.true';
@@ -453,7 +476,9 @@ route(/^\/(students|leads|search)(?:\?(.*))?$/, async m => {
         if (SL.qual) query += '&nex_enrolments.qualification_id=eq.' + SL.qual;
         if (SL.year) query += '&nex_enrolments.year=eq.' + SL.year;
         if (q) query += '&or=(' + personSearchParts(q, digits).join(',') + ')';
-        const { rows, total } = await selPage('nex_students', query, SL.page * SL.size, SL.page * SL.size + SL.size - 1);
+        /* fewest documents missing first: worked out here, so every lead at Incomplete docs is read (a few hundred at most) and one page of them is shown */
+        const byDocs = kind === 'lead' && SL.sort === 'docs', at = byDocs ? 0 : SL.page * SL.size, got = await selPage('nex_students', query, at, byDocs ? 999 : at + SL.size - 1), total = got.total;
+        const rows = byDocs ? got.rows.map((r, i) => [ldMiss(r), i, r]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(SL.page * SL.size, (SL.page + 1) * SL.size).map(x => x[2]) : got.rows;
         const twinN = {};   /* same-name flag: how many other people in Yatra share this name (same letters, any order); same name is not always the same person */
         const ids = rows.map(r => r.id);   /* the payments and the same-name flags are fetched together, not one after the other */
         const bkBy = {};
@@ -470,10 +495,10 @@ route(/^\/(students|leads|search)(?:\?(.*))?$/, async m => {
             const en = (s.nex_enrolments || []).slice().sort((a, b) => String(b.enrolled_on || '').localeCompare(String(a.enrolled_on || '')))[0] || {};
             const fee = (s.nex_enrolments || []).reduce((t, e) => t + Number(e.fee || 0), 0), pd = paid[s.id] || 0;
             const pct = fee ? Math.min(100, Math.round(pd / fee * 100)) : 0;
-            const idx = PATH.indexOf(en.stage), isStu = kindOf(s.nex_student_paid) === 'student';
+            const idx = PATH.indexOf(en.stage === 'incomplete_docs' ? 'checklist_sent' : en.stage), isStu = kindOf(s.nex_student_paid) === 'student';
             return '<tr class="nx-tr" data-id="' + s.id + '"><td class="nx-c-date">' + esc(fmtDate(en.enrolled_on) || '–') + '</td><td class="nx-c-name"><div class="nx-who"><span class="nx-avatar">' + esc(initials(fullName(s))) + '</span><div><b>' + esc(fullName(s)) + (twinN[s.id] ? ' <span class="nx-pill warn" title="' + twinN[s.id] + ' other ' + (twinN[s.id] === 1 ? 'person' : 'people') + ' in Yatra with the same or a similar name (same letters, any order). Open the profile to compare; it is not always the same person.">Same name' + (twinN[s.id] > 1 ? ' ×' + (twinN[s.id] + 1) : '') + '</span>' : '') + (s.needs_details ? ' <span class="nx-pill warn" title="Started from a call; details still needed. Flagged to ' + esc(s.flagged_to || 'the logger') + '">Unfinished' + (s.flagged_to ? ' · ' + esc(s.flagged_to) : '') + '</span>' : '') + (kind === 'lead' && isStu ? returnPill() : '') + (kind === 'lead' && s.outside_sydney ? outPill() : '') + (kind === 'all' ? ' <span class="nx-pill ' + (isStu ? 'accent' : 'info') + '">' + (isStu ? 'Student' : 'Lead') + '</span>' : '') + '</b><span>' + esc(kind === 'lead' ? [s.email || 'No email', fmtPhone(s.phone)].filter(Boolean).join(' · ') : (s.email || 'No email')) + (s.nex_enrolments && s.nex_enrolments.length > 1 ? ' · ' + s.nex_enrolments.length + ' enrolments' : '') + '</span></div></div></td>' +
               (kind === 'lead' ? '' : '<td class="nx-num nx-c-phone">' + esc(fmtPhone(s.phone)) + '</td>') + '<td class="nx-c-qual"><span class="nx-clamp">' + esc(qualShort(en.qualification_id) || '–') + '</span>' + (kind === 'lead' ? (t => t ? '<div class="nx-sub" title="' + esc(t) + '">' + esc(t) + '</div>' : '')([agentName(s.agent_id), s.referred_by ? 'Referred by ' + s.referred_by : ''].filter(Boolean).join(' · ')) : '') + '</td>' +
-              '<td class="nx-c-stage">' + (en.stage ? '<div class="nx-stagecell">' + pill('enrolment', en.stage) + '<div class="nx-mini">' + PATH.map((p, i) => '<i class="' + (idx >= 0 && i <= idx ? 'on' : '') + '"></i>').join('') + '</div></div>' : '<span class="nx-muted">–</span>') + '</td>' +
+              '<td class="nx-c-stage">' + (en.stage ? '<div class="nx-stagecell">' + pill('enrolment', en.stage) + '<div class="nx-mini">' + PATH.map((p, i) => '<i class="' + (idx >= 0 && i <= idx ? 'on' : '') + '"></i>').join('') + '</div></div>' : '<span class="nx-muted">–</span>') + (kind === 'lead' ? ldLine(en) : '') + '</td>' +
               '<td class="nx-c-class">' + bkListCell(bkBy[s.id], today) + '</td>' +
               '<td class="nx-c-fee">' + (fee || pd ? '<div class="nx-meter"><div class="nx-meter-bar"><i class="' + (pd < fee ? 'warn' : '') + '" style="width:' + pct + '%"></i></div><small>' + money(pd) + ' of ' + money(fee) + '</small></div>' : '<span class="nx-muted">–</span>') + '</td>' +
               (fuCol ? '<td class="nx-c-fu">' + fuCellHtml(s.nex_lead_followup, today) + '</td>' : '') +
@@ -491,19 +516,19 @@ route(/^\/(students|leads|search)(?:\?(.*))?$/, async m => {
           tr.onkeydown = e => { if (e.target === tr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); go('#/students/' + tr.dataset.id); } };
         });
         if (kind === 'lead') refreshN();
-        if (kind === 'lead') { $$('[data-fu]', $('#slChips')).forEach(x => x.setAttribute('aria-pressed', String(x.dataset.fu === SL.fu))); }
+        if (kind === 'lead') { $$('[data-fu]', $('#slChips')).forEach(x => x.setAttribute('aria-pressed', String(x.dataset.fu === SL.fu))); const dc = $('#slDocs'); if (dc) dc.setAttribute('aria-pressed', String(SL.stage === 'incomplete_docs')); }
       } catch (e) { body.innerHTML = empty('Could not load ' + noun, e.message); }
     };
     let t = 0;
     $('#slQ').addEventListener('input', e => { clearTimeout(t); t = setTimeout(() => { SL.q = e.target.value; SL.page = 0; load(); }, 300); });
-    $('#slStage').onchange = e => { SL.stage = e.target.value; SL.page = 0; load(); };
+    $('#slStage').onchange = e => { slStage(e.target.value); load(); };
     $('#slQual').onchange = e => { SL.qual = e.target.value; SL.page = 0; load(); };
     $('#slYear').onchange = e => { SL.year = e.target.value; SL.page = 0; load(); };
     [['#slFrom', 'from'], ['#slTo', 'to']].forEach(([id, key]) => { const el = $(id); if (el) el.onchange = e => { SL[key] = e.target.value; SL.page = 0; load(); }; });
     const ou = $('#slOut'); if (ou) ou.onchange = e => { SL.out = e.target.value; SL.page = 0; load(); };
     const un = $('#slUnf'); if (un) un.onchange = e => { SL.unf = e.target.value; SL.page = 0; load(); };
     $$('#slSeg button').forEach(b => b.onclick = () => { SL.view = b.dataset.v; SL.page = 0; load(); if (!SL_ALONE.includes(SL.view)) refreshChips(); });
-    [['#slFu', 'fu'], ['#slSort', 'sort']].forEach(([id, key]) => { const el = $(id); if (el) el.onchange = e => { SL[key] = e.target.value; SL.page = 0; if (key === 'fu' && SL.fu && SL.sort === 'newest') { SL.sort = 'due'; $('#slSort').value = 'due'; } load(); }; });
+    [['#slFu', 'fu'], ['#slSort', 'sort']].forEach(([id, key]) => { const el = $(id); if (el) el.onchange = e => { SL[key] = e.target.value; SL.page = 0; if (key === 'fu' && SL.fu && SL.sort === 'newest') { SL.sort = 'due'; $('#slSort').value = 'due'; } if (key === 'sort' && SL.sort === 'docs' && SL.stage !== 'incomplete_docs') slStage('incomplete_docs'); load(); }; });
     const nb = $('#slNew'); if (nb) nb.onclick = () => newStudent();
     viewWait(load());
     refreshChips();
@@ -1047,8 +1072,8 @@ function fuCourseTag(c, f) {
 }
 /* paid $200 or more, but a follow-up is still open on an enrolment that is still to be chased: back for another course */
 const fuReturning = c => FE.ready && (fuLead(c).some(f => !f.done_at && c.enr.some(e => e.id === f.enrolment_id && !fuStopped(c, e))) || c.enr.some(e => fuChasePay(c, e)));
-/* the stages that are not chased. KEEP IN STEP: the same list is in nex_enrol_stopped (scripts/sql/followup-per-enrolment.sql); scripts/test-followups.mjs checks it */
-const FU_STAGE_OFF = ['hold', 'not_interested', 'docs_completed', 'processed', 'incomplete_docs', 'placement', 'certificate_issued', 'blended', 'issue'];
+/* the stages that are not chased. KEEP IN STEP: the same list is in nex_enrol_stopped (scripts/sql/incomplete-docs-leads.sql); scripts/test-followups.mjs checks it */
+const FU_STAGE_OFF = ['hold', 'not_interested', 'docs_completed', 'processed', 'placement', 'certificate_issued', 'blended', 'issue'];
 /* paid enough on this enrolment to stop its follow-ups: $200 for Cert III, Cert IV and AIN (or no course yet), any confirmed payment for the rest. The same rule as nex_enrol_paid_stop. */
 function fuPaidStop(c, e) {
   const q = REF.quals.find(x => x.id === e.qualification_id), paid = sumPaid(c.pays.filter(p => p.enrolment_id === e.id));
@@ -1230,7 +1255,7 @@ function bindStudent(c) {
       }
       dc.disabled = true;
       try {
-        if (on) c.docs.push(await ins('nex_enrolment_docs', { enrolment_id: dc.dataset.enr, doc_type_id: dc.dataset.doc, created_by: ME.name }));
+        if (on) { c.docs.push(await ins('nex_enrolment_docs', { enrolment_id: dc.dataset.enr, doc_type_id: dc.dataset.doc, created_by: ME.name })); await docStageRead(c, dc.dataset.enr); }
         else { await del('nex_enrolment_docs', 'enrolment_id=eq.' + dc.dataset.enr + '&doc_type_id=eq.' + dc.dataset.doc); c.docs = c.docs.filter(x => !(x.enrolment_id === dc.dataset.enr && x.doc_type_id === dc.dataset.doc)); }
       } catch (err) { showError(err); }
       showTab(); return;
@@ -1246,6 +1271,11 @@ function bindStudent(c) {
 }
 
 const lookupDocName = id => { const t = (REF.docTypes || []).find(x => x.id === id); return t ? t.name : (REF.docNames || {})[id] || 'a document'; };
+/* the first real document moves an unpaid enrolment from Checklist sent to Incomplete docs in the database (t_doc_first_in): show it without a reload */
+async function docStageRead(c, enrId) {
+  const e = c.enr.find(x => x.id === enrId); if (!e || e.stage !== 'checklist_sent') return;
+  try { const r = (await sel('nex_enrolments', 'select=stage&id=eq.' + enrId))[0]; if (r && r.stage && r.stage !== e.stage) { [c, SR_NOW].forEach(k => { const x = k && k.enr && k.enr.find(y => y.id === enrId); if (x) x.stage = r.stage; }); toast('Status is now ' + statusLabel('enrolment', r.stage), false, false); } } catch (err) { /* the page shows it at the next refresh */ }
+}
 /* The question before a document is unticked: which document, whose tick, and what goes with it. True = go ahead.
    A course document also counts for the placement document of the same name (placementDocState), so the question says when both go. */
 function askUntickDoc(c, enrId, docId) {
@@ -1361,6 +1391,7 @@ async function saveDocState(c, enrId, docId, state, note) {
     if (e && e.status === 404) { dsOff(); c.problems = []; if (SR_REDRAW) SR_REDRAW(); throw new Error('Nothing was saved. Marking problems is switched off right now, so the tick boxes are back. Use those, or tell an admin.'); }
     throw e;
   }
+  if (state === 'received') await docStageRead(c, enrId);
   delete DOC_BUSY[key]; DOC_SETTLE = key;
   try { if (SR_REDRAW) SR_REDRAW(); } finally { DOC_SETTLE = ''; }
   docFocus(enrId, docId);
@@ -1617,7 +1648,7 @@ function tabMoney(c) {
     const fee = Number(e.fee || 0); const bal = fee - paid;
     const docs = courseDocsBlock(c, e), name = (qualName(e.qualification_id) || 'Enrolment') + (e.year ? ' · ' + e.year : '');
     return section(name + docs.note,
-      '<div style="padding:16px;display:flex;flex-wrap:wrap;gap:16px;align-items:center"><div><label class="nx-lbl" for="enrSt' + e.id + '">Status</label><select class="nx-sel sm" id="enrSt' + e.id + '" data-stage="' + e.id + '">' + selectOpts(stageOpts(c.isStudent, e.stage), e.stage, 'Not set') + '</select>' + (c.isStudent ? '<div class="nx-muted" style="margin-top:4px;font-size:11px">' + (payStOn() ? 'Incomplete docs is set in Payments. Placement sets itself. If the application is already processed, Docs completed moves on to Processed.' : 'Incomplete docs and Placement set themselves.') + '</div>' : '<div class="nx-muted" style="margin-top:4px;font-size:11px">Leads can be at Checklist sent or Docs completed until $200 is paid.</div>') + '</div>' +
+      '<div style="padding:16px;display:flex;flex-wrap:wrap;gap:16px;align-items:center"><div><label class="nx-lbl" for="enrSt' + e.id + '">Status</label><select class="nx-sel sm" id="enrSt' + e.id + '" data-stage="' + e.id + '">' + selectOpts(stageOpts(c.isStudent, e.stage, !fuPaidStop(c, e)), e.stage, 'Not set') + '</select>' + (c.isStudent ? '<div class="nx-muted" style="margin-top:4px;font-size:11px">' + (payStOn() ? 'Incomplete docs is set in Payments. Placement sets itself. If the application is already processed, Docs completed moves on to Processed.' : 'Incomplete docs and Placement set themselves.') + '</div>' : '<div class="nx-muted" style="margin-top:4px;font-size:11px">Incomplete docs sets itself when the first document comes in. Leads go up to Docs completed until $200 is paid.</div>') + '</div>' +
       '<div><div class="nx-lbl">Agreed fee</div><div class="nx-money">' + (fee ? money(fee) : '–') + '</div></div><div><div class="nx-lbl">Paid</div><div class="nx-money" data-paidof="' + e.id + '" data-v="' + paid + '">' + money(paid) + '</div>' + (pend ? '<div class="nx-muted" style="font-size:11px">' + money(pend) + ' pending verification</div>' : '') + '</div><div><div class="nx-lbl">Balance</div><div class="nx-money ' + (bal > 0 ? 'nx-neg' : 'nx-pos') + '">' + (fee ? money(bal) : '–') + '</div></div><div class="nx-grow"></div>' +
       '<div class="nx-btnrow">' + (canCash() ? '<button class="nx-btn sm" data-a="addPay" data-id="' + e.id + '">' + ico('plus') + 'Payment</button>' : '') + '<button class="nx-btn sm" data-a="refund" data-id="' + e.id + '">Refund</button>' + (fee > 0 && paid >= fee ? '<button class="nx-btn sm" data-a="invoice" data-id="' + e.id + '" data-tool="slip" style="display:none">' + ico('notebook') + 'Invoice</button>' : '') + '<button class="nx-btn sm" data-a="editEnr" data-id="' + e.id + '">' + ico('edit') + 'Edit</button><button type="button" class="nx-btn sm' + lockCls(ME.admin) + '" data-a="rmEnr" data-id="' + e.id + '"' + lockIf(ME.admin, LOCK.admin) + '>' + lockIco(ME.admin, 'archive') + 'Remove</button></div></div>' +
       (e.other_college ? '<div style="padding:0 16px 8px"><span class="nx-pill info">Course at a different college</span> <span class="nx-muted">No form needed.</span></div>' : '') +

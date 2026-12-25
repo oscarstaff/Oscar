@@ -53,3 +53,4 @@ jobs:
       - run: node scripts/test-classconfirm.mjs
       - run: node scripts/test-emails.mjs
       - run: node scripts/test-opshr.mjs
+      - run: node scripts/test-leaddocs.mjs
