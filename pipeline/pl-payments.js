@@ -840,9 +840,10 @@ function openQueueDrawer(r, reload) {
 
 /* linking is the moment an unmatched payment starts to count for someone: the same question */
 function pdConfirmLink(st, hit, over) {
-  return new Promise(res => { let ok = false; openModal({ title: hit.length ? 'This student already has this payment' : 'Check the amount', noFocus: true, onClose() { if (!ok) res(false); },
-    body: (hit.length ? '<p class="nx-pdlead">' + esc(fullName(st)) + ' already has the same amount, at most ' + PD_DAYS + ' days apart:</p>' + pdList(hit) + '<p class="nx-help">If it is the same money, do not link it.' + (canVoidPay() ? ' Void it instead.' : ' Ask an admin to void it.') + '</p>' : '<p style="margin:0">' + pdOverText(over) + '</p>'),
-    buttons: [{ label: 'Don’t link it', close: true }, { label: hit.length ? 'It’s a different payment, link it' : 'It’s right, link it', primary: true, run: () => { ok = true; res(true); } }] }); });
+  return new Promise(res => { let ok = false; const m = openModal({ title: hit.length ? 'This student already has this payment' : 'Check the amount', noFocus: true, onClose() { if (!ok) res(false); },
+    body: (hit.length ? '<p class="nx-pdlead">' + esc(fullName(st)) + ' already has the same amount, at most ' + PD_DAYS + ' days apart:</p>' + pdList(hit, true) + '<p class="nx-help">If it is the same money, do not link it.' + (canVoidPay() ? ' Void it instead.' : ' Ask an admin to void it.') + '</p>' : '<p style="margin:0">' + pdOverText(over) + '</p>'),
+    buttons: [{ label: 'Don’t link it', close: true }, { label: hit.length ? 'It’s a different payment, link it' : 'It’s right, link it', primary: true, run: () => { ok = true; res(true); } }] });
+    pdWire(m.el, hit, () => { m.close(); render(); }); });
 }
 function linkPayment(p, queueRow) {
   if (!p) return;
@@ -1114,7 +1115,12 @@ async function pdMarkPage(rows) {
 const pdTag = p => p && !p.voided_at && PD.by[p.id] ? '<button type="button" class="nx-pill bad nx-pdtag" data-pd="' + p.id + '">Possible duplicate</button>' : '';
 const pdLine = p => '<b>' + money(p.amount) + '</b>' + (p.method ? ', ' + esc(p.method) : '') + ', ' + esc(fmtDate(p.paid_on)) + (p.created_by ? '<small>Added by ' + esc(p.created_by) + (p.created_at ? ' on ' + esc(new Date(p.created_at).toLocaleString('en-AU', { timeZone: TZ, day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })) : '') + '</small>' : '') +
   '<small>' + (p.verify_status === 'pending_verification' ? 'Waiting for Accounts to verify' : 'Confirmed') + (p.student_id ? '' : ' · not linked to a student yet') + '</small>';
-const pdList = l => '<ul class="nx-pdlist">' + l.map(p => '<li>' + pdLine(p) + '</li>').join('') + '</ul>';
+/* act: with a Verify button on each one still waiting, for whoever may verify it (never the person who added it: the database refuses that too) */
+const pdCanVerify = p => canVerify() && !ME.viewOnly && p.verify_status === 'pending_verification' && !payMine(p);
+const pdList = (l, act) => '<ul class="nx-pdlist">' + l.map(p => '<li><div>' + pdLine(p) + (act && canVerify() && p.verify_status === 'pending_verification' && payMine(p) ? '<small>You added this one, so someone else has to verify it.</small>' : '') + '</div>' +
+  (act && pdCanVerify(p) ? '<button type="button" class="nx-btn sm primary" data-pdv="' + p.id + '">Verify</button>' : '') + '</li>').join('') + '</ul>';
+/* the Verify buttons above. The usual verify question opens on top; Cancel comes back here. */
+function pdWire(root, l, after) { $$('[data-pdv]', root).forEach(b => b.onclick = async () => { if (b.disabled) return; b.disabled = true; try { await verifyPayment(l.find(x => x.id === b.dataset.pdv), 'confirmed', after); } finally { b.disabled = false; } }); }
 /* what the course would come to: said when it goes past the agreed fee and something was already paid. null = nothing to say */
 async function pdOver(p) {
   if (!p.enrolment_id) return null;
@@ -1144,14 +1150,15 @@ async function pdAsk(m, p) {
   if (!hit.length && !over && !fail) return true;
   let b = $('.nx-pdbox', m.el); if (b) b.remove();
   b = document.createElement('div'); b.className = 'nx-pdbox'; b.setAttribute('role', 'alert');
-  b.innerHTML = hit.length ? '<h4>This payment looks like it is already here</h4>' + pdList(hit) + (over ? '<p>' + pdOverText(over) + '</p>' : '') + '<p>If it is the same money, do not add it again. Open the one that is there' + (hit.some(x => x.verify_status === 'pending_verification') ? ', so it can be verified' : '') + '.</p>'
+  b.innerHTML = hit.length ? '<h4>This payment looks like it is already here</h4>' + pdList(hit, true) + (over ? '<p>' + pdOverText(over) + '</p>' : '') + '<p>If it is the same money, do not add it again. ' + (hit.some(pdCanVerify) ? 'Verify the one that is there.' : 'Open the one that is there' + (hit.some(x => x.verify_status === 'pending_verification') ? ', so it can be verified' : '') + '.') + '</p>'
     : fail ? '<h4>Yatra could not check for a duplicate</h4><p>Look at the student’s payments first, or try again.</p>' : '<h4>Check the amount</h4><p>' + pdOverText(over) + ' Is the amount right, and is it not in Yatra already?</p>';
   const row = document.createElement('div'); row.className = 'nx-btnrow'; b.appendChild(row);
   const main = $('.modal-f .primary', m.el), body = $('.modal-b', m.el), btn = (t, cls, fn) => { const x = document.createElement('button'); x.type = 'button'; x.className = 'nx-btn ' + cls; x.textContent = t; x.onclick = fn; row.appendChild(x); return x; };
   const clear = () => { b.remove(); if (main) main.hidden = false; body.removeEventListener('input', clear); body.removeEventListener('change', clear); };
-  const first = hit.length ? btn('Open that payment', 'primary', () => { clear(); m.close(); pdOpen(hit[0]); }) : btn(fail ? 'Try again' : 'Go back and check', 'primary', () => { clear(); if (fail && main) main.click(); });
+  const first = hit.length ? btn('Open that payment', hit.some(pdCanVerify) ? '' : 'primary', () => { clear(); m.close(); pdOpen(hit[0]); }) : btn(fail ? 'Try again' : 'Go back and check', 'primary', () => { clear(); if (fail && main) main.click(); });
   btn(hit.length ? 'It’s a different payment, add it' : fail ? 'Add it anyway' : 'It’s right, add it', '', () => { m.pdOk = key; clear(); if (main) { main.disabled = false; main.click(); } });
   if (main) main.hidden = true;   /* one question at a time: the two buttons here are the way on */
+  pdWire(b, hit, () => { toast('Payment verified. Nothing new was added.'); m.close(); render(); });
   body.prepend(b); body.scrollTop = 0; body.addEventListener('input', clear); body.addEventListener('change', clear);
   setTimeout(() => { try { first.focus({ preventScroll: true }); } catch (e) {} }, 60);
   return false;
@@ -1163,8 +1170,9 @@ async function pdSayDifferent(p, others) {
 /* pressing the tag: both payments, side by side */
 function pdCompare(p, after) {
   const l = PD.by[p.id] || []; if (!l.length) return;
-  const m = openModal({ title: 'Possible duplicate', noFocus: true, body: '<p class="nx-pdlead">Same amount, at most ' + PD_DAYS + ' days apart. Is it one payment entered twice?</p>' + pdList([p].concat(l)) + '<p class="nx-help">' + (canVoidPay() ? 'If it is the same money, void one of them: Edit, then Void payment.' : 'If it is the same money, ask an admin to void one of them.') + ' If both came in, say so and the tag goes.</p>',
+  const m = openModal({ title: 'Possible duplicate', noFocus: true, body: '<p class="nx-pdlead">Same amount, at most ' + PD_DAYS + ' days apart. Is it one payment entered twice?</p>' + pdList([p].concat(l), true) + '<p class="nx-help">' + (canVoidPay() ? 'If it is the same money, void one of them: Edit, then Void payment.' : 'If it is the same money, ask an admin to void one of them.') + ' If both came in, say so and the tag goes.</p>',
     buttons: [{ label: 'Close', close: true }].concat(PD.off || !canVerify() ? [] : [{ label: 'Both are real payments', primary: true, run: async () => { await pdSayDifferent(p, l); toast('Marked as two different payments'); if (after) after(); else render(); } }]) });
+  pdWire(m.el, [p].concat(l), () => { m.close(); if (after) after(); else render(); });
   return m;
 }
 /* one listener for the tag, wherever it is drawn */
