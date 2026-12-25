@@ -1,6 +1,6 @@
 // ── TABS & NAV ────────────────────────────────────────────────────────────
 function showSubTab(id){
-  ['list','teamview','manageteams','leave','leavesummary','health','wellbeing'].forEach(s=>{
+  ['list','teamview','manageteams','leave','leavesummary','attendance','hrfiles','health','wellbeing'].forEach(s=>{
     const el=document.getElementById(`subsection-${s}`);
     const tab=document.getElementById(`subtab-${s}`);
     if(el)el.style.display=s===id?'block':'none';
@@ -10,6 +10,8 @@ function showSubTab(id){
   if(id==='manageteams')renderTeams();
   if(id==='leave')renderLeave();
   if(id==='leavesummary')renderLeaveSummary();
+  if(id==='attendance')hrAttOpen();
+  if(id==='hrfiles')hrFilesOpen();
   if(id==='health')loadHealthChecks();
   if(id==='wellbeing')loadWellbeingLog();
   try{ applyTeamLeadLock(); }catch(e){}
@@ -22,7 +24,7 @@ const _WBL_LABEL={late_some:'Late to a few shifts',late_a_lot:'More than an hour
 let _wbLogRows=[], _wbLogRule='', _wbLogQ='';
 async function loadWellbeingLog(){
   const box=document.getElementById('wbLogContent'); if(!box) return;
-  box.innerHTML='<div style="font-size:12.5px;color:var(--text-dim);">Loading…</div>';
+  if(!box.firstChild) box.innerHTML='<div style="font-size:12.5px;color:var(--text-dim);">Loading…</div>';
   try{
     const tok=(typeof _soTok==='function'&&_soTok())?_soTok():SUPABASE_KEY;
     const r=await fetch(SUPABASE_URL+'/rest/v1/wellbeing_popup_log?select=staff_name,rule,n,shown_at&order=shown_at.desc&limit=1000',
@@ -73,7 +75,7 @@ function _wbLogRender(keepFocus){
 async function loadHealthChecks(){
   const box=document.getElementById('healthContent');
   if(!box) return;
-  box.innerHTML='<div style="font-size:12.5px;color:var(--text-dim);">Checking…</div>';
+  if(!box.firstChild) box.innerHTML='<div style="font-size:12.5px;color:var(--text-dim);">Checking…</div>';   // a re-check keeps the last list on show until the new one is in
   let rows=[];
   try{
     const r=await fetch(SUPABASE_URL+'/rest/v1/rpc/admin_health_checks',{
@@ -134,7 +136,17 @@ async function loadHealthChecks(){
   }).join('');
 }
 
+/* Every page opens at its top the first time and where you left it after that. They share one scroller, so without this you landed part-way down the next page. */
+const _secTop={}; let _secNow='';
+function _secScroll(id){
+  const m=document.querySelector('.main'); if(!m) return;
+  if(_secNow) _secTop[_secNow]=m.scrollTop;
+  if(_secNow===id) return;
+  _secNow=id; const y=_secTop[id]||0;
+  return function(){ m.scrollTop=y; };
+}
 function showSection(id){
+  const _put=_secScroll(id);
   // Payroll must be in this list — it's the list that adds .active, and
   // .tab-content is display:none without it. Omitting it meant the nav item
   // appeared and clicking it showed an empty page.
@@ -157,6 +169,7 @@ function showSection(id){
   if(id==='staff')renderStaffList();
   if(id==='leave')renderLeave();
   if(id==='leavesummary')renderLeaveSummary();
+  if(_put) _put();
   try{ applyTeamLeadLock(); }catch(e){}
   // keep the URL hash in sync so each view is bookmarkable / refresh-safe
   try{ if(('#'+id)!==location.hash) history.replaceState(null,'','#'+id); }catch(e){}

@@ -89,7 +89,7 @@ async function addClassDay(){
 }
 async function removeClassDay(dateStr){
   // Removing a class day does not remove its housekeeping roster, so say so.
-  if(!confirm('Remove ' + _cdLabel(dateStr, true) + ' as a class day?\n\nIts housekeeping roster stays until you remove those names.')) return;
+  if(!await soConfirm('Remove this class day?', _cdLabel(dateStr, true) + ' will no longer be a class day. Its housekeeping roster stays until you remove those names.', 'Remove', true)) return;
   try{
     await fetch(SUPABASE_URL+'/rest/v1/class_days?class_date=eq.'+encodeURIComponent(dateStr),{method:'DELETE',headers:{..._CD_H,'Prefer':'return=minimal'}});
     showToast('Removed'); loadClassDays();
@@ -889,7 +889,7 @@ async function setHousekeepingDone(cb, id){
 
 // Rebuild the upcoming roster with a different (still fair) arrangement.
 async function reshuffleHousekeeping(){
-  if(!confirm('Reshuffle the upcoming housekeeping roster?\n\nThis replaces who is assigned on upcoming class days that are still drafts. Published days and past days are not touched.')) return;
+  if(!await soConfirm('Reshuffle the housekeeping roster?', 'This replaces who is assigned on upcoming class days that are still drafts. Published days and past days are not touched.', 'Reshuffle')) return;
   const btn=document.getElementById('hkShuffleBtn');
   if(btn){ btn.disabled=true; btn.textContent='Reshuffling…'; }
   const box=document.getElementById('hkRosterList');

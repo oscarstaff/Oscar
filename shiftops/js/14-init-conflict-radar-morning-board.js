@@ -243,7 +243,7 @@ function waRender(){
     (canEdit?'<div class="wa-acts"><button class="btn btn-ghost" onclick="waCopyDay()">Copy from previous day</button>'+
     '<button class="btn btn-ghost" onclick="waCopyWeek()">Copy last week</button>'+
     '<button class="btn btn-primary" id="waSave" onclick="waSave()"'+((dirty&&!_wa.saving)?'':' disabled')+'>'+(_wa.saving?'Saving…':(dirty?'Save changes':'Saved'))+'</button></div>':'')+'</div>'+
-    '<div class="wa-tabs">'+tabs+'</div>'+(_wa.loading?'<div class="wa-sub" style="padding:8px 0">Loading…</div>':'')+
+    '<div class="wa-tabs">'+tabs+'</div>'+(_wa.loading?'<div class="wa-sub wa-load" role="status">Loading…</div>':'')+
     '<div class="wa-boxes">'+boxes+'</div>'+_waDigest(ds)+status+'</div>';
 }
 /* Digest for the selected day: by duty and by person, built from the lines as typed (drafts included). */
@@ -321,7 +321,7 @@ async function waSave(){
   _wa.draft={}; _wa.msg='Saved. Enrolment staff can now see it in Nexus.'; waRender();
 }
 
-const SHIFTOPS_BUILD='2026-12-02-v65-oprs-ems-rename';
+const SHIFTOPS_BUILD='2026-12-25-v66-hr-steady-page';
 console.log('%c[Oprs EMS build '+SHIFTOPS_BUILD+' loaded]','background:#0071e3;color:#fff;padding:2px 8px;border-radius:4px;font-weight:700;');
 // Start every session in the FULL (admin) view. The team-lead read-only lock is
 // only ever added later, and only once the role is positively confirmed as team
@@ -332,9 +332,6 @@ try{ document.body.classList.remove('tl-readonly'); }catch(e){}
 setTimeout(function(){ try{ var b=document.getElementById('soBootLoading'); if(b) b.style.display='none'; }catch(e){} }, 12000);
 (async()=>{
   await loadData();
-  // Data's in — drop the loading screen so the dashboard shows its real state
-  // instead of a blank/half-built view during the multi-second fetch+retry.
-  try{ var _bl=document.getElementById('soBootLoading'); if(_bl) _bl.style.display='none'; }catch(e){}
   // Open on the week to work on: normally the week containing TODAY, but from
   // Saturday 8am through Sunday, jump to NEXT week so the upcoming availability
   // is visible and the roster can be built over the weekend. availWeekKey stays
@@ -345,7 +342,7 @@ setTimeout(function(){ try{ var b=document.getElementById('soBootLoading'); if(b
   loadWeek(availWeekKey);
   renderAll();
   // Real shifts live in roster_shifts, not the blob — pull this week's.
-  loadWeekShiftsFromDB(currentWeekStart);
+  const _w1=loadWeekShiftsFromDB(currentWeekStart);
   try{ startShiftAutoRefresh(); }catch(e){ console.warn('shift auto-refresh', e); }
   loadPublishedWeeks();
   // Payroll is Accounts-only. The nav entry stays hidden otherwise; the real
@@ -369,6 +366,12 @@ setTimeout(function(){ try{ var b=document.getElementById('soBootLoading'); if(b
   // Open the section named in the URL hash, defaulting to Home (which starts
   // the Morning Board). Replaces the old unconditional board start.
   try{ applyHashNav(); }catch(e){ console.warn('hash nav', e); }
+  // The loading screen goes once the first page is complete (or after 4 seconds), so its cards do not arrive one by one and push each other down.
+  try{
+    const _home=document.getElementById('section-home').classList.contains('active');
+    await Promise.race([Promise.allSettled([_w1].concat(_home?[window._mbP, soEarlyLoad(), typeof hrTodoLoad==='function'?hrTodoLoad():0]:[])), new Promise(function(r){ setTimeout(r,4000); })]);
+  }catch(e){}
+  try{ var _bl=document.getElementById('soBootLoading'); if(_bl) _bl.style.display='none'; }catch(e){}
   // React to browser back/forward and manual hash edits.
   window.addEventListener('hashchange', function(){ try{ applyHashNav(); }catch(e){} });
   // Push staff names to Supabase for the web form
@@ -1057,7 +1060,7 @@ function setBoardView(v){
 function startMorningBoard(){
   const host=document.getElementById('morningBoard');
   if(!host || !host.offsetParent) return;   // only when the roster tab is visible
-  refreshMorningBoard();
+  window._mbP=refreshMorningBoard();
   if(_boardTimer) clearInterval(_boardTimer);
   _boardTimer = setInterval(function(){ if(!document.hidden) refreshMorningBoard(); }, 120000); // every 2 min, only while visible
 }

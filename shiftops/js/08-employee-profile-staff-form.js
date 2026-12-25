@@ -305,9 +305,11 @@ function _epAvBadDays(){
   return bad;
 }
 // Called before the profile is closed or another tab opens. Returns true if it is fine to go on.
-function _epAvGuard(){
+// Otherwise it asks, and does `again` if they choose to discard.
+function _epAvGuard(again){
   if(_epAvDraft && _epAvDirty() && !_epAvSaving){
-    if(!window.confirm('You have unsaved availability changes. Discard them?')) return false;
+    soConfirm('Discard your changes?','The availability you changed has not been saved.','Discard',true).then(function(ok){ if(ok){ _epAvDraft=null; _epAvBase=''; if(again) again(); } });
+    return false;
   }
   _epAvDraft=null; _epAvBase='';
   return true;
@@ -458,7 +460,7 @@ let _epPage={clockins:0, calls:0, leave:0, punctuality:0};
 
 function openEmpProfile(id,tab){
   const s=staff.find(x=>x.id===id); if(!s) return;
-  if(_epStaff && _epStaff.id!==id && !_epAvGuard()) return;
+  if(_epStaff && _epStaff.id!==id && !_epAvGuard(function(){ openEmpProfile(id,tab); })) return;
   _epAvDraft=null; _epAvBase='';
   _epStaff=s; _epTab=tab||'overview';
   _epPage={clockins:0, calls:0, leave:0, punctuality:0};
@@ -467,7 +469,7 @@ function openEmpProfile(id,tab){
   if(pg){ pg.style.display='block'; pg.scrollTop=0; }
 }
 function closeEmpProfile(){
-  if(!_epAvGuard()) return;
+  if(!_epAvGuard(closeEmpProfile)) return;
   try{ _epReturnForm(); }catch(e){}   // ensure the shared form is back in the modal
   const pg=document.getElementById('empProfilePage');
   if(pg) pg.style.display='none';
@@ -522,7 +524,7 @@ async function _epFillHeaderStats(){
 }
 
 function _epRenderTabs(){
-  const tabs=[['overview','Overview'],['availability','Availability'],['clockins','Clock-ins'],['punctuality','Punctuality'],['calls','Call Logs'],['leave','Leave'],['details','Employee information']];
+  const tabs=[['overview','Overview'],...(typeof hrFileOn==='function'&&hrFileOn()?[['hrfile','HR file']]:[]),['availability','Availability'],['clockins','Clock-ins'],['punctuality','Punctuality'],['calls','Call Logs'],['leave','Leave'],['details','Employee information']];
   document.getElementById('empProfTabs').innerHTML=tabs.map(function(t){
     const on=_epTab===t[0];
     return '<button data-eptab="'+t[0]+'" onclick="_epSwitch(\''+t[0]+'\')" style="padding:9px 16px;font-size:12.5px;font-weight:600;font-family:inherit;cursor:pointer;background:none;border:none;white-space:nowrap;color:'+(on?'var(--accent,#3d9eff)':'var(--text-dim)')+';border-bottom:2px solid '+(on?'var(--accent,#3d9eff)':'transparent')+';">'+t[1]+'</button>';
@@ -531,7 +533,7 @@ function _epRenderTabs(){
 function _epSwitch(tab){
   const prev=_epTab;
   if(prev===tab) return;   // already on this tab — no rebuild, no jump
-  if(prev==='availability' && !_epAvGuard()) return;   // unsaved availability edits
+  if(prev==='availability' && !_epAvGuard(function(){ _epSwitch(tab); })) return;   // unsaved availability edits
   // Leaving the Details tab → put the edit form back in the modal shell.
   if(prev==='details' && tab!=='details') _epReturnForm();
   _epTab=tab;
@@ -746,6 +748,7 @@ function _epRenderBody(){
   // Employee information twice and it collapses to just Save/Cancel" bug).
   try{ _epReturnForm(); }catch(e){}
   if(_epTab==='overview'){ _epOverview(b); return; }
+  if(_epTab==='hrfile'){ hrFileTab(b,_epStaff); return; }
   if(_epTab==='availability'){ _epAvRender(); return; }
   if(_epTab==='clockins'){ b.innerHTML=_epLoading(); _epLoadClockins(true); return; }
   if(_epTab==='punctuality'){ b.innerHTML=_epLoading(); _epLoadPunctuality(true); return; }
@@ -1368,11 +1371,11 @@ async function addStaffToSupabase(fullName, team){
 }
 
 
-function removeStaff(id){
+async function removeStaff(id){
   const s=staff.find(x=>x.id===id);
   if(!s)return;
   const name=`${s.first} ${s.last}`;
-  if(!confirm(` Remove ${name}?\n\nThis removes them from the roster, deletes their login so they can no longer sign in, and revokes app access.\n\nWork records (hours, leave) are kept for payroll. This cannot be undone.`))return;
+  if(!await soConfirm(`Remove ${name}?`,'This takes them off the roster, deletes their login and removes their app access. Their hours and leave are kept for payroll. This cannot be undone.','Remove',true))return;
   staff=staff.filter(x=>x.id!==id);
   delete shifts[id];
   delete availability[id];

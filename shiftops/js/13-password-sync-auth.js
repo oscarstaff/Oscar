@@ -329,6 +329,11 @@ async function renameStaffEverywhere(oldName, newName){
     await fetch(SUPABASE_URL+'/rest/v1/clock_overrides?staff_name=eq.'+encodeURIComponent(oldName),{
       method:'PATCH', headers:H, body:JSON.stringify({staff_name:newName})
     }).catch(function(){});
+    // 2c. Their leave and rostered shifts carry the name too: without these a renamed person lost both.
+    for(const tb of ['leave_submissions','roster_shifts']){
+      await fetch(SUPABASE_URL+'/rest/v1/'+tb+'?staff_name=eq.'+encodeURIComponent(oldName),{method:'PATCH',headers:H,body:JSON.stringify({staff_name:newName})}).catch(function(){});
+    }
+    try{ if(typeof hrFileRename==='function') await hrFileRename(oldName,newName); }catch(e){}
     // (staff_teams retired — team follows the person via staff_directory/credentials)
     // 3. Update the auth account's email (firstname.lastname@oscars.local) + metadata
     //    to match the new name — otherwise login (which builds the email from the
