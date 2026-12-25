@@ -3,10 +3,10 @@ import fs from 'node:fs'; import vm from 'node:vm'; import assert from 'node:ass
 const py = fs.readFileSync('pipeline/pl-payments.js', 'utf8'), st = fs.readFileSync('pipeline/pl-students.js', 'utf8');
 const code = py.slice(py.indexOf('const PD_DAYS = 3'), py.indexOf('/* only one of them is on the statement.'));
 let db = [], enr = [], refs = [], diff = [], bad = null; const L = [];
-const ctx = { console, Object, Set, Map, Promise, Date, Math, TZ: 'Australia/Sydney', document: { addEventListener() {} }, SR: {}, location: {}, payCents: n => Math.round(n * 100) / 100, inList: a => '(' + a.join() + ')', money: v => '$' + v, esc: v => String(v == null ? '' : v).replace(/</g, '&lt;'), fmtDate: d => d,
+let can = true, me = 'u9'; const ctx = { console, ME: { viewOnly: false }, canVerify: () => can, payMine: p => p.created_uid === me, Object, Set, Map, Promise, Date, Math, TZ: 'Australia/Sydney', document: { addEventListener() {} }, SR: {}, location: {}, payCents: n => Math.round(n * 100) / 100, inList: a => '(' + a.join() + ')', money: v => '$' + v, esc: v => String(v == null ? '' : v).replace(/</g, '&lt;'), fmtDate: d => d,
   sel: async (t, q) => { L.push([t, q]); if (bad) throw bad; if (t === 'nex_payment_different') return diff; if (t === 'nex_enrolments') return enr; if (t === 'nex_refunds') return refs;
     const e = /[&?]enrolment_id=eq\.(\w+)/.exec(q), s = /student_id=eq\.(\w+)/.exec(q), a = /amount=eq\.([\d.]+)/.exec(q); return db.filter(p => !p.voided_at && (!e || p.enrolment_id === e[1]) && (!s || p.student_id === s[1]) && (!a || p.amount === Number(a[1])) && (!/student_id=is\.null/.test(q) || !p.student_id)); } };
-vm.createContext(ctx); vm.runInContext(code + '\nthis.X = { PD, pdSame, pdFind, pdOver, pdMark, pdTag, pdKey, pdDay };', ctx); const X = ctx.X;
+vm.createContext(ctx); vm.runInContext(code + '\nthis.X = { PD, pdSame, pdFind, pdOver, pdMark, pdTag, pdKey, pdDay, pdList };', ctx); const X = ctx.X;
 const P = (id, o) => Object.assign({ id, student_id: 's1', enrolment_id: 'e1', amount: 200, paid_on: '2026-12-25', method: 'Bank transfer', reference: '', payer_name: 'Test Person', verify_status: 'pending_verification', voided_at: null }, o);
 let n = 0; const T = async (name, f) => { db = []; enr = []; refs = []; diff = []; bad = null; L.length = 0; X.PD.off = false; await f(); n++; console.log('ok  ' + name); };
 await T('what counts as a match', () => {
@@ -30,5 +30,10 @@ await T('before the database step is run the warnings still work', async () => {
 await T('asked in both forms, when linking and when verifying; never for a payment saved as Money not found', () => {
   assert.equal((py.match(/if \(found !== 'money' && !await pdAsk\(m, row\)\) return false;/g) || []).length, 1); assert.equal((st.match(/if \(found !== 'money' && !await pdAsk\(m, row\)\) return false;/g) || []).length, 1);
   assert.match(py, /!await pdConfirmLink\(st, hit, over\)\) return;/); assert.match(py, /Are there two of these on the bank statement\?/);
+});
+await T('Verify is on the warning itself: for Accounts, on one still waiting, never on your own', () => {
+  const v = o => /data-pdv="a"/.test(X.pdList([P('a', o)], true)); assert.equal(v({ created_uid: 'u1' }), true); assert.equal(v({ created_uid: 'u1', verify_status: 'confirmed' }), false);
+  assert.equal(v({ created_uid: 'u9' }), false); assert.match(X.pdList([P('a', { created_uid: 'u9' })], true), /You added this one, so someone else has to verify it/); can = false; assert.equal(v({ created_uid: 'u1' }), false); can = true; ctx.ME.viewOnly = true; assert.equal(v({ created_uid: 'u1' }), false); ctx.ME.viewOnly = false;
+  assert.ok(!/data-pdv/.test(X.pdList([P('a')])), 'not in the verify question, which has its own buttons'); assert.equal((py.match(/pdWire\((b|m\.el), /g) || []).length, 3);
 });
 console.log('\ntest-paydup: all ' + n + ' tests passed');

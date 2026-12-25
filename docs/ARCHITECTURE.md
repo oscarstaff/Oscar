@@ -293,6 +293,7 @@ Files: `pl-payments.js` (`pmTransfer`, `pmTransferReview`, `pmTransferDecline`, 
 ### Possible duplicates (25 Dec 2026, `scripts/sql/payment-duplicates.sql`)
 - A match (`pdSame`, `pl-payments.js`): same student (or an unmatched payment in the same name), same amount, dates at most 3 days apart, neither voided nor Money not found, and not two different references. Yatra warns and never blocks.
 - Asked at three moments, always read fresh: saving a payment (`pdAsk`, both forms), linking an unmatched payment (`pdConfirmLink`) and verifying (`verifyPayment`). Saving and linking also warn when the payment takes the enrolment past its fee and something was already paid (`pdOver`).
+- Each warning, and the box behind the tag, has a Verify button on a payment still waiting, for Accounts and admins and never for the person who added it (`pdCanVerify`).
 - Both payments show a Possible duplicate tag until Accounts or an admin say they are different. That is kept in `nex_payment_different` (one row per pair), written only by `nex_payments_different()`.
 - `nex_pay_status`: a payment changed from Cash to another method loses its handover and auto-verified marks and goes back to waiting for Accounts. `nex_pay_auto_cols_guard` lets only that one change clear the marks.
 
