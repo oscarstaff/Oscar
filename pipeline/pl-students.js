@@ -984,6 +984,7 @@ route(/^\/students\/([0-9a-f-]{36})$/, async m => {
     facilityOptions().catch(() => [])
   ]);
   const s = stu[0]; if (!s) return empty('Student not found', 'They may have been archived.');
+  await pdMark(pays).catch(() => {});   /* the Possible duplicate tags */
   if (det && det.failed) throw det.failed;   /* the student is there, so a real failure (closed, no access) still shows as before */
   books.forEach(b => { b.nex_students = s; ctApplyBooking(b); });   /* their bookings show and send with the details on this record */
   /* the sensitive details come through a function that logs who looked (admins see this) and stops bulk opening */
@@ -1243,7 +1244,7 @@ function bindStudent(c) {
     tabBody.innerHTML = SR.tab === 'money' ? tabMoney(c) : SR.tab === 'placement' ? tabPlacement(c) : tabDetails(c);
     if (SR.tab === 'placement') ppBindTab(c, tabBody, showTab);
     if (ME.viewOnly) $$('[data-a="cneed"],[data-a="plcst"]', tabBody).forEach(b => lockEl(b, LOCK.vo));   /* tidyView only locks the first page draw, not a tab drawn later */
-    if (SR.tab === 'money') { pmBind(tabBody, id => c.pays.find(p => p.id === id)); pmSettle(tabBody); }   /* Move, Void, Restore, Delete (hidden until the database has them) */
+    if (SR.tab === 'money') { pmBind(tabBody, id => c.pays.find(p => p.id === id)); pmSettle(tabBody); pdPoint(tabBody); }   /* Move, Void, Restore, Delete (hidden until the database has them) */
     revealTools(tabBody);
   };
   SR_REDRAW = showTab; SR_NOW = c; docCatchUp(c);
@@ -1668,11 +1669,11 @@ function tabMoney(c) {
       classPlacementBlock(c, e) +
       (e.notes || e.follow_up_note ? '<div style="padding:0 16px 12px" class="nx-muted">' + esc(e.notes || '') + '</div>' : '') +
       (ps.length || rf.length ? '<div class="nx-tablewrap"><table class="nx-table auto tight nx-paytbl"><thead><tr><th>Date</th><th>Amount</th><th>Instalment</th><th>Method</th><th>Reference</th><th>Payment check</th><th>Application</th><th></th></tr></thead><tbody>' +
-        ps.map(p => { const qr = srQueueRows(c, p), q = qr[0], own = ['edit', 'locked'].includes(pyInlineState(p, qr)); return '<tr' + (p.voided_at ? ' class="nx-voided"' : '') + '><td>' + esc(fmtDate(p.paid_on)) + '</td><td class="nx-money">' + money(p.amount) + (q && q.queue_status && !p.voided_at && !own ? ' ' + payTagPill(q.queue_status) : '') + '</td><td>' + (x => x ? esc(x.label) : '–')(instalmentOf(e.fee, ps, p.id)) + '</td><td>' + esc(p.method || '–') + '</td><td>' + esc(p.reference || p.payer_name || '–') + '</td><td>' + payStatusHtml(p) + payVoidNote(p) + '</td><td>' + srAppCell(c, p) + '</td><td><div class="nx-btnrow nx-pmacts">' + (p.voided_at || pmPendingFor(p.id) ? '' : '<button class="nx-btn sm' + lockCls(canEditPay()) + '" data-a="editPay" data-id="' + p.id + '"' + lockIf(canEditPay(), payLockWhy(LOCK.pay)) + '>' + lockIco(canEditPay(), 'edit') + 'Edit</button>') + pmButtons(p, pev[p.id]) + '</div></td></tr>'; }).join('') +
+        ps.map(p => { const qr = srQueueRows(c, p), q = qr[0], own = ['edit', 'locked'].includes(pyInlineState(p, qr)); return '<tr' + (p.voided_at ? ' class="nx-voided"' : '') + ' data-payrow="' + p.id + '"><td>' + esc(fmtDate(p.paid_on)) + '</td><td class="nx-money">' + money(p.amount) + (q && q.queue_status && !p.voided_at && !own ? ' ' + payTagPill(q.queue_status) : '') + '</td><td>' + (x => x ? esc(x.label) : '–')(instalmentOf(e.fee, ps, p.id)) + '</td><td>' + esc(p.method || '–') + '</td><td>' + esc(p.reference || p.payer_name || '–') + '</td><td>' + payStatusHtml(p) + (pdTag(p) ? ' ' + pdTag(p) : '') + payVoidNote(p) + '</td><td>' + srAppCell(c, p) + '</td><td><div class="nx-btnrow nx-pmacts">' + (p.voided_at || pmPendingFor(p.id) ? '' : '<button class="nx-btn sm' + lockCls(canEditPay()) + '" data-a="editPay" data-id="' + p.id + '"' + lockIf(canEditPay(), payLockWhy(LOCK.pay)) + '>' + lockIco(canEditPay(), 'edit') + 'Edit</button>') + pmButtons(p, pev[p.id]) + '</div></td></tr>'; }).join('') +
         rf.map(r => '<tr><td>' + esc(fmtDate(r.refunded_on)) + '</td><td class="nx-money nx-neg">-' + money(r.amount).replace('-', '') + '</td><td></td><td>Refund</td><td>' + esc(r.reason || '–') + '</td><td></td><td>Approved by ' + esc(r.approved_by || '–') + '</td><td></td></tr>').join('') + '</tbody></table></div>' : '<div style="padding:0 16px 16px" class="nx-muted">No payments recorded.</div>') + docs.html, { key: 'enr:' + e.id });
   }).join('');
   const orphan = c.pays.filter(p => !linked.has(p.id));
-  return addBar + cards + (orphan.length ? section('Payments not linked to an enrolment', '<div class="nx-tablewrap"><table class="nx-table auto tight"><tbody>' + orphan.map(p => '<tr' + (p.voided_at ? ' class="nx-voided"' : '') + '><td>' + esc(fmtDate(p.paid_on)) + '</td><td class="nx-money">' + money(p.amount) + '</td><td>' + esc(p.reference || p.payer_name || '–') + '</td><td>' + payStatusHtml(p) + payVoidNote(p) + '</td><td><div class="nx-btnrow nx-pmacts">' + (p.voided_at || pmPendingFor(p.id) ? '' : '<button class="nx-btn sm' + lockCls(canEditPay()) + '" data-a="editPay" data-id="' + p.id + '"' + lockIf(canEditPay(), payLockWhy(LOCK.pay)) + '>' + lockIco(canEditPay(), 'edit') + 'Edit</button>') + pmButtons(p, pev[p.id]) + '</div></td></tr>').join('') + '</tbody></table></div>') : '');
+  return addBar + cards + (orphan.length ? section('Payments not linked to an enrolment', '<div class="nx-tablewrap"><table class="nx-table auto tight"><tbody>' + orphan.map(p => '<tr' + (p.voided_at ? ' class="nx-voided"' : '') + ' data-payrow="' + p.id + '"><td>' + esc(fmtDate(p.paid_on)) + '</td><td class="nx-money">' + money(p.amount) + '</td><td>' + esc(p.reference || p.payer_name || '–') + '</td><td>' + payStatusHtml(p) + (pdTag(p) ? ' ' + pdTag(p) : '') + payVoidNote(p) + '</td><td><div class="nx-btnrow nx-pmacts">' + (p.voided_at || pmPendingFor(p.id) ? '' : '<button class="nx-btn sm' + lockCls(canEditPay()) + '" data-a="editPay" data-id="' + p.id + '"' + lockIf(canEditPay(), payLockWhy(LOCK.pay)) + '>' + lockIco(canEditPay(), 'edit') + 'Edit</button>') + pmButtons(p, pev[p.id]) + '</div></td></tr>').join('') + '</tbody></table></div>') : '');
 }
 /* the note box, at the top of the timeline on the Overview tab */
 function noteBox() { return '<div class="nx-notebox"><label class="nx-lbl" for="noteText">Add a note</label><textarea class="nx-ta" id="noteText" rows="3" maxlength="4000" placeholder="Write something the rest of the team should know. Everyone on staff can see it."></textarea><div class="nx-btnrow"><button type="button" class="nx-btn primary sm" data-a="postNote">Post note</button><span class="nx-muted">Visible to all staff</span></div></div>'; }
@@ -1921,6 +1922,7 @@ function paymentForm(o) {
     const { closed_ok, ...v1 } = v0, { pay: v, found, extra: nf } = payFoundRead(v1);
     if (closed && !closed_ok) throw fieldError('#f_closed_ok', 'Tick the box to add a payment to a closed enrolment.');
     const row = Object.assign({ student_id: o.student ? o.student.id : null, enrolment_id: o.enrolment ? o.enrolment.id : null, created_by: ME.name }, v, nf);
+    if (found !== 'money' && !await pdAsk(m, row)) return false;
     const p = await ins('nex_payments', row);
     if (found !== 'money' && o.enrolment && o.addToQueue !== false) await queuePayment(o.enrolment.id, p.id);
     if (!payFoundSaved(found, p)) toast(payDoneMsg(v.method, p));

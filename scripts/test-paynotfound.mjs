@@ -11,7 +11,7 @@ const ctx = { console, Object, String, Promise, RegExp, ME: { name: 'Test Staff'
   sel: async () => enr, ins: async (t, r) => { L.ins.push([t, JSON.parse(JSON.stringify(r))]); return Object.assign({ id: 'p1', verify_status: r.verify_status }, back); }, identityLookup: (m, c) => { ctx.cfg = c; return { get: () => picked }; },
   formModal: (title, fields, save) => (L.form = { title, fields, save, el: {} }) };
 vm.createContext(ctx);
-vm.runInContext([st.slice(st.indexOf('const payFoundFields ='), st.indexOf('/* the reason shows only for Money')).replace('const ', 'var '), ...['payFoundWire', 'payFoundRead', 'payFoundSaved', 'paymentForm'].map(n => lift(st, n)), lift(py, 'globalAddPayment')].join('\n'), ctx);
+vm.runInContext([st.slice(st.indexOf('const payFoundFields ='), st.indexOf('/* the reason shows only for Money')).replace('const ', 'var '), ...['payFoundWire', 'payFoundRead', 'payFoundSaved', 'paymentForm'].map(n => lift(st, n)), lift(py, 'globalAddPayment'), 'var pdAsk = async () => true;'].join('\n'), ctx);
 let n = 0; const T = async (name, f) => { L.ins.length = L.queue.length = L.toast.length = L.err.length = 0; back = {}; picked = null; enr = []; for (const k in els) delete els[k]; await f(); n++; console.log('ok  ' + name); };
 const S = { id: 's1', first_name: 'Test' }, E = { id: 'e1' };
 await T('money not found on a student: saved as rejected with the reason, on the course, in no queue, and said plainly', async () => {

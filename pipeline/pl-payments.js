@@ -324,6 +324,7 @@ function bindPayments() {
         rowsCache = rows; pyStCatchUp(rows, readAt); if (tok === PY.tok) PY.rows = rows;
         const evs = PAYM.ok && rows.length ? await pmNewest(rows.map(r => r.id)).catch(() => ({})) : {};   /* the newest history entry of each payment: it decides Restore and Move back */
         if (PAYT.ok && rows.length) await pmPendingOf(rows.map(r => r.id)).catch(() => ({}));   /* a payment waiting for a transfer check shows that instead of its buttons */
+        await pdMarkPage(rows).catch(() => { PD.by = {}; });
         if (mine !== seq) return;
         body.innerHTML = rows.length ? (PY.view === 'autoreview' ? '<div class="nx-autobar"><span>A hub admin added these and they were verified at once. Check each against the bank statement or the cash, then acknowledge it.</span><button class="nx-btn sm primary' + lockCls(canVerify()) + '" id="pyAckAll"' + lockIf(canVerify(), LOCK.verify) + '>' + lockIco(canVerify()) + 'Acknowledge all shown (' + Math.min(rows.length, PY_ACK_MAX) + ')</button></div>' : '') + '<div class="nx-tablewrap"><table class="nx-table tight nx-pytable"><thead><tr><th class="c-date">Date</th><th class="c-stu">Student</th><th class="nx-r c-amt">Amount</th><th class="c-q">Status</th><th class="c-step">Application</th><th class="c-stat">Payment check</th><th class="c-act"><span class="nx-sr">Actions</span></th></tr></thead><tbody>' +
           rows.map(p => pyTableRow(p, PY.view, evs[p.id])).join('') + '</tbody></table></div>' : empty(filtered ? 'Nothing matches' : PY.view === 'unmatched' ? 'Every payment is linked to a student' : PY.view === 'verify' ? 'Nothing waiting for verification' : PY.view === 'autoreview' ? 'Nothing to review' : PY.view === 'cash' ? 'No cash receipts waiting for a check' : 'No payments found', filtered ? 'No payments match your search or filters.' : '');
@@ -367,7 +368,7 @@ function bindPayments() {
       $$('[data-vok]', body).forEach(b => b.onclick = () => verifyPayment(rowsCache.find(x => x.id === b.dataset.vok), 'confirmed', load));
       $$('[data-vno]', body).forEach(b => b.onclick = () => verifyPayment(rowsCache.find(x => x.id === b.dataset.vno), 'rejected', load));
       $$('[data-hand]', body).forEach(b => b.onclick = () => handoverCheck(rowsCache.find(x => x.id === b.dataset.hand), load));
-      pmBind(body, id => rowsCache.find(x => x.id === id), load); pmSettle(body, true);
+      pmBind(body, id => rowsCache.find(x => x.id === id), load); pmSettle(body, true); pdPoint(body);
       $$('[data-ack]', body).forEach(b => b.onclick = () => autoAckOne([b.dataset.ack]));
       $$('[data-nf]', body).forEach(b => b.onclick = () => autoNotFound(rowsCache.find(x => x.id === b.dataset.nf), load));
       if ($('#pyAckAll')) $('#pyAckAll').onclick = () => autoAckAll(rowsCache.slice(0, PY_ACK_MAX), load);
@@ -635,7 +636,7 @@ const pyStays = stage => PST.ok && PAY_STAYS.includes(stage || '');
 const pyStayAsk = stage => 'Documents are still missing, so the status stays at ' + statusLabel('enrolment', stage) + '. It changes to Processed by itself once it is ' + statusLabel('enrolment', 'docs_completed') + '.';
 const pyStuName = p => { const s = p && p.nex_students; return s && (s.first_name || s.last_name) ? fullName(s).trim() : pyName(p && p.payer_name); };
 function pyTableRow(p, view, ev) {
-  return '<tr' + pyRowCls(p) + '><td class="nx-nw" data-l="Date"' + (p.note ? ' title="' + esc(p.note) + '"' : '') + '>' + esc(fmtDate(p.paid_on)) + '</td><td data-l="Student">' + pyWho(p) + pyRefNote(p) + '</td>' + pyAmtCell(p, p.nex_payment_queue) +
+  return '<tr' + pyRowCls(p) + ' data-payrow="' + p.id + '"><td class="nx-nw" data-l="Date"' + (p.note ? ' title="' + esc(p.note) + '"' : '') + '>' + esc(fmtDate(p.paid_on)) + '</td><td data-l="Student">' + pyWho(p) + pyRefNote(p) + '</td>' + pyAmtCell(p, p.nex_payment_queue) +
     pyStCell(p) + pyStepCell(p) + '<td data-l="Payment check">' + pyStatusCell(p) + '</td><td class="nx-acts">' + payActions(p, view, ev) + '</td></tr>';
 }
 /* a Drafts or Processed row: the student (name, email), paid, amount and payment tag, the status and the application (changeable here), and who changed it last */
@@ -837,6 +838,12 @@ function openQueueDrawer(r, reload) {
   const lk = $('#pdLink'); if (lk) lk.onclick = () => linkPayment(p, r);
 }
 
+/* linking is the moment an unmatched payment starts to count for someone: the same question */
+function pdConfirmLink(st, hit, over) {
+  return new Promise(res => { let ok = false; openModal({ title: hit.length ? 'This student already has this payment' : 'Check the amount', noFocus: true, onClose() { if (!ok) res(false); },
+    body: (hit.length ? '<p class="nx-pdlead">' + esc(fullName(st)) + ' already has the same amount, at most ' + PD_DAYS + ' days apart:</p>' + pdList(hit) + '<p class="nx-help">If it is the same money, do not link it.' + (canVoidPay() ? ' Void it instead.' : ' Ask an admin to void it.') + '</p>' : '<p style="margin:0">' + pdOverText(over) + '</p>'),
+    buttons: [{ label: 'Don’t link it', close: true }, { label: hit.length ? 'It’s a different payment, link it' : 'It’s right, link it', primary: true, run: () => { ok = true; res(true); } }] }); });
+}
 function linkPayment(p, queueRow) {
   if (!p) return;
   if (!canPay()) return toast('Only the Processing and Accounts teams can link a payment.', true);
@@ -844,6 +851,8 @@ function linkPayment(p, queueRow) {
     try {
       const en = await sel('nex_enrolments', 'select=id,qualification_id,year,stage&student_id=eq.' + st.id + '&deleted_at=is.null&order=enrolled_on.desc.nullslast');
       const finish = async enrId => {
+        const as = Object.assign({}, p, { student_id: st.id, enrolment_id: enrId, payer_name: p.payer_name || fullName(st) }), hit = await pdFind(as), over = hit.length ? null : await pdOver(as);
+        if ((hit.length || over) && !await pdConfirmLink(st, hit, over)) return;
         await upd('nex_payments', 'id=eq.' + p.id, { student_id: st.id, enrolment_id: enrId });
         if (queueRow) await upd('nex_payment_queue', 'id=eq.' + queueRow.id, { enrolment_id: enrId, updated_by: ME.name });
         toast('Linked to ' + fullName(st)); render();
@@ -916,7 +925,9 @@ function globalAddPayment() {
     const enrolmentId = st ? (v.enrolment_id || (enr.length === 1 ? enr[0].id : null)) : null;
     const { phone, email, enrolment_id, closed_ok, ...pay } = v;
     if (enrolmentId && enrClosed(enr.find(x => x.id === enrolmentId)) && !closed_ok) throw fieldError('#f_closed_ok', 'Tick the box to add a payment to a closed enrolment.');
-    const p = await ins('nex_payments', Object.assign(pay, { payer_name: pay.payer_name || fullName(st), student_id: st ? st.id : null, enrolment_id: enrolmentId, created_by: ME.name }, nf));
+    const row = Object.assign(pay, { payer_name: pay.payer_name || fullName(st), student_id: st ? st.id : null, enrolment_id: enrolmentId, created_by: ME.name }, nf);
+    if (found !== 'money' && !await pdAsk(m, row)) return false;
+    const p = await ins('nex_payments', row);
     if (enrolmentId && found !== 'money') await queuePayment(enrolmentId, p.id);
     if (payFoundSaved(found, p)) return render();
     toast(p && p.auto_verified && st ? payDoneMsg(v.method, p) : st ? payDoneMsg(v.method, p).replace(/^Payment recorded/, 'Payment recorded for ' + fullName(st)) : 'Payment recorded. It is under Unmatched until someone links it to a student.'); render();
@@ -999,8 +1010,9 @@ function pyStatusCell(p) {
   if (wait && (rej || pend)) sub.push('<span class="w" title="An admin checks the cash handover">Cash: admin to check</span>');
   if (p.auto_verified) sub.push('<span title="' + esc(p.auto_review_at ? 'Added by ' + (p.auto_verified_by || 'a hub admin') + ' and checked by ' + (p.auto_review_by || 'Accounts') : 'Added by ' + (p.auto_verified_by || 'a hub admin') + '. Accounts check it later.') + '">Auto-verified</span>');
   if (p.auto_verified && p.handover_status === 'verified') sub.push('<span class="w" title="' + esc(p.handover_note || 'Added by a hub admin, so no second person checked the handover') + '">Cash handover not checked</span>');   /* a hub admin's cash skips the second-person check: never show it as checked */
-  if (!main && !sub.length) return '';
-  return '<div class="nx-statcell">' + main + (sub.length ? '<div class="nx-substat">' + sub.join(' · ') + '</div>' : '') + '</div>';
+  const dup = pdTag(p);
+  if (!main && !sub.length && !dup) return '';
+  return '<div class="nx-statcell">' + main + dup + (sub.length ? '<div class="nx-substat">' + sub.join(' · ') + '</div>' : '') + '</div>';
 }
 const pyRowCls = p => { const c = p.voided_at ? 'nx-voided' : (p.verify_status === 'pending_verification' || p.handover_status === 'awaiting') ? 'nx-needs' : ''; return c ? ' class="' + c + '"' : ''; };
 /* the ⋯ button and its list. The buttons inside keep their data-* attributes, so the page wires them like any other button. */
@@ -1055,14 +1067,133 @@ function pyMenuInit() {
   window.addEventListener('resize', () => shut(null));
   document.addEventListener('scroll', e => { if (open().length && Date.now() - at > 400 && !(e.target.closest && e.target.closest('.nx-rowmenu-l'))) shut(null); }, true);
 }
+/* ---------- is this payment already here? (Sanny, 25 Dec 2026) ----------
+   Two people record the same payment: nothing used to say so, and both counted once both were verified. Yatra warns, it never blocks: many students really do pay the same amount twice.
+   Asked at three moments: adding (both Record payment forms), linking an unmatched one to a student, and verifying. A match: the same student (or one with no student yet on the same name), the same amount,
+   dates at most 3 days apart, neither voided nor not received, and not two different references. A tag shows on both until Accounts say they are different (nex_payment_different, scripts/sql/payment-duplicates.sql). */
+const PD_DAYS = 3, PD = { by: {}, row: {}, off: false, hi: '' };   /* by: payment id -> its matches, for the lists on screen. off: the table is not in the database yet. hi: the row to point at */
+const PD_COLS = 'id,student_id,enrolment_id,amount,paid_on,method,reference,payer_name,verify_status,voided_at,created_by,created_uid,created_at';
+const pdName = v => String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
+const pdLive = p => !!p && !p.voided_at && p.verify_status !== 'rejected';
+const pdGap = (a, b) => a && b ? Math.abs(Math.round((Date.parse(a + 'T12:00:00Z') - Date.parse(b + 'T12:00:00Z')) / 864e5)) : 999;
+function pdSame(a, b) {
+  const ra = pdName(a.reference), rb = pdName(b.reference);
+  return a.id !== b.id && pdLive(a) && pdLive(b) && Number(a.amount) === Number(b.amount) && pdGap(a.paid_on, b.paid_on) <= PD_DAYS && !(ra && rb && ra !== rb) &&
+    (a.student_id && b.student_id ? a.student_id === b.student_id : !!pdName(a.payer_name) && pdName(a.payer_name) === pdName(b.payer_name));
+}
+const pdDay = (d, n) => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+/* read now, not when the form opened, so one a colleague added a minute ago is found */
+async function pdFind(p) {
+  if (!(Number(p.amount) > 0) || !p.paid_on) return [];
+  const q = 'select=' + PD_COLS + '&amount=eq.' + Number(p.amount) + '&paid_on=gte.' + pdDay(p.paid_on, -PD_DAYS) + '&paid_on=lte.' + pdDay(p.paid_on, PD_DAYS) + '&voided_at=is.null&limit=1000';
+  const [mine, loose] = await Promise.all([p.student_id ? sel('nex_payments', q + '&student_id=eq.' + p.student_id) : [], pdName(p.payer_name) ? sel('nex_payments', q + '&student_id=is.null') : []]);
+  const hit = mine.concat(loose).filter(x => pdSame(p, x)), no = await pdDifferent(p.id ? hit.concat(p) : []);
+  return hit.filter(x => !no.has(pdKey(p.id, x.id)));
+}
+const pdKey = (a, b) => a < b ? a + '|' + b : b + '|' + a;
+/* the pairs Accounts have said are different */
+async function pdDifferent(list) {
+  if (PD.off || list.length < 2) return new Set();
+  try { const ids = inList(list.map(x => x.id)); return new Set((await sel('nex_payment_different', 'select=payment_a,payment_b&payment_a=in.' + ids + '&payment_b=in.' + ids + '&limit=1000')).map(r => pdKey(r.payment_a, r.payment_b))); }
+  catch (e) { if (e && e.status === 404) PD.off = true; return new Set(); }
+}
+/* the matches among rows already read (one student's payments, or those of everyone on a page of the list) */
+async function pdMark(all, reset) {
+  if (reset) PD.by = {}; else all.forEach(p => { delete PD.by[p.id]; });
+  const g = {}; all.filter(pdLive).forEach(p => { const k = Number(p.amount) + '|' + (p.student_id || pdName(p.payer_name)); (g[k] = g[k] || []).push(p); });
+  const pairs = []; Object.values(g).forEach(l => l.forEach((a, i) => l.slice(i + 1).forEach(b => { if (pdSame(a, b)) pairs.push([a, b]); })));
+  if (!pairs.length) return;
+  const no = await pdDifferent([...new Map(pairs.flat().map(p => [p.id, p])).values()]);
+  pairs.filter(([a, b]) => !no.has(pdKey(a.id, b.id))).forEach(([a, b]) => { (PD.by[a.id] = PD.by[a.id] || []).push(b); (PD.by[b.id] = PD.by[b.id] || []).push(a); PD.row[a.id] = a; PD.row[b.id] = b; });
+}
+async function pdMarkPage(rows) {
+  const ids = [...new Set(rows.map(r => r.student_id).filter(Boolean))];
+  const more = ids.length ? await sel('nex_payments', 'select=' + PD_COLS + '&voided_at=is.null&student_id=in.' + inList(ids) + '&limit=1000') : [];
+  await pdMark([...new Map(rows.concat(more).map(p => [p.id, p])).values()], true);
+}
+const pdTag = p => p && !p.voided_at && PD.by[p.id] ? '<button type="button" class="nx-pill bad nx-pdtag" data-pd="' + p.id + '">Possible duplicate</button>' : '';
+const pdLine = p => '<b>' + money(p.amount) + '</b>' + (p.method ? ', ' + esc(p.method) : '') + ', ' + esc(fmtDate(p.paid_on)) + (p.created_by ? '<small>Added by ' + esc(p.created_by) + (p.created_at ? ' on ' + esc(new Date(p.created_at).toLocaleString('en-AU', { timeZone: TZ, day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })) : '') + '</small>' : '') +
+  '<small>' + (p.verify_status === 'pending_verification' ? 'Waiting for Accounts to verify' : 'Confirmed') + (p.student_id ? '' : ' · not linked to a student yet') + '</small>';
+const pdList = l => '<ul class="nx-pdlist">' + l.map(p => '<li>' + pdLine(p) + '</li>').join('') + '</ul>';
+/* what the course would come to: said when it goes past the agreed fee and something was already paid. null = nothing to say */
+async function pdOver(p) {
+  if (!p.enrolment_id) return null;
+  const [e, pays, refs] = await Promise.all([sel('nex_enrolments', 'select=fee&id=eq.' + p.enrolment_id), sel('nex_payments', 'select=id,amount,verify_status,voided_at&voided_at=is.null&enrolment_id=eq.' + p.enrolment_id), sel('nex_refunds', 'select=amount&enrolment_id=eq.' + p.enrolment_id)]);
+  const fee = Number((e[0] || {}).fee || 0), was = pays.filter(x => x.id !== p.id && pdLive(x)).reduce((t, x) => t + Number(x.amount || 0), 0) - refs.reduce((t, r) => t + Number(r.amount || 0), 0), now = payCents(was + Number(p.amount || 0));
+  return fee > 0 && was > 0 && now > fee ? { fee, now } : null;
+}
+const pdOverText = o => 'This takes them to <b>' + money(o.now) + '</b> on a course that costs <b>' + money(o.fee) + '</b>.';
+/* go to a payment: the student's Enrolments and payments tab with the row pointed at, or Unmatched */
+function pdOpen(p) {
+  PD.hi = p.id; setTimeout(() => { if (PD.hi === p.id) PD.hi = ''; }, 15000);
+  if (!p.student_id) { go('#/payments?view=unmatched'); return; }
+  const h = '#/students/' + p.student_id; SR.next = 'money';
+  if (location.hash === h) { srOpen(p.student_id); render(); } else go(h);
+}
+function pdPoint(root) {
+  const b = PD.hi && root && root.querySelector('[data-payrow="' + PD.hi + '"]'); if (!b) return;
+  PD.hi = ''; b.classList.add('nx-pdhi'); setTimeout(() => b.classList.remove('nx-pdhi'), 6000); try { b.scrollIntoView({ block: 'center' }); } catch (e) {}
+}
+/* the check inside a Record payment form. true = save it. false = the question is showing; its buttons decide. Changing the amount, date, student or course asks again. */
+async function pdAsk(m, p) {
+  const key = [p.student_id, p.enrolment_id, Number(p.amount), p.paid_on, pdName(p.reference), pdName(p.payer_name)].join('|');
+  if (m.pdOk === key) return true;
+  let hit = [], over = null, fail = false;
+  try { [hit, over] = await Promise.all([pdFind(p), pdOver(p)]); } catch (e) { fail = true; }
+  if (m.gone) return false;
+  if (!hit.length && !over && !fail) return true;
+  let b = $('.nx-pdbox', m.el); if (b) b.remove();
+  b = document.createElement('div'); b.className = 'nx-pdbox'; b.setAttribute('role', 'alert');
+  b.innerHTML = hit.length ? '<h4>This payment looks like it is already here</h4>' + pdList(hit) + (over ? '<p>' + pdOverText(over) + '</p>' : '') + '<p>If it is the same money, do not add it again. Open the one that is there' + (hit.some(x => x.verify_status === 'pending_verification') ? ', so it can be verified' : '') + '.</p>'
+    : fail ? '<h4>Yatra could not check for a duplicate</h4><p>Look at the student’s payments first, or try again.</p>' : '<h4>Check the amount</h4><p>' + pdOverText(over) + ' Is the amount right, and is it not in Yatra already?</p>';
+  const row = document.createElement('div'); row.className = 'nx-btnrow'; b.appendChild(row);
+  const main = $('.modal-f .primary', m.el), body = $('.modal-b', m.el), btn = (t, cls, fn) => { const x = document.createElement('button'); x.type = 'button'; x.className = 'nx-btn ' + cls; x.textContent = t; x.onclick = fn; row.appendChild(x); return x; };
+  const clear = () => { b.remove(); if (main) main.hidden = false; body.removeEventListener('input', clear); body.removeEventListener('change', clear); };
+  const first = hit.length ? btn('Open that payment', 'primary', () => { clear(); m.close(); pdOpen(hit[0]); }) : btn(fail ? 'Try again' : 'Go back and check', 'primary', () => { clear(); if (fail && main) main.click(); });
+  btn(hit.length ? 'It’s a different payment, add it' : fail ? 'Add it anyway' : 'It’s right, add it', '', () => { m.pdOk = key; clear(); if (main) { main.disabled = false; main.click(); } });
+  if (main) main.hidden = true;   /* one question at a time: the two buttons here are the way on */
+  body.prepend(b); body.scrollTop = 0; body.addEventListener('input', clear); body.addEventListener('change', clear);
+  setTimeout(() => { try { first.focus({ preventScroll: true }); } catch (e) {} }, 60);
+  return false;
+}
+async function pdSayDifferent(p, others) {
+  try { await api('rpc/nex_payments_different', { method: 'POST', body: { p_payment: p.id, p_others: others.map(x => x.id) } }); }
+  catch (e) { if (e && e.status === 404) throw new Error('This is not switched on yet. Ask an admin to finish the database update.'); throw e; }
+}
+/* pressing the tag: both payments, side by side */
+function pdCompare(p, after) {
+  const l = PD.by[p.id] || []; if (!l.length) return;
+  const m = openModal({ title: 'Possible duplicate', noFocus: true, body: '<p class="nx-pdlead">Same amount, at most ' + PD_DAYS + ' days apart. Is it one payment entered twice?</p>' + pdList([p].concat(l)) + '<p class="nx-help">' + (canVoidPay() ? 'If it is the same money, void one of them: Edit, then Void payment.' : 'If it is the same money, ask an admin to void one of them.') + ' If both came in, say so and the tag goes.</p>',
+    buttons: [{ label: 'Close', close: true }].concat(PD.off || !canVerify() ? [] : [{ label: 'Both are real payments', primary: true, run: async () => { await pdSayDifferent(p, l); toast('Marked as two different payments'); if (after) after(); else render(); } }]) });
+  return m;
+}
+/* one listener for the tag, wherever it is drawn */
+document.addEventListener('click', e => { const t = e.target.closest && e.target.closest('[data-pd]'); if (!t) return; e.preventDefault(); e.stopPropagation(); const p = PD.row[t.dataset.pd]; if (p) pdCompare(p); }, true);
+
+/* only one of them is on the statement. One already confirmed: this one is the extra. None confirmed: this one is verified and the others are the extras. An extra is marked Money not found, which needs someone who did not add it. */
+async function pdOnlyOne(p, dup, note, after) {
+  const done = dup.find(x => x.verify_status === 'confirmed'), why = x => 'Duplicate of the ' + money(x.amount) + ' dated ' + fmtDate(x.paid_on) + (x.created_by ? ', added by ' + x.created_by : '');
+  if (done) { setTimeout(() => verifyPayment(p, 'rejected', after, why(done)), 160); return; }
+  await api('rpc/nex_verify_payment', { method: 'POST', body: { p_payment: p.id, p_result: 'confirmed', p_note: note || null } }); toast('Payment verified');
+  const x = dup.find(d => !payMine(d) && d.student_id);
+  if (x) setTimeout(() => { after(); verifyPayment(x, 'rejected', after, why(p)); }, 160);
+  else setTimeout(() => { after(); openModal({ title: 'One more thing', noFocus: true, body: '<p style="margin:0">The other payment is still there. You added it, so someone else has to take it out: an admin can void it, or another person in Accounts can mark it Money not found.</p>', buttons: [{ label: 'OK', primary: true, run: () => {} }] }); }, 160);
+}
 /* Accounts check a bank payment against the bank statement: confirm it, or say the money was not found (a reason is needed). A confirmed payment counts as received. */
-function verifyPayment(p, result, after) {
+async function verifyPayment(p, result, after, note0) {
   if (!p) return;
   if (!canVerify()) return toast('Only the Accounts team can verify a payment.', true);
   if (payMine(p)) return toast('You added this payment, so someone else has to verify it.', true);
   const who = esc(p.payer_name || 'this payer'), ok = result === 'confirmed';
+  let dup = []; if (ok) { try { dup = await pdFind(p); } catch (e) { dup = PD.by[p.id] || []; } }   /* one line on the bank statement can only be one payment */
   const body = '<p style="margin:0 0 12px">' + (ok ? 'Confirm that ' + money(p.amount) + ' from ' + who + ' (' + esc(fmtDate(p.paid_on)) + ') is on the bank statement.' : 'Say why ' + money(p.amount) + ' from ' + who + ' was not found on the bank statement. It will not count as received.') +
-    '</p><label class="nx-lbl" for="vpNote">Note' + (ok ? '' : ' *') + '</label><input class="nx-in" id="vpNote" autocomplete="off" placeholder="' + (ok ? 'Optional, for example the statement line' : 'For example: not on the statement yet') + '">';
+    '</p><label class="nx-lbl" for="vpNote">Note' + (ok ? '' : ' *') + '</label><input class="nx-in" id="vpNote" autocomplete="off" value="' + esc(note0 || '') + '" placeholder="' + (ok ? 'Optional, for example the statement line' : 'For example: not on the statement yet') + '">';
+  if (dup.length) return openModal({ title: 'Are there two of these on the bank statement?', noFocus: true,
+    body: '<p class="nx-pdlead">Yatra has ' + (dup.length + 1) + ' payments that look the same. Each one needs its own line on the statement.</p>' + pdList([p].concat(dup)) + '<label class="nx-lbl" for="vpNote">Note</label><input class="nx-in" id="vpNote" autocomplete="off" placeholder="Optional, for example the statement line">',
+    buttons: [{ label: 'Cancel', close: true }, { label: 'Only one', run: async mm => pdOnlyOne(p, dup, $('#vpNote', mm.el).value.trim(), after) }, { label: dup.length > 1 ? 'Yes, all ' + (dup.length + 1) : 'Yes, both', primary: true, run: async mm => {
+      await api('rpc/nex_verify_payment', { method: 'POST', body: { p_payment: p.id, p_result: 'confirmed', p_note: $('#vpNote', mm.el).value.trim() || null } });
+      if (!PD.off) await pdSayDifferent(p, dup).catch(() => {});
+      toast('Payment verified'); after(); } }] });
   return openModal({ title: ok ? 'Verify payment' : 'Money not found', body, buttons: [{ label: 'Cancel', close: true }, { label: ok ? 'Verify' : 'Not found', primary: true, run: async mm => {
     const note = $('#vpNote', mm.el).value.trim();
     if (!ok && !note) throw fieldError('#vpNote', 'Say why the money was not found.');
