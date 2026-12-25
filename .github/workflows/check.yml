@@ -43,6 +43,7 @@ jobs:
       - run: node scripts/test-version.mjs
       - run: node scripts/test-classpay.mjs
       - run: node scripts/test-paynotfound.mjs
+      - run: node scripts/test-paydup.mjs
       - run: node scripts/test-myview.mjs
       - run: node scripts/test-agedcare.mjs
       - run: node scripts/test-recur.mjs

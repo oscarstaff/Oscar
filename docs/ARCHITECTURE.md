@@ -290,6 +290,12 @@ Files: `pl-payments.js` (`pmTransfer`, `pmTransferReview`, `pmTransferDecline`, 
 - **Where admins see it.** Payments > To check (waiting or decided, oldest first, own requests greyed), an Overview row, and a dot on the Payments tab. A request whose payment or student no longer exists can only be declined.
 - **Until the SQL is run:** `payTransferReady()` calls `nex_payment_transfers_ready()` (asked again after 5 minutes on a 400 or 404), which is true only when both steps and the freeze trigger are in. Until then Move offers only the same-student path and no tab, row, dot or query for the new table appears.
 
+### Possible duplicates (25 Dec 2026, `scripts/sql/payment-duplicates.sql`)
+- A match (`pdSame`, `pl-payments.js`): same student (or an unmatched payment in the same name), same amount, dates at most 3 days apart, neither voided nor Money not found, and not two different references. Yatra warns and never blocks.
+- Asked at three moments, always read fresh: saving a payment (`pdAsk`, both forms), linking an unmatched payment (`pdConfirmLink`) and verifying (`verifyPayment`). Saving and linking also warn when the payment takes the enrolment past its fee and something was already paid (`pdOver`).
+- Both payments show a Possible duplicate tag until Accounts or an admin say they are different. That is kept in `nex_payment_different` (one row per pair), written only by `nex_payments_different()`.
+- `nex_pay_status`: a payment changed from Cash to another method loses its handover and auto-verified marks and goes back to waiting for Accounts. `nex_pay_auto_cols_guard` lets only that one change clear the marks.
+
 ### Rules that must not be broken
 
 - **Amounts come from the payment processing sheet.** Always check an amount against it before changing it.
