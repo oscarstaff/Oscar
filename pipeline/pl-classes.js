@@ -237,10 +237,11 @@ function bkListPick(books, today) {
   const soon = live.filter(b => dayOf(b) >= today).sort((a, b) => dayOf(a).localeCompare(dayOf(b)))[0];
   return soon || live.slice().sort((a, b) => dayOf(b).localeCompare(dayOf(a)))[0];
 }
-/* that booking as the text for the list cell: the day and month, with the kind of day under it */
-function bkListCell(books, today) {
+/* that booking as the text for the list cell: the day and month, with the kind of day under it.
+   needs: the Class needed setting of every live enrolment. With no booking it reads Not needed only when all of them say so (the same rule as the Conversion report and Pip). */
+function bkListCell(books, today, needs) {
   const b = bkListPick(books, today);
-  if (!b) return '<span class="nx-muted">Not booked</span>';
+  if (!b) return '<span class="nx-muted">' + (Array.isArray(needs) && needs.length && needs.every(x => x === 'none') ? 'Not needed' : 'Not booked') + '</span>';
   const ss = b.nex_class_sessions || {}, d = fmtDay(ss.class_date);
   const sub = (ss.kind === 'renewal' ? 'Renewal' : '') + (b.status === 'attended' ? (ss.kind === 'renewal' ? ' · attended' : 'Attended') : '');
   return '<a href="#/firstaid/' + esc(b.session_id || '') + '">' + esc(d.dm) + '</a>' + (sub ? '<div class="nx-sub">' + esc(sub) + '</div>' : '');
