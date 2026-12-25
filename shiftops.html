@@ -15,12 +15,13 @@ function _sydToday(){ return new Date().toLocaleDateString('sv-SE',{timeZone:'Au
   if(t==='light') document.documentElement.setAttribute('data-theme','light'); }catch(e){} })();
 </script>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%230071e3'/><rect x='6.5' y='8' width='19' height='17' rx='2.5' fill='%23fff'/><path d='M6.5 12.5h19' stroke='%230071e3' stroke-width='1.6'/><path d='M11 6v4M21 6v4' stroke='%23fff' stroke-width='2' stroke-linecap='round'/><circle cx='16' cy='19' r='4.3' fill='%230071e3'/><path d='M16 16.6V19l1.7 1' stroke='%23fff' stroke-width='1.5' stroke-linecap='round' fill='none'/></svg>" />
-<link rel="stylesheet" href="shiftops/css/01-base.css?v=2">
+<link rel="stylesheet" href="shiftops/css/01-base.css?v=3">
 <link rel="stylesheet" href="shiftops/css/02-polish.css?v=1">
 <link rel="stylesheet" href="shiftops/css/03-v2.css?v=1">
 <link rel="stylesheet" href="shiftops/css/04-early.css?v=1">
 <link rel="stylesheet" href="shiftops/css/05-apple-layer.css?v=1">
 <link rel="stylesheet" href="shiftops/css/06-hr.css?v=1">
+<link rel="stylesheet" href="shiftops/css/07-profile.css?v=1">
 <script src="oldsession.js?v=1"></script>
 <script src="idleguard.js?v=4"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -384,21 +385,16 @@ function _sydToday(){ return new Date().toLocaleDateString('sv-SE',{timeZone:'Au
 </div>
 
 <!-- ══ FULL-SCREEN EMPLOYEE PROFILE ══ -->
-<div id="empProfilePage" style="display:none;position:fixed;inset:0;z-index:900;background:var(--bg,#0f1117);overflow-y:auto;">
-  <div style="max-width:1080px;margin:0 auto;padding:20px 24px 60px;">
-    <!-- top bar -->
-    <div style="display:flex;align-items:center;gap:12px;margin-bottom:20px;">
-      <button onclick="closeEmpProfile()" class="btn btn-ghost" style="padding:7px 14px;font-size:13px;">← Back to Employees</button>
-      <div style="flex:1;"></div>
+<div id="empProfilePage" class="ep" style="display:none">
+  <div class="ep-in">
+    <div class="ep-top">
+      <button type="button" onclick="closeEmpProfile()" class="btn btn-ghost">← Back to Employees</button>
+      <div class="ep-step" id="epStepper" hidden><button type="button" class="btn btn-ghost" onclick="_epStep(-1)" aria-label="Previous person">‹ Previous</button><button type="button" class="btn btn-ghost" onclick="_epStep(1)" aria-label="Next person">Next ›</button></div>
     </div>
-    <!-- header -->
-    <div id="empProfHeader" style="display:flex;align-items:center;gap:16px;margin-bottom:18px;"></div>
-    <!-- stat cards -->
-    <div id="empProfStats" style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:22px;"></div>
-    <!-- sub-tabs (sticky so switching never shifts them) -->
-    <div id="empProfTabs" style="display:flex;gap:2px;border-bottom:1px solid var(--border);margin-bottom:20px;overflow-x:auto;position:sticky;top:0;background:var(--bg,#0f1117);z-index:5;padding-top:4px;"></div>
-    <!-- tab content -->
-    <div id="empProfBody" style="min-height:60vh;"></div>
+    <div id="empProfHeader" class="ep-hd"></div>
+    <div id="empProfStats" class="ep-stats"></div>
+    <div id="empProfTabs" class="ep-tabs" role="tablist" aria-label="Employee profile" onkeydown="_epTabKey(event)"></div>
+    <div id="empProfBody" role="tabpanel"></div>
   </div>
 </div>
 </div>
@@ -807,15 +803,16 @@ function _sydToday(){ return new Date().toLocaleDateString('sv-SE',{timeZone:'Au
 <script src="shiftops/js/05-class-days.js?v=2"></script>
 <script src="shiftops/js/06-availability-pdf-edit.js?v=1"></script>
 <script src="shiftops/js/07-staff-list-role-view-modals.js?v=4"></script>
-<script src="shiftops/js/08-employee-profile-staff-form.js?v=4"></script>
+<script src="shiftops/js/08-employee-profile-staff-form.js?v=5"></script>
 <script src="shiftops/js/09-auto-allocate-export.js?v=8"></script>
 <script src="shiftops/js/10-nav-wellbeing-health.js?v=3"></script>
 <script src="shiftops/js/11-team-lead-devices.js?v=2"></script>
 <script src="shiftops/js/12-leave.js?v=4"></script>
 <script src="shiftops/js/13-password-sync-auth.js?v=3"></script>
-<script src="shiftops/js/14-init-conflict-radar-morning-board.js?v=12"></script>
+<script src="shiftops/js/14-init-conflict-radar-morning-board.js?v=13"></script>
 <script src="payroll.js?v=11"></script>
-<script src="shiftops/js/15-hr.js?v=1"></script>
+<script src="shiftops/js/15-hr.js?v=2"></script>
+<script src="shiftops/js/16-profile.js?v=1"></script>
 <script id="so-early-js">
 /* ── EARLY CLOCK-INS ──────────────────────────────────────────────────────
    Nexus files a row in clock_early_notices when someone clocks in more than
