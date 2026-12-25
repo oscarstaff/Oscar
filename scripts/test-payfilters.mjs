@@ -238,7 +238,7 @@ await t('fuPayDue: a payment follow-up only while the student has paid under the
   assert.equal(T.fuPayDue(C({ paidNet: 499, minPaid: null })), true); assert.equal(T.fuPayDue(C({ paidNet: 500, minPaid: undefined })), false, 'falls back to $500');
   assert.equal(T.fuMin({ minPaid: 'x' }), 500); assert.equal(T.fuMin({ minPaid: -1 }), 500); assert.equal(T.fuMin({ minPaid: 0 }), 0);
   const st = read('pipeline/pl-students.js');
-  assert.match(st, /\(fuPayDue\(c\) \? 'Add payment follow-up' : c\.isStudent && c\.enr\.some\(fuDocsDue\) \? 'Add document follow-up' : 'Add follow-up'\)/); assert.match(st, /pay = fuPayDue\(c\)/);
+  assert.match(st, /\(fuPayDue\(c\) \|\| \(fuOpenEnr.*? \? 'Add payment follow-up' : c\.isStudent && c\.enr\.some\(fuDocsDue\) \? 'Add document follow-up' : 'Add follow-up'\)/); assert.match(st, /pay = fuPayDue\(c\) \|\| fuOwes\(c, def\)/);
   assert.match(st, /paidNet: totalPaid, minPaid \}/, 'the Paid figure on the page (confirmed less refunds)');
   assert.match(st, /typeof btMin === 'function' \? btMin\(\) : Promise\.resolve\(500\)\)\.catch\(\(\) => 500\)/);
   assert.match(st, /data-a="emailFu"/, 'Send email is still there');
@@ -408,7 +408,7 @@ await t('the page source: plan rules that live in the route and the bind', () =>
   assert.match(js, /order=nex_payments\(paid_on\)\.desc\.nullslast/, 'Drafts and Processed: newest paid first'); assert.ok(!/order=nex_payments\(paid_on\)\.asc/.test(js), 'no list is oldest first');
   assert.match(js, /e\.target\.closest\('select,input,label,a,button'\)\) return; openQueueDrawer/, 'a list or tick box in a row does not open the drawer');
   assert.ok(!/Agreed fee/.test(js)); assert.match(js, /id="pdNote"/); assert.match(js, /Link to student/);
-  assert.match(html, /nex\.html\?v=336/);
+  assert.match(html, /nex\.html\?v=337/);
   ['.nx-fpop{', '.nx-fpop:not(.is-on){display:none}', '.nx-pybulk{', '.nx-pymail{', '.nx-pymeth{', '.nx-table.nx-pytable td[data-l]::before'].forEach(k => assert.ok(css.includes(k), k));
   assert.equal(NET.length, 0, 'no network call was made');
 });
