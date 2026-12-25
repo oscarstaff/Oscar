@@ -1,4 +1,4 @@
--- NOT APPLIED. Run only with Sanny's go-ahead. Safe to run again. Until it is run, the Yatra tab and card on the employee profile (Oprs EMS) stay hidden.
+-- APPLIED to the live project 25 Dec 2026. Safe to run again. Until it is run, the Yatra tab and card on the employee profile (Oprs EMS) stay hidden.
 -- What one staff member did in Yatra in the last 30 days, and what is waiting on them. Hub admins only. Counts and times only: no student, no name, no amount. Reads, never writes.
 -- Imports and automatic steps are signed "Import ...", "Google Form" or "Nex (...)", never with a person's name, so they are not counted for anyone.
 -- ROLLBACK: drop function public.staff_yatra_summary(text);
