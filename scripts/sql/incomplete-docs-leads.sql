@@ -1,4 +1,4 @@
--- NOT APPLIED. Run only with Sanny's go-ahead. Safe to run again. Asked by Sanny 25 Dec 2026: a lead who has sent some documents is an easier lead than one who has sent none, so it gets its own status.
+-- APPLIED to the live project 25 Dec 2026 (24 enrolments moved). Safe to run again. Asked by Sanny 25 Dec 2026: a lead who has sent some documents is an easier lead than one who has sent none, so it gets its own status.
 -- 1. Incomplete docs can be picked by any staff member while an enrolment is not paid. For a paid enrolment nothing changes: Payments sets it (Processing, Accounts and admins).
 -- 2. Incomplete docs no longer stops the lead follow-ups. A paid or booked enrolment is still stopped by its own rules.
 -- 3. The first real document marked received moves an unpaid enrolment from Checklist sent to Incomplete docs. The enrolment form and the USI alone do not count: the Google Form ticks those by itself.
