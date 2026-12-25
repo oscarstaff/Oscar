@@ -1085,10 +1085,16 @@ const fuStopped = (c, e) => FU_STAGE_OFF.includes(e.stage || '') || fuPaidStop(c
 const fuDocsDue = e => !!(REF.quals.find(x => x.id === e.qualification_id) || {}).doc_group && ['', 'checklist_sent', 'incomplete_docs'].includes(e.stage || '');
 /* back for another course, documents in, not paid: on Leads until they pay. The same rule as nex_enrol_chase_pay. */
 const fuChasePay = (c, e) => e.stage === 'docs_completed' && !!(c.s && c.s.relead_at) && c.enr.length > 1 && !fuPaidStop(c, e) && (Date.parse(e.created_at) >= Date.parse(c.s.relead_at) || String(e.enrolled_on || '') >= new Date(c.s.relead_at).toLocaleDateString('sv-SE', { timeZone: TZ }));
+/* nothing left to chase on this course: documents completed, a class attended and something paid. No follow-up can be added (Sanny, 25 Dec 2026). The same rule as nex_enrol_fu_done (scripts/sql/no-followup-when-done.sql), which has the last word. */
+const FU_DOCS_IN = ['docs_completed', 'processed', 'placement', 'certificate_issued'];
+const fuAllDone = (c, e) => FU_DOCS_IN.includes(e.stage || '') && c.books.some(b => b.status === 'attended') && sumPaid(c.pays.filter(p => p.enrolment_id === e.id || (!p.enrolment_id && c.enr.length === 1))) > 0;
+/* the courses a follow-up can still be added to */
+const fuOpenEnr = c => c.enr.filter(e => !fuAllDone(c, e));
+const fuNoneLeft = c => c.enr.length > 0 && !fuOpenEnr(c).length;
 /* the live enrolments that never had follow-ups and are still to be chased */
 function fuStartable(c) {
   const lc = fuLead(c);
-  return c.enr.filter(e => (!fuStopped(c, e) || fuDocsDue(e) || fuChasePay(c, e)) && !lc.some(f => f.enrolment_id === e.id));
+  return fuOpenEnr(c).filter(e => (!fuStopped(c, e) || fuDocsDue(e) || fuChasePay(c, e)) && !lc.some(f => f.enrolment_id === e.id));
 }
 const fuCanStart = c => FE.ready && c.enr.length ? fuStartable(c).length > 0 : !c.isStudent && !fuLead(c).length;
 function sideCards(c) {
@@ -1117,8 +1123,8 @@ function sideCards(c) {
     '<div class="nx-card"><div class="nx-card-h"><h3>Placement</h3></div>' +
     (c.plcs.length || c.reqs.length ? '<div class="nx-related">' + c.plcs.slice(0, 3).map(p => '<div><span><b>' + esc((p.nex_facilities || {}).name || p.facility_text || 'Placement') + '</b><small>' + (p.start_date ? 'Starts ' + esc(fmtDate(p.start_date)) : 'No start date') + '</small></span>' + pill('placement_stage', p.status) + '</div>').join('') +
       c.reqs.slice(0, 3).map(r => '<div><span><b>' + esc((r.nex_facilities || {}).name || r.facility_text || 'Request') + '</b><small>' + (r.self_placement ? 'Self placement' : 'Request') + (r.emailed_on ? ' · emailed ' + esc(fmtDate(r.emailed_on)) : '') + '</small></span>' + pill('placement', r.status) + '</div>').join('') + '</div>' : empty('No placement yet')) + '</div>' +
-    '<div class="nx-card"><div class="nx-card-h"><h3>Follow-ups</h3><span class="nx-btnrow">' + (fuCanStart(c) ? '<button class="nx-btn sm" data-a="startCycle">Start follow-ups</button>' : '') + (!open.length && (c.isStudent || c.followups.some(f => f.kind === 'lead_cycle')) ? '<button class="nx-btn sm" data-a="addFu">' + ico('plus') + (fuPayDue(c) ? 'Add payment follow-up' : c.isStudent && c.enr.some(fuDocsDue) ? 'Add document follow-up' : 'Add follow-up') + '</button>' : '') + '</span></div>' +
-    (open.length ? '<div class="nx-related">' + open.slice().sort((a, b) => String(a.due_at || '9').localeCompare(String(b.due_at || '9'))).map(f => { const late = f.due_at && new Date(f.due_at).toLocaleDateString('sv-SE', { timeZone: TZ }) < sydToday(); return '<div><span><b>' + esc(f.note) + '</b><small' + (late ? ' class="nx-neg"' : '') + '>' + fuCourseTag(c, f) + (f.due_at ? 'Due ' + esc(fmtDate(f.due_at)) + (late ? ' (overdue)' : '') : 'No date') + '</small></span><span class="nx-btnrow">' + (f.kind === 'lead_cycle' && f.step ? '<button class="nx-btn sm" data-a="emailFu" data-id="' + f.id + '"' + fuBtnName('Send email', f) + '>' + ico('mail') + 'Send email</button>' : '') + '<button class="nx-btn sm" data-a="doneFu" data-id="' + f.id + '"' + fuBtnName('Done', f) + '>Done</button></span></div>'; }).join('') + '</div>' : (doneFu.length ? '' : empty('Nothing to follow up'))) + fuHistory + '</div>' +
+    '<div class="nx-card"><div class="nx-card-h"><h3>Follow-ups</h3><span class="nx-btnrow">' + (fuCanStart(c) ? '<button class="nx-btn sm" data-a="startCycle">Start follow-ups</button>' : '') + (!open.length && !fuNoneLeft(c) && (c.isStudent || c.followups.some(f => f.kind === 'lead_cycle')) ? '<button class="nx-btn sm" data-a="addFu">' + ico('plus') + (fuPayDue(c) ? 'Add payment follow-up' : c.isStudent && c.enr.some(fuDocsDue) ? 'Add document follow-up' : 'Add follow-up') + '</button>' : '') + '</span></div>' +
+    (open.length ? '<div class="nx-related">' + open.slice().sort((a, b) => String(a.due_at || '9').localeCompare(String(b.due_at || '9'))).map(f => { const late = f.due_at && new Date(f.due_at).toLocaleDateString('sv-SE', { timeZone: TZ }) < sydToday(); return '<div><span><b>' + esc(f.note) + '</b><small' + (late ? ' class="nx-neg"' : '') + '>' + fuCourseTag(c, f) + (f.due_at ? 'Due ' + esc(fmtDate(f.due_at)) + (late ? ' (overdue)' : '') : 'No date') + '</small></span><span class="nx-btnrow">' + (f.kind === 'lead_cycle' && f.step ? '<button class="nx-btn sm" data-a="emailFu" data-id="' + f.id + '"' + fuBtnName('Send email', f) + '>' + ico('mail') + 'Send email</button>' : '') + '<button class="nx-btn sm" data-a="doneFu" data-id="' + f.id + '"' + fuBtnName('Done', f) + '>Done</button></span></div>'; }).join('') + '</div>' : (fuNoneLeft(c) ? '<div class="nx-fu-none"><b>No follow-up needed</b><span>Documents completed, class attended and a payment made.</span></div>' : doneFu.length ? '' : empty('Nothing to follow up'))) + fuHistory + '</div>' +
     '<div class="nx-card"><div class="nx-card-h"><h3>Tasks</h3><button class="nx-btn sm" data-a="addTask">Add</button></div>' +
     (c.tasks.length ? '<div class="nx-related">' + c.tasks.map(t => { const late = t.due_on && t.due_on < sydToday(); return '<div><span><b>' + esc(t.title) + '</b><small' + (late ? ' class="nx-neg"' : '') + '>' + (t.due_on ? 'Due ' + esc(fmtDate(t.due_on)) + (late ? ' (overdue)' : '') : 'No date') + ' · ' + esc(tkLabel(TK_PRI, t.priority)) + (t.assigned_to ? ' · ' + esc(t.assigned_to) : '') + '</small></span><button class="nx-btn sm" data-a="doneTask" data-id="' + t.id + '">Done</button></div>'; }).join('') + '</div>' : empty('No open tasks')) + '</div>';
 }
@@ -1130,7 +1136,7 @@ function sideCards(c) {
 /* Mark a follow-up done. After the 3rd follow-up a lead who has not booked a class, or been put on hold or not interested, stays in the cycle:
    the database asks for the date of the next one (NEXT_DATE_NEEDED) and this box collects it. */
 /* once any enrolment has reached Docs completed the documents are done, so the next follow-up chases the payment, not documents */
-function fuDocsDone(c) { return c.enr.some(e => ['docs_completed', 'processed', 'placement', 'certificate_issued'].includes(e.stage)); }
+function fuDocsDone(c) { return c.enr.some(e => FU_DOCS_IN.includes(e.stage)); }
 /* a payment follow-up only while the documents are done AND the student has paid less than the placement minimum in total (confirmed payments less refunds,
    the Paid figure on this page). Once they have paid that much a payment follow-up is rare, so it is just a follow-up. The minimum is btMin(), $500 if it cannot be read. */
 const fuMin = c => c && c.minPaid != null && Number(c.minPaid) >= 0 && !isNaN(Number(c.minPaid)) ? Number(c.minPaid) : 500;
@@ -1155,11 +1161,12 @@ function startFollowups(c) {
   }, 'Start');
 }
 async function addFollowup(c) {
-  const s = c.s, pay = fuPayDue(c), lc = fuLead(c);
-  const last = lc.slice().sort((a, b) => (b.cycle || 1) - (a.cycle || 1))[0], def = (last && c.enr.find(e => e.id === last.enrolment_id)) || c.enr[0];   /* the enrolment followed up last, else the newest */
+  const s = c.s, pay = fuPayDue(c), lc = fuLead(c), en = fuOpenEnr(c);
+  if (fuNoneLeft(c)) return showError(new Error('No follow-up is needed: the documents are completed, the class is attended and a payment has been made.'));
+  const last = lc.slice().sort((a, b) => (b.cycle || 1) - (a.cycle || 1))[0], def = (last && en.find(e => e.id === last.enrolment_id)) || en[0];   /* the enrolment followed up last, else the newest */
   const d2 = new Date(sydToday() + 'T12:00:00Z'); d2.setUTCDate(d2.getUTCDate() + 2);
   return formModal(pay ? 'Add a payment follow-up' : c.isStudent && c.enr.some(fuDocsDue) ? 'Add a document follow-up' : 'Add a follow-up', [
-    ...(FE.ready && c.enr.length > 1 ? [{ k: 'enrolment', label: 'Course', type: 'select', options: fuEnrOpts(c.enr), value: def.id, noBlank: true, required: true, full: true }] : []),
+    ...(FE.ready && en.length > 1 ? [{ k: 'enrolment', label: 'Course', type: 'select', options: fuEnrOpts(en), value: def.id, noBlank: true, required: true, full: true }] : []),
     { k: 'due', label: pay ? 'Chase the payment on' : 'Follow up on', type: 'date', value: d2.toISOString().slice(0, 10), required: true, full: true, help: pay ? 'Their documents are complete and they have paid less than ' + money(fuMin(c)) + ', so this follow-up is about payment.' : 'It shows ' + (c.isStudent && !fuReturning(c) ? 'under Follow-ups on the Students list.' : 'on the Leads list when it is due, like the 1st to 3rd follow-ups.') },
     { k: 'note', label: 'Note (optional)', type: 'textarea', full: true, placeholder: pay ? 'e.g. balance still owing, promised to pay Friday' : 'e.g. waiting on their passport' }], async v => {
     if (!v.due) throw new Error('Pick a date.');

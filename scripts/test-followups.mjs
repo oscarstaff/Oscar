@@ -28,12 +28,13 @@ const ctx = { console, setTimeout: f => X.done.push(f), Array, Set, Map, String,
   sel: async (t, q) => { LOG.sel.push([t, q]); if (X.selFail) throw Object.assign(new Error('x'), { status: X.selFail }); return X.rows; },
   ins: async (t, r) => { LOG.ins.push([t, r]); return { id: t === 'nex_students' ? 'new1' : t === 'nex_enrolments' ? 'enr1' : 'bk1' }; }, upd: async (t, m, p) => { LOG.upd.push([t, m, p]); },
   api: async (p, o) => { LOG.api.push([p, o]); return { json: async () => X.rpc, headers: { get: () => '0-0/7' } }; },
+  bkFromTag: () => '', BK_WORD: {},
   formModal: (title, fields, save, label) => (LOG.modal = { title, fields, save, label }) };
 vm.createContext(ctx);
 vm.runInContext([
   line(core, 'const STUDENT_MIN'), line(core, 'const payConfirmed'), line(core, 'const sumPaid'), line(core, 'const FE ='), lift(core, 'feReady'), line(core, 'const kindQ'), lift(core, 'kindOf'), lift(core, 'countKind'),
   line(src, 'const FU_NTH'), between(src, 'const FU_SORT = {', '/* the status tag for one lead').replace(/^const /gm, 'var '), lift(src, 'fuFilter'), line(src, 'const leadWho'), lift(src, 'leadFuCount'),
-  line(src, 'const FU_AUTO'), line(src, 'const fuLead'), lift(src, 'fuCourseTag'), line(src, 'const fuReturning'), line(src, 'const FU_STAGE_OFF'), lift(src, 'fuPaidStop'), line(src, 'const fuStopped'), line(src, 'const fuDocsDue'), line(src, 'const fuChasePay'), lift(src, 'fuStartable'), line(src, 'const fuCanStart'),
+  line(src, 'const FU_AUTO'), line(src, 'const fuLead'), lift(src, 'fuCourseTag'), line(src, 'const fuReturning'), line(src, 'const FU_STAGE_OFF'), lift(src, 'fuPaidStop'), line(src, 'const fuStopped'), line(src, 'const fuDocsDue'), line(src, 'const fuChasePay'), line(src, 'const FU_DOCS_IN'), line(src, 'const fuAllDone'), line(src, 'const fuOpenEnr'), line(src, 'const fuNoneLeft'), lift(src, 'fuStartable'), line(src, 'const fuCanStart'),
   lift(src, 'fuNextSlot'), line(src, 'const fuEnrOpts'), lift(src, 'startFollowups'), lift(src, 'fuDocsDone'), line(src, 'const fuMin'), lift(src, 'fuPayDue'), lift(src, 'fuDueAt'), lift(src, 'addFollowup'), lift(src, 'sideCards'),
   line(src, 'const nlBtnText'), line(src, 'const nlWhy'), lift(src, 'nlOpen'), line(src, 'const returnPill'), lift(rep, 'crReturning')
 ].join('\n'), ctx);
@@ -217,6 +218,13 @@ await T('C. the stages that are not chased are the same list in the app and in t
   const sql = fs.readFileSync('scripts/sql/incomplete-docs-leads.sql', 'utf8'), list = [...between(sql, 'function public.nex_enrol_stopped(', '$fn$;').matchAll(/e\.stage in \(([^)]*)\)/g)][0][1].match(/[a-z_]+/g);
   assert.deepEqual(list, plain(R('FU_STAGE_OFF')));
   for (const st of list) assert.equal(R('fuReturning')(C({ isStudent: true, enr: [E('e2', 'fa', { stage: st })], followups: [fu({ step: 1, enrolment_id: 'e2' })] })), false, st);
+});
+await T('no follow-up can be added once documents are completed, a class is attended and something is paid; with one of the three missing it can', async () => {
+  const mk = o => C(Object.assign({ isStudent: true, enr: [E('e1', 'c3', { stage: 'docs_completed' })], books: [{ status: 'attended', enrolment_id: 'e1', session_id: 'x' }], pays: [{ enrolment_id: 'e1', amount: 50, verify_status: 'confirmed' }], paidNet: 50 }, o)), html = o => R('sideCards')(mk(o));
+  assert.ok(!/data-a="(addFu|startCycle)"/.test(html())); assert.match(html(), /No follow-up needed/);
+  for (const o of [{ books: [{ status: 'booked', enrolment_id: 'e1', session_id: 'x' }] }, { pays: [], paidNet: 0 }, { enr: [E('e1', 'c3', { stage: 'incomplete_docs' })] }]) { assert.match(html(o), /data-a="(addFu|startCycle)"/); assert.ok(!/No follow-up needed/.test(html(o))); }
+  const n = R('fuOpenEnr')(mk({ enr: [E('e1', 'c3', { stage: 'docs_completed' }), E('e2', 'fa', { stage: 'checklist_sent' })] })).map(e => e.id); assert.deepEqual(plain(n), ['e2'], 'another course can still be followed up');
+  const sql = fs.readFileSync('scripts/sql/no-followup-when-done.sql', 'utf8'); assert.deepEqual(/e\.stage in \(([^)]*)\)/.exec(sql)[1].match(/[a-z_]+/g), plain(R('FU_DOCS_IN'))); assert.match(sql, /b\.status = 'attended'/); assert.match(sql, /p\.verify_status = 'confirmed'/);
 });
 await T('E. the note the app writes on a payment follow-up is the one the database looks for', async () => {
   await R('addFollowup')(C({ enr: [E('e1', 'c3', { stage: 'docs_completed' })], paidNet: 250 })); await LOG.modal.save({ due: TODAY, note: 'balance' }); assert.match(LOG.ins[0][1].note, /follow-up: Payment - balance$/);
