@@ -1,4 +1,4 @@
--- NOT APPLIED. Run only with Sanny's go-ahead. Safe to run again. Asked by Sanny 25 Dec 2026.
+-- APPLIED to live 25 Dec 2026. Safe to run again. Asked by Sanny 25 Dec 2026.
 -- 1. A place to keep "these two are different payments", so the Possible duplicate tag goes away for good. Accounts and admins say it, through the function only. The warnings themselves need no SQL.
 -- 2. A payment changed from Cash to something else loses its cash marks and waits for Accounts like any other. Before, a hub admin's cash changed to Bank transfer kept "Auto-verified" and "Cash handover not checked", and one changed to Card stayed confirmed with nobody checking it.
 -- ROLLBACK: drop function public.nex_payments_different(uuid, uuid[]); drop table public.nex_payment_different; then run nex_pay_status from payment-not-found.sql and nex_pay_auto_cols_guard without the one new line.
