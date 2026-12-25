@@ -1,4 +1,4 @@
--- NOT APPLIED. Run only with Sanny's go-ahead. Safe to run again. Asked by Sanny 25 Dec 2026: no follow-up can be added once the student has attended class, paid in full for the course and has their documents completed.
+-- APPLIED to the live project 25 Dec 2026. Safe to run again. Asked by Sanny 25 Dec 2026: no follow-up can be added once the student has attended class, paid in full for the course and has their documents completed.
 -- All three are needed. Class: any class this student attended. Payment: confirmed payments on this enrolment less refunds have reached its agreed fee; with no fee on it nobody knows, so nothing is blocked. Documents: Docs completed, Processed, Placement or Certificate issued.
 -- KEEP IN STEP: fuAllDone in pipeline/pl-students.js. Follow-ups already open are left for staff to finish. Missed-class follow-ups and tasks are not touched.
 -- ROLLBACK: drop trigger b_no_followup on public.nex_followups; drop function public.nex_followup_done_guard(); drop function public.nex_enrol_fu_done(uuid);
