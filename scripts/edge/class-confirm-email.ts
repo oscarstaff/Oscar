@@ -1,7 +1,5 @@
 // The First Aid and CPR class confirmation email (used by the nex-send-class-confirm edge function; deployed as email.ts next to index.ts).
-// 24 Dec 2026: the same look as the welcome email (a centred white card on light grey, with a logo at the end), as Sanny asked. The wording stays plain so it keeps out of spam:
-// it is sent from a free Gmail address, so it has no bank details, prices or links and only the one small logo,
-// and it asks the student to reply (replies tell the mail provider the email is wanted). Do not put payment details back in here.
+// 25 Dec 2026: looks like an email typed by hand (no card, no colours, no logo from the web): the designed one went to spam while the same words sent by hand reached the inbox. Keep it plain.
 // One wording, with **bold** marks and "* " bullets; the HTML and the plain-text version are both made from it by template.ts, the same way as wording saved in Admin > Emails.
 // The signature carries the name of whoever sends it, in the style they picked on their Yatra profile (staff_sign_name), like the welcome email. The team's phone, email and address are the ones from its own signature.
 import { etFirst, etHtml, etPlain } from "./template.ts";

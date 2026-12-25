@@ -137,7 +137,7 @@ serve(async (req) => {
 
     const b = await req.json().catch(() => ({}));
     if (b.test) {
-      const [o, st] = await etTest({ SB, ANON, jwt, key: "class_confirm", subject: b.subject, body: b.body, mailUrl: MAIL_URL, mailKey: MAIL_KEY, fromName: "Oscars Training Centre First Aid and CPR Team",
+      const [o, st] = await etTest({ SB, ANON, jwt, key: "class_confirm", subject: b.subject, body: b.body, mailUrl: MAIL_URL, mailKey: MAIL_KEY, fromName: "Oscars Training First Aid CPR",
         make: (t: any) => etMake(t, "class_confirm", { "First name": "Robin", "Class date": "Saturday 09/01/2027", "Class time": "11 AM - 4 PM", "Sections": classSections(["First Aid: 11 AM - 1 PM", "CPR: 2 PM - 4 PM"]), "Course and fee": classCourseFee({ enrolments: [{ id: "x", fee: 1300, nex_qualifications: { name: "Certificate III in Individual Support (Ageing/Disability)" } }] }), "Staff name": classSigner("S. Staff") }) });
       return json(o, st);
     }
@@ -199,7 +199,7 @@ serve(async (req) => {
     const mr = await fetch(MAIL_URL, {
       method: "POST",
       headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify({ key: MAIL_KEY, to, subject: d.subject, text: d.body, html, fromName: "Oscars Training Centre First Aid and CPR Team", attachments: files }),
+      body: JSON.stringify({ key: MAIL_KEY, to, subject: d.subject, text: d.body, html, fromName: "Oscars Training First Aid CPR", attachments: files }),
       redirect: "follow",
     });
     const mt = await mr.text();
