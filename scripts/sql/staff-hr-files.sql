@@ -1,4 +1,4 @@
--- NOT APPLIED. Run only with Sanny's go-ahead. Safe to run again. Until it is run, Oprs EMS hides "HR files" and the HR file tab by itself.
+-- APPLIED to the live project 25 Dec 2026. Safe to run again. Until it is run, Oprs EMS hides "HR files" and the HR file tab by itself.
 -- WHAT IT ADDS: one HR file per staff member (start date, position, phone, emergency contact, notes) and the dates that run out (police check, visa, first aid ...).
 -- WHO: hub admins only, for reading and writing. Team leads and staff get nothing, not even an empty list of names. Signed-out visitors have no rights at all.
 -- HISTORY: staff_hr_log keeps who changed which fields and when, never the values. Nobody can change it from the app.
