@@ -9,6 +9,7 @@ returns trigger language plpgsql security definer set search_path to 'public', '
 as $fn$
 declare r record;
 begin
+  if coalesce(auth.role(), '') in ('', 'service_role') then return null; end if;   -- only a staff member's own press: the USI check (nex_usi_sync) also takes ticks away and marks problems by itself
   if tg_op = 'DELETE' then r := old; else r := new; end if;
   update public.nex_enrolments e set stage = 'incomplete_docs'
     from public.nex_doc_types t, public.nex_qualifications q

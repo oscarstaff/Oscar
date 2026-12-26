@@ -1199,7 +1199,7 @@ async function emailFollowup(s, f) {
   if (!s.email) { toast('Add an email address with Edit first.', true); return; }
   let force = false, sending = false;
   const m = openModal({ title: 'Email ' + FU_NTH(step) + ' follow-up', wide: true, noFocus: true,
-    body: '<div class="nx-md"><div class="nx-muted" data-ef="top">Preparing the email…</div><div data-ef="note"></div><div><label class="nx-lbl" for="efSub">Subject</label><input class="nx-in" id="efSub" disabled></div><div style="flex:1;display:flex;flex-direction:column"><label class="nx-lbl" for="efBody">Message</label><textarea class="nx-ta" id="efBody" style="flex:1;min-height:250px" disabled></textarea><div class="nx-help">You can edit this before it goes. Replies come to you.</div></div><div class="nx-err" data-ef="err" role="alert" hidden></div></div>' });
+    body: '<div class="nx-md"><div class="nx-muted" data-ef="top">Preparing the email…</div><div data-ef="note"></div><div><label class="nx-lbl" for="efSub">Subject</label><input class="nx-in" id="efSub" disabled></div><div style="flex:1;display:flex;flex-direction:column"><label class="nx-lbl" for="efBody">Message</label><textarea class="nx-ta" id="efBody" style="flex:1;min-height:250px" disabled></textarea><div class="nx-help">You can edit this before it goes. Replies go to the shared mailbox, not to you.</div></div><div class="nx-err" data-ef="err" role="alert" hidden></div></div>' });
   const q = k => $('[data-ef="' + k + '"]', m.el), foot = $('.modal-f', m.el);
   const cancel = document.createElement('button'); cancel.className = 'nx-btn'; cancel.textContent = 'Cancel'; cancel.onclick = () => m.close();
   const go = document.createElement('button'); go.className = 'nx-btn primary'; go.textContent = 'Send email'; go.disabled = true;
@@ -1211,6 +1211,7 @@ async function emailFollowup(s, f) {
   const miss = (pv.missing || []).reduce((n, g) => n + g.docs.length, 0);
   const topText = () => 'To ' + pv.to + ' · ' + (pv.payment ? 'about their payment' : miss ? miss + ' document' + (miss === 1 ? '' : 's') + ' still missing' : 'no documents missing') + (pv.last_sent ? ' · sent before by ' + (pv.last_sent.sent_by || 'someone') + ' on ' + fmtDate(pv.last_sent.sent_at) : '') + (typeof left === 'number' ? ' · ' + left + ' more can be sent today' : '');
   q('top').textContent = topText();
+  if (pv.all_in) q('note').innerHTML = '<div class="nx-pill warn" style="white-space:normal;height:auto;padding:6px 10px">Every document is in for this course. If you have checked them, set the status to Docs completed instead of sending this.</div>';
   $('#efSub', m.el).value = pv.subject; $('#efBody', m.el).value = pv.body;
   $('#efSub', m.el).disabled = false; $('#efBody', m.el).disabled = false; go.disabled = false;
   fn('nex-send-followup', { quota: true }).then(r => { if (typeof r.remaining === 'number') { left = r.remaining; if (!m.gone) { q('top').textContent = topText(); if (left <= 0) { go.disabled = true; q('err').hidden = false; q('err').textContent = 'The enrolment mailbox has reached its daily sending limit. Try again tomorrow.'; } } } }).catch(() => {});
