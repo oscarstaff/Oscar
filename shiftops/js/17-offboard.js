@@ -1,5 +1,5 @@
 // ── Offboarding: pick a staff member's last day, email them, and the database removes their access at 9 pm that day ──
-// Needs scripts/sql/staff-offboarding.sql and the staff-offboard-email function. Until the table is there, or for anyone who is not a hub admin, nothing here shows.
+// Needs scripts/sql/staff-offboarding.sql and, for the email, scripts/payroll-mail-offboard.gs in the mail script that sends the shift and leave emails. Until the table is there, or for anyone who is not a hub admin, nothing here shows.
 const OFB={on:false,p:null,by:{}};
 const ofbOn=function(){ return OFB.on&&_hrAdmin(); };
 const ofbOf=function(s){ return ofbOn()?OFB.by[_normName(_hrFull(s))]||null:null; };
@@ -29,6 +29,13 @@ function ofbTag(s){ const r=ofbOf(s); return r?' <span class="ofb-tag'+(r.last_e
 function ofbBtn(s){ return !ofbOn()||_ofbMe(s)?'':'<button type="button" class="btn btn-ghost ofb-btn" onclick="ofbOpen('+s.id+')">'+(ofbOf(s)?'Offboarding':'Offboard')+'</button>'; }
 const _ofbMe=function(s){ let me=''; try{ me=sessionStorage.getItem('so_me')||''; }catch(e){} return _normName(me)===_normName(_hrFull(s)); };
 
+/* sent by the payroll Gmail, through the same mail script as the shift and leave emails */
+async function ofbSend(o){
+  try{ await _soFreshTok(); }catch(e){}
+  let j=null; try{ const r=await fetch(MAIL_EXEC_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({action:'sendOffboardEmail',sbAccessToken:_soTok()},o))}); j=JSON.parse(await r.text()); }catch(e){}
+  if(j&&j.ok===true) return j;
+  throw new Error(!j?'The payroll Gmail did not answer, so check its Sent folder before trying again.':j.message||(/^(bad token|unknown action)$/i.test(j.error||'')?'The payroll mail script has not been updated for this yet.':'The payroll Gmail did not accept it.'));
+}
 /* the email, before anyone changes it */
 function ofbMail(first,day,sender){
   return {subject:'Your last day at Oscars Training Centre',body:'Dear '+first+',\n\nThis is to confirm that your last day with Oscars Training Centre is '+ofbLong(day)+'.\n\nYour Nexus login will stop working at 9 pm that day, and so will your access to Yatra and Oprs EMS.\n\nBefore then, please:\n* Clock in and out of your remaining shifts as usual.\n* Save a copy of your hours from Nexus if you would like to keep one.\n* Hand over any unfinished work to your team lead.\n* Return any keys, devices or other items that belong to the centre.\n\nIf you have any questions, please reply to this email.\n\nThank you for your work with us. We wish you all the best.\n\nKind regards,\n'+(sender?sender+'\n':'')+'Oscars Training Centre'};
@@ -73,9 +80,9 @@ async function ofbOpen(id){
     if(d===t&&!await soConfirm('Remove '+name+' tonight?','Their login will be deleted at 9 pm today, or within 15 minutes if it is already past 9 pm. This cannot be undone.','Yes, tonight',true)) return;
     go.textContent=mailIt?'Sending…':'Saving…'; let rid=null;
     try{ rid=await ofbCall('/rest/v1/rpc/staff_offboard_set',{p_staff:name,p_last_day:d,p_note:null}); }catch(e){ paint(); bad(e); return; }
-    let sent=null; if(mailIt){ try{ sent=await ofbCall('/functions/v1/staff-offboard-email',{id:rid,subject:sub.value.trim(),body:txt.value.trim()}); }catch(e){ sent=e; } }
+    let sent=null; if(mailIt){ try{ sent=await ofbSend({id:rid,subject:sub.value.trim(),body:txt.value.trim()}); }catch(e){ sent=e; } }
     try{ await ofbLoad(); }catch(e){} busy=false; close(); ofbRedraw();
-    if(sent instanceof Error) soSay('The last day is set to '+ofbLong(d)+', but the email was not sent. '+sent.message+' Open Offboarding to try again.','Email not sent');
+    if(sent instanceof Error) soSay('The last day is set to '+ofbLong(d)+', but the email could not be confirmed. '+sent.message+' Open Offboarding to try again.','Email problem');
     else showToast(mailIt?'Last day set, and '+s.first+' has been emailed':'Last day set to '+ofbShort(d));
   }); };
   paint(); day.focus({preventScroll:true});

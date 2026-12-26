@@ -51,7 +51,7 @@ begin
   if not found then raise exception 'This is already finished or cancelled'; end if;
 end $function$;
 
--- called by the staff-offboard-email function after the email has gone
+-- called by the payroll mail script (scripts/payroll-mail-offboard.gs) after the email has gone
 create or replace function public.staff_offboard_emailed(p_id uuid, p_to text, p_subject text, p_body text) returns void language plpgsql security definer set search_path to 'public', 'pg_temp' as $function$
 declare me text := public.staff_offboard_ok();
 begin
