@@ -998,7 +998,7 @@ route(/^\/students\/([0-9a-f-]{36})$/, async m => {
   /* the sensitive details come through a function that logs who looked (admins see this) and stops bulk opening */
   const limited = !!(det && det.limited), d = (det && det.details) || {};
   const eids = enr.map(e => e.id);
-  const [queue, refunds, reqs, plcs, hist, docs, welcome, notes, twins, plcMail, plcLog, confMail, formLog, pevents, pnewest, ppending, psInfo, formRows, minPaid, problems] = await Promise.all([
+  const [queue, refunds, reqs, plcs, hist, docs, welcome, notes, twins, plcMail, plcLog, confMail, formLog, pevents, pnewest, ppending, psInfo, formRows, minPaid, problems, fuMails] = await Promise.all([
     eids.length ? sel('nex_payment_queue', 'select=*&enrolment_id=in.' + inList(eids)) : [],
     eids.length ? sel('nex_refunds', 'select=*&enrolment_id=in.' + inList(eids) + '&order=refunded_on.desc') : [],
     eids.length ? sel('nex_placement_requests', 'select=*,nex_facilities(name)&enrolment_id=in.' + inList(eids) + '&order=created_at.desc') : [],
@@ -1019,6 +1019,7 @@ route(/^\/students\/([0-9a-f-]{36})$/, async m => {
     sel('nex_enrolment_form_rows', 'select=log_id&student_id=eq.' + id + '&limit=1').catch(() => []),   /* has the enrolment form been recorded? Only people with FormCraft access can see this, and they are the only ones shown the button */   /* the course the student picked on the Google enrolment form (the column is made by scripts/sql/forms-slip-in-yatra.sql) */
     (typeof btMin === 'function' ? btMin() : Promise.resolve(500)).catch(() => 500),   /* the placement minimum: a follow-up is about payment only while the student has paid less than this */
     DS.ready && eids.length ? sel('nex_doc_problems', 'select=*&enrolment_id=in.' + inList(eids)).catch(e => { if (e && e.status === 404) { dsOff(); return []; } return null; }) : [],   /* documents with a problem. null: could not be read, which the list says */
+    sel('nex_email_log', 'select=*&kind=eq.lead_followup&student_id=eq.' + id + '&order=sent_at.desc&limit=50').catch(() => []),   /* follow-up emails: what was sent, and what Yatra wrote */
   ]);
   const main = enr[0] || {};
   const idx = PATH.indexOf(main.stage);
@@ -1026,9 +1027,9 @@ route(/^\/students\/([0-9a-f-]{36})$/, async m => {
   const grossPaid = sumPaid(pays);
   const isStudent = grossPaid >= STUDENT_MIN;
   const totalPaid = grossPaid - refunds.reduce((t, r) => t + Number(r.amount), 0);
-  const ctx = { pp: ppRows[0] || null, facs, s, d, limited, formText: (det && det.form) || '', formAt: (det && det.form_at) || null, enr, pays, books, followups: followups.filter(f => f.kind !== 'moved_to_task'), tasks, queue, refunds, reqs, plcs, hist, docs, problems: problems || [], probsBad: !problems, readAt, pevents, pnewest, isStudent, welcome: welcome[0] || null, notes, plcMail, plcLog, confMail, formLog, psInfo, hasForm: !!(formRows && formRows.length), paidNet: totalPaid, minPaid };
+  const ctx = { pp: ppRows[0] || null, facs, s, d, limited, formText: (det && det.form) || '', formAt: (det && det.form_at) || null, enr, pays, books, followups: followups.filter(f => f.kind !== 'moved_to_task'), tasks, queue, refunds, reqs, plcs, hist, docs, problems: problems || [], probsBad: !problems, readAt, pevents, fuMails, pnewest, isStudent, welcome: welcome[0] || null, notes, plcMail, plcLog, confMail, formLog, psInfo, hasForm: !!(formRows && formRows.length), paidNet: totalPaid, minPaid };
 
-  afterRender(() => { bindStudent(ctx); setNav(isStudent ? '!/students' : '!/leads'); });
+  afterRender(() => { bindStudent(ctx); $('#srTab').addEventListener('click', e => { const b = e.target.closest('[data-fm]'); if (b) fmOpen((fuMails || []).find(x => x.id === b.dataset.fm), fullName(s)); }); setNav(isStudent ? '!/students' : '!/leads'); });
   const fact = (k, v) => '<div><dt>' + k + '</dt><dd>' + (v || '<span class="nx-muted">–</span>') + '</dd></div>';
   /* New look: the same facts again, in a property panel at the top of the side column, with an icon per label. Only the New look shows it
      (and hides the facts row in the header card), so the older record page is unchanged. */
@@ -1206,7 +1207,7 @@ async function emailFollowup(s, f) {
   if (!s.email) { toast('Add an email address with Edit first.', true); return; }
   let force = false, sending = false;
   const m = openModal({ title: 'Email ' + FU_NTH(step) + ' follow-up', wide: true, noFocus: true,
-    body: '<div class="nx-md"><div class="nx-muted" data-ef="top">Preparing the email…</div><div data-ef="note"></div><div><label class="nx-lbl" for="efSub">Subject</label><input class="nx-in" id="efSub" disabled></div><div style="flex:1;display:flex;flex-direction:column"><label class="nx-lbl" for="efBody">Message</label><textarea class="nx-ta" id="efBody" style="flex:1;min-height:250px" disabled></textarea><div class="nx-help">You can edit this before it goes. Replies go to the shared mailbox, not to you.</div></div><div class="nx-err" data-ef="err" role="alert" hidden></div></div>' });
+    body: '<div class="nx-md"><div class="nx-muted" data-ef="top">Preparing the email…</div><div data-ef="note"></div><div><label class="nx-lbl" for="efSub">Subject</label><input class="nx-in" id="efSub" disabled></div><div style="flex:1;display:flex;flex-direction:column"><label class="nx-lbl" for="efBody">Message</label><textarea class="nx-ta" id="efBody" style="flex:1;min-height:250px" disabled></textarea><div class="nx-help">You can edit this before it goes. Yatra keeps its own wording and what you send. Replies go to the shared mailbox, not to you.</div></div><div class="nx-err" data-ef="err" role="alert" hidden></div></div>' });
   const q = k => $('[data-ef="' + k + '"]', m.el), foot = $('.modal-f', m.el);
   const cancel = document.createElement('button'); cancel.className = 'nx-btn'; cancel.textContent = 'Cancel'; cancel.onclick = () => m.close();
   const go = document.createElement('button'); go.className = 'nx-btn primary'; go.textContent = 'Send email'; go.disabled = true;
@@ -1234,7 +1235,7 @@ async function emailFollowup(s, f) {
     if (!subject || !body) { q('err').hidden = false; q('err').textContent = 'The subject and message cannot be empty.'; return; }
     sending = true; go.disabled = true; cancel.disabled = true; go.classList.add('busy'); go.textContent = 'Sending…';
     try {
-      const r = await fn('nex-send-followup', { student_id: s.id, step, followup_id: f.id, subject, body, force });
+      const r = await fn('nex-send-followup', { student_id: s.id, step, followup_id: f.id, subject, body, force, sig: pv.sig, orig_subject: pv.subject, orig_body: pv.body });
       toast('Email sent to ' + pv.to + (r && typeof r.remaining === 'number' && r.remaining <= 20 ? '. ' + r.remaining + ' more can be sent today.' : ''));
       m.close(); render();
       if (step >= 3 && !(r && r.ticked)) {   /* the 3rd and later follow-ups are finished here, so the date of the next one is asked for */
@@ -1468,7 +1469,7 @@ function tabDetails(c) {
   const note = '<div class="nx-note">' + ico('lock') + ' ';
   const personal = c.limited ? section('Personal details', note + 'You have opened a lot of student records in a short time, so personal details are paused for now. Try again later, or ask an admin.</div>')
     : pers.length && !formAnswerRows(c.formText).length ? section('Personal details', note + 'No enrolment form in Yatra, so their details are kept here. Every look and every change is logged.</div><dl class="nx-fields">' + pers.map(x => field(x[0], esc(x[1]))).join('') + '</dl>', { open: false }) : '';
-  return section('Timeline', noteBox() + timeline(c)) + section('Other information', info) + personal + formSection(c) + section('Emails', welcomeSection(c) + placementMailSection(c) + classMailSection(c));
+  return section('Timeline', noteBox() + timeline(c)) + section('Other information', info) + personal + formSection(c) + section('Emails', welcomeSection(c) + fuMailSection(c) + placementMailSection(c) + classMailSection(c));
 }
 /* Timeline: notes and the big moments only (paid, moved, voided, refunded, placement, class, status), newest first, from the records themselves. The newest 4 show and the rest are under a fold.
    There is no Activity tab since Yatra 332 (Sanny, 25 Dec 2026). Every edit is still in nex_audit. feedItem and its helpers above word one; nothing on this page shows them now. */

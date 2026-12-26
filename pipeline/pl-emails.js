@@ -171,3 +171,53 @@ function emailEdit(key, row) {
   paint();
   return m;
 }
+
+/* ---------- Follow-up emails that were sent: Yatra's wording next to what went out (nex_email_log orig_subject, orig_body: scripts/sql/email-edit-record.sql) ----------
+   Staff may edit a follow-up email before it goes. The edge function keeps what Yatra wrote, so an edit can be seen afterwards. Spaces and empty lines alone do not count as an edit. */
+const fmLines = t => String(t || '').split('\n').map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean);
+/* 'none' = sent before Yatra kept its own wording, 'same' = sent as written, 'edited' */
+function fmState(x) {
+  if (x.orig_body == null) return 'none';
+  return fmLines(x.subject).join('\n') === fmLines(x.orig_subject).join('\n') && fmLines(x.body).join('\n') === fmLines(x.orig_body).join('\n') ? 'same' : 'edited';
+}
+const fmPill = x => { const k = fmState(x); return k === 'edited' ? '<span class="nx-pill warn">Edited by ' + esc(x.sent_by || 'staff') + '</span>' : k === 'same' ? '<span class="nx-pill ok">Sent as written</span>' : '<span class="nx-pill">Not recorded</span>'; };
+/* line by line, in order: [' ' both, '-' Yatra wrote it and it was taken out, '+' added by hand] */
+function fmDiff(a, b) {
+  const x = fmLines(a), y = fmLines(b), n = x.length, m = y.length, L = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0)), out = [];
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = x[i] === y[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  let i = 0, j = 0;
+  while (i < n || j < m) { if (i < n && j < m && x[i] === y[j]) { out.push([' ', x[i]]); i++; j++; } else if (i < n && (j >= m || L[i + 1][j] >= L[i][j + 1])) out.push(['-', x[i++]]); else out.push(['+', y[j++]]); }
+  return out;
+}
+function fmOpen(x, who) {
+  if (!x) return;
+  const k = fmState(x), row = d => d[0] === ' ' ? '<div>' + esc(d[1]) + '</div>'
+    : '<div style="padding:2px 8px;margin:2px 0;border-left:3px solid var(--nx-' + (d[0] === '-' ? 'bad' : 'ok') + ',' + (d[0] === '-' ? '#c0392b' : '#1e8e5a') + ')"><b>' + (d[0] === '-' ? 'Taken out: ' : 'Added: ') + '</b>' + esc(d[1]) + '</div>';
+  const body = k === 'edited' ? fmDiff(x.orig_body, x.body).map(row).join('') : fmLines(x.body).map(l => row([' ', l])).join('');
+  const sub = k === 'edited' ? fmDiff(x.orig_subject, x.subject).map(row).join('') : row([' ', x.subject || '']);
+  openModal({ title: FU_NTH(x.step) + ' follow-up email' + (who ? ' to ' + who : ''), wide: true, noFocus: true, buttons: [{ label: 'Close', close: true }],
+    body: '<p style="margin:0 0 10px">' + fmPill(x) + ' <span class="nx-muted">' + esc(fmtDT(x.sent_at)) + ' to ' + esc(x.to_email || '') + ' · sent by ' + esc(x.sent_by || 'staff') + '</span></p>' +
+      (k === 'none' ? '<div class="nx-help" style="margin-bottom:10px">This was sent before Yatra kept its own wording, so an edit cannot be shown. This is what was sent.</div>' : '') +
+      '<div class="nx-lbl">Subject</div>' + sub + '<div class="nx-lbl" style="margin-top:10px">Message</div><div style="display:grid;gap:6px">' + body + '</div>' });
+}
+function fuMailSection(c) {
+  const l = c.fuMails || []; if (!l.length) return '';
+  return mailBlock('Follow-up emails', '<ul class="nx-list">' + l.map(x => '<li><span><b>' + esc(FU_NTH(x.step)) + ' follow-up</b> ' + fmPill(x) + '<small class="nx-muted" style="display:block">Sent ' + esc(fmtDT(x.sent_at)) + ' by ' + esc(x.sent_by || 'staff') + '</small></span><button type="button" class="nx-btn sm" data-fm="' + esc(x.id) + '" aria-label="' + esc('View the ' + FU_NTH(x.step) + ' follow-up email') + '">View</button></li>').join('') + '</ul>');
+}
+/* More > Follow-up emails, hub admins only: who sent what, and which ones were edited */
+const FM = { only: false };
+route(/^\/sentemails$/, async () => {
+  if (!ME.hub) { go('#/'); return null; }
+  const all = await sel('nex_email_log', 'select=*,nex_students(id,first_name,last_name)&kind=eq.lead_followup&order=sent_at.desc&limit=500');
+  const n = k => all.filter(x => fmState(x) === k).length, rows = FM.only ? all.filter(x => fmState(x) === 'edited') : all;
+  afterRender(() => {
+    $$('#fmSeg button').forEach(b => b.onclick = () => { FM.only = b.dataset.v === 'edited'; render(); });
+    $$('#fmList [data-fm]').forEach(b => b.onclick = () => { const x = all.find(y => y.id === b.dataset.fm); fmOpen(x, x.nex_students ? fullName(x.nex_students) : ''); });
+  });
+  return pageHead('mail', 'Reports', 'Follow-up emails', '') +
+    '<div class="nx-card"><div class="nx-toolbar" style="border-top:0"><div class="nx-seg" id="fmSeg"><button type="button" data-v="all" aria-pressed="' + !FM.only + '">All <span class="nx-count">' + all.length + '</span></button><button type="button" data-v="edited" aria-pressed="' + FM.only + '">Edited <span class="nx-count">' + n('edited') + '</span></button></div>' +
+    '<span class="nx-help">Staff can change a follow-up email before it goes. Edited shows what was taken out or added. Not recorded = sent before 26 December 2026, when Yatra started keeping its own wording.</span></div><div id="fmList">' +
+    (rows.length ? '<div class="nx-tablewrap"><table class="nx-table tight nx-trtable"><thead><tr><th>Sent</th><th>Student</th><th>Email</th><th>Sent by</th><th>Wording</th><th><span class="nx-sr">View</span></th></tr></thead><tbody>' + rows.map(x => { const s = x.nex_students;
+      return '<tr><td data-l="Sent">' + esc(fmtDT(x.sent_at)) + '</td><td data-l="Student">' + (s ? '<a href="#/students/' + s.id + '"><b>' + esc(fullName(s)) + '</b></a>' : '–') + '</td><td data-l="Email">' + esc(FU_NTH(x.step)) + ' follow-up</td><td data-l="Sent by">' + esc(x.sent_by || '–') + '</td><td data-l="Wording">' + fmPill(x) + '</td><td><button type="button" class="nx-btn sm" data-fm="' + esc(x.id) + '">View</button></td></tr>'; }).join('') + '</tbody></table></div>'
+      : empty(FM.only ? 'No edited emails yet' : 'No follow-up emails yet')) + '</div></div>';
+});

@@ -1,7 +1,7 @@
 // The Overview tab of a person (pipeline/pl-students.js: tabDetails, timelineItems). The real files in a node `vm`; nothing touches a database. Names are made up.
 import fs from 'node:fs'; import vm from 'node:vm'; import assert from 'node:assert/strict';
 const read = f => fs.readFileSync(f, 'utf8'), stub = () => new Proxy(function () {}, { get: (t, k) => k === Symbol.toPrimitive ? () => '' : stub(), apply: () => stub(), set: () => true });
-const ctx = vm.createContext({ console, document: stub(), window: stub(), navigator: {}, sessionStorage: { getItem() { return null; }, setItem() {} }, localStorage: { getItem() { return null; }, setItem() {}, removeItem() {} }, setTimeout, clearTimeout, setInterval() {}, route() {}, empty: (a, b) => a + (b || ''),
+const ctx = vm.createContext({ console, document: stub(), window: stub(), navigator: {}, sessionStorage: { getItem() { return null; }, setItem() {} }, localStorage: { getItem() { return null; }, setItem() {}, removeItem() {} }, setTimeout, clearTimeout, setInterval() {}, route() {}, fuMailSection: () => '', empty: (a, b) => a + (b || ''),
   fetch: async () => { throw new Error('network is stubbed'); }, Element: { prototype: {} }, location: { hash: '' }, history: {}, URLSearchParams, HRS: { locked: false }, BroadcastChannel: class { addEventListener() {} postMessage() {} close() {} } });
 ['pl-core', 'pl-ui', 'pl-payments', 'pl-classes', 'pl-placement', 'pl-students'].forEach(f => vm.runInContext(read('pipeline/' + f + '.js'), ctx, { filename: f }));
 const R = s => vm.runInContext(s, ctx); R("ME.name = 'Test Staff'; CT.ready = true; PS.ready = true; REF.status = {};");

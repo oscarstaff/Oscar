@@ -2,7 +2,7 @@
 import fs from 'node:fs'; import vm from 'node:vm'; import mod from 'node:module'; import assert from 'node:assert/strict';
 const read = f => fs.readFileSync(f, 'utf8'), strip = s => mod.stripTypeScriptTypes(s), url = s => 'data:text/javascript;base64,' + Buffer.from(s).toString('base64');
 const page = read('pipeline/pl-emails.js'), edge = read('scripts/edge/email-template.ts'), block = s => s.slice(s.indexOf('/* SHARED-EMAIL-START'), s.indexOf('/* SHARED-EMAIL-END */'));
-const ctx = { console }; vm.createContext(ctx); vm.runInContext(page + ';globalThis.X = { ET_TAGS, etProblem, etFill, etSubject, etPlain, etHtml, EM, EM_ORIG, EM_SAMPLE, emWarn };', ctx); const X = ctx.X;
+const ctx = { console, route() {} }; vm.createContext(ctx); vm.runInContext(page + ';globalThis.X = { ET_TAGS, etProblem, etFill, etSubject, etPlain, etHtml, EM, EM_ORIG, EM_SAMPLE, emWarn };', ctx); const X = ctx.X;
 const tplUrl = url(strip(edge)), T0 = await import(tplUrl);
 let n = 0; const T = async (name, f) => { await f(); n++; console.log('ok  ' + name); };
 await T('the page and the senders share the same code, letter for letter', () => { assert.ok(block(page).length > 3000); assert.equal(block(page), block(edge)); });
@@ -98,6 +98,13 @@ await T('the sender end to end: a preview of a payment follow-up reads that enro
   r = await go({ pays: [{ amount: 900, enrolment_id: null }] }); assert.ok(!/paid so far/.test(r.body)); r = await go({ agent: 'a1' }); assert.match(r.body, /as agreed with your agent/);
   r = await go({ plc: 'confirmed_no_plc' }); assert.match(r.body, /without placement/); assert.doesNotMatch(r.body, /\$500/); r = await go({ step: 3, stage: 'checklist_sent', note: '3rd follow-up', plc: 'confirmed_no_plc' }); assert.doesNotMatch(r.body, /placement/i); r = await go({ step: 3, stage: 'checklist_sent', note: '3rd follow-up' }); assert.match(r.body, /120 hours/);
   r = await go({ stage: 'checklist_sent' }); assert.equal(r.payment, false); assert.match(r.subject, /^Remaining Documents$/); r = await go({ note: '1st follow-up' }); assert.deepEqual([r.empty, r.past, r.body], [true, true, ''], 'past the documents: no email');
+  /* a real send (the mail script is stubbed): the log keeps the wording that was shown next to what went out, and a made-up "original" is not believed */
+  const logs = [], base = globalThis.fetch; globalThis.fetch = async (u, o) => { u = String(u); if (u.includes('nex_can_act')) return new Response('true'); if (u.includes('nex_email_log') && o && o.method === 'POST') { logs.push(JSON.parse(o.body)); return new Response(null, { status: 201 }); }
+    if (u === 'x') return new Response(JSON.stringify({ ok: true, remaining: 9 })); return base(u, o); };
+  A = { note: '3rd follow-up', stage: 'checklist_sent', pays: [], step: 3 }; const post = async b => (await H(new Request('https://x.test', { method: 'POST', headers: { Authorization: 'Bearer ' + jwt }, body: JSON.stringify({ student_id: S, step: 3, followup_id: F, ...b }) }))).json();
+  const pv = await post({ preview: true }); assert.ok(pv.sig && pv.body);
+  r = await post({ subject: pv.subject, body: 'Only the resume please', sig: pv.sig, orig_subject: pv.subject, orig_body: pv.body }); assert.equal(r.sent, true, JSON.stringify(r)); assert.deepEqual([logs[0].body, logs[0].orig_body, logs[0].sent_by], ['Only the resume please', pv.body, 'Test Staff']);
+  await post({ subject: pv.subject, body: 'x y z', sig: pv.sig, orig_subject: pv.subject, orig_body: 'x y z' }); assert.equal(logs[1].orig_body, pv.body, 'a forged original is replaced by what Yatra writes'); await post({ subject: pv.subject, body: pv.body }); assert.equal(logs[2].orig_body, logs[2].body, 'an app tab from before still gets a record');
 });
 await T('a returning student is asked only for the course being followed up, never for a finished one', async () => {
   const f = await import(url(strip(read('scripts/edge/nex-send-followup.ts')).replace('"./template.ts"', JSON.stringify(tplUrl)).replace(/^import \{ serve \}.*$/m, 'const serve = () => {};') + '\n// chased'));
