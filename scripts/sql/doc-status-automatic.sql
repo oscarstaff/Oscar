@@ -1,4 +1,4 @@
--- NOT APPLIED YET. Asked by Sanny 26 Dec 2026: Docs completed and Incomplete docs set themselves. Run it after nex-send-followup is redeployed.
+-- APPLIED to the live project 26 Dec 2026. Asked by Sanny 26 Dec 2026: Docs completed and Incomplete docs set themselves. Run it after nex-send-followup is redeployed.
 -- 1. The last document the course needs is marked received: Checklist sent or Incomplete docs becomes Docs completed. Paid or not. What follows is what a press on Docs completed always did:
 --    not paid = payment follow-ups, paid = the follow-ups close, and an application already Processed moves the enrolment to Processed (nex_enrol_docs_processed).
 -- 2. A needed document is unticked or marked as a problem: Docs completed becomes Incomplete docs. Only when a staff member does it: the USI check (nex_usi_sync) also does this by itself.

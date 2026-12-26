@@ -1,4 +1,4 @@
--- NOT APPLIED YET. Clearer wording for the three payment follow-ups (Sanny, 26 Dec 2026). Run it AFTER nex-send-followup is redeployed.
+-- APPLIED to the live project 26 Dec 2026. Clearer wording for the three payment follow-ups (Sanny, 26 Dec 2026). Run it AFTER nex-send-followup is redeployed.
 -- The bank details are NOT in this file: the lines from "Bank:" to "Reference:" are carried over from the saved wording. A wording a hub admin has changed by hand (updated_by is set) is left alone.
 -- ROLLBACK: the old wording is in zz_pay_mail_bak_20261226; copy subject and body back.
 create table if not exists public.zz_pay_mail_bak_20261226 as select * from public.nex_email_templates where id in ('followup_pay_1', 'followup_pay_2', 'followup_pay_later');
