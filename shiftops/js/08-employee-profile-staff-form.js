@@ -493,9 +493,9 @@ function _epRenderHeader(){
   document.getElementById('empProfHeader').innerHTML=
     '<div class="avatar ep-av" style="background:'+s.color+'">'+initials(s)+'</div>'+
     '<div class="ep-id"><h2>'+full+'</h2><div class="ep-meta"><span>'+_cdEsc(s.team||'No team')+'</span><span class="ep-role'+(s.isHubAdmin||s.isTeamLead?' on':'')+'">'+role+'</span>'+
-      (s.email?'<a href="mailto:'+_cdEsc(s.email)+'">'+_cdEsc(s.email)+'</a>':'')+'</div></div>'+
+      (s.email?'<a href="mailto:'+_cdEsc(s.email)+'">'+_cdEsc(s.email)+'</a>':'')+ofbTag(s)+'</div></div>'+ofbBtn(s)+
     '<div class="ep-now" id="epNow"><span>Today</span><b>&nbsp;</b></div>';
-  const st=document.getElementById('epStepper'); if(st) st.hidden=!_hrAdmin();
+  const st=document.getElementById('epStepper'); if(st) st.hidden=!_hrAdmin(); ofbReady();
 }
 
 /* the tabs this person may see */

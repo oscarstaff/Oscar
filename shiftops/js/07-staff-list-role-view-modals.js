@@ -1,5 +1,6 @@
 // ── STAFF LIST ────────────────────────────────────────────────────────────
 function renderStaffList(){
+  ofbReady();
   try{ _syncWeekLeavesToSubmissions(); }catch(e){}
   const el=document.getElementById('staffList');
   const tl={full:'Full-time',part:'Part-time',casual:'Casual'},tb={full:'badge-full',part:'badge-part',casual:'badge-casual'};
@@ -30,7 +31,7 @@ function renderStaffList(){
       : (isTeamLead ? ` <span style="background:var(--accent-dim);color:var(--accent-text);border:1px solid var(--accent-border);border-radius:3px;padding:1px 5px;font-size:8px;font-weight:700;font-family:var(--mono)">TEAM LEAD</span>` : '');
     html+=`<div class="staff-list-row" data-find="${_cdEsc((s.first+' '+s.last+' '+(s.team||'')).toLowerCase())}" data-team="${(s.team||'').replace(/"/g,'&quot;')}">
       <div class="emp-id">${_rowNo}</div>
-      <div style="display:flex;align-items:center;gap:11px;cursor:pointer" onclick="openEmpProfile(${s.id})" title="Open profile"><div class="avatar" style="background:${s.color}">${initials(s)}</div><div><div class="emp-name">${s.first} ${s.last}${roleBadge}</div><div class="emp-team">${s.team||'No team'}</div></div></div>
+      <div style="display:flex;align-items:center;gap:11px;cursor:pointer" onclick="openEmpProfile(${s.id})" title="Open profile"><div class="avatar" style="background:${s.color}">${initials(s)}</div><div><div class="emp-name">${s.first} ${s.last}${roleBadge}${ofbTag(s)}</div><div class="emp-team">${s.team||'No team'}</div></div></div>
       <div><span class="badge ${tb[s.type]||'badge-casual'}">${tl[s.type]||'Not set'}</span></div>
       <div style="font-family:var(--mono);font-size:12.5px">${s.maxHours}h</div>
       <div style="font-family:var(--mono);font-size:12.5px;color:${pct>100?'var(--warn)':'inherit'}">${hrs.toFixed(1)}h</div>
