@@ -97,6 +97,8 @@ async function btCopyEmails(list) {
 }
 
 const btLive = p => !BT_OFF.includes(p.status);
+/* does this placement hold a place? Didn't Agree does not: the student is back on the Ready list, and the row only stays as history. Same rule as nex_placement_holds in the database. */
+const btHolds = p => btLive(p) && btConf(p) !== 'didnt_agree';
 function btDate(d) { return d ? new Date(d + 'T12:00:00').toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: TZ }) : ''; }
 function btAddDays(d, n) { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); }
 async function btMin() {
@@ -108,7 +110,7 @@ async function btMin() {
 /* the day an aged care actually starts: its own date when it has one (holidays), otherwise the batch's */
 const btStart = (batch, card) => (card && card.starts_on) || batch.starts_on;
 function btCardName(c) { return c.is_others ? 'Others confirmed' : ((c.nex_facilities || {}).name || '(aged care)'); }
-function btCount(places, cardId, shift) { return places.filter(p => p.batch_facility_id === cardId && btLive(p) && (!shift || p.shift === shift)).length; }
+function btCount(places, cardId, shift) { return places.filter(p => p.batch_facility_id === cardId && btHolds(p) && (!shift || p.shift === shift)).length; }
 function btStudent(p) { return (p.nex_enrolments || {}).nex_students || null; }
 function btRefresh() { const b = $('#plBody'); if (b && PL.tab === 'batches') return renderBatches(b, null).catch(e => { b.innerHTML = empty('Could not load', e.message); }); }
 
@@ -150,7 +152,7 @@ function acFact(icon, label, val) { return '<span class="nx-ac-f">' + ico(icon) 
 
 function acCardHtml(c, places, today, asked) {
   const b = c.nex_batches, start = btStart(b, c), w = acWhen(start, today);
-  const mine = places.filter(p => p.batch_facility_id === c.id && btLive(p));
+  const mine = places.filter(p => p.batch_facility_id === c.id && btHolds(p));
   const quota = c.quota_am + c.quota_pm + c.quota_night;
   const bars = c.is_others ? '' : BT_SHIFTS.map(([k, l]) => { const q = c['quota_' + k], n = mine.filter(p => p.shift === k).length; if (!q && !n) return '';
     return '<span class="nx-ac-sh ' + (n > q ? 'over' : (q && n === q ? 'full' : '')) + '"><span>' + l + '</span><i><u style="width:' + (q ? Math.min(100, Math.round(n / q * 100)) : 100) + '%"></u></i><b>' + n + '/' + q + '</b></span>'; }).join('');
@@ -188,7 +190,7 @@ async function renderBatches(body, stale) {
   cards.sort((a, b) => startOf(a).localeCompare(startOf(b)) || (a.is_others - b.is_others) || btCardName(a).localeCompare(btCardName(b)));
   /* a card stays through its start day, then it is chopped off this page: the students who started are in the Started placement tab */
   const upcoming = cards.filter(c => startOf(c) >= today);
-  const live = places.filter(btLive).length, nCare = upcoming.length;
+  const live = places.filter(btHolds).length, nCare = upcoming.length;
   const head = '<div class="nx-toolbar" style="border-top:0">' +
     '<span class="nx-muted">' + nCare + (nCare === 1 ? ' aged care' : ' aged cares') + ' starting today or coming up · ' + live + ' students placed in all</span>' +
     '<span class="nx-btnrow" style="margin-left:auto">' +
@@ -225,7 +227,7 @@ function othersConfirmedAsk(r, after) {
     { k: 'note', label: 'Notes / Orientation', type: 'textarea', full: true, placeholder: 'Orientation date and time, who to see, anything else to remember' }
   ], async v => {
     const { batch, card } = await btOthersFor(v.start_date);
-    if ((await sel('nex_placements', 'select=id,status&enrolment_id=eq.' + r.enrolment_id + '&batch_id=eq.' + batch.id)).some(btLive)) throw new Error('This student is already placed for that week. Open Others confirmed to change them.');
+    if ((await sel('nex_placements', 'select=id,status,confirmation&enrolment_id=eq.' + r.enrolment_id + '&batch_id=eq.' + batch.id)).some(btHolds)) throw new Error('This student is already placed for that week. Open Others confirmed to change them.');
     await ins('nex_placements', { enrolment_id: r.enrolment_id, batch_id: batch.id, batch_facility_id: card.id, facility_id: r.facility_id || null, facility_text: r.facility_text || (r.nex_facilities || {}).name || null, status: 'site_date_allocated', confirmation: 'confirmed', start_date: v.start_date, note: v.note }, true);
     toast((name || 'Student') + ' moved to Others confirmed'); if (after) await after(); else render();
   }, 'Move to Others confirmed', '<div class="nx-card-b" style="padding:0 0 10px"><b>' + esc(name || 'This student') + '</b>' + (fac ? ' at <b>' + esc(fac) + '</b>' : '') + ': request granted. Each student has their own start date.</div>');
@@ -404,7 +406,7 @@ route(/^\/placement\/aged-care\/([0-9a-f-]{36})$/, async m => {
   const handouts = card.is_others ? {} : await btHandouts(live.filter(p => btConf(p) !== 'didnt_agree').map(p => p.id));   /* newest logbook handed out, by placement */
   const fact =(k, v) => '<div><dt>' + esc(k) + '</dt><dd>' + (v ? esc(v) : '<span class="nx-muted">Not set</span>') + '</dd></div>';
   const where = [fac.suburb, fac.address].filter(Boolean).join(' · '), who = [fac.contact_name, fac.phone].filter(Boolean).join(' · ');
-  const shiftsLine = card.is_others ? '' : '<div class="nx-help ac-quota">' + BT_SHIFTS.map(([k, l]) => l + ' ' + live.filter(p => p.shift === k).length + ' of ' + (card['quota_' + k] || 0)).join(' · ') + '</div>';
+  const shiftsLine = card.is_others ? '' : '<div class="nx-help ac-quota">' + BT_SHIFTS.map(([k, l]) => l + ' ' + live.filter(p => btHolds(p) && p.shift === k).length + ' of ' + (card['quota_' + k] || 0)).join(' · ') + '</div>';
   const cf = (p, to, label, cls) => '<button type="button" class="nx-btn sm ' + (cls || '') + '" data-cf="' + p.id + '" data-to="' + to + '">' + label + '</button>';
   /* a placement row: who (name, shift, logbook flag) on the left with the course and stage under it; the actions on the right.
      One clear next step is filled (Confirm, or Logbook collected); the rest are quiet. Withdraw is red, quiet, and set apart so it is not hit by mistake (it asks first). */
@@ -425,7 +427,7 @@ route(/^\/placement\/aged-care\/([0-9a-f-]{36})$/, async m => {
   /* one group per shift, in the order of the day; a shift with nobody in it on this tab is left out. The heading says the shift, so the rows do not */
   const byShift = list => card.is_others ? '<ul class="nx-list">' + list.map(p => row(p)).join('') + '</ul>' : BT_SHIFTS.concat([['', 'No shift']]).map(([k, l]) => { const g = list.filter(p => (BT_SHIFT_L[p.shift] ? p.shift : '') === k);
     return g.length ? '<section class="ac-shift" aria-label="' + l + '"><div class="ac-shift-h"><h4>' + l + ' <span class="nx-muted">' + [g.length + (g.length === 1 ? ' student' : ' students'), k ? acSlot(card, k) : '', k && acOrientAt(card, k) ? 'orientation ' + acOrientAt(card, k) : ''].filter(Boolean).join(' · ') + '</span></h4><button type="button" class="nx-btn sm quiet" data-cpe="' + k + '" aria-label="' + esc('Copy the emails of the ' + l + ' students on this tab') + '">' + ico('copy') + 'Copy emails</button></div><ul class="nx-list">' + g.map(p => row(p, true)).join('') + '</ul></section>' : ''; }).join('');
-  const stu = '<div class="nx-card-h"><h3>Students (' + live.length + ')</h3><button type="button" class="nx-btn sm primary" id="acAdd">' + ico('plus') + 'Add student</button></div>' + shiftsLine + tabsHtml +
+  const stu = '<div class="nx-card-h"><h3>Students (' + live.filter(btHolds).length + ')</h3><button type="button" class="nx-btn sm primary" id="acAdd">' + ico('plus') + 'Add student</button></div>' + shiftsLine + tabsHtml +
     '<div class="ac-body"><div id="acShown">' + (shown.length ? byShift(shown) : '<div class="nx-help">' + (live.length ? 'Nobody is in ' + BT_CONF_L[tab] + '.' : 'Nobody is placed here yet. Press + Add student to start.') + '</div>') + '</div>' +
     (asked.length ? '<h3 style="font-size:15px;margin:16px 0 4px">Asked for this aged care (' + asked.length + ')</h3><div class="nx-help">They asked for this aged care around this date. Pick a shift and add them.</div><ul class="nx-list">' + asked.map(r => '<li><div><b>' + esc(fullName(r)) + '</b> ' + (r.placement_docs_missing > 0 ? ppMissPill(r) : (r.paid_ok ? '<span class="nx-pill ok">Ready</span>' : '<span class="nx-pill bad">Needs more payment</span>')) + ' ' + ppPills(r) + '<small>' + ppPhone(r.phone) + ' · ' + esc([r.want_start ? 'Wants ' + fmtDate(r.want_start) : '', ppShiftText(r), r.want_note].filter(Boolean).join(' · ')) + '</small></div><span class="nx-btnrow"><select class="nx-sel sm" data-ashift="' + r.enrolment_id + '" aria-label="Shift">' + '<option value="">Choose a shift</option>' + btShiftsFor(card).map(([k, l]) => '<option value="' + k + '"' + (((r.pref_shifts || [])[0] || '') === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select><button type="button" class="nx-btn sm primary" data-aadd="' + r.enrolment_id + '">Add</button></span></li>').join('') + '</ul>' : '') +
     (gone.length ? '<details style="margin-top:10px"><summary class="nx-muted">Withdrawn or closed (' + gone.length + ')</summary><ul class="nx-list">' + gone.map(p => row(p)).join('') + '</ul></details>' : '') + '</div>';
@@ -480,7 +482,8 @@ route(/^\/placement\/aged-care\/([0-9a-f-]{36})$/, async m => {
       const sibs = li ? $$('[data-cf]', li) : [b]; sibs.forEach(x => { x.disabled = true; });   /* both choices on the row, so a fast second press cannot send a second save */
       let lv = null; try { lv = typeof rowLeave === 'function' ? rowLeave(li, Math.sign(ci(to) - ci(BT.tab || BT_TAB1))) : null; } catch (e) { lv = null; }
       try { await upd('nex_placements', 'id=eq.' + b.dataset.cf, { confirmation: to }); } catch (e) { try { if (lv) lv.undo(); } catch (x) {} toast(e.message, true); sibs.forEach(x => { x.disabled = false; }); return; }
-      toast(BT_CONF_L[to]);
+      if (typeof RD !== 'undefined') RD.sets = null;   /* the Ready list changes with this: read it again */
+      toast(to === 'didnt_agree' ? "Didn't Agree. They can be placed again from the Ready list." : BT_CONF_L[to]);
       if (lv) await lv.done;
       const from = BT.tab || BT_TAB1;
       render().then(() => { try {

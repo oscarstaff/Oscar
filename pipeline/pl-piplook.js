@@ -205,7 +205,7 @@ async function pipRecord(id) {
   const at = 'enrolment_id=in.' + inList(enr.map(e => e.id)), of = (t, q) => enr.length ? sel(t, q) : [];
   const [refunds, plcs, reqs, docs, problems] = await Promise.all([
     of('nex_refunds', 'select=enrolment_id,amount&' + at),
-    of('nex_placements', 'select=status,start_date,facility_text,nex_facilities(name)&archived_at=is.null&' + at + '&order=created_at.desc'),
+    of('nex_placements', 'select=status,confirmation,start_date,facility_text,nex_facilities(name)&archived_at=is.null&' + at + '&order=created_at.desc'),
     of('nex_placement_requests', 'select=status,facility_text,nex_facilities(name)&' + at + '&order=created_at.desc'),
     of('nex_enrolment_docs', 'select=enrolment_id,doc_type_id,received_on&' + at),
     DS.ready ? of('nex_doc_problems', 'select=enrolment_id,doc_type_id&' + at) : []
@@ -228,7 +228,7 @@ function pipDocs(c) {
 const pipPlaceOf = p => (p.nex_facilities || {}).name || p.facility_text || '';
 /* the placement to speak of: one that is on, else a request, else one that ended. kind: the list its status is from */
 function pipPlace(c) {
-  const p = c.plcs.find(btLive), q = c.reqs[0], x = p || q || c.plcs[0];
+  const p = c.plcs.find(btHolds), q = c.reqs[0], x = p || q || c.plcs.find(y => !btLive(y));
   if (x) return { at: pipPlaceOf(x), kind: x === q ? 'placement' : 'placement_stage', status: x.status, start: x.start_date ? fmtDate(x.start_date) : '', asked: x === q };
   const w = PS.plc ? [...new Set(c.enr.map(e => e.placement_status ? statusLabel('placement_queue', e.placement_status) : 'Not decided'))] : [];
   return { none: w.length === 1 && w[0] === statusLabel('placement_queue', 'plc_done') ? 'Marked Done, with no placement on record' : 'Not placed yet' + (w.length ? '. Placement wanted: ' + w.join(', ') : '') };

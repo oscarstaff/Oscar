@@ -128,6 +128,10 @@ await t('Copy emails: one button per shift, that shift on this tab only, nobody 
   await b[0].onclick(); await b[1].onclick(); assert.deepEqual(got, ['a@example.com, b@example.com', 'pm@example.com']); assert.match(W().toast[0][0], /^Copied 2 emails\. No email on record for Test Student3\.$/); assert.equal(W().toast[1][0], 'Copied 1 email.');
   ctx.navigator.clipboard = { writeText: async () => { throw new Error('refused'); } }; await b[1].onclick(); assert.match(W().modal.at(-1).body, /pm@example\.com<\/textarea>/);
 });
+await t("Didn't Agree holds no place: not counted in the total or the shift, and still listed on its tab", async () => {
+  const h = await page({}, [P('1'), P('2', { confirmation: 'didnt_agree' }), P('3', { confirmation: 'confirmed' })], 'didnt_agree');
+  assert.match(h, /<h3>Students \(2\)<\/h3>/); assert.match(h, /AM 2 of /); assert.match(h, /Student2/); assert.equal(R("btHolds({ status: 'x', confirmation: 'didnt_agree' })"), false); assert.equal(R("btHolds({ status: 'withdrawn' })"), false); assert.equal(R('btHolds({ status: null })'), true);
+});
 await t('Remove shows on live Not Confirmed and Confirmed rows, and nowhere else', async () => {
   const has = async (o, tab, c, h) => /data-rm="1"/.test(await page(c, [P('1', o)], tab, h));
   assert.equal(await has({}), true); assert.equal(await has({ confirmation: 'confirmed' }, 'confirmed'), true); assert.equal(await has({ start_date: '2026-12-23' }), true, 'on the start day'); assert.equal(await has({ status: null }), true);

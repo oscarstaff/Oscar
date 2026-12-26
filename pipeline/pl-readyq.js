@@ -351,7 +351,7 @@ async function rdPlace(r, done) {
   try {
     const all = await sel('nex_batch_facilities', 'select=*,nex_facilities(name,suburb),nex_batches(id,starts_on)&limit=1000');
     cards = rdCards(all, today);
-    if (cards.length) places = await sel('nex_placements', 'select=id,status,shift,batch_facility_id&batch_facility_id=in.' + inList(cards.map(c => c.id)) + '&limit=2000');
+    if (cards.length) places = await sel('nex_placements', 'select=id,status,shift,confirmation,batch_facility_id&batch_facility_id=in.' + inList(cards.map(c => c.id)) + '&limit=2000');
     if (m.gone) return;
     const asked = cards.filter(c => r.want_facility_id && c.facility_id === r.want_facility_id)[0];
     cs.innerHTML = '<option value="">' + (cards.length ? 'Choose an aged care' : 'No aged care is coming up. Add one in Batches first.') + '</option>' +
