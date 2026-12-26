@@ -1,9 +1,10 @@
 // Oprs EMS: email a staff member about their last day. POST { id, subject, body } where id is a scheduled row of staff_offboarding.
 // The recipient is always the email on their staff profile; the caller cannot choose it. Every read and write uses the caller's own token, so the database decides:
-// staff_offboarding can be read by hub admins only, and staff_offboard_emailed checks the hub admin and their second step again. Replies go to the hub admin who sent it.
-// Sent from the enrolment mailbox (NEX_MAIL_URL / NEX_MAIL_KEY). Deployed as one file.
+// staff_offboarding can be read by hub admins only, and staff_offboard_emailed checks the hub admin and their second step again.
+// Sent ONLY from the payroll Gmail, by its own mail script (scripts/payroll-mail-relay.gs, secrets NEX_MAIL5_URL / NEX_MAIL5_KEY); replies go back there. It never falls back to another mailbox: other staff can open those.
+// Deployed as one file.
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-const SB = Deno.env.get("SUPABASE_URL")!, ANON = Deno.env.get("SUPABASE_ANON_KEY")!, MAIL_URL = Deno.env.get("NEX_MAIL_URL") || "", MAIL_KEY = Deno.env.get("NEX_MAIL_KEY") || "";
+const SB = Deno.env.get("SUPABASE_URL")!, ANON = Deno.env.get("SUPABASE_ANON_KEY")!, MAIL_URL = Deno.env.get("NEX_MAIL5_URL") || "", MAIL_KEY = Deno.env.get("NEX_MAIL5_KEY") || "";
 const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" };
 const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...CORS, "Content-Type": "application/json" } });
 const EMAIL = /^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]{2,}$/, UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -37,14 +38,14 @@ serve(async (req) => {
     if (hub !== true || (need !== false && second !== true)) return json({ message: "Only hub admins can send this, with their 6-digit code confirmed in Nexus." }, 403);
     const row = (await rest(`staff_offboarding?id=eq.${id}&status=eq.scheduled&select=staff_name`, jwt))[0];
     if (!row) return json({ message: "This is already finished or cancelled." }, 409);
-    const [them, me] = await Promise.all([rest(`staff_credentials?staff_name=eq.${encodeURIComponent(row.staff_name)}&select=email`, jwt), rest(`staff_credentials?auth_uid=eq.${c.sub}&select=email`, jwt).catch(() => [])]);
+    const them = await rest(`staff_credentials?staff_name=eq.${encodeURIComponent(row.staff_name)}&select=email`, jwt);
     const to = real(them[0] && them[0].email);
     if (!to) return json({ message: "There is no email address on their staff profile." }, 422);
-    if (!MAIL_URL || !MAIL_KEY) return json({ message: "The mailbox is not connected." }, 503);
-    const r = await fetch(MAIL_URL, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, redirect: "follow", body: JSON.stringify({ key: MAIL_KEY, to, subject, text: body, html: offboardHtml(body), replyTo: real(me[0] && me[0].email), fromName: "Oscars Training Centre" }) });
+    if (!MAIL_URL || !MAIL_KEY) return json({ message: "The payroll Gmail is not connected yet." }, 503);
+    const r = await fetch(MAIL_URL, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, redirect: "follow", body: JSON.stringify({ key: MAIL_KEY, to, subject, text: body, html: offboardHtml(body), fromName: "Oscars Training Centre" }) });
     let j: any = null; try { j = JSON.parse(await r.text()); } catch { /* not json */ }
-    if (j && j.error === "daily_limit") return json({ message: "The mailbox has reached its daily sending limit. Try again tomorrow." }, 429);
-    if (!r.ok || !j || j.ok !== true) return json({ message: "The mailbox did not accept the email." }, 502);
+    if (j && j.error === "daily_limit") return json({ message: "The payroll Gmail has reached its daily sending limit. Try again tomorrow." }, 429);
+    if (!r.ok || !j || j.ok !== true) return json({ message: "The payroll Gmail did not accept the email." }, 502);
     const noted = await rest("rpc/staff_offboard_emailed", jwt, { p_id: id, p_to: to, p_subject: subject, p_body: body }).then(() => true).catch(() => false);
     return json({ ok: true, to, noted });
   } catch (e) { return json({ message: (e as Error).message || "Something went wrong." }, 500); }

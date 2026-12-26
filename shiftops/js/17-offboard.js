@@ -42,7 +42,7 @@ async function ofbOpen(id){
     (was&&was.last_error?'<p class="hr-err">They were not removed: '+_hrE(was.last_error)+'</p>':'')+
     '<label class="hr-f"><span>Last day</span><input class="form-input" type="date" id="ofbDay" min="'+t+'" max="'+_hrAdd(t,366)+'" value="'+(was?was.last_day:'')+'"></label>'+
     '<div class="ofb-what" id="ofbWhat" aria-live="polite"></div>'+
-    '<label class="ofb-ck"><input type="checkbox" id="ofbSend"'+(mail&&!was?' checked':'')+(mail?'':' disabled')+'> <span>'+(mail?'Email '+_hrE(mail):'No email address on their profile')+(was&&was.emailed_at?'<small>Already sent '+_epAgo(was.emailed_at).toLowerCase()+(was.email_day!==was.last_day?', with a different date':'')+'</small>':'')+'</span></label>'+
+    '<label class="ofb-ck"><input type="checkbox" id="ofbSend"'+(mail&&!was?' checked':'')+(mail?'':' disabled')+'> <span>'+(mail?'Email '+_hrE(mail)+' from the payroll Gmail':'No email address on their profile')+(was&&was.emailed_at?'<small>Already sent '+_epAgo(was.emailed_at).toLowerCase()+(was.email_day!==was.last_day?', with a different date':'')+'</small>':'')+'</span></label>'+
     '<div id="ofbMail"><label class="hr-f"><span>Subject</span><input class="form-input" id="ofbSub" maxlength="200"></label><label class="hr-f"><span>Message</span><textarea class="form-input" id="ofbBody" rows="13" maxlength="7900"></textarea></label></div>'+
     '<div class="hr-err" id="ofbErr" role="alert" hidden></div>'+
     '<div class="so-dlg-f">'+(was?'<button type="button" class="btn btn-ghost ofb-stop" id="ofbStop">They are staying</button>':'')+'<button type="button" class="btn btn-ghost" id="ofbX">Close</button><button type="button" class="btn so-dlg-danger" id="ofbGo" disabled></button></div></div>';
