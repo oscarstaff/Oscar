@@ -1,4 +1,4 @@
--- NOT APPLIED until Sanny says yes. Safe to run again. Until it is run, Oprs EMS hides Offboard by itself.
+-- APPLIED to the live project 26 Dec 2026. Safe to run again. Until it is run, Oprs EMS hides Offboard by itself.
 -- WHAT IT ADDS: a hub admin picks a staff member's last day. At 9 pm Sydney time that day the database removes their access by itself:
 --   deleted: the login (with its sessions, authenticator and passkeys), staff_credentials, staff_settings, staff_names, app_access, push_subscriptions, availability, lock passes, and shifts AFTER the last day.
 --   kept: clock-ins, hours, leave, payroll rates, HR file, calls, and everything they did in Yatra. The final payrun still lists anyone who worked in its dates.
