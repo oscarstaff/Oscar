@@ -36,7 +36,7 @@ function bindPlacement() {
         let query = 'select=*,nex_facilities(name),nex_enrolments(student_id,nex_students(id,first_name,last_name))&order=created_at.desc'; if (PL.status) query += '&status=eq.' + PL.status; if (q) query += '&or=(facility_text.ilike.*' + q + '*,student_name.ilike.*' + q + '*)';
         ({ rows, total } = await selPage('nex_placement_requests', query, from, to)); if (stale()) return;
         const eids = rows.filter(r => r.enrolment_id).map(r => r.enrolment_id);   /* who is already in a batch or Others confirmed, so a granted self-placement can offer the move */
-        const placedE = new Set(eids.length ? (await sel('nex_placements', 'select=enrolment_id,status&batch_id=not.is.null&enrolment_id=in.' + inList(eids))).filter(btLive).map(p => p.enrolment_id) : []);
+        const placedE = new Set(eids.length ? (await sel('nex_placements', 'select=enrolment_id,status,confirmation&batch_id=not.is.null&enrolment_id=in.' + inList(eids))).filter(btHolds).map(p => p.enrolment_id) : []);
         if (stale()) return;
         /* three columns, one thing each. What used to be pills, a second row of buttons and a note column is now one quiet line of small text,
            and "Link student" / "Add facility" sit beside the thing they fix. The note and everything else is in Update. */

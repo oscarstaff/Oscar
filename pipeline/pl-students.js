@@ -581,13 +581,13 @@ function placementStatusField(e, fresh) {
   return f;
 }
 /* Choosing Not decided or No switches placement documents off. If the student already has a live placement, the first Save press warns and
-   the second saves. A live placement is one that is not withdrawn, cancelled, denied, not accommodated or rejected (btLive). Pure: rows = that enrolment's placements. */
-function plcLivePlacement(value, rows) { return plcOff(value) && Array.isArray(rows) ? (rows.find(btLive) || null) : null; }
+   the second saves. A live placement is one that is not withdrawn, cancelled, denied, not accommodated, rejected or Didn't Agree (btHolds). Pure: rows = that enrolment's placements. */
+function plcLivePlacement(value, rows) { return plcOff(value) && Array.isArray(rows) ? (rows.find(btHolds) || null) : null; }
 /* the live placement to warn about, or null. A lookup that fails never blocks the save: it just does not warn. */
 async function plcWarnLookup(e, value) {
   if (!plcOff(value) || !e || !e.id) return null;
   try {
-    const p = plcLivePlacement(value, await sel('nex_placements', 'select=id,status,facility_text,facility_id&enrolment_id=eq.' + e.id));
+    const p = plcLivePlacement(value, await sel('nex_placements', 'select=id,status,confirmation,facility_text,facility_id&enrolment_id=eq.' + e.id));
     if (!p) return null;
     let name = p.facility_text || '';
     if (!name && p.facility_id) { try { name = ((await sel('nex_facilities', 'select=name&id=eq.' + p.facility_id))[0] || {}).name || ''; } catch (x) {} }
