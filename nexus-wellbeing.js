@@ -5,7 +5,8 @@
    their own screen and nothing is sent to anyone. A log row (name, popup type, time) is saved to
    wellbeing_popup_log, which only hub admins can read (ShiftOps > Employees > Wellbeing).
    NOTE: the popup footer (WB_TEXT / _wbRender) still says "Nobody else is told", which is no longer true.
-   "popup shown on <date>" is also kept in this browser, so it does not repeat.
+   At most one popup every 2 days, whichever type it is (Sanny, 26 Dec 2026). The saved log decides, so a new browser, phone or private
+   window does not bring it back early. A copy is kept in this browser too, for when the log cannot be read.
    It never blocks anything: "Close" always works, and every failure path just shows nothing.
 
    Rules (change the numbers here and nowhere else):
@@ -23,7 +24,7 @@ const WB = {
   lotMin: 60, lotDays: 2, lotWindow: 7,
   sickCalls: 2, sickWindow: 14,
   maxLateMin: 360,
-  cooldownDays: 7
+  everyHours: 48
 };
 
 function _wbSyd(ts) {
@@ -74,14 +75,14 @@ function wbEvaluate(shifts, ins, leaves, today) {
   return out;
 }
 
-function _wbSeenKey(name, rule) { return 'nxwb:' + name + ':' + rule; }
-function _wbRecentlyShown(name, rule, today) {
-  try {
-    const v = localStorage.getItem(_wbSeenKey(name, rule));
-    return !!v && v > _wbAddDays(today, -WB.cooldownDays);
-  } catch (e) { return false; }
+const _wbSeenKey = function (name) { return 'nxwb:' + name + ':last'; };
+/* Was any popup shown in the last 48 hours? rows = their own newest line in the log, browser = the time kept here (ms). Pure, easy to test. */
+function wbTooSoon(rows, browser, now) {
+  const last = Math.max(Number(browser) || 0, (rows || []).reduce(function (m, r) { return Math.max(m, Date.parse(r.shown_at) || 0); }, 0));
+  return last > 0 && now - last < WB.everyHours * 3600000;
 }
-function _wbMarkShown(name, rule, today) { try { localStorage.setItem(_wbSeenKey(name, rule), today); } catch (e) { /* private mode: it may repeat, that is fine */ } }
+function _wbBrowserLast(name) { try { return localStorage.getItem(_wbSeenKey(name)); } catch (e) { return null; } }
+function _wbMarkShown(name) { try { localStorage.setItem(_wbSeenKey(name), String(Date.now())); } catch (e) { /* private mode: the log still remembers */ } }
 
 const WB_TEXT = {
   late_some: {
@@ -172,7 +173,7 @@ function _wbRender(item, name, today, isTest) {
   const mb = document.getElementById('wbMoreBtn');
   if (mb) mb.onclick = function () { document.getElementById('wbMore').style.display = 'block'; mb.style.display = 'none'; };
   if (!isTest) {                                       /* a test popup never counts as "shown" and is never logged */
-    _wbMarkShown(name, item.key, today);
+    _wbMarkShown(name);
     try { if (typeof sbPost === 'function') Promise.resolve(sbPost('wellbeing_popup_log', { staff_name: name, rule: item.key, n: item.n || null })).catch(function () {}); } catch (e) { /* the log never blocks the popup */ }
   }
   try { el.querySelector('.wb-card').focus({ preventScroll: true }); } catch (e) { /* ignore */ }
@@ -208,6 +209,8 @@ async function checkWellbeing(_try) {
     }
     const today = _wbSyd(Date.now()).ymd;
     const q = encodeURIComponent(name);
+    if (wbTooSoon(null, _wbBrowserLast(name), Date.now())) return;
+    if (wbTooSoon(await sbGet('wellbeing_popup_log', '?staff_name=eq.' + q + '&select=shown_at&order=shown_at.desc&limit=1'), 0, Date.now())) return;
     const from14 = _wbAddDays(today, -WB.someWindow);
     const [shifts, ins, leaves] = await Promise.all([
       sbGet('roster_shifts', '?staff_name=eq.' + q + '&status=eq.assigned&shift_date=gte.' + from14 + '&shift_date=lt.' + today + '&select=shift_date,start_time&limit=200'),
@@ -215,7 +218,7 @@ async function checkWellbeing(_try) {
       sbGet('leave_submissions', '?staff_name=eq.' + q + '&to_date=gte.' + from14 + '&status=eq.approved&select=from_date,to_date,status,reason_type,submitted_at&limit=100')
     ]);
     if (!Array.isArray(shifts) || !Array.isArray(ins) || !Array.isArray(leaves)) return;
-    const hit = wbEvaluate(shifts, ins, leaves, today).find(function (h) { return !_wbRecentlyShown(name, h.key, today); });
+    const hit = wbEvaluate(shifts, ins, leaves, today)[0];
     if (hit) _wbRender(hit, name, today);
   } catch (e) { console.warn('checkWellbeing', e); }
   finally { _wbBusy = false; }
