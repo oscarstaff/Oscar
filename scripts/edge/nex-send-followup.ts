@@ -1,23 +1,9 @@
-// Nex: build and send a lead follow-up email through the workspace Apps Script mail relay.
-// POST { student_id, step: 1, 2, 3, 4 ... (any follow-up number), followup_id?, preview?: true, subject?, body?, force?: true }  or  { quota: true } (how many sends are left today)
-// The recipient is ALWAYS the email on the student's record; the caller cannot choose it.
-// Auth: the caller's token must say role=authenticated and not be expired; the database then checks the
-// token's signature and the person's access on every read (RLS), so a forged token reads nothing.
-// Sending the 1st or 2nd email ticks that follow-up off. From the 3rd on the app finishes the follow-up itself, because it has to ask for the date of the next one.
-// View-only lock (24 Nov 2026): while nex_config.view_only is on, only admins can send (nex_can_act); previews stay open.
-// 25 Nov 2026: the sign-off is the Student Centre Team signature. The email goes out as plain HTML (orange bold sign-off, bold contact lines, blue links, logo under it) with the plain-text wording alongside.
-// 18 Dec 2026: follow-ups 2 and 3 list a missing enrolment form with the link to the Google Form (FORM_URL). Follow-up 1 and 4 on are unchanged.
-// 18 Dec 2026 (3): the HTML is a centred 600px white card; document lists sit in a grey panel with an orange edge instead of the yellow highlight.
-// 21 Dec 2026: the sign-off uses the name style the sender picked in their Yatra profile (default "T. Yuzu"), see signNameOf.
-// 18 Dec 2026 (2): from the 4th follow-up on, each student gets their own email built from their record (laterEmail). The sign-off is signed with the
-// sender's first name, has the secondary email line, and the Students Center logo instead of the Oscars Training Centre one.
-// 19 Dec 2026: no Reply-To any more. It was the sending staff member's login email, and staff logins end in @oscars.local, which cannot
-// receive mail from the internet, so student replies bounced. With no Reply-To, replies go to the From address (support@studentscenter.com.au).
-// 22 Dec 2026: follow-ups belong to an enrolment, so a person can have two 1st follow-ups open. followup_id (optional) says which one this email is for: it is read with the
-// caller's own token, must be an open lead follow-up of this person with this number, and is the only one ticked off. Without it, it works as before.
-// 24 Dec 2026: hub admins can edit the wording in Yatra > Admin > Emails (template.ts): follow-ups 1, 2, 3, and one for 4 on. The parts worked out per student are tags (Draft.tags).
-// 25 Dec 2026: a payment follow-up (documents completed, not paid) has its own three emails with the fee, what is paid and what is left: see paymentDraft.
-// POST { test: true, key, subject, body } sends a hub admin a test. Deployed as two files: index.ts (= this file) and template.ts (= scripts/edge/email-template.ts).
+// YatraLine: the lead and payment follow-up emails, sent from the enrolment mailbox through the Apps Script mail relay (NEX_MAIL_URL / NEX_MAIL_KEY).
+// POST { student_id, step (1 up), followup_id?, preview?, subject?, body?, force? }, { quota: true }, or { test: true, key, subject, body } (a test to a hub admin)
+// The recipient is always the email on the student's record. Every read goes through the database's access rules with the caller's own token.
+// Sending the 1st or 2nd ticks that follow-up off; from the 3rd the app does it, because it asks for the next date. followup_id must be this person's open lead follow-up with this number.
+// Wording: saved by hub admins in Yatra > Admin > Emails (template.ts), else the built-in wording here. The parts worked out per student are tags (Draft.tags).
+// Deployed as two files: index.ts (this file) and template.ts (= scripts/edge/email-template.ts), under 64 KB together.
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { etFill, etFirst, etLoad, etPlain, etSubject, etTest } from "./template.ts";
 
@@ -227,6 +213,7 @@ export type Ctx = {
   today?: string;                  // YYYY-MM-DD, Sydney time
   docsSent?: boolean;              // a real document is in: the enrolment form and the USI do not count, the form ticks those by itself
   paid?: boolean;                  // already a paying student: never asked whether they are still interested, or offered a hold
+  owed?: "all" | "part" | "none" | null;   // what is still to pay on the one course being chased; null = not certain, so the wording stays general
   placementDone?: boolean;         // the placement of the enrolment being chased is finished
 };
 
@@ -328,13 +315,15 @@ export function draftEmail(step: number, first: string, groups: Group[], formLog
   const today = ymd(ctx.today) || new Date().toISOString().slice(0, 10), bk = ctx.booking, booked = !!(bk && bk.status === "booked" && bk.date && bk.date >= today);
   const other = groups.length > 0 && ctx.classCourse === false, classOff = other || ctx.classNeeded === "none" || !!(bk && (bk.status === "attended" || (bk.status === "booked" && !booked)));
   const place = !ctx.noPlacement && !ctx.placementDone && !other;
+  // the certificate line only talks about paying when something is still owed (26 Dec 2026)
+  const pays = ctx.owed === "none" ? "" : ctx.owed === "part" ? " and the remaining balance has been paid" : " and full payment has been made";
   const process = [
     classOff ? "" : booked ? `* Attend your First Aid and CPR class on ${longDate(bk!.date!)}.` : "* Attend the required First Aid & CPR training. (1-2 Days)",
     ...(place ? ["* Complete and return the required placement documents. (We will send the requirement list)",
       "* We will then arrange 120 hours of placement based on availability, timing and location, with your approval.",
       "* If you are currently studying and unable to commence placement, we can arrange placement around your study break, provided all required documents and information are completed and submitted beforehand. Alternative options may also be available.",
-      "* Your Certificate will be issued once the placement logbook is completed and full payment has been made."]
-      : ["* Send us any documents still outstanding.", "* Your Certificate will be issued once everything for your course is complete and full payment has been made."])].filter(Boolean).join("\n");
+      "* Your Certificate will be issued once the placement logbook is completed" + pays + "."]
+      : ["* Send us any documents still outstanding.", "* Your Certificate will be issued once everything for your course is complete" + pays + "."])].filter(Boolean).join("\n");
   return { subject: "Reminder to Send the Remaining Documents for Enrolment", missing, tags: { ...tagsAll, "Process": process },
     body: `${hi}\n\nHope you are well. This is another reminder to send us the following documents required for your enrolment for ${courseText}:\n\n${docList}\n\nKindly send us the documents at your earliest convenience.\n\nPlease refer to the process below:\n\n${process}\n\n${ASK_US}\n\n${sign}` };
 }
@@ -394,21 +383,36 @@ export function withTemplate(d: Draft, tpl: { subject: string; body: string } | 
   return subject && body ? { ...d, subject, body } : d;
 }
 
+// Where the money stands on one enrolment (26 Dec 2026): confirmed less refunds, and what staff have added that is still waiting to be checked. null = cannot be certain.
+// A payment on no course counts when this is their only one; with two or more it could be for either.
+export function moneyOf(pays: any[] | null, refs: any[] | null, enrolmentId: string, enrolments: number): { paid: number | null; waiting: number } {
+  const l = (Array.isArray(pays) ? pays : []).filter((p) => !p.voided_at), sum = (x: any[]) => x.reduce((t, p) => t + Number(p.amount || 0), 0), ok = l.filter((p) => p.verify_status === "confirmed");
+  const mine = (p: any) => p.enrolment_id === enrolmentId || (!p.enrolment_id && enrolments <= 1), unsure = enrolments > 1 && ok.some((p) => !p.enrolment_id);
+  return { paid: !Array.isArray(pays) || !Array.isArray(refs) || unsure ? null : sum(ok.filter(mine)) - sum(refs), waiting: sum(l.filter((p) => p.verify_status === "pending_verification" && (mine(p) || !p.enrolment_id))) };
+}
+// the fee to measure against; 0 = not known (no fee, or the certificate is not chosen yet so the fee is only the usual one)
+const feeOf = (fee: unknown, q: any) => (!q || (q.code === "AIN-PLACEHOLDER" && Number(fee) === Number(q.default_fee)) ? 0 : Number(fee) || 0);
+export const owedOf = (fee: number, paid: number | null): "all" | "part" | "none" | null => (paid === null || !(fee > 0) ? null : paid >= fee ? "none" : paid > 0 ? "part" : "all");
+export const PAY_STOP: Record<string, string> = {
+  settled: "This course is already paid in full, so there is nothing to ask for and nothing was sent.",
+  waiting: "A payment for this student is waiting to be checked, so nothing was sent. Check it in Payments first.",
+};
+
 // what a payment email needs to know, read as the caller. null = not a payment email after all.
-async function payFor(fu: any, enrolments: number, jwt: string): Promise<{ n: number; info: PayInfo } | null> {
+async function payFor(fu: any, enrolments: number, jwt: string): Promise<{ n: number; info: PayInfo; stop: "" | "settled" | "waiting"; waiting: number } | null> {
   const e = (await rest(`nex_enrolments?id=eq.${fu.enrolment_id}&deleted_at=is.null&select=id,stage,fee,agent_id,placement_status,nex_students(agent_id),nex_qualifications(name,code,default_fee,doc_group)`, jwt))[0];
   if (!e || !isPaymentFollowup(fu.note, e.stage)) return null;
   const q = e.nex_qualifications || {};
   const [rows, pays, refs, min] = await Promise.all([
     rest(`nex_followups?enrolment_id=eq.${e.id}&kind=eq.lead_cycle&select=cycle,step,note`, jwt).catch(() => null),
-    rest(`nex_payments?student_id=eq.${fu.student_id}&verify_status=eq.confirmed&select=amount,enrolment_id`, jwt).catch(() => null),
+    rest(`nex_payments?student_id=eq.${fu.student_id}&voided_at=is.null&select=amount,enrolment_id,verify_status`, jwt).catch(() => null),
     rest(`nex_refunds?enrolment_id=eq.${e.id}&select=amount`, jwt).catch(() => null),
     rest("rpc/nex_placement_min_paid", jwt, { method: "POST", body: "{}" }).catch(() => null),
   ]);
-  // a payment on no course counts when this is their only one; with two or more it could be for either, so no amount is shown
-  const loose = Array.isArray(pays) && pays.some((p: any) => !p.enrolment_id), sum = (l: any[]) => l.reduce((t, x) => t + Number(x.amount || 0), 0);
-  const paid = !Array.isArray(pays) || !Array.isArray(refs) || (loose && enrolments > 1) ? null : sum(pays.filter((p: any) => !p.enrolment_id || p.enrolment_id === e.id)) - sum(refs);
-  return { n: paymentNumber(rows, Number(fu.cycle), Number(fu.step)), info: { name: q.name, code: q.code, fee: e.fee, defaultFee: q.default_fee, paid, agent: !!(e.agent_id || (e.nex_students && e.nex_students.agent_id)), placement: ["care", "childcare"].includes(q.doc_group), plc: e.placement_status, min: min === null ? null : Number(min) } };
+  const { paid, waiting } = moneyOf(pays, refs, e.id, enrolments);   // not certain = no amount is shown
+  // never ask for money they have paid: nothing goes when the course is paid in full, or while a payment is waiting to be checked
+  const stop = owedOf(feeOf(e.fee, q), paid) === "none" ? "settled" : waiting > 0 ? "waiting" : "";
+  return { stop, waiting, n: paymentNumber(rows, Number(fu.cycle), Number(fu.step)), info: { name: q.name, code: q.code, fee: e.fee, defaultFee: q.default_fee, paid, agent: !!(e.agent_id || (e.nex_students && e.nex_students.agent_id)), placement: ["care", "childcare"].includes(q.doc_group), plc: e.placement_status, min: min === null ? null : Number(min) } };
 }
 
 // Which enrolments a follow-up is about (26 Dec 2026): its own one. A follow-up for no enrolment takes the ones still open, never a course that is finished or given up,
@@ -482,9 +486,9 @@ serve(async (req) => {
       rest(`nex_students?id=eq.${studentId}&deleted_at=is.null&select=id,first_name,last_name,email,first_contact_on,created_at,outside_sydney`, jwt),
       rest("rpc/current_staff_name", jwt, { method: "POST", body: "{}" }).catch(() => ""),
       // care_work and only_if come from scripts/sql/care-work-docs.sql; until it has run the read without them is used and every document counts as before
-      rest(`nex_enrolments?student_id=eq.${studentId}&deleted_at=is.null&select=id,stage,qualification_id,class_needed,enrolled_on,created_at,placement_status,care_work&order=created_at.asc`, jwt)
-        .catch(() => { cwOff = true; return rest(`nex_enrolments?student_id=eq.${studentId}&deleted_at=is.null&select=id,stage,qualification_id,class_needed,enrolled_on,created_at,placement_status&order=created_at.asc`, jwt); }),
-      rest("nex_qualifications?select=id,name,doc_group", jwt),
+      rest(`nex_enrolments?student_id=eq.${studentId}&deleted_at=is.null&select=id,stage,fee,qualification_id,class_needed,enrolled_on,created_at,placement_status,care_work&order=created_at.asc`, jwt)
+        .catch(() => { cwOff = true; return rest(`nex_enrolments?student_id=eq.${studentId}&deleted_at=is.null&select=id,stage,fee,qualification_id,class_needed,enrolled_on,created_at,placement_status&order=created_at.asc`, jwt); }),
+      rest("nex_qualifications?select=id,name,doc_group,code,default_fee", jwt),
       rest("nex_doc_types?active=eq.true&select=id,group_key,name,only_if&order=position", jwt)
         .catch(() => rest("nex_doc_types?active=eq.true&select=id,group_key,name&order=position", jwt)),
       rest(`nex_email_log?student_id=eq.${studentId}&kind=eq.lead_followup&step=eq.${step}&order=sent_at.desc&limit=1&select=sent_at,sent_by`, jwt),
@@ -494,7 +498,7 @@ serve(async (req) => {
       (step >= 3)   // the 3rd email and the personal ones mention their First Aid and CPR class; unreadable = as if none was booked
         ? rest(`nex_class_bookings?student_id=eq.${studentId}&status=neq.rescheduled&select=status,created_at,nex_class_sessions!inner(class_date,kind)&order=created_at.desc&limit=20`, jwt).catch(() => null)
         : Promise.resolve(null),
-      (step >= 4) ? rest(`nex_payments?student_id=eq.${studentId}&verify_status=eq.confirmed&select=amount`, jwt).catch(() => null) : Promise.resolve(null),
+      (step >= 3) ? rest(`nex_payments?student_id=eq.${studentId}&voided_at=is.null&select=amount,enrolment_id,verify_status`, jwt).catch(() => null) : Promise.resolve(null),
     ]);
     const stu = stuRows[0];
     if (!stu) return json({ error: "Person not found.", }, 404);
@@ -535,7 +539,10 @@ serve(async (req) => {
     const formLogged = Array.isArray(formRows) ? formRows.length > 0 : null;
     const today = new Date().toLocaleDateString("en-CA", { timeZone: "Australia/Sydney" });
     const cl = classOf(Array.isArray(bookRows) ? bookRows : null, today);
+    // the 3rd email says what is left to pay: only for one course, and only when it is certain
+    const one = step === 3 && chased.length === 1 ? (chased[0] as any) : null, oneRefs = one && Array.isArray(payRows) && payRows.length ? await rest(`nex_refunds?enrolment_id=eq.${one.id}&select=amount`, jwt).catch(() => null) : [];
     const ctx: Ctx = {
+      owed: one ? owedOf(feeOf(one.fee, quals.find((x: any) => x.id === one.qualification_id)), moneyOf(payRows, oneRefs, one.id, enr.length).paid) : null,
       noPlacement: chased.length > 0 && chased.every((e: any) => e.placement_status === "confirmed_no_plc"),
       sender,
       since: (enr.length > 1 && chased[0] && chased[0].enrolled_on) || stu.first_contact_on || (enr[0] && enr[0].enrolled_on) || stu.created_at || null,
@@ -543,7 +550,7 @@ serve(async (req) => {
       received, total, docsSent, classCourse, classNeeded: cl.renewal && !cl.booking ? "none" : classNeeded,
       booking: cl.booking, today,
       placementDone: chased.length > 0 && chased.every((e: any) => e.placement_status === "plc_done"),
-      paid: Array.isArray(payRows) && payRows.reduce((t: number, p: any) => t + Number(p.amount || 0), 0) >= 200,
+      paid: Array.isArray(payRows) && payRows.filter((p: any) => p.verify_status === "confirmed").reduce((t: number, p: any) => t + Number(p.amount || 0), 0) >= 200,
     };
     // a payment follow-up of an enrolment whose documents are done gets a payment email; anything else, or anything that cannot be read, gets the usual one
     const pay = fuRow && fuRow.enrolment_id && String(fuRow.note || "").includes("follow-up: Payment") ? await payFor(fuRow, enr.length, jwt) : null;
@@ -552,6 +559,8 @@ serve(async (req) => {
     const d = withTemplate(pay ? paymentDraft(pay.n, first, pay.info, sender) : draftEmail(step, first, groups, formLogged, ctx), tpl, first, sender);
     const lastSent = lastRows[0] || null;
 
+    if (pay && pay.stop) return b.preview ? json({ ok: true, to, subject: "", body: "", missing: [], last_sent: lastSent, payment: true, all_in: true, empty: true, pay_stop: pay.stop, waiting: pay.waiting })
+      : json({ error: "nothing_to_ask", message: PAY_STOP[pay.stop] }, 409);
     // every document is in and nothing else is open (26 Dec 2026): an email that only says "we have everything" helps nobody, so staff are told what to change instead
     if (!pay && d.empty) return b.preview ? json({ ok: true, to, subject: "", body: "", missing: [], last_sent: lastSent, payment: false, all_in: true, empty: true, past: chased.length > 0 && chased.every((e: any) => PAY_STAGES.includes(String(e.stage || ""))) })
       : json({ error: "nothing_to_ask", message: "Every document is marked received, so there is nothing to ask for and nothing was sent." }, 409);
