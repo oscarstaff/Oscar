@@ -1,4 +1,4 @@
--- NOT APPLIED YET. Asked by Sanny 26 Dec 2026: placement work is for the Placement team and admins only. Everyone can still look. Run it BEFORE the app is merged, or straight after.
+-- APPLIED 26 Dec 2026, just before Yatra 344. Asked by Sanny: placement work is for the Placement team and admins only. Everyone can still look.
 -- 1. Adding, changing and deleting: batches, aged care cards, placements, facilities, requests, preferences and holds, blacklist. Deleting was for admins only; the Placement team can now do it too.
 -- 2. Logbook receipts: anyone can still record one (and logbooks given out); the Placement team can now delete one, as admins can.
 -- 3. The Placement status of an enrolment. Whoever added the enrolment can still set it in the first 15 minutes (New lead saves it just after the enrolment).
