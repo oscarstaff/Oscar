@@ -38,6 +38,13 @@ assert.equal(m.classConfirmSubject('09/01/2027', '2027-01-09'), 'Your First Aid 
   assert.equal(m.classNoPayment('Pay this: [Course and fee]\n\nBye'), '[Course and fee]\n\nBye'); }
 const fn = readFileSync(new URL('./edge/nex-send-class-confirm.ts', import.meta.url), 'utf8');
 stripTypeScriptTypes(fn);
-assert(/course_type === "class_only"/.test(fn), 'the word Yatra uses'); assert(/wantsFee \?/.test(fn)); assert(/etMake\(agent \? \{ \.\.\.tpl, body: classNoPayment\(tpl\.body\) \} : tpl,/.test(fn)); assert(/rec\.agent_id\) \|\| own\.some/.test(fn));
+// what they have already paid is known (26 Dec 2026)
+{ const q = { name: 'Certificate III in Sample Support', code: 'C3', default_fee: 1300 }, e = { id: 'a', fee: 1300, nex_qualifications: q }, two = [e, { id: 'b', fee: 500, nex_qualifications: q }], pay = (amount, enrolment_id = 'a', verify_status = 'confirmed') => ({ amount, enrolment_id, verify_status }), g = o => m.classPaid({ enrolments: [e], refunds: [], pays: [], ...o });
+  assert.deepEqual(g({ pays: [pay(800), pay(500, null)] }), { paid: 1300, waiting: 0, full: true }); assert.deepEqual(g({ pays: [pay(1300)], refunds: [{ enrolment_id: 'a', amount: 100 }] }), { paid: 1200, waiting: 0, full: false });
+  assert.deepEqual(g({ pays: [pay(1300, 'a', 'pending_verification')] }), { paid: 0, waiting: 1300, full: false }, 'not checked yet is never called paid'); assert.equal(g({ pays: [{ ...pay(1300), voided_at: 'x' }] }).full, false);
+  assert.equal(g({ enrolments: two, enrolmentId: 'a', pays: [pay(1300, null)] }).paid, null, 'could be for either course'); assert.equal(g({ enrolments: two, enrolmentId: 'a', pays: [pay(1300, 'b')] }).paid, 0); assert.equal(g({ pays: null }).full, false); assert.equal(g({ refunds: null }).full, false); assert.equal(g({ classOnly: true, pays: [pay(1300)] }).full, false);
+  assert.equal(g({ enrolments: [{ ...e, nex_qualifications: { ...q, code: 'AIN-PLACEHOLDER' } }], pays: [pay(1300)] }).full, false, 'the certificate is not chosen, so the fee is not final');
+  assert.match(m.classCourseFee({ enrolments: [e], paid: 500 }), /fee:\*\* \$1,300\n\*\*Paid so far:\*\* \$500\n\*\*Left to pay:\*\* \$800\n/); for (const paid of [0, null]) assert.doesNotMatch(m.classCourseFee({ enrolments: [e], paid }), /so far|Left/); }
+assert(/noPay = agent \|\| money\.full/.test(fn)); assert(/course_type === "class_only"/.test(fn), 'the word Yatra uses'); assert(/wantsFee \?/.test(fn)); assert(/etMake\(noPay \? \{ \.\.\.tpl, body: classNoPayment\(tpl\.body\) \} : tpl,/.test(fn)); assert(/rec\.agent_id\) \|\| own\.some/.test(fn));
 assert(!/draft\(|062235|11104627/.test(fn));
 console.log('class confirmation email: ok');

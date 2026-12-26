@@ -13,7 +13,7 @@
 // Deployed as three files: index.ts (this file), email.ts (= scripts/edge/class-confirm-email.ts) and template.ts (= scripts/edge/email-template.ts).
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { encode as b64 } from "https://deno.land/std@0.168.0/encoding/base64.ts";
-import { classConfirmHtml, classConfirmSubject, classConfirmText, classCourseFee, classNoPayment, classSections, classSigner, classWhen } from "./email.ts";
+import { classConfirmHtml, classConfirmSubject, classConfirmText, classCourseFee, classNoPayment, classPaid, classSections, classSigner, classWhen } from "./email.ts";
 import { etFirst, etLoad, etMake, etTest } from "./template.ts";
 
 const SB = Deno.env.get("SUPABASE_URL")!;
@@ -186,13 +186,21 @@ serve(async (req) => {
     // came through an agent (on the booking, the student or the course they are booked for): nothing about payment is sent to them
     const own = (Array.isArray(enrolments) ? enrolments : []).filter((e: any) => !bk.enrolment_id || e.id === bk.enrolment_id);
     const agent = !!(bk.agent_id || (rec && rec.agent_id) || own.some((e: any) => e.agent_id));
-    const courseFee = wantsFee ? classCourseFee({ enrolments, enrolmentId: bk.enrolment_id, classOnly: !!rec && rec.course_type === "class_only", agent }) : "";
-    const made = tpl ? etMake(agent ? { ...tpl, body: classNoPayment(tpl.body) } : tpl, "class_confirm", { "First name": etFirst(first) || "Student", "Class date": classWhen(date, ses.class_date), "Class time": time, "Sections": classSections(pt && pt.lines), "Course and fee": courseFee, "Staff name": classSigner(sender) }) : null;
+    const classOnly = !!rec && rec.course_type === "class_only";
+    // already paid (26 Dec 2026): paid in full = nothing about payment, like an agent student; part paid = what is left. If it cannot be read, the email is as before.
+    const [pays, refunds] = tpl && rec && !agent && enrolments.length ? await Promise.all([
+      rest(`nex_payments?student_id=eq.${rec.id}&voided_at=is.null&select=amount,enrolment_id,verify_status`, jwt).catch(() => null),
+      rest(`nex_refunds?enrolment_id=in.(${enrolments.map((e: any) => e.id).join(",")})&select=enrolment_id,amount`, jwt).catch(() => null),
+    ]) : [null, null];
+    const money = classPaid({ enrolments, enrolmentId: bk.enrolment_id, classOnly, pays, refunds }), noPay = agent || money.full;
+    const note = agent ? "Agent student: payment details left out" : money.full ? "Paid in full: payment details left out" : money.waiting > 0 ? "A payment is waiting to be checked. Check it before you send this" : "";
+    const courseFee = wantsFee ? classCourseFee({ enrolments, enrolmentId: bk.enrolment_id, classOnly, agent: noPay, paid: money.paid }) : "";
+    const made = tpl ? etMake(noPay ? { ...tpl, body: classNoPayment(tpl.body) } : tpl, "class_confirm", { "First name": etFirst(first) || "Student", "Class date": classWhen(date, ses.class_date), "Class time": time, "Sections": classSections(pt && pt.lines), "Course and fee": courseFee, "Staff name": classSigner(sender) }) : null;
     const d = made || { subject: classConfirmSubject(date, ses.class_date), body: classConfirmText(first, date, time, info, sender) };
     const html = made ? made.html : classConfirmHtml(first, date, time, info, sender);
     const prior = priorRows[0] || null;
     const attachments = list.map((a: any) => ({ file_name: a.file_name, size_bytes: a.size_bytes }));
-    if (b.preview) return json({ ok: true, to, subject: d.subject, body: d.body, html, prior, attachments, note: agent ? "Agent student: payment details left out" : "" });
+    if (b.preview) return json({ ok: true, to, subject: d.subject, body: d.body, html, prior, attachments, note });
     if (prior && prior.status === "sent" && !b.force) return json({ error: "already_sent", message: `A confirmation was already sent${prior.created_by ? " by " + prior.created_by : ""}.`, prior }, 409);
     if (!MAIL_URL || !MAIL_KEY) return json({ error: "not_configured", message: NOT_SET }, 503);
 
