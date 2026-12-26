@@ -33,13 +33,14 @@ route(/^\/payments(?:\?(.*))?$/, async m => {
     count('nex_payments', 'verify_status=eq.pending_verification' + vq),
     ME.admin ? count('nex_payments', 'handover_status=eq.awaiting' + vq) : 0,
     autoOn.then(ok => ok ? count('nex_payments', PAY_AUTO_Q + vq) : 0).catch(() => 0),
-    tOn ? payTransferCount().catch(() => 0) : 0
+    tOn ? payTransferCount().catch(() => 0) : 0,
+    tOn ? pmlLeft() : 0
   ]);
   PY.min = min;
   PY.cn = { new: cNew, ready: cReady };
   afterRender(() => bindPayments());
   /* the tab counts are for the whole list (never the filters). Cash receipts and To check are left out while they are empty, unless that tab is open. */
-  const seg = [['all', 'All payments', null], ['drafts', 'Drafts', cNew + cReady], ['processed', 'Processed', cDone], ['verify', 'To verify', cVer]].concat(ME.admin && (cCash || PY.view === 'cash') ? [['cash', 'Cash receipts', cCash]] : [], [['unmatched', 'Unmatched', cUnm]], tOn && (cTr || PY.view === 'transfers') ? [['transfers', 'To check', cTr]] : [], PY.view === 'autoreview' ? [['autoreview', 'Added by non-Accounts', cAuto]] : []);
+  const seg = [['all', 'All payments', null], ['drafts', 'Drafts', cNew + cReady], ['processed', 'Processed', cDone], ['verify', 'To verify', cVer]].concat(ME.admin && (cCash || PY.view === 'cash') ? [['cash', 'Cash receipts', cCash]] : [], [['unmatched', 'Unmatched', cUnm]], tOn && (cTr || PY.view === 'transfers' || PML.left) ? [['transfers', 'To check', cTr]] : [], PY.view === 'autoreview' ? [['autoreview', 'Added by non-Accounts', cAuto]] : []);
   const banner = canVerify() && cAuto > 0 && PY.view !== 'autoreview' ? '<div class="nx-autobanner" role="status"><span class="t"><b>' + cAuto.toLocaleString('en-AU') + (cAuto === 1 ? ' payment' : ' payments') + ' added by non-Accounts</b><small>Verified for a hub admin. Check each one, then acknowledge it.</small></span><button class="nx-btn sm" id="pyReview">Review</button></div>' : '';
   return pageHead('cash', 'Payments', 'Payment queue', '') + banner +
     '<div class="nx-split"><div class="nx-card"><div class="nx-toolbar" style="border-top:0"><div class="nx-seg" id="pySeg">' + seg.map(([k, l, n]) => '<button data-v="' + k + '" aria-pressed="' + (PY.view === k) + '">' + l + (n != null ? ' <span class="nx-count">' + n + '</span>' : '') + '</button>').join('') + '</div><button class="nx-btn primary" id="pyAdd" data-w style="margin-left:auto">' + ico('plus') + 'Record payment</button></div>' +
@@ -1721,9 +1722,10 @@ function pmGuard(b, fn) {
 /* the admins' list: Payments > To check. Requests waiting, or already decided. The payments, students and enrolments are read by id because the request table has no links to them.
    On a phone each request is a small card (CSS .nx-trtable), so Review and Decline are not off to the right. */
 async function pyTransfers(body, alive, reload) {
-  const waiting = PY.tsub !== 'decided';
-  const tog = '<div class="nx-toolbar"><div class="nx-seg" id="pyTsub" role="group" aria-label="Transfers list">' + [['waiting', 'Waiting'], ['decided', 'Decided']].map(([k, l]) => '<button data-ts="' + k + '" aria-pressed="' + ((waiting ? 'waiting' : 'decided') === k) + '">' + l + '</button>').join('') + '</div><span class="nx-help">' + (waiting ? 'Moving a payment to another student needs a different admin to approve it. Oldest first.' : 'Approved, declined and cancelled requests. Newest first.') + '</span></div>';
+  const list = PY.tsub === 'list' && PML.on, waiting = !list && PY.tsub !== 'decided';
+  const tog = '<div class="nx-toolbar"><div class="nx-seg" id="pyTsub" role="group" aria-label="Transfers list">' + [['waiting', 'Waiting'], ['decided', 'Decided']].concat(PML.on ? [['list', 'Wrong student list']] : []).map(([k, l]) => '<button data-ts="' + k + '" aria-pressed="' + ((list ? 'list' : waiting ? 'waiting' : 'decided') === k) + '">' + l + '</button>').join('') + '</div><span class="nx-help">' + (list ? 'Payments found on the wrong student. One admin asks, a different admin approves.' : waiting ? 'Moving a payment to another student needs a different admin to approve it. Oldest first.' : 'Approved, declined and cancelled requests. Newest first.') + '</span></div>';
   const bindTog = () => $$('[data-ts]', body).forEach(b => b.onclick = () => { if (b.getAttribute('aria-pressed') === 'true') return; PY.tsub = b.dataset.ts; PMT.refocus = Date.now(); reload(); });
+  if (list) return pmlDraw(body, alive, reload, tog, bindTog);
   let rows, P = {}, S = {}, E = {};
   try {
     rows = await sel('nex_payment_transfer_requests', 'select=*&status=' + (waiting ? 'eq.pending&order=requested_at.asc,id.asc' : 'neq.pending&order=decided_at.desc,id.desc') + '&limit=100');
@@ -1762,6 +1764,82 @@ async function pyTransfers(body, alive, reload) {
   $$('[data-tr]', body).forEach(b => b.onclick = () => pmGuard(b, () => pmTransferReview(find(b.dataset.tr))));
   $$('[data-td]', body).forEach(b => b.onclick = () => pmTransferDecline(find(b.dataset.td), lineOf(b.dataset.td)));
   $$('[data-tc]', body).forEach(b => b.onclick = () => pmTransferCancel(find(b.dataset.tc), lineOf(b.dataset.tc), true));
+}
+/* ---------- To check > Wrong student list (nex_payment_move_list, scripts/sql/payment-move-list.sql) ----------
+   Payments a check found on the wrong student. An admin ticks and asks for many at once; a different admin ticks and approves. Each row is still its own request and its own approval in the database.
+   Nothing shows until the table is there and has rows. */
+const PML = { on: false, left: 0, res: {} };   /* res: why the last try did not work, by list id */
+async function pmlLeft() {
+  if (!ME.admin) return 0;
+  try {
+    const rows = await sel('nex_payment_move_list', 'select=to_student_id,nex_payments(student_id)&limit=500');
+    PML.on = rows.length > 0; PML.left = rows.filter(r => r.nex_payments && r.nex_payments.student_id !== r.to_student_id).length;
+  } catch (e) { PML.on = false; PML.left = 0; }
+  return PML.left;
+}
+/* what each row needs next: moved, ask, mine (I asked, someone else approves), approve, or course (the student has no course to move it to) */
+function pmlState(r, pay, req, enrs) {
+  if (!pay || pay.voided_at) return 'gone';
+  if (pay.student_id === r.to_student_id) return 'moved';
+  if (req) return req.to_student_id !== r.to_student_id ? 'other' : payTransferMine(req) ? 'mine' : 'approve';
+  return enrs.length ? 'ask' : 'course';
+}
+async function pmlDraw(body, alive, reload, tog, bindTog) {
+  let L, P = {}, S = {}, E = {}, Q = {};
+  try {
+    L = await sel('nex_payment_move_list', 'select=*&order=added_at.asc,id.asc&limit=500');
+    const pays = await psChunks(L.map(r => r.payment_id), c => sel('nex_payments', 'select=id,amount,paid_on,payer_name,student_id,voided_at&id=in.' + inList(c)));
+    const sids = Array.from(new Set(L.map(r => r.to_student_id).concat(pays.map(p => p.student_id)).filter(Boolean)));
+    const [stus, enrs, reqs] = await Promise.all([
+      psChunks(sids, c => sel('nex_students', 'select=id,student_no,first_name,last_name,email&id=in.' + inList(c))),
+      psChunks(Array.from(new Set(L.map(r => r.to_student_id))), c => sel('nex_enrolments', 'select=id,student_id,qualification_id,year,stage&deleted_at=is.null&student_id=in.' + inList(c))),
+      sel('nex_payment_transfer_requests', 'select=id,payment_id,to_student_id,requested_by,requested_uid,requested_at&status=eq.pending&limit=500')]);
+    if (!alive()) return;
+    pays.forEach(x => { P[x.id] = x; }); stus.forEach(x => { S[x.id] = x; }); enrs.forEach(x => { (E[x.student_id] = E[x.student_id] || []).push(x); }); reqs.forEach(x => { Q[x.payment_id] = x; });
+  } catch (e) { if (!alive()) return; body.innerHTML = tog + empty('Could not load the list', (e && e.message) || 'Check your connection and press Refresh.'); bindTog(); return; }
+  const st = r => pmlState(r, P[r.payment_id], Q[r.payment_id], E[r.to_student_id] || []);
+  const order = { approve: 0, ask: 1, course: 2, mine: 3, other: 4, moved: 5, gone: 6 }, rows = L.map(r => ({ r, s: st(r) })).sort((a, b) => order[a.s] - order[b.s]);
+  const n = k => rows.filter(x => x.s === k).length, amt = xs => money(xs.reduce((t, x) => t + Number((P[x.r.payment_id] || {}).amount || 0), 0));
+  const who = id => { const s = S[id]; return s ? '<a href="#/students/' + s.id + '"><b>' + esc(fullName(s)) + '</b></a><div class="nx-muted">No. ' + esc(s.student_no) + (s.email ? ' · ' + esc(s.email) : '') + '</div>' : '–'; };
+  const word = (x) => { const q = Q[x.r.payment_id];
+    return x.s === 'moved' ? '<span class="nx-pill ok">Moved</span>' : x.s === 'approve' ? '<span class="nx-pill warn">Needs your check</span><div class="nx-muted">Asked by ' + esc(q.requested_by || 'staff') + '</div>'
+      : x.s === 'mine' ? '<span class="nx-pill info">Waiting</span><div class="nx-muted">You asked. A different admin must approve</div>' : x.s === 'course' ? '<span class="nx-pill bad">No course yet</span><div class="nx-muted">Add their course first</div>'
+      : x.s === 'other' ? '<span class="nx-pill">Already asked for someone else</span>' : x.s === 'gone' ? '<span class="nx-pill">Voided or deleted</span>' : '<span class="nx-pill">Not asked yet</span>'; };
+  const can = x => (x.s === 'ask' || x.s === 'approve') && !ME.viewOnly;
+  const course = r => { const e = (E[r.to_student_id] || []), one = r.to_enrolment_id ? e.find(y => y.id === r.to_enrolment_id) : e.length === 1 ? e[0] : null; return one ? '<div class="nx-muted">' + esc(pmEnrName(one)) + '</div>' : ''; };
+  body.innerHTML = tog + '<div class="nx-toolbar"><span class="nx-muted">' + n('moved') + ' of ' + rows.length + ' moved</span><span class="nx-btnrow" style="margin-left:auto">' +
+    (n('ask') ? '<button type="button" class="nx-btn sm" data-pmtick="ask">Tick all not asked (' + n('ask') + ')</button>' : '') + (n('approve') ? '<button type="button" class="nx-btn sm" data-pmtick="approve">Tick all to approve (' + n('approve') + ')</button>' : '') +
+    '<button type="button" class="nx-btn sm primary" id="pmlAsk" disabled>Ask to move</button><button type="button" class="nx-btn sm primary" id="pmlOk" disabled>Approve</button></span></div>' +
+    '<div class="nx-tablewrap"><table class="nx-table tight nx-trtable"><thead><tr><th><span class="nx-sr">Tick</span></th><th>Payment</th><th>Now on</th><th>Belongs to</th><th>Why</th><th>Status</th></tr></thead><tbody>' + rows.map(x => { const p = P[x.r.payment_id] || {};
+      return '<tr><td>' + (can(x) ? '<input type="checkbox" data-pml="' + esc(x.r.id) + '" data-k="' + x.s + '" aria-label="' + esc('Choose ' + money(p.amount) + ' from ' + (p.payer_name || 'this payer')) + '">' : '') + '</td>' +
+        '<td class="nx-money" data-l="Payment">' + money(p.amount) + '<div class="nx-muted">' + esc(fmtDate(p.paid_on)) + (p.payer_name ? ' · ' + esc(p.payer_name) : '') + '</div></td>' +
+        '<td data-l="Now on">' + who(p.student_id) + '</td><td data-l="Belongs to">' + who(x.r.to_student_id) + course(x.r) + '</td><td data-l="Why">' + esc(x.r.why) + '</td>' +
+        '<td data-l="Status">' + word(x) + (PML.res[x.r.id] && x.s !== 'moved' && x.s !== 'mine' ? '<div class="nx-err">' + esc(PML.res[x.r.id]) + '</div>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>';
+  bindTog();
+  const picked = k => $$('[data-pml]', body).filter(c => c.checked && c.dataset.k === k).map(c => rows.find(x => x.r.id === c.dataset.pml));
+  const sync = () => [['ask', '#pmlAsk', 'Ask to move'], ['approve', '#pmlOk', 'Approve']].forEach(([k, id, l]) => { const b = $(id, body), c = picked(k).length; b.disabled = !c; b.textContent = c ? l + ' ' + c : l; b.hidden = !n(k); });
+  sync();
+  $$('[data-pml]', body).forEach(c => c.onchange = sync);
+  $$('[data-pmtick]', body).forEach(b => b.onclick = () => { const cs = $$('[data-pml][data-k="' + b.dataset.pmtick + '"]', body), on = !cs.every(c => c.checked); cs.forEach(c => { c.checked = on; }); sync(); });
+  /* ten at a time, so one call never runs into the database's time limit; a row that is refused keeps its reason and does not stop the rest */
+  const run = async (xs, fn, key, idOf) => {
+    let ok = 0; PML.res = {};
+    try {
+      for (let i = 0; i < xs.length; i += 10) {
+        const part = xs.slice(i, i + 10), back = await pmRpc(fn, { [key]: part.map(idOf) });
+        (back || []).forEach(a => { if (a.ok) ok++; else { const x = part.find(y => idOf(y) === a.id); if (x) PML.res[x.r.id] = a.msg; } });
+      }
+    } catch (e) { showError(e, 'It stopped after ' + ok + ' of ' + xs.length); }
+    const bad = Object.keys(PML.res).length;
+    if (ok) toast(ok + (fn === 'nex_move_list_ask' ? (ok === 1 ? ' request sent' : ' requests sent') : (ok === 1 ? ' payment moved' : ' payments moved')), false, false);
+    if (typeof NAVT !== 'undefined') NAVT.at = 0;
+    await render();
+    if (bad) showError(new Error(bad + (bad === 1 ? ' was' : ' were') + ' not done. The reason is under Status in the list.'), 'Some were not done');
+  };
+  const go = (id, k, title, text, yes, fn, key, idOf) => { const b = $(id, body); b.onclick = () => pmGuard(b, async () => { const xs = picked(k); if (!xs.length || !await confirmBox(title(xs.length), text(xs), yes)) return; await run(xs, fn, key, idOf); }); };
+  const many = c => c + (c === 1 ? ' payment' : ' payments');
+  go('#pmlAsk', 'ask', c => 'Ask to move ' + many(c) + '?', xs => amt(xs) + ' in total. Nothing moves until a different admin approves. No emails are sent.', 'Ask to move', 'nex_move_list_ask', 'p_ids', x => x.r.id);
+  go('#pmlOk', 'approve', c => 'Approve ' + many(c) + '?', xs => amt(xs) + ' in total. Check the names and reasons first: this moves them to the students shown and cannot be undone in one step. No emails are sent.', 'Approve', 'nex_move_list_approve', 'p_requests', x => Q[x.r.payment_id].id);
 }
 /* after the list is drawn AND on screen (the caller waits a moment: a hidden page has no layout to measure): rows that stayed glide up into the gap a decided row left, the count rolls, and keyboard focus goes back into the list (the button that was pressed is gone) */
 function pmTransfersSettle(body) {

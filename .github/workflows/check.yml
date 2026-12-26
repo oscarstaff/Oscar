@@ -28,6 +28,7 @@ jobs:
       - run: node scripts/test-unsyncedforms.mjs
       - run: node scripts/test-paymoves.mjs
       - run: node scripts/test-paytransfer.mjs
+      - run: node scripts/test-movelist.mjs
       - run: node scripts/test-paylist.mjs
       - run: node scripts/test-sharedstatus.mjs
       - run: node scripts/test-adminparity.mjs
