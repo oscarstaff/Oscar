@@ -563,7 +563,7 @@ function studentFields(s) {
     ...(PS.ready ? [{ k: 'course_type', label: 'Course type', type: 'select', options: PS_COURSE, value: s.course_type, blank: 'Not set', help: 'Class only means no placement, so Placement is never prompted for them.' }] : [])
   ];
 }
-/* Placement status on an enrolment (nex_enrolments.placement_status). Anyone with Yatra access may change it: no team check, only view-only and the opening-hours lock apply.
+/* Placement status on an enrolment (nex_enrolments.placement_status). The Placement team and admins change it (canPlc); whoever adds an enrolment gives the first answer. The database checks the same (nex_plc_status_guard).
    Only the four words (Not decided, Yes, No, Done), no empty choice. A blank status is shown as Not decided and STAYS blank unless someone picks something else:
    plcSame says that picking Not decided on a blank status is no change, so saving an unrelated form never turns a blank into Not decided (which switches documents off).
    A new record (fresh) starts on Yes. */
@@ -577,7 +577,7 @@ function placementStatusOpts(e) {
 function placementStatusField(e, fresh) {
   e = e || {};
   const f = { k: 'placement_status', label: 'Placement status', type: 'select', options: placementStatusOpts(e), value: fresh ? 'plc_interested' : plcShown(e), noBlank: true, full: true, help: 'Saving this sends no email. You can set it before they pay. The Evershine placement plan flag on a class booking also sets it when the person enters class, and wins.' };
-  if (ME.viewOnly) f.locked = LOCK.vo;
+  if (ME.viewOnly) f.locked = LOCK.vo; else if (e.id && !canPlc()) f.locked = LOCK.placement;   /* a new enrolment: whoever adds it gives the first answer */
   return f;
 }
 /* Choosing Not decided or No switches placement documents off. If the student already has a live placement, the first Save press warns and
@@ -1632,12 +1632,12 @@ function classPlacementBlock(c, e) {
     (PS.plc ? plcStatusItem(e) : '') +
     (mine === 'none' ? '<p class="nx-muted nx-cnhint">Send the placement documents email yourself, from the Placement email section on the Overview tab.</p>' : '') + '</div>';
 }
-/* the Placement status item of that block: the status as a pill (the word is in the pill) or Not decided (a blank status), and Change. Anyone may change it; a view-only sign-in is locked (data-w). */
+/* the Placement status item of that block: the status as a pill (the word is in the pill) or Not decided (a blank status), and Change, for the Placement team and admins. */
 function plcStatusItem(e) {
-  const k = e.placement_status, fade = PC_SETTLE === e.id ? ' nx-cnsettle' : '';
+  const ok = !ME.viewOnly && canPlc(), why = ME.viewOnly ? LOCK.vo : LOCK.placement, k = e.placement_status, fade = PC_SETTLE === e.id ? ' nx-cnsettle' : '';
   const val = k ? '<span class="' + fade.trim() + '">' + pill('placement_queue', k) + '</span>' : '<span class="nx-muted' + fade + '">Not decided</span>';
   return '<div class="nx-cnitem"><div class="nx-lbl">Placement status</div><div class="nx-cnval">' + val +
-    '<button type="button" class="nx-btn sm' + lockCls(!ME.viewOnly) + '" data-a="plcst" data-id="' + e.id + '" data-w aria-label="' + lockLabel(!ME.viewOnly, 'Change placement status', LOCK.vo) + '"' + lockIf(!ME.viewOnly, LOCK.vo) + '>' + lockIco(!ME.viewOnly, 'edit') + 'Change</button></div></div>';
+    '<button type="button" class="nx-btn sm' + lockCls(ok) + '" data-a="plcst" data-id="' + e.id + '" data-w aria-label="' + lockLabel(ok, 'Change placement status', why) + '"' + lockIf(ok, why) + '>' + lockIco(ok, 'edit') + 'Change</button></div></div>';
 }
 /* A payment's place in the payment queue, on the student page: the same Application and payment tag lists as on Payments (pyQSel), for the same people (Processing, Accounts, admins).
    Everyone else sees them greyed with the reason. One queue row for the payment, or it is only shown. */
@@ -1835,7 +1835,7 @@ function classNeededForm(e) {
     Promise.resolve(render()).catch(() => {}).then(() => setTimeout(() => { if (CN_SETTLE === e.id) CN_SETTLE = null; }, 120));
   }, 'Save', who);
 }
-/* the Change button on the enrolment card for Placement status: one select, saved on its own. Anyone with Yatra access may save (no team check). Errors show inside the dialog. */
+/* the Change button on the enrolment card for Placement status: one select, saved on its own, by the Placement team and admins. Errors show inside the dialog. */
 function placementStatusForm(e) {
   if (!e) return;
   let warned = false;
@@ -1843,6 +1843,7 @@ function placementStatusForm(e) {
   const who = '<div class="nx-help" style="margin:0 0 12px">' + esc((qualName(e.qualification_id) || 'Enrolment') + (e.year ? ' \u00b7 ' + e.year : '')) + '</div>';
   return formModal('Placement status', [f], async (v, m) => {
     if (ME.viewOnly) throw new Error(VIEW_ONLY_MSG);
+    if (!canPlc()) throw new Error('Only the Placement team and admins can change the Placement status.');
     const now = v.placement_status || null;
     if (plcSame(e, now)) {   /* nothing changed. A blank status counts as Not decided: say so in the dialog instead of closing as if it had been saved; an unchanged real value just closes */
       if (!e.placement_status && now === 'plc_nyc') { plcNote(m, 'No change: this is already Not decided.'); return false; }

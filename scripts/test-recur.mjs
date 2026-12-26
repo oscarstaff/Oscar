@@ -15,7 +15,7 @@ const ctx = vm.createContext({ console, document: doc, window: stub(), navigator
 const R = s => vm.runInContext(s, ctx), J = x => JSON.parse(JSON.stringify(x));
 R(`
   var W, DUE, COL, HTTP, ROOT;
-  function fresh() { W = { sel: [], ins: [], upd: [], rpc: [], toast: [], err: [], modal: [], render: 0 }; DUE = []; COL = true; HTTP = null; ROOT = {}; ME.name = 'Test Person'; ME.viewOnly = false; Object.assign(RECUR, { ready: false, p: null, at: 0 }); }
+  function fresh() { W = { sel: [], ins: [], upd: [], rpc: [], toast: [], err: [], modal: [], render: 0 }; DUE = []; COL = true; HTTP = null; ROOT = {}; ME.name = 'Test Person'; ME.viewOnly = false; ME.admin = true; Object.assign(RECUR, { ready: false, p: null, at: 0 }); }
   fresh();
   sydToday = () => '2026-12-28';
   const fail = s => { const e = new Error('no'); e.status = s; throw e; };
@@ -56,6 +56,7 @@ await t('Edit: only when the card has the column, showing what it is; never on O
 });
 await t('the question: only what the view returns, snoozed ones left out, and never for a view-only account', async () => {
   ctx.DUE = [DUE('c1')]; assert.equal((await R('recurLoad()')).length, 1); const q = ctx.W.sel.at(-1); assert.equal(q[0], 'nex_recur_due'); assert.match(q[1], /or=\(recur_snooze_until\.is\.null,recur_snooze_until\.lte\.2026-12-28\)/); assert.match(q[1], /order=start\.asc,id\.asc/); assert.equal(ctx.W.rpc.length, 0, 'a read, so an Undo on screen stays');
+  R("fresh(); ME.admin = false; ME.team = 'Processing'"); ctx.DUE = [DUE('c1')]; assert.equal((await R('recurLoad()')).length, 0, 'only the Placement team is asked');
   R('fresh(); ME.viewOnly = true'); ctx.DUE = [DUE('c1')]; assert.equal((await R('recurLoad()')).length, 0); assert.equal(ctx.W.sel.length, 0);
 });
 await t('the words, one at a time with the number after it, names escaped', () => {

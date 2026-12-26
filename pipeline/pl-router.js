@@ -40,7 +40,7 @@ const HEADS = { '/': ['home', 'Overview'], '/leads': ['user', 'Leads'], '/studen
 function baseOf(h) { return '/' + ((h.split('/')[1] || '').split('?')[0]); }
 function isRecord(h) { return /^\/students\/[0-9a-f-]{36}$/.test(h); }
 /* after a page paints: name it for the browser tab and screen readers, and move keyboard focus to it when the page (not just its data) changed */
-function tidyView(v) { v.querySelectorAll('th:not([scope])').forEach(th => th.setAttribute('scope', 'col')); lockViewOnly(v); backWire(v); tabIcons(v); }
+function tidyView(v) { v.querySelectorAll('th:not([scope])').forEach(th => th.setAttribute('scope', 'col')); lockViewOnly(v); lockPlacement(v); backWire(v); tabIcons(v); }
 /* A Back button on a record page: it goes back the way the browser's Back does, so your place in the list comes back with it.
    Opened straight from a link, with nothing to go back to inside Yatra, it goes to the page named in data-fb instead. */
 function backBar(fallback, label) {

@@ -56,3 +56,4 @@ jobs:
       - run: node scripts/test-emails.mjs
       - run: node scripts/test-opshr.mjs
       - run: node scripts/test-leaddocs.mjs
+      - run: node scripts/test-placementteam.mjs

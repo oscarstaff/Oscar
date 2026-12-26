@@ -244,6 +244,19 @@ function lockEl(el, reason) {
 }
 /* the page-head main actions (Add lead, Record payment, New class day, Add booking, Add document) carry data-w: while Yatra is view-only they are locked */
 function lockViewOnly(root) { if (ME.viewOnly) $$('[data-w]', root).forEach(b => lockEl(b, LOCK.vo)); }
+/* everything that changes a placement, for anyone outside the Placement team (canPlc): still shown, greyed, with the reason. The lists redraw themselves, so the page is watched and new rows are locked too.
+   Left alone on purpose: data-lb (Logbook collected), Copy emails, the search boxes and the tabs. */
+const PLC_BTN = ['#plAdd', '#btAdd', '#btAdd2', '#hdAdd', '#plBody [data-ed]', '#plBody [data-af]', '#plBody [data-ln]', '#plBody [data-mv]', '#plBody [data-rm]', '#plBody [data-off]', '#plBody [data-place]', '#plBody [data-hold]', '#plBody [data-note]',
+  '#acAdd', '#acEdit', '#acDel', '[data-aadd]', '#acStu [data-ed]', '#acStu [data-wd]', '#acStu [data-rm]', '#acStu [data-cf]', '#ppSave', '#ppHold', '#ppHoldEdit', '#ppUnhold', '.leaflet-popup .nx-btn'].join(',');
+const PLC_FIELDS = '#plBody select[data-st],[data-ashift],#ppForm input,#ppForm select,#ppForm textarea';
+let plcWatch = null;
+function lockPlacement(root) {
+  if (canPlc()) { if (plcWatch) { plcWatch.disconnect(); plcWatch = null; } return; }
+  const go = () => { $$(PLC_BTN, root).forEach(b => lockEl(b, LOCK.placement)); $$(PLC_FIELDS, root).forEach(x => { if (!x.disabled) { x.disabled = true; x.title = LOCK.placement; } }); };
+  go();
+  if (plcWatch || typeof MutationObserver !== 'function') return;
+  plcWatch = new MutationObserver(go); plcWatch.observe(root, { childList: true, subtree: true });
+}
 let lockTipEl = null, lockTipT = 0;
 const lockTipStill = () => (typeof motionReduced === 'function' && motionReduced()) || typeof Element.prototype.animate !== 'function';
 /* leaving is quick (100ms fade, ease-in); the tip is out of the way at once (no taps, no id), so a new one can open while it fades */
