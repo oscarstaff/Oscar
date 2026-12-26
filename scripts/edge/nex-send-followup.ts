@@ -350,27 +350,28 @@ export function paymentTags(p: PayInfo): Record<string, string> {
   else lines = [`Course fee: ${dollars(fee)}`, ...(paid === null || paid >= fee ? [] : [`Paid so far: ${dollars(paid)}`, `Left to pay: ${dollars(fee - paid)}`])];
   const min = Number(p.min) > 0 ? Number(p.min) : 0, none = p.plc === "confirmed_no_plc" && !p.agent, owes = !fee || (paid || 0) < fee;
   // Placement status No: the full fee, no $500 and no paying in parts (Sanny, 25 Dec 2026). Not decided: both are said, as the answer is not known. Done: nothing about looking for one.
-  const note = p.agent ? "" : none ? (owes ? `Since you won't be doing a placement with us, please pay ${paid ? "the rest" : "the full amount"} in one go. Once it's in, we'll get straight on to the next step for you.` : "")
+  const note = p.agent ? "" : none ? (owes ? `As you are not doing a placement with us, the ${paid ? "remaining amount" : "full amount"} is due in one payment.` : "")
     : !p.placement || !min || (paid || 0) >= min || p.plc === "plc_done" ? ""
-    : p.plc === "plc_interested" ? `You don't need to pay it all in one go. Once you have paid ${dollars(min)}, we can start looking at your placement.`
-    : `Would you like us to find your placement? Once you have paid ${dollars(min)}, we can start looking. If you don't need one, please pay the full amount.`;
+    : p.plc === "plc_interested" ? `You can pay in parts if that is easier. Once you have paid ${dollars(min)}, we can start looking for your placement.`
+    : `If you would like us to find you a placement, we can start looking once you have paid ${dollars(min)}. If you do not need one, please pay the full amount.`;
   return {
     "Course": course,
     "Fee details": lines.join("\n"),
     "Placement note": note,
-    "Hold offer": none ? "If the timing isn't right, that's okay. Let us know and we can put your enrolment on hold until you're ready." : "If money is tight or the timing isn't right, that's okay. Let us know and we can talk about paying in parts, or put your enrolment on hold until you're ready.",
-    "Questions": `${none ? "Have a question?" : "Want to pay in parts, or have a question?"} Reply here or call us on 0481 487 715. We're happy to help.`,
-    "Paid note": p.agent || paid === null ? "Your payment is the next step." : paid > 0 ? `Thank you for the ${dollars(paid)} you have paid so far. There is still some left to pay.` : "We haven't seen your payment yet.",
+    "Hold offer": none ? "If now is not a good time, just let us know and we can put your enrolment on hold." : "If now is not a good time, just let us know. We can talk about paying in parts, or put your enrolment on hold.",
+    "Questions": `If you have any questions${none ? "" : ", or would like to pay in parts"}, just reply to this email or call us on 0481 487 715.`,
+    "Paid note": p.agent || paid === null ? "Your payment is the next step." : paid > 0 ? `Thank you for the ${dollars(paid)} you have paid so far.` : "We have not received your payment yet.",
   };
 }
 export function paymentDraft(n: number, first: string, p: PayInfo, sender = ""): Draft {
   const tags = paymentTags(p), key = paymentKey(n), name = etFirst(first) || "Student";
-  const subject = key === "followup_pay_1" ? `Good news, ${name}! Your documents are all done` : key === "followup_pay_2" ? `A quick reminder about your ${tags["Course"]}` : `Still keen to start your ${tags["Course"]}?`;
-  const opening = key === "followup_pay_1" ? `Great news: we have all your documents for the ${tags["Course"]}. Thank you for getting them to us!\n\nThe next step is your payment. Here is where things are:`
-    : key === "followup_pay_2" ? "Hope you're having a good week! Your documents are all in, so we're ready for the next step as soon as your payment comes through. Here are the details again to make it easy:"
-    : `Just checking in, as we'd love to have you with us! ${tags["Paid note"]} ${tags["Hold offer"]}`;
+  const course = tags["Course"];
+  const subject = key === "followup_pay_1" ? `Next step for your ${course}` : key === "followup_pay_2" ? `Payment reminder: ${course}` : `Would you like to go ahead with your ${course}?`;
+  const opening = key === "followup_pay_1" ? `Thank you for sending your documents. We now have everything we need for your ${course}.\n\nThe next step is your payment:`
+    : key === "followup_pay_2" ? `This is a friendly reminder about the payment for your ${course}. Your documents are complete, so we can move ahead once it comes through.`
+    : `I am checking in to see if you would still like to go ahead with your ${course}. ${tags["Paid note"]} ${tags["Hold offer"]}`;
   const body = [`Hi ${name},`, opening, tags["Fee details"], tags["Placement note"], "Reply to this email and we will send you our bank details. Please use your full name and your course as the reference.",
-    "Once you've paid, just reply with a screenshot and we'll take it from there. Already paid? Thank you! Send us the screenshot so we can match it to you.",
+    "Once you have paid, please reply with a screenshot of the payment. If you have already paid, thank you. Just send us the screenshot so we can match it to you.",
     tags["Questions"], signText(sender)].filter(Boolean).join("\n\n");
   return { subject, body, missing: [], tags };
 }
@@ -399,6 +400,16 @@ async function payFor(fu: any, enrolments: number, jwt: string): Promise<{ n: nu
   const loose = Array.isArray(pays) && pays.some((p: any) => !p.enrolment_id), sum = (l: any[]) => l.reduce((t, x) => t + Number(x.amount || 0), 0);
   const paid = !Array.isArray(pays) || !Array.isArray(refs) || (loose && enrolments > 1) ? null : sum(pays.filter((p: any) => !p.enrolment_id || p.enrolment_id === e.id)) - sum(refs);
   return { n: paymentNumber(rows, Number(fu.cycle), Number(fu.step)), info: { name: q.name, code: q.code, fee: e.fee, defaultFee: q.default_fee, paid, agent: !!(e.agent_id || (e.nex_students && e.nex_students.agent_id)), placement: ["care", "childcare"].includes(q.doc_group), plc: e.placement_status, min: min === null ? null : Number(min) } };
+}
+
+// Which enrolments a follow-up is about (26 Dec 2026): its own one. A follow-up for no enrolment takes the ones still open, never a course that is finished or given up,
+// so a returning student is not asked again for the documents of an old course.
+const FU_PAST = ["processed", "placement", "certificate_issued", "not_interested"];
+export function chasedOf<T extends { id: string; stage?: string | null }>(enr: T[], enrolmentId?: string | null): T[] {
+  const own = enrolmentId ? enr.filter((e) => e.id === enrolmentId) : [];
+  if (own.length) return own;
+  const open = enr.filter((e) => !FU_PAST.includes(String(e.stage || "")));
+  return open.length ? open : enr;
 }
 
 serve(async (req) => {
@@ -452,8 +463,8 @@ serve(async (req) => {
       rest(`nex_students?id=eq.${studentId}&deleted_at=is.null&select=id,first_name,last_name,email,first_contact_on,created_at,outside_sydney`, jwt),
       rest("rpc/current_staff_name", jwt, { method: "POST", body: "{}" }).catch(() => ""),
       // care_work and only_if come from scripts/sql/care-work-docs.sql; until it has run the read without them is used and every document counts as before
-      rest(`nex_enrolments?student_id=eq.${studentId}&deleted_at=is.null&select=id,qualification_id,class_needed,enrolled_on,created_at,placement_status,care_work&order=created_at.asc`, jwt)
-        .catch(() => { cwOff = true; return rest(`nex_enrolments?student_id=eq.${studentId}&deleted_at=is.null&select=id,qualification_id,class_needed,enrolled_on,created_at,placement_status&order=created_at.asc`, jwt); }),
+      rest(`nex_enrolments?student_id=eq.${studentId}&deleted_at=is.null&select=id,stage,qualification_id,class_needed,enrolled_on,created_at,placement_status,care_work&order=created_at.asc`, jwt)
+        .catch(() => { cwOff = true; return rest(`nex_enrolments?student_id=eq.${studentId}&deleted_at=is.null&select=id,stage,qualification_id,class_needed,enrolled_on,created_at,placement_status&order=created_at.asc`, jwt); }),
       rest("nex_qualifications?select=id,name,doc_group", jwt),
       rest("nex_doc_types?active=eq.true&select=id,group_key,name,only_if&order=position", jwt)
         .catch(() => rest("nex_doc_types?active=eq.true&select=id,group_key,name&order=position", jwt)),
@@ -476,12 +487,13 @@ serve(async (req) => {
     const sender = staff ? await signNameOf(staff, jwt) : "";
     if (!staff) staff = staffEmail.split("@")[0];
 
-    const got = enr.length
-      ? await rest(`nex_enrolment_docs?enrolment_id=in.(${enr.map((e: any) => e.id).join(",")})&select=enrolment_id,doc_type_id`, jwt)
+    const chased = chasedOf(enr as any[], fuRow && fuRow.enrolment_id);
+    const got = chased.length
+      ? await rest(`nex_enrolment_docs?enrolment_id=in.(${chased.map((e: any) => e.id).join(",")})&select=enrolment_id,doc_type_id`, jwt)
       : [];
     const groups: Group[] = [];
     let received = 0, total = 0, classCourse = false, classNeeded: string | null = null;
-    for (const e of enr) {
+    for (const e of chased) {
       const q = quals.find((x: any) => x.id === e.qualification_id);
       if (!q) continue;
       const have = new Set(got.filter((g: any) => g.enrolment_id === e.id).map((g: any) => g.doc_type_id));
@@ -497,11 +509,10 @@ serve(async (req) => {
 
     const formLogged = Array.isArray(formRows) ? formRows.length > 0 : null;
     const bk = Array.isArray(bookRows) && bookRows[0] ? bookRows[0] : null;
-    const own = fuRow && fuRow.enrolment_id ? enr.filter((e: any) => e.id === fuRow.enrolment_id) : [], chased = own.length ? own : enr;
     const ctx: Ctx = {
       noPlacement: chased.length > 0 && chased.every((e: any) => e.placement_status === "confirmed_no_plc"),
       sender,
-      since: stu.first_contact_on || (enr[0] && enr[0].enrolled_on) || stu.created_at || null,
+      since: (enr.length > 1 && chased[0] && chased[0].enrolled_on) || stu.first_contact_on || (enr[0] && enr[0].enrolled_on) || stu.created_at || null,
       outsideSydney: stu.outside_sydney === true,
       received, total, classCourse, classNeeded,
       booking: bk ? { status: String(bk.status || ""), date: ymd(bk.nex_class_sessions && bk.nex_class_sessions.class_date) || null } : null,

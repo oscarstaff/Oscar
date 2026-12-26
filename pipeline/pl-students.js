@@ -1270,7 +1270,7 @@ function bindStudent(c) {
       dc.disabled = true;
       try {
         if (on) { c.docs.push(await ins('nex_enrolment_docs', { enrolment_id: dc.dataset.enr, doc_type_id: dc.dataset.doc, created_by: ME.name })); await docStageRead(c, dc.dataset.enr); }
-        else { await del('nex_enrolment_docs', 'enrolment_id=eq.' + dc.dataset.enr + '&doc_type_id=eq.' + dc.dataset.doc); c.docs = c.docs.filter(x => !(x.enrolment_id === dc.dataset.enr && x.doc_type_id === dc.dataset.doc)); }
+        else { await del('nex_enrolment_docs', 'enrolment_id=eq.' + dc.dataset.enr + '&doc_type_id=eq.' + dc.dataset.doc); c.docs = c.docs.filter(x => !(x.enrolment_id === dc.dataset.enr && x.doc_type_id === dc.dataset.doc)); await docStageRead(c, dc.dataset.enr); }
       } catch (err) { showError(err); }
       showTab(); return;
     }
@@ -1285,9 +1285,9 @@ function bindStudent(c) {
 }
 
 const lookupDocName = id => { const t = (REF.docTypes || []).find(x => x.id === id); return t ? t.name : (REF.docNames || {})[id] || 'a document'; };
-/* the first real document moves an unpaid enrolment from Checklist sent to Incomplete docs in the database (t_doc_first_in): show it without a reload */
+/* the first real document moves an unpaid enrolment from Checklist sent to Incomplete docs in the database (t_doc_first_in), and one taken away moves it from Docs completed to Incomplete docs (t_doc_taken_away): show it without a reload */
 async function docStageRead(c, enrId) {
-  const e = c.enr.find(x => x.id === enrId); if (!e || e.stage !== 'checklist_sent') return;
+  const e = c.enr.find(x => x.id === enrId); if (!e || !['checklist_sent', 'docs_completed'].includes(e.stage)) return;
   try { const r = (await sel('nex_enrolments', 'select=stage&id=eq.' + enrId))[0]; if (r && r.stage && r.stage !== e.stage) { [c, SR_NOW].forEach(k => { const x = k && k.enr && k.enr.find(y => y.id === enrId); if (x) x.stage = r.stage; }); toast('Status is now ' + statusLabel('enrolment', r.stage), false, false); } } catch (err) { /* the page shows it at the next refresh */ }
 }
 /* The question before a document is unticked: which document, whose tick, and what goes with it. True = go ahead.
@@ -1405,7 +1405,7 @@ async function saveDocState(c, enrId, docId, state, note) {
     if (e && e.status === 404) { dsOff(); c.problems = []; if (SR_REDRAW) SR_REDRAW(); throw new Error('Nothing was saved. Marking problems is switched off right now, so the tick boxes are back. Use those, or tell an admin.'); }
     throw e;
   }
-  if (state === 'received') await docStageRead(c, enrId);
+  await docStageRead(c, enrId);
   delete DOC_BUSY[key]; DOC_SETTLE = key;
   try { if (SR_REDRAW) SR_REDRAW(); } finally { DOC_SETTLE = ''; }
   docFocus(enrId, docId);
