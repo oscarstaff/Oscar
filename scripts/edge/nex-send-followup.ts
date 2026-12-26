@@ -95,7 +95,8 @@ async function remainingToday(): Promise<number | null> {
 // maybe: care work documents (nex_doc_types.only_if = 'care_work', 18 Dec 2026) that nobody has asked about yet (nex_enrolments.care_work is null).
 // They are not counted as missing; the email asks for them only "if you have worked in aged care or disability care". Answered No = left out; Yes = in docs.
 type Group = { course: string; docs: string[]; hasList: boolean; maybe?: string[] };
-type Draft = { subject: string; body: string; missing: { course: string; docs: string[] }[]; tags?: Record<string, string>; fixed?: boolean };   // fixed: the saved wording is not used (it asks for documents, and there are none to ask for)
+type Draft = { subject: string; body: string; missing: { course: string; docs: string[] }[]; tags?: Record<string, string>; fixed?: boolean; empty?: boolean };   // empty: there is nothing to ask this student for, so there is no email to send
+// fixed: the saved wording is not used (it asks for documents, and there are none to ask for)
 
 const DEFAULT_DOCS = ["Completed Enrolment Form", "Passport and Current visa", "1–2 forms of Australian ID", "Academic Certificate", "Editable Resume (Word document)", "Unique Student Identifier (USI)"];
 const FALLBACK_COURSE = "Aged Care/Disability Support";
@@ -282,7 +283,7 @@ function laterEmail(step: number, hi: string, sign: string, groups: Group[], lis
     ][r % 2];
 
   const body = [hi, opening, docs, cls, closing, sign].filter(Boolean).join("\n\n");
-  return { subject, body, missing, tags: { "Course": course || FALLBACK_COURSE, "Subject line": subject, "Opening": opening, "Documents": docs, "Class update": cls, "Closing": closing } };
+  return { subject, body, missing, empty: listKnown && !list && !careExtra && (!cls || !!(b && b.status === "attended")), tags: { "Course": course || FALLBACK_COURSE, "Subject line": subject, "Opening": opening, "Documents": docs, "Class update": cls, "Closing": closing } };
 }
 
 // formLogged: has this person sent in the enrolment Google Form (a row in nex_enrolment_form_log)? null = could not be read.
@@ -313,7 +314,7 @@ export function draftEmail(step: number, first: string, groups: Group[], formLog
   // nothing to ask for (26 Dec 2026): follow-ups 1 to 3 used to ask for "outstanding documents" anyway
   if (step <= 3 && (shortOnly || (listKnown && !withDocs.length))) {
     return {
-      subject: `Your ${courseText} enrolment`, missing, fixed: true,
+      subject: `Your ${courseText} enrolment`, missing, fixed: true, empty: !shortOnly && !careExtra,
       body: shortOnly
         ? `${hi}\n\nI hope you are well. I am following up on your ${courseText} enrolment.\n\n${ONLY_CLASS}\n\n${sign}`
         : `${hi}\n\nThank you for sending your documents for your ${courseText} enrolment. We have received everything we need for now.${careExtra}\n\nIf you have any questions, please reply to this email or call us on ${PHONE}.\n\n${sign}`,
@@ -570,6 +571,10 @@ serve(async (req) => {
     const first = greetName(stu.first_name);
     const d = withTemplate(pay ? paymentDraft(pay.n, first, pay.info, sender) : draftEmail(step, first, groups, formLogged, ctx), tpl, first, sender);
     const lastSent = lastRows[0] || null;
+
+    // every document is in and nothing else is open (26 Dec 2026): an email that only says "we have everything" helps nobody, so staff are told what to change instead
+    if (!pay && d.empty) return b.preview ? json({ ok: true, to, subject: "", body: "", missing: [], last_sent: lastSent, payment: false, all_in: true, empty: true, past: chased.length > 0 && chased.every((e: any) => PAY_STAGES.includes(String(e.stage || ""))) })
+      : json({ error: "nothing_to_ask", message: "Every document is marked received, so there is nothing to ask for and nothing was sent." }, 409);
 
     if (b.preview) return json({ ok: true, to, subject: d.subject, body: d.body, missing: d.missing, last_sent: lastSent, payment: !!pay, all_in: !pay && groups.some((g) => g.hasList) && !d.missing.length });
 
