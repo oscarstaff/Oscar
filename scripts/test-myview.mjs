@@ -37,7 +37,7 @@ function parse(html, parent) {
 }
 const router = read('pipeline/pl-router.js'), cut = (a, b) => { const i = router.indexOf(a), j = router.indexOf(b, i); assert.ok(i > -1 && j > i, a); return router.slice(i, j); };
 const CODE = [cut('const SCROLLY', 'let SCROLL_KEYS'), cut('const NAV = [', '/* icon and title per section'), cut('function baseOf', '/* after a page paints'), cut('/* Draws the menu', '/* ---------- New look sidebar'), cut('function miscClose', '/* placeholder shaped like'), cut('const TOUR = [', 'const TOUR_ST')].join('\n'), VIEW = read('pipeline/pl-view.js');
-const STD = ['/leads', '/students', '/payments', '/firstaid', '/placement', '/tasks', '/calls', '/documents', '/logbooks', '/teamreport', '/convreport', '/quizzes', '/achievements'];
+const STD = ['/leads', '/students', '/payments', '/firstaid', '/placement', '/tasks', '/calls', '/documents', '/logbooks', '/teamreport', '/convreport', '/sentemails', '/quizzes', '/achievements'];
 
 function page(o = {}) {   // o.noView: pl-view.js did not load; o.after: code run once everything is loaded (to break something)
   const store = o.store || {}, body = new El('body'), doc = new El('html'), att = {}, win = {}, S = { store, body, asked: 0, count: 0, scrolled: [], went: [], z: null };
@@ -64,7 +64,7 @@ const boom = (f, re) => { let e = null; try { f(); } catch (x) { e = x; } assert
 await T('1. nothing saved: no size or row attribute, nothing written, and the menu is the standard one', () => {
   const p = page({ admin: true }); assert.equal(p.att['data-size'], undefined); assert.equal(p.att['data-rows'], undefined); assert.deepEqual(Object.keys(p.store), []);
   assert.deepEqual(p.links(), ['/', ...STD, '/admin']); assert.deepEqual(p.qa('#nav .nx-navgrp').map(x => x.textContent), ['Work', 'Reports', 'Staff']); assert.equal(p.q('#navHid'), null); assert.equal(p.scrolled.length, 0);
-  p.q('#navMisc').fire('click'); assert.deepEqual(p.qa('#miscMenu a').map(x => x.textContent), ['Calls', 'Documents', 'Logbook receipts', 'Team report', 'Conversion report', 'Quizzes', 'Achievements']); assert.equal(p.q('#miscMenu .nx-menu-hid'), null);
+  p.q('#navMisc').fire('click'); assert.deepEqual(p.qa('#miscMenu a').map(x => x.textContent), ['Calls', 'Documents', 'Logbook receipts', 'Team report', 'Conversion report', 'Follow-up emails', 'Quizzes', 'Achievements']); assert.equal(p.q('#miscMenu .nx-menu-hid'), null);
 });
 await T('2. damaged, unknown and repeated entries are dropped; missing pages go back to their own group', () => {
   for (const bad of ['{', 'null', '7', '"x"', '[]', '{"menu":5}', '{"menu":{"groups":"x"}}', '{"menu":{"groups":[]}}', '{"menu":{"groups":[null,3,{"id":"A!","name":"X"}]}}', '{"size":"huge","rows":9,"start":{},"menu":[]}']) {
@@ -72,7 +72,7 @@ await T('2. damaged, unknown and repeated entries are dropped; missing pages go 
   }
   const p = page({ store: groups([{ id: 'main', name: 'Main', items: ['/tasks', '/tasks', '/nope', 5, '/', '/admin'] }, { id: 'work', name: 'Work', items: ['/tasks', '/leads'] }, { id: 'work', name: 'Copy', items: ['/calls'] }, { id: 'x', name: 'work', items: [] }], ['/nope', '/calls', '/calls', '/']) });
   const L = p.j('viewLayout()'); assert.deepEqual(L.groups.map(g => g.id), ['main', 'work']); assert.deepEqual(L.hidden, ['/calls']);
-  assert.deepEqual(L.groups[0].items, ['/tasks', '/students', '/payments', '/firstaid', '/placement', '/teamreport', '/convreport', '/quizzes', '/achievements'], 'pages of a removed group join the first'); assert.deepEqual(L.groups[1].items, ['/leads', '/calls', '/documents', '/logbooks']);
+  assert.deepEqual(L.groups[0].items, ['/tasks', '/students', '/payments', '/firstaid', '/placement', '/teamreport', '/convreport', '/sentemails', '/quizzes', '/achievements'], 'pages of a removed group join the first'); assert.deepEqual(L.groups[1].items, ['/leads', '/calls', '/documents', '/logbooks']);
   assert.equal(L.groups.flatMap(g => g.items).length, STD.length);
 });
 await T('2b. the Conversion report is in the menu, the hidden list and the start pages of hub admins only, even when it was saved there, and its page refuses everyone else', () => {

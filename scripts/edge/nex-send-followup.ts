@@ -42,6 +42,11 @@ function claimsOf(jwt: string): any {
   try { return JSON.parse(atob(jwt.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))); } catch { return null; }
 }
 
+// what staff were shown, signed, so the log keeps Yatra's own wording next to what was sent and a browser cannot make one up
+async function draftSig(...p: string[]) {
+  const e = new TextEncoder(), k = await crypto.subtle.importKey("raw", e.encode(SERVICE), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.sign("HMAC", k, e.encode(JSON.stringify(p))))));
+}
 async function rest(path: string, jwt: string, init: RequestInit = {}, service = false) {
   const key = service ? SERVICE : ANON;
   const r = await fetch(`${SB}/rest/v1/${path}`, {
@@ -551,7 +556,7 @@ serve(async (req) => {
     if (!pay && d.empty) return b.preview ? json({ ok: true, to, subject: "", body: "", missing: [], last_sent: lastSent, payment: false, all_in: true, empty: true, past: chased.length > 0 && chased.every((e: any) => PAY_STAGES.includes(String(e.stage || ""))) })
       : json({ error: "nothing_to_ask", message: "Every document is marked received, so there is nothing to ask for and nothing was sent." }, 409);
 
-    if (b.preview) return json({ ok: true, to, subject: d.subject, body: d.body, missing: d.missing, last_sent: lastSent, payment: !!pay, all_in: !pay && groups.some((g) => g.hasList) && !d.missing.length });
+    if (b.preview) return json({ ok: true, to, subject: d.subject, body: d.body, sig: await draftSig(studentId, String(step), d.subject, d.body), missing: d.missing, last_sent: lastSent, payment: !!pay, all_in: !pay && groups.some((g) => g.hasList) && !d.missing.length });
 
     // view-only lock: only admins may send while it is on
     const canAct = await rest("rpc/nex_can_act", jwt, { method: "POST", body: "{}" }).then((v) => v === true).catch(() => false);
@@ -578,9 +583,11 @@ serve(async (req) => {
       return json({ error: "mail_failed", message: (mj && mj.error) ? `The mail script said: ${String(mj.error).slice(0, 200)}` : "The mail script did not accept the email." }, 502);
     }
 
+    // the wording Yatra wrote: the one staff were shown when its signature checks out, else the one written now
+    const shown = typeof b.sig === "string" && typeof b.orig_subject === "string" && typeof b.orig_body === "string" && b.sig === await draftSig(studentId, String(step), b.orig_subject, b.orig_body);
     await rest("nex_email_log", jwt, {
       method: "POST", headers: { Prefer: "return=minimal" },
-      body: JSON.stringify({ student_id: studentId, kind: "lead_followup", step, to_email: to, subject, body, sent_by: staff }),
+      body: JSON.stringify({ student_id: studentId, kind: "lead_followup", step, to_email: to, subject, body, sent_by: staff, orig_subject: shown ? b.orig_subject : d.subject, orig_body: shown ? b.orig_body : d.body }),
     }, true);
     let ticked = false;
     if (step < 3) {
