@@ -11,7 +11,7 @@
 
    Rules (change the numbers here and nowhere else):
      late_some   : 15 to 59 min late on 3 or more shifts in the last 14 days        -> "Everything okay?"
-     late_a_lot  : 60 min or more late on 2 or more shifts in the last 7 days        -> "Would a later start help? Is your health okay?"
+     late_a_lot  : 60 min or more late on 3 or more shifts in the last 7 days        -> "Would a later start help? Is your health okay?"
      sick_calls  : 2 or more APPROVED same-day sick leaves in the last 14 days                -> "Speak to a manager if it is getting worse"
    Only one popup is shown at a time; the most serious comes first (sick_calls, then late_a_lot, then late_some).
    "Late" = first clock-in of the day minus the rostered start, in real minutes (no rounding, no grace).
@@ -21,7 +21,7 @@ const WB = {
   linkLabel: 'Burnout prevention advice',
   helpLine: 'Advice is from Beyond Blue. Need to talk to someone now? Call them on 1300 22 4636 (24/7).',
   someMin: 15, someDays: 3, someWindow: 14,
-  lotMin: 60, lotDays: 2, lotWindow: 7,
+  lotMin: 60, lotDays: 3, lotWindow: 7,
   sickCalls: 2, sickWindow: 14,
   maxLateMin: 360,
   everyHours: 48
@@ -92,7 +92,7 @@ const WB_TEXT = {
   },
   late_a_lot: {
     title: 'Would a later start help?',
-    body: 'You have been more than an hour late to a couple of shifts this past week. Would starting later suit you better, or is your health okay? If you would like different start times, talk to your manager about your roster. Nobody is in trouble.',
+    body: 'You have been an hour or more late to a few shifts this past week. Would starting later suit you better, or is your health okay? If you would like different start times, talk to your manager about your roster. Nobody is in trouble.',
     ok: 'I\'m okay, thanks',
     more: 'I\'d like a later start',
     moreText: 'No problem. Please speak to your manager about changing your start time, or update your availability so the next roster can fit you better.'
