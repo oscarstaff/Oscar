@@ -102,9 +102,13 @@ const DEFAULT_DOCS = ["Completed Enrolment Form", "Passport and Current visa", "
 const FALLBACK_COURSE = "Aged Care/Disability Support";
 // The RPL Enrolment Google Form: the same link the welcome email sends (scripts/edge/welcome-email.ts). Submitting it ticks "Enrolment form" by itself.
 const FORM_URL = "https://forms.gle/i5GjLWhp2CzGeCEt8";
-const FORM_LINE = `Enrolment form, please complete it online here: ${FORM_URL}`;
+const FORM_LINE = `Completed Enrolment Form: ${FORM_URL}`;
+// The documents as the Student Centre Team writes them in its own emails (26 Dec 2026). A name that is not here goes out as it is in Yatra.
+const DOC_WORDS: Record<string, string> = { "one australian id": "Australian ID (Photo ID, Driver's Licence, Bank Card)", "visa copy": "Visa (current)", "most recent academic certificate": "Academic Certificate (onshore or offshore)", "most recent resume": "Editable Resume (Word document)", "usi number": "USI Number (visit usi.gov.au to create or retrieve it)", "reference letter": "Reference letter or employer letter from your employer" };
+const nice = (d: string) => { const i = d.indexOf(" (there was a problem"), a = i < 0 ? d : d.slice(0, i); return (DOC_WORDS[a.trim().toLowerCase()] || a) + (i < 0 ? "" : d.slice(i)); };
 const isShort = (course: string) => /^HLTAID|first aid|\bCPR\b/i.test(course);
-const ONLY_CLASS = "If you would like to go ahead, please reply to this email and we will help you with a class date.";
+const ONLY_CLASS = "Please let us know if you would like to proceed, so we can book your class.";
+const ASK_US = "If you have any questions or require assistance, please do not hesitate to contact us.";
 const isFormDoc = (d: string) => /^(completed )?enrolment form$/i.test(d.trim());
 
 // The Student Centre Team signature (Sanny's wording, 18 Dec 2026), signed with the sending staff member's first name.
@@ -140,9 +144,9 @@ const signHtml = (sender = "") => `<p style="margin:22px 0 0;color:#d9640a"><b>B
 <p style="margin:0"><img src="${LOGO_URL}" width="190" alt="Students Center, Journey to Excellence" style="display:block;width:190px;max-width:100%;height:auto;border:0"></p>`;
 
 const escH = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-// the fee and bank lines of a payment email: the label is bold
-const PAY_LINE = /^(Course fee|Paid so far|Left to pay|Bank|Account name|BSB|Account number|Reference): /;
-const linkify = (s: string): string => PAY_LINE.test(s) ? s.replace(PAY_LINE, (x) => `<b>${x.trim()}</b> `).replace(/^(<b>[^<]*<\/b> )([\s\S]*)$/, (_x, a, r) => a + linkText(r)) : linkText(s);
+// the two lines of a payment email that the team writes in bold
+const BOLD_LINE = /^(DESCRIPTION\/REFERENCE:|Please share the screenshot of the payment)/;
+const linkify = (s: string): string => BOLD_LINE.test(s) ? `<b>${linkText(s)}</b>` : linkText(s);
 const linkText = (s: string) => escH(s).replace(/https?:\/\/[^\s<]+/g, (u) => `<a href="${u}" style="${BLUE}">${u}</a>`);
 // The email frame (18 Dec 2026, Sanny: no yellow highlight, not hugging the left edge): a white card, 600px wide, centred on a
 // light grey page, with room around the text. Tables, because that is what centres reliably in Gmail, Outlook and phone mail apps.
@@ -157,7 +161,7 @@ ${inner}
 // One document line. The enrolment form line shows a short link instead of the long web address.
 const docItem = (l: string) => {
   const m = l.match(/^(\d+)\) (.*)$/)!;
-  const text = m[2] === FORM_LINE ? `Enrolment form: <a href="${FORM_URL}" style="${BLUE};font-weight:bold">complete it online here</a>` : linkify(m[2]);
+  const text = m[2] === FORM_LINE ? `Completed Enrolment Form (<a href="${FORM_URL}" style="${BLUE};font-weight:bold">Click here</a>)` : linkify(m[2]);
   return `<tr><td valign="top" style="width:26px;padding:5px 0;color:#d9640a;font-weight:bold">${m[1]}.</td><td valign="top" style="padding:5px 0">${text}</td></tr>`;
 };
 // A run of numbered document lines becomes one soft grey panel with an orange edge, in place of the old yellow highlight.
@@ -166,7 +170,7 @@ const docPanel = (lines: string[]) => `<table role="presentation" width="100%" c
 
 // The (possibly edited) plain text -> HTML: blank line = new paragraph, "* " lines = bullets, numbered document lines = one document panel.
 // The styled signature and the logo are added only when the text still ends with the standard signature (with the same sender name).
-export function followupHtml(body: string, sender = ""): string {
+export function followupHtml(body: string, sender = "", courses: string[] = []): string {
   const t = body.replace(/\s+$/, "");
   const sig = signText(sender);
   const hasSig = t.endsWith(sig);
@@ -189,7 +193,10 @@ export function followupHtml(body: string, sender = ""): string {
     }
   }
   flush();
-  return frame(`${out.join("\n")}\n${hasSig ? signHtml(sender) : ""}`);
+  // the name of the course is bold the first time it is said
+  let html = out.join("\n");
+  for (const c of courses) { const n = escH(c); if (n) html = html.replace(n, () => `<b>${n}</b>`); }
+  return frame(`${html}\n${hasSig ? signHtml(sender) : ""}`);
 }
 
 // Is document type t needed on enrolment e? The same rule as docNeed in pipeline/pl-core.js: a care work document is needed when they said Yes,
@@ -213,6 +220,7 @@ export type Ctx = {
   classNeeded?: string | null;     // enrolment class_needed: "full" | "none" | null
   booking?: { status: string; date: string | null } | null;   // their latest class booking
   today?: string;                  // YYYY-MM-DD, Sydney time
+  docsSent?: boolean;              // a real document is in: the enrolment form and the USI do not count, the form ticks those by itself
   paid?: boolean;                  // already a paying student: never asked whether they are still interested, or offered a hold
   placementDone?: boolean;         // the placement of the enrolment being chased is finished
 };
@@ -223,44 +231,32 @@ const ymd = (d: string | null | undefined) => (d && /^\d{4}-\d{2}-\d{2}/.test(d)
 const monthYear = (d: string) => `${MONTHS[Number(d.slice(5, 7)) - 1]} ${d.slice(0, 4)}`;
 const longDate = (d: string) => { const t = new Date(d + "T00:00:00Z"); return `${DAYS[t.getUTCDay()]} ${t.getUTCDate()} ${MONTHS[t.getUTCMonth()]}`; };
 const PHONE = "0481487715";
+const CLASS_TEAM = "kindly contact our team at 0402 462 830 | firstaidcpr.oscarstraining@gmail.com";
 
 // Follow-up 4 on (18 Dec 2026): a different email for every student, built from their own record: their course, when they started,
 // which documents we have and which are still missing (with the enrolment form link), their First Aid and CPR class, and whether they are
 // outside Sydney. The opening, subject and closing also change with each follow-up number, so the same student does not get the same email twice.
 function laterEmail(step: number, hi: string, sign: string, groups: Group[], list: string, listKnown: boolean, c: Ctx, missing: Draft["missing"], careExtra = ""): Draft {
   const course = groups.length ? groups.map((g) => g.course).join(" and ") : "";
-  const what = course ? `your ${course} enrolment` : "your enrolment";
-  const since = ymd(c.since);
+  const forCourse = course ? `your enrolment for ${course}` : "your enrolment";
   const today = ymd(c.today) || new Date().toISOString().slice(0, 10);
-  const sinceTxt = since && since.slice(0, 7) !== today.slice(0, 7) ? `, which you started with us in ${monthYear(since)}` : "";
-  const r = c.paid && (step - 4) % 4 === 2 ? 3 : (step - 4) % 4;   // the 3rd kind asks "are you still interested": not for someone who has paid
+  const r = c.paid && (step - 4) % 4 === 2 ? 3 : (step - 4) % 4;   // the 3rd kind asks if they are still interested: not for someone who has paid
 
-  const subject = [
-    course ? `Checking In: Your ${course} Enrolment` : "Checking In: Your Enrolment with Oscars Training Centre",
-    "Your Enrolment: What Is Left to Do",
-    "Are You Still Interested in Enrolling With Us?",
-    "A Quick Update on Your Enrolment",
-  ][r];
+  // the wording is the team's own, from the emails it sends by hand (support mailbox, 26 Dec 2026)
+  const tail = course ? `: ${course}` : "";
+  const subject = r === 2 ? `Follow Up on Your Enrolment${tail}` : list ? ["Follow Up on Remaining Documents", "Reminder to Send the Remaining Documents", "", "Remaining Documents"][r] + tail : `Follow Up on Your Enrolment${tail}`;
   const opening = [
-    `I hope you are well. I am following up on ${what}${sinceTxt}.`,
-    `I hope you are keeping well. I wanted to give you an update on ${what}${sinceTxt}.`,
-    `I hope all is well with you. We have not heard from you for a little while, so I wanted to check in on ${what}${sinceTxt}.`,
-    `I hope you are doing well. I am getting in touch again about ${what}${sinceTxt}.`,
+    `I hope you are doing well. I just wanted to follow up regarding ${forCourse}.`,
+    `Hope you are well. This is another reminder regarding ${forCourse}.`,
+    `I hope you have been well. I am following up regarding ${forCourse}. I wanted to check if you are still interested in proceeding.`,
+    `We hope you are doing well. This is a follow up regarding ${forCourse}.`,
   ][r];
 
   // documents
   let docs = "";
-  if (!listKnown) {
-    docs = !list ? ONLY_CLASS : groups.length ? `To finalise your application, please send us the following:\n\n${list}`
-      : `To finalise your application, please let us know which certificate you would like to enrol in, and send us the following:\n\n${list}`;
-  } else if (list) {
-    const got = c.received || 0, all = c.total || 0;
-    docs = got > 0 && all > got
-      ? `Thank you for the ${got} document${got === 1 ? "" : "s"} you have sent so far. To finalise your application, we still need:\n\n${list}`
-      : `To finalise your application, we still need:\n\n${list}`;
-  } else {
-    docs = "Thank you, we have received all the documents we need from you.";
-  }
+  if (!list) docs = listKnown ? "Thank you for providing the required documents." : ONLY_CLASS;
+  else if (!groups.length) docs = `Could you please confirm which certificate you would like to enrol in, and send us the following documents:\n\n${list}`;
+  else docs = `${c.docsSent ? "Thank you for providing the documents. However, to" : "To"} complete your documentation, we still require the following:\n\n${list}`;
   if (careExtra) docs += careExtra;
 
   // First Aid and CPR class (aged care and disability courses only)
@@ -268,22 +264,17 @@ function laterEmail(step: number, hi: string, sign: string, groups: Group[], lis
   const b = c.booking;
   if (c.classCourse && c.classNeeded !== "none") {
     if (b && b.status === "booked" && (!b.date || b.date < today)) cls = "";   // the class has been and nobody has marked it yet: nothing is said, rather than something wrong
-    else if (b && b.status === "attended") cls = "You have already completed your First Aid and CPR class, so that step is done.";
-    else if (b && b.status === "booked" && b.date && b.date >= today) cls = `Your First Aid and CPR class is booked for ${longDate(b.date)} at our Rockdale office. Please let us know if that date no longer suits you.`;
-    else if (c.outsideSydney) cls = "As you are outside Sydney, you can complete your First Aid and CPR training with a provider near you. Please send us your certificate once you have it.";
-    else if (b && b.status === "no_show" && b.date) cls = `We missed you at your First Aid and CPR class on ${longDate(b.date)}. Just reply to this email and we will book you into a new date.`;
-    else cls = `Your First Aid and CPR class has not been booked yet. Classes run at our Rockdale office, usually on Tuesdays and Wednesdays. Just reply to this email and we will book you into the earliest date.`;
+    else if (b && b.status === "attended") cls = "";
+    else if (b && b.status === "booked" && b.date && b.date >= today) cls = `Your First Aid and CPR class has been booked for ${longDate(b.date)}.`;
+    else if (c.outsideSydney) cls = "As you are located outside Sydney, you can complete your First Aid and CPR training near you and send us the certificate.";
+    else if (b && b.status === "no_show" && b.date) cls = `You missed your First Aid and CPR class on ${longDate(b.date)}. To book a new date, ${CLASS_TEAM}`;
+    else cls = `For your First Aid and CPR class booking, ${CLASS_TEAM}`;
   }
 
-  const closing = step >= 6 && !c.paid
-    ? `If now is not the right time, just let us know and we can put your enrolment on hold until you are ready. Otherwise, reply to this email or call us on ${PHONE} and we will help you with the next step.`
-    : [
-      `If you have any questions, or would like help with the next step, please reply to this email or call us on ${PHONE} and we will be happy to assist.`,
-      `If anything is holding you back, or you are not sure what to send, please reply to this email or call us on ${PHONE}. We are happy to help.`,
-    ][r % 2];
+  const closing = `${list ? "Kindly send us the required documents at your earliest convenience. " : ""}If you have any questions or need any assistance, please do not hesitate to contact us at ${PHONE}.${step >= 6 && !c.paid ? " If you would like to put your enrolment on hold, please let us know." : ""}`;
 
   const body = [hi, opening, docs, cls, closing, sign].filter(Boolean).join("\n\n");
-  return { subject, body, missing, empty: listKnown && !list && !careExtra && (!cls || !!(b && b.status === "attended")), tags: { "Course": course || FALLBACK_COURSE, "Subject line": subject, "Opening": opening, "Documents": docs, "Class update": cls, "Closing": closing } };
+  return { subject, body, missing, empty: listKnown && !list && !careExtra && !cls, tags: { "Course": course || FALLBACK_COURSE, "Subject line": subject, "Opening": opening, "Documents": docs, "Class update": cls, "Closing": closing } };
 }
 
 // formLogged: has this person sent in the enrolment Google Form (a row in nex_enrolment_form_log)? null = could not be read.
@@ -295,10 +286,9 @@ export function draftEmail(step: number, first: string, groups: Group[], formLog
   const withDocs = groups.filter((g) => g.docs.length);
   const courseText = groups.length ? groups.map((g) => g.course).join(" and ") : FALLBACK_COURSE;
   // Follow-ups 2 and 3 (18 Dec 2026): an enrolment form that is still missing is listed with the link to the form.
-  const withForm = step >= 2;   // 2 and 3 since 18 Dec 2026; the personal emails from 4 on link it too
-  const docLine = (d: string) => (withForm && isFormDoc(d) ? FORM_LINE : d);
+  const docLine = (d: string) => (isFormDoc(d) ? FORM_LINE : nice(d));
   let fallbackDocs = DEFAULT_DOCS;
-  if (withForm && formLogged === true) fallbackDocs = DEFAULT_DOCS.filter((d) => !isFormDoc(d));
+  if (formLogged === true) fallbackDocs = DEFAULT_DOCS.filter((d) => !isFormDoc(d));
   let list = "";
   if (!listKnown) list = numbered(fallbackDocs.map(docLine));
   else if (withDocs.length === 1) list = numbered(withDocs[0].docs.map(docLine));
@@ -306,56 +296,42 @@ export function draftEmail(step: number, first: string, groups: Group[], formLog
   const shortOnly = groups.length > 0 && groups.every((g) => !g.hasList && isShort(g.course));   // First Aid or CPR alone: there is no document list for it
   if (shortOnly) list = "";
   const missing = withDocs.map((g) => ({ course: g.course, docs: g.docs }));
-  // with no course list, the 3rd follow-up has no document list; it still asks for the form when we know it hasn't come in
-  const formOnly = step === 3 && !listKnown && formLogged === false ? numbered([FORM_LINE]) : "";
   const careDocs = Array.from(new Set(groups.flatMap((g) => g.maybe || [])));
-  const careExtra = careDocs.length ? `\n\nIf you have worked in aged care or disability care, please also send us:\n\n${careDocs.map((d) => `* ${d}`).join("\n")}` : "";
+  const careExtra = careDocs.length ? `\n\nIf you have worked in aged care or disability care, please also send us:\n\n${careDocs.map((d) => `* ${nice(d)}`).join("\n")}` : "";
 
   // nothing to ask for (26 Dec 2026): follow-ups 1 to 3 used to ask for "outstanding documents" anyway
   if (step <= 3 && (shortOnly || (listKnown && !withDocs.length))) {
     return {
       subject: `Your ${courseText} enrolment`, missing, fixed: true, empty: !shortOnly && !careExtra,
       body: shortOnly
-        ? `${hi}\n\nI hope you are well. I am following up on your ${courseText} enrolment.\n\n${ONLY_CLASS}\n\n${sign}`
-        : `${hi}\n\nThank you for sending your documents for your ${courseText} enrolment. We have received everything we need for now.${careExtra}\n\nIf you have any questions, please reply to this email or call us on ${PHONE}.\n\n${sign}`,
+        ? `${hi}\n\nI hope you are doing well. I just wanted to follow up regarding your enrolment for ${courseText}.\n\n${ONLY_CLASS}\n\n${sign}`
+        : `${hi}\n\nThank you for providing the documents for ${courseText}.${careExtra}\n\n${ASK_US}\n\n${sign}`,
     };
   }
+  // 1, 2 and 3 in the team's own words (26 Dec 2026)
+  const which = groups.length ? "" : "\n\nAlso, please confirm which certificate you would like to enrol in.";
+  const docList = `${list}${careExtra}${which}`, tagsAll = { "Course": courseText, "Missing documents": docList };
   if (step === 1) {
-    return {
-      subject: "Action Required: Outstanding Documents for Enrolment",
-      body: `${hi}\n\nI hope this email finds you well.\n\nI am following up regarding the required enrolment documents that are due for submission. Please send us the outstanding documents at your earliest convenience so that we can proceed with your enrolment.\n\nIf you have any questions or require assistance with the documentation, please do not hesitate to contact us. We are happy to assist you.\n\n${sign}`,
-      missing,
-    };
+    const ask = ctx.docsSent ? `Thank you for providing the documents for ${courseText}.\n\nHowever, to complete your documentation, we still require the following:\n\n${docList}`
+      : `We hope you are doing well. This is a follow up regarding the documents that were due for submission for ${courseText}. To complete your documentation, we still require the following:\n\n${docList}`;
+    return { subject: "Remaining Documents", body: `${hi}\n\n${ask}\n\nPlease send the required documents at your earliest convenience.\n\n${ASK_US}\n\n${sign}`, missing, tags: { ...tagsAll, "Document request": ask } };
   }
-  if (step === 2) {
-    const ask = list
-      ? `To finalise your enrolment, please provide the following outstanding documents:\n\n${list}`
-      : `Our records show we have received all the documents we need for now. We will be in touch about the next step.`;
-    return {
-      subject: "Important Reminder: Pending Enrolment Documentation",
-      body: `${hi}\n\nI hope you are well.\n\nWe are following up regarding your enrolment for the ${groups.length ? courseText : FALLBACK_COURSE + " Certification"}. ${ask}${careExtra}${groups.length ? "" : "\n\nAlso, please provide us with the name of the certificate you wish to enrol in."}\n\nIf you have any questions or require assistance, please feel free to contact us.\n\n${sign}`,
-      missing,
-      tags: { "Course": groups.length ? courseText : FALLBACK_COURSE + " Certification", "Document request": `${ask}${careExtra}${groups.length ? "" : "\n\nAlso, please provide us with the name of the certificate you wish to enrol in."}` },
-    };
-  }
+  if (step === 2) return { subject: "Reminder to Send the Remaining Documents", missing, tags: tagsAll,
+    body: `${hi}\n\nThis is a reminder to send us the following documents to complete your enrolment for ${courseText}:\n\n${docList}\n\nKindly send us the documents at your earliest convenience.\n\n${ASK_US}\n\n${sign}` };
   if (step >= 4) return laterEmail(step, hi, sign, groups, list, listKnown, ctx, missing, careExtra);
   // Only the steps that are still to come for this student (26 Dec 2026): no class step when it is done or not needed, no placement when the status is No, it is done, or the course is not a care one.
   const today = ymd(ctx.today) || new Date().toISOString().slice(0, 10), bk = ctx.booking, booked = !!(bk && bk.status === "booked" && bk.date && bk.date >= today);
   const other = groups.length > 0 && ctx.classCourse === false, classOff = other || ctx.classNeeded === "none" || !!(bk && (bk.status === "attended" || (bk.status === "booked" && !booked)));
   const place = !ctx.noPlacement && !ctx.placementDone && !other;
-  const process = ["Process:\n",
+  const process = [
     classOff ? "" : booked ? `* Attend your First Aid and CPR class on ${longDate(bk!.date!)}.` : "* Attend the required First Aid & CPR training. (1-2 Days)",
     ...(place ? ["* Complete and return the required placement documents. (We will send the requirement list)",
       "* We will then arrange 120 hours of placement based on availability, timing and location, with your approval.",
       "* If you are currently studying and unable to commence placement, we can arrange placement around your study break, provided all required documents and information are completed and submitted beforehand. Alternative options may also be available.",
       "* Your Certificate will be issued once the placement logbook is completed and full payment has been made."]
       : ["* Send us any documents still outstanding.", "* Your Certificate will be issued once everything for your course is complete and full payment has been made."])].filter(Boolean).join("\n");
-  return {
-    subject: "Immediate Action Required to Complete Enrolment",
-    body: `${hi}\n\nI hope you are well.\n\nThis is a follow-up regarding your ${courseText} enrolment. Please send any outstanding documents required to finalise your application.${list && listKnown ? `\n\nStill outstanding:\n\n${list}` : formOnly ? `\n\nStill outstanding:\n\n${formOnly}` : ""}${careExtra}\n\nIf you are unsure about the process, please refer to the details below:\n\n${process}\n\nPlease contact us if you require any assistance.\n\n${sign}`,
-    missing,
-    tags: { "Course": courseText, "Process": process, "Missing documents": `${list && listKnown ? `Still outstanding:\n\n${list}` : formOnly ? `Still outstanding:\n\n${formOnly}` : ""}${careExtra}`.trim() },
-  };
+  return { subject: "Reminder to Send the Remaining Documents for Enrolment", missing, tags: { ...tagsAll, "Process": process },
+    body: `${hi}\n\nHope you are well. This is another reminder to send us the following documents required for your enrolment for ${courseText}:\n\n${docList}\n\nKindly send us the documents at your earliest convenience.\n\nPlease refer to the process below:\n\n${process}\n\n${ASK_US}\n\n${sign}` };
 }
 
 // ---------- payment follow-ups (25 Dec 2026): documents completed, not paid ----------
@@ -367,42 +343,40 @@ export const paymentKey = (n: number) => (n >= 3 ? "followup_pay_later" : n === 
 export function paymentNumber(rows: any[] | null, cycle: number, step: number): number {
   return Math.max(1, (rows || []).filter((r) => String(r.note || "").includes("follow-up: Payment") && (r.cycle < cycle || (r.cycle === cycle && r.step <= step))).length);
 }
-const dollars = (n: number) => "$" + n.toLocaleString("en-AU", { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 });
+const dollars = (n: number) => "$" + (n % 1 ? n.toFixed(2) : String(n));   // $1300, as the team writes it
 // paid: what is confirmed on this enrolment less refunds; null = not certain, so only the fee is shown. Never a guessed amount.
 export type PayInfo = { name?: string; code?: string; fee?: unknown; defaultFee?: unknown; paid?: number | null; agent?: boolean; placement?: boolean; plc?: string | null; min?: number | null };
 export function paymentTags(p: PayInfo): Record<string, string> {
   const open = p.code === "AIN-PLACEHOLDER", fee = Number(p.fee) > 0 ? Number(p.fee) : 0, paid = typeof p.paid === "number" && isFinite(p.paid) ? Math.max(0, p.paid) : null;
   const course = open ? "aged care course" : String(p.name || "").replace(/[*\[\]<>]/g, "").replace(/\s+/g, " ").trim() || "course";
   let lines: string[];
-  if (p.agent) lines = ["Course fee: as agreed with your agent"];
-  else if (open && (!fee || fee === Number(p.defaultFee))) lines = ["Course fee: $1,300 for Certificate III or $1,500 for Certificate IV"];   // the certificate is not chosen yet
-  else if (!fee) lines = ["Course fee: please ask us how much to pay"];
-  else lines = [`Course fee: ${dollars(fee)}`, ...(paid === null || paid >= fee ? [] : [`Paid so far: ${dollars(paid)}`, `Left to pay: ${dollars(fee - paid)}`])];
+  if (p.agent) lines = ["Amount: as agreed with your agent"];
+  else if (open && (!fee || fee === Number(p.defaultFee))) lines = ["Amount: $1300 for Certificate III or $1500 for Certificate IV"];   // the certificate is not chosen yet
+  else if (!fee) lines = ["Amount: please contact us to confirm"];
+  else lines = [`Amount: ${dollars(fee)}`, ...(!paid || paid >= fee ? [] : [`Total amount paid so far: ${dollars(paid)}`, `Outstanding Balance: ${dollars(fee - paid)}`])];
   const min = Number(p.min) > 0 ? Number(p.min) : 0, none = p.plc === "confirmed_no_plc" && !p.agent, owes = !fee || (paid || 0) < fee;
   // Placement status No: the full fee, no $500 and no paying in parts (Sanny, 25 Dec 2026). Not decided: both are said, as the answer is not known. Done: nothing about looking for one.
-  const note = p.agent ? "" : none ? (owes ? `As you are not doing a placement with us, the ${paid ? "remaining amount" : "full amount"} is due in one payment.` : "")
+  const note = p.agent ? "" : none ? (owes ? "Please note that you cannot complete the placement component after your certificate has been processed." : "")
     : !p.placement || !min || (paid || 0) >= min || p.plc === "plc_done" ? ""
-    : p.plc === "plc_interested" ? `You can pay in parts if that is easier. Once you have paid ${dollars(min)}, we can start looking for your placement.`
-    : `If you would like us to find you a placement, we can start looking once you have paid ${dollars(min)}. If you do not need one, please pay the full amount.`;
+    : p.plc === "plc_interested" ? `You must pay at least ${dollars(min)} for our team to arrange placement for you.`
+    : `Please confirm whether you want to proceed with placement, so that we can move forward accordingly. You must pay at least ${dollars(min)} for our team to arrange placement for you.`;
   return {
     "Course": course,
     "Fee details": lines.join("\n"),
+    "Application note": none ? "We will process your application without placement." : "",
     "Placement note": note,
-    "Hold offer": none ? "If now is not a good time, just let us know and we can put your enrolment on hold." : "If now is not a good time, just let us know. We can talk about paying in parts, or put your enrolment on hold.",
-    "Questions": `If you have any questions${none ? "" : ", or would like to pay in parts"}, just reply to this email or call us on 0481 487 715.`,
-    "Paid note": p.agent || paid === null ? "Your payment is the next step." : paid > 0 ? `Thank you for the ${dollars(paid)} you have paid so far.` : "We have not received your payment yet.",
   };
 }
 export function paymentDraft(n: number, first: string, p: PayInfo, sender = ""): Draft {
   const tags = paymentTags(p), key = paymentKey(n), name = etFirst(first) || "Student";
-  const course = tags["Course"];
-  const subject = key === "followup_pay_1" ? `Next step for your ${course}` : key === "followup_pay_2" ? `Payment reminder: ${course}` : `Would you like to go ahead with your ${course}?`;
-  const opening = key === "followup_pay_1" ? `Thank you for sending your documents. We now have everything we need for your ${course}.\n\nThe next step is your payment:`
-    : key === "followup_pay_2" ? `This is a friendly reminder about the payment for your ${course}. Your documents are complete, so we can move ahead once it comes through.`
-    : `I am checking in to see if you would still like to go ahead with your ${course}. ${tags["Paid note"]} ${tags["Hold offer"]}`;
-  const body = [`Hi ${name},`, opening, tags["Fee details"], tags["Placement note"], "Reply to this email and we will send you our bank details. Please use your full name and your course as the reference.",
-    "Once you have paid, please reply with a screenshot of the payment. If you have already paid, thank you. Just send us the screenshot so we can match it to you.",
-    tags["Questions"], signText(sender)].filter(Boolean).join("\n\n");
+  const course = tags["Course"], app = tags["Application note"];
+  const subject = key === "followup_pay_1" ? "Payment Details" : "Payment Reminder";
+  const opening = key === "followup_pay_1" ? `Thank you for providing the required documents.\n\nWe are pleased to confirm that your documents for the ${course} have been approved.`
+    : key === "followup_pay_2" ? `This is a reminder to make the payment so we can move forward with issuing your ${course}.`
+    : `Hope you are well. This is another reminder to make the payment so we can move forward with issuing your ${course}.`;
+  const body = [`Dear ${name},`, opening, app, `Your outstanding amount for the certification is:\n${tags["Fee details"]}`, "DESCRIPTION/REFERENCE: Applicant Name + The Certificate you are proceeding with",
+    "Please reply to this email and we will send you the payment details.", "Please share the screenshot of the payment and mention the account holder name you paid from if paying from someone else's bank account.",
+    tags["Placement note"], key === "followup_pay_later" ? "If you have any concerns regarding the payment, let us know so we can assist you." : "", signText(sender)].filter(Boolean).join("\n\n");
   return { subject, body, missing: [], tags };
 }
 
@@ -466,7 +440,7 @@ serve(async (req) => {
       const step = ({ followup_1: 1, followup_2: 2, followup_3: 3, followup_later: 4 } as Record<string, number>)[String(b.key)];
       const payN = ({ followup_pay_1: 1, followup_pay_2: 2, followup_pay_later: 3 } as Record<string, number>)[String(b.key)];
       if (!step && !payN) return json({ error: "bad_template", message: "Unknown follow-up email." }, 400);
-      const who = "S. Staff", sample = payN ? paymentDraft(payN, "Robin", { name: "Certificate III in Individual Support", fee: 1300, paid: 0, placement: true, plc: "plc_interested", min: 500 }, who) : draftEmail(step, "Robin", [{ course: "Certificate III in Individual Support", docs: ["Enrolment form", "Passport", "Resume"], hasList: true }], null, { sender: who, received: 3, total: 6, classCourse: true, classNeeded: "full" });
+      const who = "S. Staff", sample = payN ? paymentDraft(payN, "Robin", { name: "Certificate III in Individual Support", fee: 1300, paid: 0, placement: true, plc: "plc_interested", min: 500 }, who) : draftEmail(step, "Robin", [{ course: "Certificate III in Individual Support", docs: ["Enrolment form", "Passport", "Resume"], hasList: true }], null, { sender: who, docsSent: true, received: 3, total: 6, classCourse: true, classNeeded: "full" });
       const [o, st] = await etTest({ SB, ANON, jwt, key: String(b.key), subject: b.subject, body: b.body, mailUrl: MAIL_URL, mailKey: MAIL_KEY, fromName: "Oscars Training Centre",
         make: (t: any) => { const d = withTemplate(sample, t, "Robin", who); return { subject: d.subject, body: d.body, html: followupHtml(d.body, who) }; } });
       return json(o, st);
@@ -535,7 +509,7 @@ serve(async (req) => {
     // a document with a problem is asked for again, and the email says why it is asked for twice. The staff note is for staff and never goes out. Unreadable = asked for like any other.
     const probs: any[] = chased.length ? (await rest(`nex_doc_problems?enrolment_id=in.(${chased.map((e: any) => e.id).join(",")})&select=enrolment_id,doc_type_id`, jwt).catch(() => null)) || [] : [];
     const groups: Group[] = [];
-    let received = 0, total = 0, classCourse = false, classNeeded: string | null = null;
+    let received = 0, total = 0, docsSent = false, classCourse = false, classNeeded: string | null = null;
     for (const e of chased) {
       const q = quals.find((x: any) => x.id === e.qualification_id);
       if (!q) continue;
@@ -549,6 +523,7 @@ serve(async (req) => {
       // counted: the documents that are needed, plus any optional one already received (the same count as the Yatra checklist)
       const counted = list.filter((t: any) => docNeed(t, e) === "need" || have.has(t.id));
       total += counted.length; received += counted.filter((t: any) => have.has(t.id)).length;
+      if (counted.some((t: any) => have.has(t.id) && !/^((completed )?enrolment form|usi\b)/i.test(t.name))) docsSent = true;
       if (q.doc_group === "care") { classCourse = true; if (e.class_needed) classNeeded = classNeeded === "full" ? "full" : e.class_needed; }
     }
 
@@ -560,7 +535,7 @@ serve(async (req) => {
       sender,
       since: (enr.length > 1 && chased[0] && chased[0].enrolled_on) || stu.first_contact_on || (enr[0] && enr[0].enrolled_on) || stu.created_at || null,
       outsideSydney: stu.outside_sydney === true,
-      received, total, classCourse, classNeeded: cl.renewal && !cl.booking ? "none" : classNeeded,
+      received, total, docsSent, classCourse, classNeeded: cl.renewal && !cl.booking ? "none" : classNeeded,
       booking: cl.booking, today,
       placementDone: chased.length > 0 && chased.every((e: any) => e.placement_status === "plc_done"),
       paid: Array.isArray(payRows) && payRows.reduce((t: number, p: any) => t + Number(p.amount || 0), 0) >= 200,
@@ -592,7 +567,7 @@ serve(async (req) => {
     const mr = await fetch(MAIL_URL, {
       method: "POST",
       headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify({ key: MAIL_KEY, to, subject, text: body, html: followupHtml(body, sender), replyTo: "", fromName: "Oscars Training Centre" }),
+      body: JSON.stringify({ key: MAIL_KEY, to, subject, text: body, html: followupHtml(body, sender, pay ? [d.tags!["Course"]] : groups.map((g) => g.course)), replyTo: "", fromName: "Oscars Training Centre" }),
       redirect: "follow",
     });
     const mt = await mr.text();
