@@ -30,11 +30,23 @@ export function classCourseFee(o: FeeInfo): string {
   if (q && !o.classOnly) {
     // "AIN course (Cert III or IV)" means the certificate is not chosen yet, so it is not named as if it were
     const open = q.code === "AIN-PLACEHOLDER", name = open ? "Aged care certificate (Certificate III or IV)" : String(q.name || "").replace(/[*\[\]<>]/g, "").replace(/\s+/g, " ").trim();
-    const fee = o.agent || e.agent_id ? "as agreed with your agent" : open && (!money(e.fee) || Number(e.fee) === Number(q.default_fee)) ? "$1,300 for Certificate III or $1,500 for Certificate IV" : money(e.fee) || money(q.default_fee) || "please ask us before you pay";
+    const fee = open && (!money(e.fee) || Number(e.fee) === Number(q.default_fee)) ? "$1,300 for Certificate III or $1,500 for Certificate IV" : money(e.fee) || money(q.default_fee) || "please ask us before you pay";
     const full = open || /^(certificate|diploma)\b/i.test(name);   // a full course covers the class; a single unit does not
+    if (name && o.agent) return `**Your course:** ${name}${full ? "\n**Included:** First Aid, CPR and Manual Handling" : ""}`;
     if (name) return `**Your course:** ${name}\n**Course fee:** ${fee}${full ? "\n**Included:** First Aid, CPR and Manual Handling" : ""}`;
   }
-  return "**Fee:** please ask us how much to pay";
+  return o.agent ? "" : "**Fee:** please ask us how much to pay";
+}
+// A student who came through an agent pays the agent, so nothing about payment goes to them (Sanny, 26 Dec 2026): not the bank details, the fee, or "send a screenshot".
+// It works on the wording as saved, so it still holds when a hub admin edits it: a paragraph that talks about paying is left out. One that also carries the class details or the signature loses only the lines about paying.
+const PAYS = /\b(?:pay|pays|paid|paying|payments?|fees?|deposit|invoice|owing|BSB|bank|account (?:name|number))\b|\$\s?\d/i, FEE_TAG = "[Course and fee]";
+export function classNoPayment(body: string): string {
+  return String(body || "").replace(/\r\n?/g, "\n").replace(/, including (?:about )?payments?(?=,)/gi, "").split(/\n{2,}/).map((p) => {
+    const tag = p.includes(FEE_TAG), rest = p.split(FEE_TAG).join("");
+    if (!PAYS.test(rest)) return p;
+    if (/\[(?!Course and fee\])[^\]\n]+\]/.test(p)) return p.split("\n").filter((l) => l.includes(FEE_TAG) || !PAYS.test(l)).join("\n");
+    return tag ? FEE_TAG : "";
+  }).filter((p) => p.trim()).join("\n\n");
 }
 
 function marked(first: string, date: string, time: string, c: ClassInfo, sender: string): string {
