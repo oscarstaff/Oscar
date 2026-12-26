@@ -307,16 +307,22 @@ function ldLine(e) {
   const all = d.miss.join(', '), t = d.none ? 'No documents ticked' : !d.miss.length ? 'All in. Check, then set Docs completed' : d.miss.length + ' missing: ' + d.miss.slice(0, 2).join(', ') + (d.miss.length > 2 ? ' and ' + (d.miss.length - 2) + ' more' : '');
   return '<div class="nx-sub nx-ldmiss"' + (d.miss.length ? ' title="Missing: ' + esc(all) + '"' : '') + '>' + esc(t) + '</div>';
 }
-/* how many leads are at Incomplete docs, for the button above the list */
-async function leadDocsCount(view) {
+/* The Docs completed filter: the day each enrolment last became Docs completed (nex_status_history), newest first. { enrolment id: time }. The newest 1,000 changes are read; anyone older comes last. */
+async function docsDoneAt() {
+  const rows = await sel('nex_status_history', 'select=entity_id,changed_at&entity_table=eq.nex_enrolments&to_status=eq.docs_completed&order=changed_at.desc&limit=1000'), m = {};
+  rows.forEach(h => { if (!m[h.entity_id]) m[h.entity_id] = h.changed_at; }); return m;
+}
+const ldDoneAt = (s, at) => (s.nex_enrolments || []).filter(e => e.stage === 'docs_completed').map(e => at[e.id] || '').sort().pop() || '';
+/* how many leads are at Incomplete docs or Docs completed, for the buttons above the list */
+async function leadDocsCount(view, stage) {
   await feReady();
-  const r = await api('nex_students?select=id,nex_student_paid!inner(paid_total),nex_enrolments!inner(id)&deleted_at=is.null&nex_enrolments.deleted_at=is.null&nex_enrolments.stage=eq.incomplete_docs' + kindQ('lead') + leadWho(view), { method: 'HEAD', headers: { Prefer: 'count=exact', Range: '0-0', 'Range-Unit': 'items' } });
+  const r = await api('nex_students?select=id,nex_student_paid!inner(paid_total),nex_enrolments!inner(id)&deleted_at=is.null&nex_enrolments.deleted_at=is.null&nex_enrolments.stage=eq.' + stage + kindQ('lead') + leadWho(view), { method: 'HEAD', headers: { Prefer: 'count=exact', Range: '0-0', 'Range-Unit': 'items' } });
   const n = parseInt((r.headers.get('Content-Range') || '').split('/')[1], 10); return isNaN(n) ? null : n;
 }
 /* the follow-up controls on the Leads toolbar */
 function fuControlsHtml() {
   const st = [['due', 'Any follow-up due now'], ['1', '1st Follow Up Due'], ['2', '2nd Follow Up Due'], ['3', '3rd or later Follow Up Due'], ['upcoming', 'Follow-up coming up, not due yet'], ['complete', 'Follow-ups finished'], ['none', 'No follow-ups set']].map(([id, label]) => ({ id, label }));
-  const sorts = [['newest', 'Sort: newest first'], ['due', 'Sort: follow-up due soonest'], ['step', 'Sort: latest follow-up first'], ['name', 'Sort: name A to Z'], ['docs', 'Sort: fewest documents missing']].map(([id, label]) => ({ id, label }));
+  const sorts = [['newest', 'Sort: newest first'], ['due', 'Sort: follow-up due soonest'], ['step', 'Sort: latest follow-up first'], ['name', 'Sort: name A to Z'], ['docs', 'Sort: fewest documents missing'], ['done', 'Sort: docs completed most recently']].map(([id, label]) => ({ id, label }));
   return {
     fu: '<select class="nx-sel sm" id="slFu" aria-label="Follow-up status">' + selectOpts(st, SL.fu, 'All follow-up statuses') + '</select>',
     sort: '<select class="nx-sel sm" id="slSort" aria-label="Sort leads">' + selectOpts(sorts, SL.sort) + '</select>'
@@ -424,15 +430,15 @@ route(/^\/(students|leads|search)(?:\?(.*))?$/, async m => {
       const el = $('#slChips'); if (!el) return;
       const items = [['due', 'Due now'], ['1', '1st Follow Up Due'], ['2', '2nd Follow Up Due'], ['3', '3rd Follow Up Due']];
       el.innerHTML = '<span class="nx-muted" style="font-size:12px">Follow-ups due</span>' + items.map(([k, l]) => '<button type="button" class="nx-chip" data-fu="' + k + '" aria-pressed="' + (SL.fu === k) + '">' + esc(l) + ' <b>' + (n[k] != null ? n[k] : '–') + '</b></button>').join('') +
-        '<span class="nx-muted" style="font-size:12px;margin-left:8px">Documents</span><button type="button" class="nx-chip" id="slDocs" aria-pressed="' + (SL.stage === 'incomplete_docs') + '">' + esc(statusLabel('enrolment', 'incomplete_docs')) + ' <b>' + (n.docs != null ? n.docs : '–') + '</b></button>';
-      $('#slDocs').onclick = () => { slStage(SL.stage === 'incomplete_docs' ? '' : 'incomplete_docs'); load(); };
+        '<span class="nx-muted" style="font-size:12px;margin-left:8px">Documents</span>' + [['incomplete_docs', n.docs], ['docs_completed', n.done]].map(([k, c]) => '<button type="button" class="nx-chip" data-docs="' + k + '" aria-pressed="' + (SL.stage === k) + '">' + esc(statusLabel('enrolment', k)) + ' <b>' + (c != null ? c : '–') + '</b></button>').join('');
+      $$('[data-docs]', el).forEach(b => b.onclick = () => { slStage(SL.stage === b.dataset.docs ? '' : b.dataset.docs); load(); });
       $$('[data-fu]', el).forEach(b => b.onclick = () => { SL.fu = SL.fu === b.dataset.fu ? '' : b.dataset.fu; SL.page = 0; if (SL.fu && SL.sort === 'newest') SL.sort = 'due'; const f = $('#slFu'), so = $('#slSort'); if (f) f.value = SL.fu; if (so) so.value = SL.sort; $$('[data-fu]', el).forEach(x => x.setAttribute('aria-pressed', String(x.dataset.fu === SL.fu))); load(); });
     };
-    /* the status filter and the sort go together: fewest missing first is for Incomplete docs only */
-    const slStage = v => { SL.stage = v; SL.page = 0; if (kind === 'lead') { if (v === 'incomplete_docs') SL.sort = 'docs'; else if (SL.sort === 'docs') SL.sort = 'newest'; } const a = $('#slStage'), b = $('#slSort'); if (a) a.value = SL.stage; if (b) b.value = SL.sort; };
+    /* the status filter and the sort go together: fewest missing first is for Incomplete docs, most recent first for Docs completed */
+    const slStage = v => { SL.stage = v; SL.page = 0; if (kind === 'lead') { if (v === 'incomplete_docs') SL.sort = 'docs'; else if (v === 'docs_completed') SL.sort = 'done'; else if (SL.sort === 'docs' || SL.sort === 'done') SL.sort = 'newest'; } const a = $('#slStage'), b = $('#slSort'); if (a) a.value = SL.stage; if (b) b.value = SL.sort; };
     const refreshChips = async () => {
       if (kind !== 'lead') return;
-      const view = SL.view, n = {}; await Promise.all(['due', '1', '2', '3'].map(async k => { try { n[k] = await leadFuCount(k, view); } catch (e) {} }).concat(leadDocsCount(view).then(x => { n.docs = x; }).catch(() => {})));
+      const view = SL.view, n = {}; await Promise.all(['due', '1', '2', '3'].map(async k => { try { n[k] = await leadFuCount(k, view); } catch (e) {} }).concat(leadDocsCount(view, 'incomplete_docs').then(x => { n.docs = x; }).catch(() => {}), leadDocsCount(view, 'docs_completed').then(x => { n.done = x; }).catch(() => {})));
       if (view === SL.view) drawChips(n);   /* they moved to another tab meanwhile: its own counts are on the way */
     };
     const refreshN = async () => { const n = await leadsFollowupCount(); const c = $('#slFuN'); if (c && n != null) { c.textContent = n; c.hidden = !n; } const f = await ufCount(), fc = $('#slUfN'); if (fc && f != null) { fc.textContent = f; fc.hidden = !f; } };
@@ -477,8 +483,9 @@ route(/^\/(students|leads|search)(?:\?(.*))?$/, async m => {
         if (SL.year) query += '&nex_enrolments.year=eq.' + SL.year;
         if (q) query += '&or=(' + personSearchParts(q, digits).join(',') + ')';
         /* fewest documents missing first: worked out here, so every lead at Incomplete docs is read (a few hundred at most) and one page of them is shown */
-        const byDocs = kind === 'lead' && SL.sort === 'docs', at = byDocs ? 0 : SL.page * SL.size, got = await selPage('nex_students', query, at, byDocs ? 999 : at + SL.size - 1), total = got.total;
-        const rows = byDocs ? got.rows.map((r, i) => [ldMiss(r), i, r]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(SL.page * SL.size, (SL.page + 1) * SL.size).map(x => x[2]) : got.rows;
+        const byDocs = kind === 'lead' && SL.sort === 'docs', byDone = SL.stage === 'docs_completed' && (kind !== 'lead' || SL.sort === 'done'), whole = byDocs || byDone;   /* Docs completed: the most recent first, on Students too */
+        const at = whole ? 0 : SL.page * SL.size, [got, doneAt] = await Promise.all([selPage('nex_students', query, at, whole ? 999 : at + SL.size - 1), byDone ? docsDoneAt().catch(() => ({})) : {}]), total = got.total;
+        const rows = whole ? got.rows.map((r, i) => [byDone ? -(Date.parse(ldDoneAt(r, doneAt)) || 0) : ldMiss(r), i, r]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(SL.page * SL.size, (SL.page + 1) * SL.size).map(x => x[2]) : got.rows;
         const twinN = {};   /* same-name flag: how many other people in Yatra share this name (same letters, any order); same name is not always the same person */
         const ids = rows.map(r => r.id);   /* the payments and the same-name flags are fetched together, not one after the other */
         const bkBy = {}, needBy = {};   /* needBy: Class needed on ALL their live enrolments, read apart because a Status, Course or Year filter leaves some out of the rows */
@@ -499,7 +506,7 @@ route(/^\/(students|leads|search)(?:\?(.*))?$/, async m => {
             const idx = PATH.indexOf(en.stage === 'incomplete_docs' ? 'checklist_sent' : en.stage), isStu = kindOf(s.nex_student_paid) === 'student';
             return '<tr class="nx-tr" data-id="' + s.id + '"><td class="nx-c-date">' + esc(fmtDate(en.enrolled_on) || '–') + '</td><td class="nx-c-name"><div class="nx-who"><span class="nx-avatar">' + esc(initials(fullName(s))) + '</span><div><b>' + esc(fullName(s)) + (twinN[s.id] ? ' <span class="nx-pill warn" title="' + twinN[s.id] + ' other ' + (twinN[s.id] === 1 ? 'person' : 'people') + ' in Yatra with the same or a similar name (same letters, any order). Open the profile to compare; it is not always the same person.">Same name' + (twinN[s.id] > 1 ? ' ×' + (twinN[s.id] + 1) : '') + '</span>' : '') + (s.needs_details ? ' <span class="nx-pill warn" title="Started from a call; details still needed. Flagged to ' + esc(s.flagged_to || 'the logger') + '">Unfinished' + (s.flagged_to ? ' · ' + esc(s.flagged_to) : '') + '</span>' : '') + (kind === 'lead' && isStu ? returnPill() : '') + (kind === 'lead' && s.outside_sydney ? outPill() : '') + (kind === 'all' ? ' <span class="nx-pill ' + (isStu ? 'accent' : 'info') + '">' + (isStu ? 'Student' : 'Lead') + '</span>' : '') + '</b><span>' + esc(kind === 'lead' ? [s.email || 'No email', fmtPhone(s.phone)].filter(Boolean).join(' · ') : (s.email || 'No email')) + (s.nex_enrolments && s.nex_enrolments.length > 1 ? ' · ' + s.nex_enrolments.length + ' enrolments' : '') + '</span></div></div></td>' +
               (kind === 'lead' ? '' : '<td class="nx-num nx-c-phone">' + esc(fmtPhone(s.phone)) + '</td>') + '<td class="nx-c-qual"><span class="nx-clamp">' + esc(qualShort(en.qualification_id) || '–') + '</span>' + (kind === 'lead' ? (t => t ? '<div class="nx-sub" title="' + esc(t) + '">' + esc(t) + '</div>' : '')([agentName(s.agent_id), s.referred_by ? 'Referred by ' + s.referred_by : ''].filter(Boolean).join(' · ')) : '') + '</td>' +
-              '<td class="nx-c-stage">' + (en.stage ? '<div class="nx-stagecell">' + pill('enrolment', en.stage) + '<div class="nx-mini">' + PATH.map((p, i) => '<i class="' + (idx >= 0 && i <= idx ? 'on' : '') + '"></i>').join('') + '</div></div>' : '<span class="nx-muted">–</span>') + (kind === 'lead' ? ldLine(en) : '') + '</td>' +
+              '<td class="nx-c-stage">' + (en.stage ? '<div class="nx-stagecell">' + pill('enrolment', en.stage) + '<div class="nx-mini">' + PATH.map((p, i) => '<i class="' + (idx >= 0 && i <= idx ? 'on' : '') + '"></i>').join('') + '</div></div>' : '<span class="nx-muted">–</span>') + (kind === 'lead' ? ldLine(en) : '') + (byDone && ldDoneAt(s, doneAt) ? '<div class="nx-sub">Completed ' + esc(fmtDate(new Date(ldDoneAt(s, doneAt)).toLocaleDateString('sv-SE', { timeZone: TZ }))) + '</div>' : '') + '</td>' +
               '<td class="nx-c-class">' + bkListCell(bkBy[s.id], today, needBy[s.id]) + '</td>' +
               '<td class="nx-c-fee">' + (fee || pd ? '<div class="nx-meter"><div class="nx-meter-bar"><i class="' + (pd < fee ? 'warn' : '') + '" style="width:' + pct + '%"></i></div><small>' + money(pd) + ' of ' + money(fee) + '</small></div>' : '<span class="nx-muted">–</span>') + '</td>' +
               (fuCol ? '<td class="nx-c-fu">' + fuCellHtml(s.nex_lead_followup, today) + '</td>' : '') +
@@ -517,7 +524,7 @@ route(/^\/(students|leads|search)(?:\?(.*))?$/, async m => {
           tr.onkeydown = e => { if (e.target === tr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); go('#/students/' + tr.dataset.id); } };
         });
         if (kind === 'lead') refreshN();
-        if (kind === 'lead') { $$('[data-fu]', $('#slChips')).forEach(x => x.setAttribute('aria-pressed', String(x.dataset.fu === SL.fu))); const dc = $('#slDocs'); if (dc) dc.setAttribute('aria-pressed', String(SL.stage === 'incomplete_docs')); }
+        if (kind === 'lead') { $$('[data-fu]', $('#slChips')).forEach(x => x.setAttribute('aria-pressed', String(x.dataset.fu === SL.fu))); $$('[data-docs]', $('#slChips')).forEach(x => x.setAttribute('aria-pressed', String(x.dataset.docs === SL.stage))); }
       } catch (e) { body.innerHTML = empty('Could not load ' + noun, e.message); }
     };
     let t = 0;
@@ -529,7 +536,7 @@ route(/^\/(students|leads|search)(?:\?(.*))?$/, async m => {
     const ou = $('#slOut'); if (ou) ou.onchange = e => { SL.out = e.target.value; SL.page = 0; load(); };
     const un = $('#slUnf'); if (un) un.onchange = e => { SL.unf = e.target.value; SL.page = 0; load(); };
     $$('#slSeg button').forEach(b => b.onclick = () => { SL.view = b.dataset.v; SL.page = 0; load(); if (!SL_ALONE.includes(SL.view)) refreshChips(); });
-    [['#slFu', 'fu'], ['#slSort', 'sort']].forEach(([id, key]) => { const el = $(id); if (el) el.onchange = e => { SL[key] = e.target.value; SL.page = 0; if (key === 'fu' && SL.fu && SL.sort === 'newest') { SL.sort = 'due'; $('#slSort').value = 'due'; } if (key === 'sort' && SL.sort === 'docs' && SL.stage !== 'incomplete_docs') slStage('incomplete_docs'); load(); }; });
+    [['#slFu', 'fu'], ['#slSort', 'sort']].forEach(([id, key]) => { const el = $(id); if (el) el.onchange = e => { SL[key] = e.target.value; SL.page = 0; if (key === 'fu' && SL.fu && SL.sort === 'newest') { SL.sort = 'due'; $('#slSort').value = 'due'; } if (key === 'sort' && SL.sort === 'docs' && SL.stage !== 'incomplete_docs') slStage('incomplete_docs'); if (key === 'sort' && SL.sort === 'done' && SL.stage !== 'docs_completed') slStage('docs_completed'); load(); }; });
     const nb = $('#slNew'); if (nb) nb.onclick = () => newStudent();
     viewWait(load());
     refreshChips();

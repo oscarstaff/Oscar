@@ -9,4 +9,8 @@ assert.match(R('ldLine')(E([1, 3])), />2 missing: USI number, Resume</); assert.
 const order = [E([]), E([1]), E([1, 2, 3, 4]), E([1, 2, 3])].map((e, i) => [R('ldMiss')({ nex_enrolments: [e] }), i]).sort((a, b) => a[0] - b[0]).map(x => x[1]); assert.deepEqual(order, [2, 3, 1, 0], 'fewest missing first, nothing ticked last');
 const k = (...a) => R('stageOpts')(...a).map(o => o.key); assert.ok(k(false).includes('incomplete_docs')); assert.ok(!k(true).includes('incomplete_docs')); assert.ok(k(true, '', true).includes('incomplete_docs')); assert.ok(!k(false).includes('processed')); assert.ok(R('stageFilterOpts')('lead').some(o => o.key === 'incomplete_docs'));
 assert.match(sql, /e\.stage = 'checklist_sent'/); assert.match(sql, /t\.group_key = q\.doc_group/); assert.match(sql, /not public\.nex_enrol_paid_stop\(e\.id\)/); assert.match(sql, /revoke all on function public\.nex_doc_first_in\(\) from public, anon, authenticated/); assert.match(read('.github/workflows/check.yml'), /test-leaddocs\.mjs/);
+/* Docs completed, most recent first */
+const at = { a: '2026-12-24T01:00:00Z', b: '2026-12-26T01:00:00Z', c: '2026-12-27T01:00:00Z' }, D = (...l) => ({ nex_enrolments: l.map(([id, stage]) => ({ id, stage: stage || 'docs_completed' })) });
+assert.equal(R('ldDoneAt')(D(['a'], ['b']), at), at.b); assert.equal(R('ldDoneAt')(D(['a'], ['c', 'hold']), at), at.a, 'only a course that is at Docs completed now'); assert.equal(R('ldDoneAt')(D(['x']), at), '');
+assert.match(stu, /byDone \? -\(Date\.parse/); assert.match(stu, /to_status=eq\.docs_completed&order=changed_at\.desc&limit=1000/); assert.match(stu, /'done', 'Sort: docs completed most recently'/); assert.doesNotMatch(stu, /slDocs/);
 console.log('lead documents: ok');
