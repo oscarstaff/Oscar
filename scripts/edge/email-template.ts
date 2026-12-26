@@ -6,13 +6,13 @@
 const ET_TAGS = {
   class_confirm: ['First name', 'Class date', 'Class time', 'Sections', 'Course and fee', 'Staff name'],
   placement_docs: ['First name', 'Year'],
-  followup_1: ['First name', 'Signature'],
-  followup_2: ['First name', 'Course', 'Document request', 'Signature'],
+  followup_1: ['First name', 'Course', 'Document request', 'Missing documents', 'Signature'],
+  followup_2: ['First name', 'Course', 'Missing documents', 'Signature'],
   followup_3: ['First name', 'Course', 'Missing documents', 'Process', 'Signature'],
   followup_later: ['First name', 'Course', 'Subject line', 'Opening', 'Documents', 'Class update', 'Closing', 'Signature'],
-  followup_pay_1: ['First name', 'Course', 'Fee details', 'Placement note', 'Questions', 'Signature'],
-  followup_pay_2: ['First name', 'Course', 'Fee details', 'Placement note', 'Questions', 'Signature'],
-  followup_pay_later: ['First name', 'Course', 'Paid note', 'Hold offer', 'Fee details', 'Placement note', 'Questions', 'Signature'],
+  followup_pay_1: ['First name', 'Course', 'Application note', 'Fee details', 'Placement note', 'Signature'],
+  followup_pay_2: ['First name', 'Course', 'Application note', 'Fee details', 'Placement note', 'Signature'],
+  followup_pay_later: ['First name', 'Course', 'Application note', 'Fee details', 'Placement note', 'Signature'],
   welcome: ['First name', 'Staff name']
 };
 /* what stops an email being used: '' = fine, otherwise { field, msg }. The page refuses to save it; the sender ignores it and uses the original wording. */
