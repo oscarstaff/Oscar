@@ -13,7 +13,7 @@ const ss = {
 };
 const ME = { name: '', admin: false, hub: false, team: '', viewOnly: false };   /* admin = Yatra admin (hub admins count too); hub = Nexus hub admin */
 /* team rules (the database enforces these too; hiding the buttons just saves people an error)
-   delete/archive: admins (Yatra admins and hub admins) · class flags on a booking (quiz, paid, plans, signature): Evershine · received payments: Processing and Accounts · Class needed on an enrolment: anyone except view-only accounts · Placement status on an enrolment: anyone with Yatra access (view-only and the opening-hours lock still apply; no team check, no canX()). Hub admins can do all of it.
+   delete/archive: admins (Yatra admins and hub admins) · class flags on a booking (quiz, paid, plans, signature): Evershine · received payments: Processing and Accounts · Class needed on an enrolment: anyone except view-only accounts · Placement status on an enrolment: Placement (whoever adds the enrolment gives the first answer). Hub admins can do all of it.
    Class statuses (attended, no show, cancelled, rescheduled) are open to everyone. */
 const teamIs = (...t) => { const mine = String(ME.team || '').trim().toLowerCase(); return t.some(x => x.toLowerCase() === mine); };
 const canFlag = () => !!ME.admin || teamIs('Evershine');
@@ -21,6 +21,10 @@ const canFlag = () => !!ME.admin || teamIs('Evershine');
    Enrolment email: Enrolment and Follow-Up. Placement checklist: Placement. First Aid and CPR confirmation: Evershine. Admins can send all of them. */
 const canWelcomeMail = () => !!ME.admin || teamIs('Enrolment', 'Follow-Up');
 const canPlacementMail = () => !!ME.admin || teamIs('Placement');
+/* Placement work (26 Dec 2026, scripts/sql/placement-team-only.sql): batches, placements, facilities, requests, the blacklist, preferences and holds, and changing the Placement status. The Placement team and admins only; everyone can look.
+   Not in it: logbooks given out and received (anyone), placement documents (anyone), and Evershine's placement plan on a class booking, which still sets the status. */
+const canPlc = () => !!ME.admin || teamIs('Placement');
+const PLC_WRITE = /^(nex_(placements|batches|batch_facilities|facilities|placement_requests|placement_profile|blacklist)|rpc\/nex_(placement_unassign|aged_care_rollover))(\?|$)/;
 const canClassMail = () => !!ME.admin || teamIs('Evershine');
 const canPay = () => !!ME.admin || teamIs('Processing', 'Accounts');
 const canClassNeeded = () => !ME.viewOnly;   /* Class needed on an enrolment (full, First Aid, CPR and Manual Handling only, or none) */
@@ -531,6 +535,7 @@ async function api(path, opt) {
   opt = opt || {};
   if (typeof HRS !== 'undefined' && HRS.locked && !HRS_OPEN.test(path)) throw hrsRefusal();   /* the opening-hours lock screen is up (pl-lock.js): only its own few calls go through */
   if (ME.viewOnly && opt.method && !/^(GET|HEAD)$/.test(opt.method) && !VO_OPEN.test(path)) throw new Error(VIEW_ONLY_MSG);
+  if (opt.method && !/^(GET|HEAD)$/.test(opt.method) && PLC_WRITE.test(path) && !canPlc()) throw new Error('Only the Placement team and admins can change placements. Nothing was changed.');
   const doFetch = async () => fetch(SB + '/rest/v1/' + path, {
     method: opt.method || 'GET', signal: opt.signal,   /* signal: lets the caller stop the request */
     headers: Object.assign({ apikey: KEY, Authorization: 'Bearer ' + await bearer(), 'Content-Type': 'application/json' }, opt.headers || {}),

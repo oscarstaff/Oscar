@@ -351,7 +351,7 @@ function recurReady() {
   return (RECUR.p = sel('nex_batch_facilities', 'select=recur_aged_care&limit=1').then(() => (RECUR.ready = true), e => { if (!e || e.status !== 400) RECUR.p = null; return false; }));
 }
 async function recurLoad() {
-  if (ME.viewOnly || !await recurReady()) return [];
+  if (ME.viewOnly || !canPlc() || !await recurReady()) return [];
   return sel('nex_recur_due', 'select=id,facility,start&or=(recur_snooze_until.is.null,recur_snooze_until.lte.' + sydToday() + ')&order=start.asc,id.asc').catch(() => []);
 }
 /* one question at a time, the oldest first */
@@ -494,7 +494,7 @@ route(/^\/placement\/aged-care\/([0-9a-f-]{36})$/, async m => {
       if (typeof slideSwap === 'function') slideSwap('#acShown', dir, render).catch(() => {}); else render();
     });
     const dl = $('#acDel'); if (dl) dl.onclick = async () => {
-      if (!ME.admin) return;
+      if (!canPlc()) return;
       if (places.length) { toast('This card has placement history, so it cannot be removed. Set its places to 0 instead.', true); return; }
       if (!await confirmBox('Remove this aged care', 'Remove ' + btCardName(card) + ' from the list?', 'Remove', true)) return;
       try { await del('nex_batch_facilities', 'id=eq.' + card.id); toast('Removed'); go('#/placement'); } catch (e) { toast(e.message, true); }
@@ -507,7 +507,7 @@ route(/^\/placement\/aged-care\/([0-9a-f-]{36})$/, async m => {
     '<div class="nx-btnrow"><button class="nx-btn" id="acEdit">' + ico('edit') + 'Edit details</button></div></div>' +
     '<div class="nx-card"><div class="nx-card-h"><h3>Details</h3></div><div style="padding:4px 16px 16px">' + details + '</div></div>' +
     '<div class="nx-card" id="acStu">' + stu + '</div>' +
-    '<div style="margin:14px 0"><button type="button" class="nx-btn sm' + lockCls(ME.admin) + '" id="acDel"' + lockIf(ME.admin, LOCK.admin) + '>' + lockIco(ME.admin) + 'Remove this aged care from the list</button></div>';
+    '<div style="margin:14px 0"><button type="button" class="nx-btn sm' + lockCls(canPlc()) + '" id="acDel"' + lockIf(canPlc(), LOCK.placement) + '>' + lockIco(canPlc()) + 'Remove this aged care from the list</button></div>';
 });
 
 /* ---------- logbook collected: which logbook did the front desk give the student? ----------
