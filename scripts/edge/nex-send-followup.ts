@@ -95,13 +95,15 @@ async function remainingToday(): Promise<number | null> {
 // maybe: care work documents (nex_doc_types.only_if = 'care_work', 18 Dec 2026) that nobody has asked about yet (nex_enrolments.care_work is null).
 // They are not counted as missing; the email asks for them only "if you have worked in aged care or disability care". Answered No = left out; Yes = in docs.
 type Group = { course: string; docs: string[]; hasList: boolean; maybe?: string[] };
-type Draft = { subject: string; body: string; missing: { course: string; docs: string[] }[]; tags?: Record<string, string> };
+type Draft = { subject: string; body: string; missing: { course: string; docs: string[] }[]; tags?: Record<string, string>; fixed?: boolean };   // fixed: the saved wording is not used (it asks for documents, and there are none to ask for)
 
 const DEFAULT_DOCS = ["Completed Enrolment Form", "Passport and Current visa", "1–2 forms of Australian ID", "Academic Certificate", "Editable Resume (Word document)", "Unique Student Identifier (USI)"];
 const FALLBACK_COURSE = "Aged Care/Disability Support";
 // The RPL Enrolment Google Form: the same link the welcome email sends (scripts/edge/welcome-email.ts). Submitting it ticks "Enrolment form" by itself.
 const FORM_URL = "https://forms.gle/i5GjLWhp2CzGeCEt8";
 const FORM_LINE = `Enrolment form, please complete it online here: ${FORM_URL}`;
+const isShort = (course: string) => /^HLTAID|first aid|\bCPR\b/i.test(course);
+const ONLY_CLASS = "If you would like to go ahead, please reply to this email and we will help you with a class date.";
 const isFormDoc = (d: string) => /^(completed )?enrolment form$/i.test(d.trim());
 
 // The Student Centre Team signature (Sanny's wording, 18 Dec 2026), signed with the sending staff member's first name.
@@ -114,6 +116,11 @@ const SIGN_TAIL = [
   "Secondary email: studentcentres2020@gmail.com",
   "Address: Suite 5/5 King St, Rockdale, NSW, 2216",
 ];
+// The name in "Dear ...": the first word, in normal letters when it was typed in capitals or small letters. A name with an email address or a number in it is a note, not a name.
+export function greetName(s: unknown): string {
+  const t = String(s ?? "").trim(), w = /[@\d]/.test(t) ? "" : etFirst(t);
+  return w && (w === w.toUpperCase() || w === w.toLowerCase()) ? w.toLowerCase().replace(/(^|[-'\u2019])(\p{L})/gu, (_x, a, b) => a + b.toUpperCase()) : w;
+}
 const firstNameOf = (s: string) => String(s || "").trim().split(/\s+/)[0].replace(/[\u0000-\u001f<>&"]/g, "").slice(0, 40);
 const cleanSign = (s: unknown) => String(s || "").replace(/[\u0000-\u001f\u007f<>&"]/g, "").replace(/\s+/g, " ").trim().slice(0, 60);
 async function signNameOf(staff: string, jwt: string): Promise<string> {
@@ -205,6 +212,8 @@ export type Ctx = {
   classNeeded?: string | null;     // enrolment class_needed: "full" | "none" | null
   booking?: { status: string; date: string | null } | null;   // their latest class booking
   today?: string;                  // YYYY-MM-DD, Sydney time
+  paid?: boolean;                  // already a paying student: never asked whether they are still interested, or offered a hold
+  placementDone?: boolean;         // the placement of the enrolment being chased is finished
 };
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -223,7 +232,7 @@ function laterEmail(step: number, hi: string, sign: string, groups: Group[], lis
   const since = ymd(c.since);
   const today = ymd(c.today) || new Date().toISOString().slice(0, 10);
   const sinceTxt = since && since.slice(0, 7) !== today.slice(0, 7) ? `, which you started with us in ${monthYear(since)}` : "";
-  const r = (step - 4) % 4;
+  const r = c.paid && (step - 4) % 4 === 2 ? 3 : (step - 4) % 4;   // the 3rd kind asks "are you still interested": not for someone who has paid
 
   const subject = [
     course ? `Checking In: Your ${course} Enrolment` : "Checking In: Your Enrolment with Oscars Training Centre",
@@ -241,7 +250,8 @@ function laterEmail(step: number, hi: string, sign: string, groups: Group[], lis
   // documents
   let docs = "";
   if (!listKnown) {
-    docs = `To finalise your application, please let us know which certificate you would like to enrol in, and send us the following:\n\n${list}`;
+    docs = !list ? ONLY_CLASS : groups.length ? `To finalise your application, please send us the following:\n\n${list}`
+      : `To finalise your application, please let us know which certificate you would like to enrol in, and send us the following:\n\n${list}`;
   } else if (list) {
     const got = c.received || 0, all = c.total || 0;
     docs = got > 0 && all > got
@@ -256,14 +266,15 @@ function laterEmail(step: number, hi: string, sign: string, groups: Group[], lis
   let cls = "";
   const b = c.booking;
   if (c.classCourse && c.classNeeded !== "none") {
-    if (b && b.status === "attended") cls = "You have already completed your First Aid and CPR class, so that step is done.";
+    if (b && b.status === "booked" && (!b.date || b.date < today)) cls = "";   // the class has been and nobody has marked it yet: nothing is said, rather than something wrong
+    else if (b && b.status === "attended") cls = "You have already completed your First Aid and CPR class, so that step is done.";
     else if (b && b.status === "booked" && b.date && b.date >= today) cls = `Your First Aid and CPR class is booked for ${longDate(b.date)} at our Rockdale office. Please let us know if that date no longer suits you.`;
     else if (c.outsideSydney) cls = "As you are outside Sydney, you can complete your First Aid and CPR training with a provider near you. Please send us your certificate once you have it.";
     else if (b && b.status === "no_show" && b.date) cls = `We missed you at your First Aid and CPR class on ${longDate(b.date)}. Just reply to this email and we will book you into a new date.`;
     else cls = `Your First Aid and CPR class has not been booked yet. Classes run at our Rockdale office, usually on Tuesdays and Wednesdays. Just reply to this email and we will book you into the earliest date.`;
   }
 
-  const closing = step >= 6
+  const closing = step >= 6 && !c.paid
     ? `If now is not the right time, just let us know and we can put your enrolment on hold until you are ready. Otherwise, reply to this email or call us on ${PHONE} and we will help you with the next step.`
     : [
       `If you have any questions, or would like help with the next step, please reply to this email or call us on ${PHONE} and we will be happy to assist.`,
@@ -291,12 +302,23 @@ export function draftEmail(step: number, first: string, groups: Group[], formLog
   if (!listKnown) list = numbered(fallbackDocs.map(docLine));
   else if (withDocs.length === 1) list = numbered(withDocs[0].docs.map(docLine));
   else if (withDocs.length > 1) list = withDocs.map((g) => `${g.course}\n\n${numbered(g.docs.map(docLine))}`).join("\n\n");
+  const shortOnly = groups.length > 0 && groups.every((g) => !g.hasList && isShort(g.course));   // First Aid or CPR alone: there is no document list for it
+  if (shortOnly) list = "";
   const missing = withDocs.map((g) => ({ course: g.course, docs: g.docs }));
   // with no course list, the 3rd follow-up has no document list; it still asks for the form when we know it hasn't come in
   const formOnly = step === 3 && !listKnown && formLogged === false ? numbered([FORM_LINE]) : "";
   const careDocs = Array.from(new Set(groups.flatMap((g) => g.maybe || [])));
   const careExtra = careDocs.length ? `\n\nIf you have worked in aged care or disability care, please also send us:\n\n${careDocs.map((d) => `* ${d}`).join("\n")}` : "";
 
+  // nothing to ask for (26 Dec 2026): follow-ups 1 to 3 used to ask for "outstanding documents" anyway
+  if (step <= 3 && (shortOnly || (listKnown && !withDocs.length))) {
+    return {
+      subject: `Your ${courseText} enrolment`, missing, fixed: true,
+      body: shortOnly
+        ? `${hi}\n\nI hope you are well. I am following up on your ${courseText} enrolment.\n\n${ONLY_CLASS}\n\n${sign}`
+        : `${hi}\n\nThank you for sending your documents for your ${courseText} enrolment. We have received everything we need for now.${careExtra}\n\nIf you have any questions, please reply to this email or call us on ${PHONE}.\n\n${sign}`,
+    };
+  }
   if (step === 1) {
     return {
       subject: "Action Required: Outstanding Documents for Enrolment",
@@ -316,10 +338,17 @@ export function draftEmail(step: number, first: string, groups: Group[], formLog
     };
   }
   if (step >= 4) return laterEmail(step, hi, sign, groups, list, listKnown, ctx, missing, careExtra);
-  // Placement status No: nothing about placement (Sanny, 25 Dec 2026)
-  const process = ctx.noPlacement
-    ? "Process:\n\n* Attend the required First Aid & CPR training. (1-2 Days)\n* Send us any documents still outstanding.\n* Your Certificate will be issued once everything for your course is complete and full payment has been made."
-    : "Process:\n\n* Attend the required First Aid & CPR training. (1-2 Days)\n* Complete and return the required placement documents. (We will send the requirement list)\n* We will then arrange 120 hours of placement based on availability, timing and location, with your approval.\n* If you are currently studying and unable to commence placement, we can arrange placement around your study break, provided all required documents and information are completed and submitted beforehand. Alternative options may also be available.\n* Your Certificate will be issued once the placement logbook is completed and full payment has been made.";
+  // Only the steps that are still to come for this student (26 Dec 2026): no class step when it is done or not needed, no placement when the status is No, it is done, or the course is not a care one.
+  const today = ymd(ctx.today) || new Date().toISOString().slice(0, 10), bk = ctx.booking, booked = !!(bk && bk.status === "booked" && bk.date && bk.date >= today);
+  const other = groups.length > 0 && ctx.classCourse === false, classOff = other || ctx.classNeeded === "none" || !!(bk && (bk.status === "attended" || (bk.status === "booked" && !booked)));
+  const place = !ctx.noPlacement && !ctx.placementDone && !other;
+  const process = ["Process:\n",
+    classOff ? "" : booked ? `* Attend your First Aid and CPR class on ${longDate(bk!.date!)}.` : "* Attend the required First Aid & CPR training. (1-2 Days)",
+    ...(place ? ["* Complete and return the required placement documents. (We will send the requirement list)",
+      "* We will then arrange 120 hours of placement based on availability, timing and location, with your approval.",
+      "* If you are currently studying and unable to commence placement, we can arrange placement around your study break, provided all required documents and information are completed and submitted beforehand. Alternative options may also be available.",
+      "* Your Certificate will be issued once the placement logbook is completed and full payment has been made."]
+      : ["* Send us any documents still outstanding.", "* Your Certificate will be issued once everything for your course is complete and full payment has been made."])].filter(Boolean).join("\n");
   return {
     subject: "Immediate Action Required to Complete Enrolment",
     body: `${hi}\n\nI hope you are well.\n\nThis is a follow-up regarding your ${courseText} enrolment. Please send any outstanding documents required to finalise your application.${list && listKnown ? `\n\nStill outstanding:\n\n${list}` : formOnly ? `\n\nStill outstanding:\n\n${formOnly}` : ""}${careExtra}\n\nIf you are unsure about the process, please refer to the details below:\n\n${process}\n\nPlease contact us if you require any assistance.\n\n${sign}`,
@@ -350,27 +379,28 @@ export function paymentTags(p: PayInfo): Record<string, string> {
   else lines = [`Course fee: ${dollars(fee)}`, ...(paid === null || paid >= fee ? [] : [`Paid so far: ${dollars(paid)}`, `Left to pay: ${dollars(fee - paid)}`])];
   const min = Number(p.min) > 0 ? Number(p.min) : 0, none = p.plc === "confirmed_no_plc" && !p.agent, owes = !fee || (paid || 0) < fee;
   // Placement status No: the full fee, no $500 and no paying in parts (Sanny, 25 Dec 2026). Not decided: both are said, as the answer is not known. Done: nothing about looking for one.
-  const note = p.agent ? "" : none ? (owes ? `Since you won't be doing a placement with us, please pay ${paid ? "the rest" : "the full amount"} in one go. Once it's in, we'll get straight on to the next step for you.` : "")
+  const note = p.agent ? "" : none ? (owes ? `As you are not doing a placement with us, the ${paid ? "remaining amount" : "full amount"} is due in one payment.` : "")
     : !p.placement || !min || (paid || 0) >= min || p.plc === "plc_done" ? ""
-    : p.plc === "plc_interested" ? `You don't need to pay it all in one go. Once you have paid ${dollars(min)}, we can start looking at your placement.`
-    : `Would you like us to find your placement? Once you have paid ${dollars(min)}, we can start looking. If you don't need one, please pay the full amount.`;
+    : p.plc === "plc_interested" ? `You can pay in parts if that is easier. Once you have paid ${dollars(min)}, we can start looking for your placement.`
+    : `If you would like us to find you a placement, we can start looking once you have paid ${dollars(min)}. If you do not need one, please pay the full amount.`;
   return {
     "Course": course,
     "Fee details": lines.join("\n"),
     "Placement note": note,
-    "Hold offer": none ? "If the timing isn't right, that's okay. Let us know and we can put your enrolment on hold until you're ready." : "If money is tight or the timing isn't right, that's okay. Let us know and we can talk about paying in parts, or put your enrolment on hold until you're ready.",
-    "Questions": `${none ? "Have a question?" : "Want to pay in parts, or have a question?"} Reply here or call us on 0481 487 715. We're happy to help.`,
-    "Paid note": p.agent || paid === null ? "Your payment is the next step." : paid > 0 ? `Thank you for the ${dollars(paid)} you have paid so far. There is still some left to pay.` : "We haven't seen your payment yet.",
+    "Hold offer": none ? "If now is not a good time, just let us know and we can put your enrolment on hold." : "If now is not a good time, just let us know. We can talk about paying in parts, or put your enrolment on hold.",
+    "Questions": `If you have any questions${none ? "" : ", or would like to pay in parts"}, just reply to this email or call us on 0481 487 715.`,
+    "Paid note": p.agent || paid === null ? "Your payment is the next step." : paid > 0 ? `Thank you for the ${dollars(paid)} you have paid so far.` : "We have not received your payment yet.",
   };
 }
 export function paymentDraft(n: number, first: string, p: PayInfo, sender = ""): Draft {
   const tags = paymentTags(p), key = paymentKey(n), name = etFirst(first) || "Student";
-  const subject = key === "followup_pay_1" ? `Good news, ${name}! Your documents are all done` : key === "followup_pay_2" ? `A quick reminder about your ${tags["Course"]}` : `Still keen to start your ${tags["Course"]}?`;
-  const opening = key === "followup_pay_1" ? `Great news: we have all your documents for the ${tags["Course"]}. Thank you for getting them to us!\n\nThe next step is your payment. Here is where things are:`
-    : key === "followup_pay_2" ? "Hope you're having a good week! Your documents are all in, so we're ready for the next step as soon as your payment comes through. Here are the details again to make it easy:"
-    : `Just checking in, as we'd love to have you with us! ${tags["Paid note"]} ${tags["Hold offer"]}`;
+  const course = tags["Course"];
+  const subject = key === "followup_pay_1" ? `Next step for your ${course}` : key === "followup_pay_2" ? `Payment reminder: ${course}` : `Would you like to go ahead with your ${course}?`;
+  const opening = key === "followup_pay_1" ? `Thank you for sending your documents. We now have everything we need for your ${course}.\n\nThe next step is your payment:`
+    : key === "followup_pay_2" ? `This is a friendly reminder about the payment for your ${course}. Your documents are complete, so we can move ahead once it comes through.`
+    : `I am checking in to see if you would still like to go ahead with your ${course}. ${tags["Paid note"]} ${tags["Hold offer"]}`;
   const body = [`Hi ${name},`, opening, tags["Fee details"], tags["Placement note"], "Reply to this email and we will send you our bank details. Please use your full name and your course as the reference.",
-    "Once you've paid, just reply with a screenshot and we'll take it from there. Already paid? Thank you! Send us the screenshot so we can match it to you.",
+    "Once you have paid, please reply with a screenshot of the payment. If you have already paid, thank you. Just send us the screenshot so we can match it to you.",
     tags["Questions"], signText(sender)].filter(Boolean).join("\n\n");
   return { subject, body, missing: [], tags };
 }
@@ -378,7 +408,7 @@ export function paymentDraft(n: number, first: string, p: PayInfo, sender = ""):
 // the hub admins' own wording for this follow-up (tpl), filled with what draftEmail worked out for this student
 export const followupKey = (step: number) => (step >= 4 ? "followup_later" : "followup_" + step);
 export function withTemplate(d: Draft, tpl: { subject: string; body: string } | null, first: string, sender: string): Draft {
-  if (!tpl) return d;
+  if (!tpl || d.fixed) return d;
   const vals = { ...(d.tags || {}), "First name": etFirst(first) || "Student", "Signature": signText(sender) };
   const subject = etSubject(tpl.subject, vals), body = etPlain(etFill(tpl.body, vals));
   return subject && body ? { ...d, subject, body } : d;
@@ -399,6 +429,26 @@ async function payFor(fu: any, enrolments: number, jwt: string): Promise<{ n: nu
   const loose = Array.isArray(pays) && pays.some((p: any) => !p.enrolment_id), sum = (l: any[]) => l.reduce((t, x) => t + Number(x.amount || 0), 0);
   const paid = !Array.isArray(pays) || !Array.isArray(refs) || (loose && enrolments > 1) ? null : sum(pays.filter((p: any) => !p.enrolment_id || p.enrolment_id === e.id)) - sum(refs);
   return { n: paymentNumber(rows, Number(fu.cycle), Number(fu.step)), info: { name: q.name, code: q.code, fee: e.fee, defaultFee: q.default_fee, paid, agent: !!(e.agent_id || (e.nex_students && e.nex_students.agent_id)), placement: ["care", "childcare"].includes(q.doc_group), plc: e.placement_status, min: min === null ? null : Number(min) } };
+}
+
+// Which enrolments a follow-up is about (26 Dec 2026): its own one. A follow-up for no enrolment takes the ones still open, never a course that is finished or given up,
+// so a returning student is not asked again for the documents of an old course.
+const FU_PAST = ["processed", "placement", "certificate_issued", "not_interested"];
+const FU_DOCS = ["", "checklist_sent", "incomplete_docs"];
+export function chasedOf<T extends { id: string; stage?: string | null; enrolled_on?: string | null }>(enr: T[], enrolmentId?: string | null): T[] {
+  const own = enrolmentId ? enr.filter((e) => e.id === enrolmentId) : [], day = own[0] && own[0].enrolled_on;
+  // two courses enrolled on the same day share one set of follow-ups (nex_fu_start), so the other one is asked for too while it is still open
+  if (own.length) return day ? enr.filter((e) => e.id === enrolmentId || (e.enrolled_on === day && FU_DOCS.includes(String(e.stage || "")))) : own;
+  const open = enr.filter((e) => !FU_PAST.includes(String(e.stage || "")));
+  return open.length ? open : enr;
+}
+
+// The class to talk about: one they attended, else the next one booked, else the newest. A cancelled one is never the answer. renewal = a First Aid renewal class is booked, so "not booked yet" would be wrong.
+export function classOf(rows: any[] | null, today: string): { booking: { status: string; date: string | null } | null; renewal: boolean } {
+  const all = (rows || []).map((x) => ({ status: String(x.status || ""), date: ymd(x.nex_class_sessions && x.nex_class_sessions.class_date) || null, kind: x.nex_class_sessions && x.nex_class_sessions.kind }));
+  const l = all.filter((x) => x.kind !== "renewal" && !/^cancel/.test(x.status)), next = l.filter((x) => x.status === "booked" && x.date && x.date >= today).sort((a, b) => (a.date! < b.date! ? -1 : 1))[0];
+  const b = l.find((x) => x.status === "attended") || next || l[0] || null;
+  return { booking: b && { status: b.status, date: b.date }, renewal: all.some((x) => x.kind === "renewal" && x.status === "booked" && !!x.date && x.date >= today) };
 }
 
 serve(async (req) => {
@@ -448,12 +498,12 @@ serve(async (req) => {
     // everything below is independent, so read it at the same time instead of one after another.
     // cwOff: the enrolment read without care_work was used, so the care work rule is switched off below and every document counts as before
     let cwOff = false;
-    const [stuRows, staffRaw, enr, quals, types, lastRows, formRows, bookRows] = await Promise.all([
+    const [stuRows, staffRaw, enr, quals, types, lastRows, formRows, bookRows, payRows] = await Promise.all([
       rest(`nex_students?id=eq.${studentId}&deleted_at=is.null&select=id,first_name,last_name,email,first_contact_on,created_at,outside_sydney`, jwt),
       rest("rpc/current_staff_name", jwt, { method: "POST", body: "{}" }).catch(() => ""),
       // care_work and only_if come from scripts/sql/care-work-docs.sql; until it has run the read without them is used and every document counts as before
-      rest(`nex_enrolments?student_id=eq.${studentId}&deleted_at=is.null&select=id,qualification_id,class_needed,enrolled_on,created_at,placement_status,care_work&order=created_at.asc`, jwt)
-        .catch(() => { cwOff = true; return rest(`nex_enrolments?student_id=eq.${studentId}&deleted_at=is.null&select=id,qualification_id,class_needed,enrolled_on,created_at,placement_status&order=created_at.asc`, jwt); }),
+      rest(`nex_enrolments?student_id=eq.${studentId}&deleted_at=is.null&select=id,stage,qualification_id,class_needed,enrolled_on,created_at,placement_status,care_work&order=created_at.asc`, jwt)
+        .catch(() => { cwOff = true; return rest(`nex_enrolments?student_id=eq.${studentId}&deleted_at=is.null&select=id,stage,qualification_id,class_needed,enrolled_on,created_at,placement_status&order=created_at.asc`, jwt); }),
       rest("nex_qualifications?select=id,name,doc_group", jwt),
       rest("nex_doc_types?active=eq.true&select=id,group_key,name,only_if&order=position", jwt)
         .catch(() => rest("nex_doc_types?active=eq.true&select=id,group_key,name&order=position", jwt)),
@@ -461,9 +511,10 @@ serve(async (req) => {
       (step >= 2)
         ? rest(`nex_enrolment_form_log?student_id=eq.${studentId}&limit=1&select=id`, jwt).catch(() => null)   // unreadable = unknown: nothing is dropped or added because of it
         : Promise.resolve(null),
-      (step >= 4)   // the personal emails mention their First Aid and CPR class; unreadable = the class sentence is left as if none was booked
-        ? rest(`nex_class_bookings?student_id=eq.${studentId}&status=neq.rescheduled&nex_class_sessions.kind=neq.renewal&select=status,created_at,nex_class_sessions!inner(class_date,kind)&order=created_at.desc&limit=1`, jwt).catch(() => null)
+      (step >= 3)   // the 3rd email and the personal ones mention their First Aid and CPR class; unreadable = as if none was booked
+        ? rest(`nex_class_bookings?student_id=eq.${studentId}&status=neq.rescheduled&select=status,created_at,nex_class_sessions!inner(class_date,kind)&order=created_at.desc&limit=20`, jwt).catch(() => null)
         : Promise.resolve(null),
+      (step >= 4) ? rest(`nex_payments?student_id=eq.${studentId}&verify_status=eq.confirmed&select=amount`, jwt).catch(() => null) : Promise.resolve(null),
     ]);
     const stu = stuRows[0];
     if (!stu) return json({ error: "Person not found.", }, 404);
@@ -476,18 +527,23 @@ serve(async (req) => {
     const sender = staff ? await signNameOf(staff, jwt) : "";
     if (!staff) staff = staffEmail.split("@")[0];
 
-    const got = enr.length
-      ? await rest(`nex_enrolment_docs?enrolment_id=in.(${enr.map((e: any) => e.id).join(",")})&select=enrolment_id,doc_type_id`, jwt)
+    const chased = chasedOf(enr as any[], fuRow && fuRow.enrolment_id);
+    const got = chased.length
+      ? await rest(`nex_enrolment_docs?enrolment_id=in.(${chased.map((e: any) => e.id).join(",")})&select=enrolment_id,doc_type_id`, jwt)
       : [];
+    // a document with a problem is asked for again, and the email says why it is asked for twice. The staff note is for staff and never goes out. Unreadable = asked for like any other.
+    const probs: any[] = chased.length ? (await rest(`nex_doc_problems?enrolment_id=in.(${chased.map((e: any) => e.id).join(",")})&select=enrolment_id,doc_type_id`, jwt).catch(() => null)) || [] : [];
     const groups: Group[] = [];
     let received = 0, total = 0, classCourse = false, classNeeded: string | null = null;
-    for (const e of enr) {
+    for (const e of chased) {
       const q = quals.find((x: any) => x.id === e.qualification_id);
       if (!q) continue;
       const have = new Set(got.filter((g: any) => g.enrolment_id === e.id).map((g: any) => g.doc_type_id));
       const list = q.doc_group ? types.filter((t: any) => t.group_key === q.doc_group).map((t: any) => (cwOff ? { ...t, only_if: null } : t)) : [];
-      const miss = list.filter((t: any) => docNeed(t, e) === "need" && !have.has(t.id)).map((t: any) => t.name);
-      const maybe = list.filter((t: any) => docNeed(t, e) === "maybe" && !have.has(t.id)).map((t: any) => t.name);
+      const again = (t: any) => probs.some((p) => p.enrolment_id === e.id && p.doc_type_id === t.id) && !isFormDoc(t.name) ? `${t.name} (there was a problem with the one we have, please send it again)` : t.name;
+      const past = PAY_STAGES.includes(String(e.stage || ""));   // the status says the documents are done: nothing is asked for, ticked or not
+      const miss = past ? [] : list.filter((t: any) => docNeed(t, e) === "need" && !have.has(t.id)).map(again);
+      const maybe = past ? [] : list.filter((t: any) => docNeed(t, e) === "maybe" && !have.has(t.id)).map(again);
       groups.push({ course: q.name, docs: miss, hasList: !!q.doc_group, maybe });
       // counted: the documents that are needed, plus any optional one already received (the same count as the Yatra checklist)
       const counted = list.filter((t: any) => docNeed(t, e) === "need" || have.has(t.id));
@@ -496,24 +552,26 @@ serve(async (req) => {
     }
 
     const formLogged = Array.isArray(formRows) ? formRows.length > 0 : null;
-    const bk = Array.isArray(bookRows) && bookRows[0] ? bookRows[0] : null;
-    const own = fuRow && fuRow.enrolment_id ? enr.filter((e: any) => e.id === fuRow.enrolment_id) : [], chased = own.length ? own : enr;
+    const today = new Date().toLocaleDateString("en-CA", { timeZone: "Australia/Sydney" });
+    const cl = classOf(Array.isArray(bookRows) ? bookRows : null, today);
     const ctx: Ctx = {
       noPlacement: chased.length > 0 && chased.every((e: any) => e.placement_status === "confirmed_no_plc"),
       sender,
-      since: stu.first_contact_on || (enr[0] && enr[0].enrolled_on) || stu.created_at || null,
+      since: (enr.length > 1 && chased[0] && chased[0].enrolled_on) || stu.first_contact_on || (enr[0] && enr[0].enrolled_on) || stu.created_at || null,
       outsideSydney: stu.outside_sydney === true,
-      received, total, classCourse, classNeeded,
-      booking: bk ? { status: String(bk.status || ""), date: ymd(bk.nex_class_sessions && bk.nex_class_sessions.class_date) || null } : null,
-      today: new Date(Date.now() + 10 * 3600 * 1000).toISOString().slice(0, 10),   // Sydney date (near enough: AEST)
+      received, total, classCourse, classNeeded: cl.renewal && !cl.booking ? "none" : classNeeded,
+      booking: cl.booking, today,
+      placementDone: chased.length > 0 && chased.every((e: any) => e.placement_status === "plc_done"),
+      paid: Array.isArray(payRows) && payRows.reduce((t: number, p: any) => t + Number(p.amount || 0), 0) >= 200,
     };
     // a payment follow-up of an enrolment whose documents are done gets a payment email; anything else, or anything that cannot be read, gets the usual one
     const pay = fuRow && fuRow.enrolment_id && String(fuRow.note || "").includes("follow-up: Payment") ? await payFor(fuRow, enr.length, jwt) : null;
     const tpl = await etLoad((q: string) => rest(q, jwt), pay ? paymentKey(pay.n) : followupKey(step));
-    const d = withTemplate(pay ? paymentDraft(pay.n, String(stu.first_name || "").trim(), pay.info, sender) : draftEmail(step, String(stu.first_name || "").trim(), groups, formLogged, ctx), tpl, String(stu.first_name || ""), sender);
+    const first = greetName(stu.first_name);
+    const d = withTemplate(pay ? paymentDraft(pay.n, first, pay.info, sender) : draftEmail(step, first, groups, formLogged, ctx), tpl, first, sender);
     const lastSent = lastRows[0] || null;
 
-    if (b.preview) return json({ ok: true, to, subject: d.subject, body: d.body, missing: d.missing, last_sent: lastSent, payment: !!pay });
+    if (b.preview) return json({ ok: true, to, subject: d.subject, body: d.body, missing: d.missing, last_sent: lastSent, payment: !!pay, all_in: !pay && groups.some((g) => g.hasList) && !d.missing.length });
 
     // view-only lock: only admins may send while it is on
     const canAct = await rest("rpc/nex_can_act", jwt, { method: "POST", body: "{}" }).then((v) => v === true).catch(() => false);

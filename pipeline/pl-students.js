@@ -1199,7 +1199,7 @@ async function emailFollowup(s, f) {
   if (!s.email) { toast('Add an email address with Edit first.', true); return; }
   let force = false, sending = false;
   const m = openModal({ title: 'Email ' + FU_NTH(step) + ' follow-up', wide: true, noFocus: true,
-    body: '<div class="nx-md"><div class="nx-muted" data-ef="top">Preparing the email…</div><div data-ef="note"></div><div><label class="nx-lbl" for="efSub">Subject</label><input class="nx-in" id="efSub" disabled></div><div style="flex:1;display:flex;flex-direction:column"><label class="nx-lbl" for="efBody">Message</label><textarea class="nx-ta" id="efBody" style="flex:1;min-height:250px" disabled></textarea><div class="nx-help">You can edit this before it goes. Replies come to you.</div></div><div class="nx-err" data-ef="err" role="alert" hidden></div></div>' });
+    body: '<div class="nx-md"><div class="nx-muted" data-ef="top">Preparing the email…</div><div data-ef="note"></div><div><label class="nx-lbl" for="efSub">Subject</label><input class="nx-in" id="efSub" disabled></div><div style="flex:1;display:flex;flex-direction:column"><label class="nx-lbl" for="efBody">Message</label><textarea class="nx-ta" id="efBody" style="flex:1;min-height:250px" disabled></textarea><div class="nx-help">You can edit this before it goes. Replies go to the shared mailbox, not to you.</div></div><div class="nx-err" data-ef="err" role="alert" hidden></div></div>' });
   const q = k => $('[data-ef="' + k + '"]', m.el), foot = $('.modal-f', m.el);
   const cancel = document.createElement('button'); cancel.className = 'nx-btn'; cancel.textContent = 'Cancel'; cancel.onclick = () => m.close();
   const go = document.createElement('button'); go.className = 'nx-btn primary'; go.textContent = 'Send email'; go.disabled = true;
@@ -1211,6 +1211,7 @@ async function emailFollowup(s, f) {
   const miss = (pv.missing || []).reduce((n, g) => n + g.docs.length, 0);
   const topText = () => 'To ' + pv.to + ' · ' + (pv.payment ? 'about their payment' : miss ? miss + ' document' + (miss === 1 ? '' : 's') + ' still missing' : 'no documents missing') + (pv.last_sent ? ' · sent before by ' + (pv.last_sent.sent_by || 'someone') + ' on ' + fmtDate(pv.last_sent.sent_at) : '') + (typeof left === 'number' ? ' · ' + left + ' more can be sent today' : '');
   q('top').textContent = topText();
+  if (pv.all_in) q('note').innerHTML = '<div class="nx-pill warn" style="white-space:normal;height:auto;padding:6px 10px">Every document is in for this course. If you have checked them, change the status instead of sending this.</div>';
   $('#efSub', m.el).value = pv.subject; $('#efBody', m.el).value = pv.body;
   $('#efSub', m.el).disabled = false; $('#efBody', m.el).disabled = false; go.disabled = false;
   fn('nex-send-followup', { quota: true }).then(r => { if (typeof r.remaining === 'number') { left = r.remaining; if (!m.gone) { q('top').textContent = topText(); if (left <= 0) { go.disabled = true; q('err').hidden = false; q('err').textContent = 'The enrolment mailbox has reached its daily sending limit. Try again tomorrow.'; } } } }).catch(() => {});
@@ -1270,7 +1271,7 @@ function bindStudent(c) {
       dc.disabled = true;
       try {
         if (on) { c.docs.push(await ins('nex_enrolment_docs', { enrolment_id: dc.dataset.enr, doc_type_id: dc.dataset.doc, created_by: ME.name })); await docStageRead(c, dc.dataset.enr); }
-        else { await del('nex_enrolment_docs', 'enrolment_id=eq.' + dc.dataset.enr + '&doc_type_id=eq.' + dc.dataset.doc); c.docs = c.docs.filter(x => !(x.enrolment_id === dc.dataset.enr && x.doc_type_id === dc.dataset.doc)); }
+        else { await del('nex_enrolment_docs', 'enrolment_id=eq.' + dc.dataset.enr + '&doc_type_id=eq.' + dc.dataset.doc); c.docs = c.docs.filter(x => !(x.enrolment_id === dc.dataset.enr && x.doc_type_id === dc.dataset.doc)); await docStageRead(c, dc.dataset.enr); }
       } catch (err) { showError(err); }
       showTab(); return;
     }
@@ -1285,9 +1286,9 @@ function bindStudent(c) {
 }
 
 const lookupDocName = id => { const t = (REF.docTypes || []).find(x => x.id === id); return t ? t.name : (REF.docNames || {})[id] || 'a document'; };
-/* the first real document moves an unpaid enrolment from Checklist sent to Incomplete docs in the database (t_doc_first_in): show it without a reload */
+/* the first real document moves an unpaid enrolment from Checklist sent to Incomplete docs in the database (t_doc_first_in), the last one to Docs completed, and one taken away back to Incomplete docs (scripts/sql/doc-status-automatic.sql): show it without a reload */
 async function docStageRead(c, enrId) {
-  const e = c.enr.find(x => x.id === enrId); if (!e || e.stage !== 'checklist_sent') return;
+  const e = c.enr.find(x => x.id === enrId); if (!e || !['checklist_sent', 'incomplete_docs', 'docs_completed'].includes(e.stage)) return;
   try { const r = (await sel('nex_enrolments', 'select=stage&id=eq.' + enrId))[0]; if (r && r.stage && r.stage !== e.stage) { [c, SR_NOW].forEach(k => { const x = k && k.enr && k.enr.find(y => y.id === enrId); if (x) x.stage = r.stage; }); toast('Status is now ' + statusLabel('enrolment', r.stage), false, false); } } catch (err) { /* the page shows it at the next refresh */ }
 }
 /* The question before a document is unticked: which document, whose tick, and what goes with it. True = go ahead.
@@ -1405,7 +1406,7 @@ async function saveDocState(c, enrId, docId, state, note) {
     if (e && e.status === 404) { dsOff(); c.problems = []; if (SR_REDRAW) SR_REDRAW(); throw new Error('Nothing was saved. Marking problems is switched off right now, so the tick boxes are back. Use those, or tell an admin.'); }
     throw e;
   }
-  if (state === 'received') await docStageRead(c, enrId);
+  await docStageRead(c, enrId);
   delete DOC_BUSY[key]; DOC_SETTLE = key;
   try { if (SR_REDRAW) SR_REDRAW(); } finally { DOC_SETTLE = ''; }
   docFocus(enrId, docId);
@@ -1703,7 +1704,7 @@ async function studentAction(a, ds, c) {
     const v = cwVal(ds.v); if (v === (e.care_work == null ? null : e.care_work)) return;
     const btns = $$('[data-a="careWork"][data-enr="' + e.id + '"]'); btns.forEach(x => { x.disabled = true; });   /* one answer at a time */
     try { await upd('nex_enrolments', 'id=eq.' + e.id, { care_work: v }); } catch (err) { btns.forEach(x => { x.disabled = false; }); throw err; }
-    e.care_work = v;
+    e.care_work = v; await docStageRead(c, e.id);
     toast(v === true ? 'Saved. The care work documents are now needed.' : v === false ? 'Saved. The care work documents are no longer asked for.' : 'Saved as not asked yet.'); return render();
   }
   if (a === 'copyInfo') return copyInfo(c);
