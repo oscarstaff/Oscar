@@ -1277,7 +1277,7 @@ function viewEvent(evId, clickEvt){
   const dateStr = isNaN(d)?'':d.toLocaleDateString('en-AU',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
   const timeStr = ev.event_time ? ev.event_time.slice(0,5) : 'All day';
   const canEdit = myIsAdmin || (ev.created_by === me);
-  const titleSafe = String(ev.title||'(No title)').replace(/</g,'&lt;');
+  const titleSafe = esc(ev.title||'(No title)');
   const descSafe = esc(ev.description||'');
   const whoLine = ev.created_by ? ('<div style="font-size:11.5px;color:var(--ui-ink-4,#94a3b8);margin-top:8px;">Added by '+esc(ev.created_by)+'</div>') : '';
 
@@ -1602,7 +1602,7 @@ function renderCalPreview(){
     return '<div style="display:flex;align-items:center;gap:10px;padding:9px 2px;border-bottom:1px solid var(--ui-line-soft,#f1f5f9);">'+
       '<div style="width:4px;height:32px;border-radius:4px;background:'+c+';flex-shrink:0;"></div>'+
       '<div style="flex:1;min-width:0;">'+
-        '<div style="font-size:13px;font-weight:600;color:var(--text, var(--ui-ink,#0f172a));white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">'+it.title.replace('🎂 ','')+'</div>'+
+        '<div style="font-size:13px;font-weight:600;color:var(--text, var(--ui-ink,#0f172a));white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">'+esc(String(it.title||'').replace('🎂 ',''))+'</div>'+
         '<div style="font-size:11.5px;color:var(--ui-ink-3,#64748b);margin-top:1px;">'+dateStr+'</div>'+
       '</div>'+
       '</div>';
@@ -1832,7 +1832,7 @@ function renderBdayCalendar(){
       const colorIdx=(String(ev.id||'').split('').reduce(function(a,c){return a+c.charCodeAt(0);},0)%6)+1;
       const canDelete=myIsAdmin||(ev.created_by===me);
       const deleteBtn=canDelete?'<span class="cal-pill-x" data-id="'+ev.id+'" onclick="event.stopPropagation();deleteCalEvent(this.dataset.id)">×</span>':'';
-      html+='<div class="cal-pill cal-pill-event-'+colorIdx+'" data-ev-id="'+ev.id+'" onclick="event.stopPropagation();viewEvent(this.dataset.evId,event)" style="cursor:pointer;" title="'+esc(ev.title)+(ev.description?' — '+ev.description:'')+'">'+timeStr+esc(ev.title)+deleteBtn+'</div>';
+      html+='<div class="cal-pill cal-pill-event-'+colorIdx+'" data-ev-id="'+ev.id+'" onclick="event.stopPropagation();viewEvent(this.dataset.evId,event)" style="cursor:pointer;" title="'+esc(ev.title)+(ev.description?' — '+esc(ev.description):'')+'">'+timeStr+esc(ev.title)+deleteBtn+'</div>';
     });
     bdays.forEach(function(b){
       html+='<div class="cal-pill cal-pill-bday" title="'+esc(b.name)+'\'s birthday">'+b.name.split(' ')[0]+'</div>';
@@ -1883,7 +1883,7 @@ function renderBdayCalendar(){
       }else{
         html+='<div class="cal-dot '+dotCls+'"></div>';
       }
-      html+='<div class="cal-upcoming-main"><div class="cal-upcoming-title">'+icon+' '+u.label+'</div><div class="cal-upcoming-when">'+lbl+'</div></div>';
+      html+='<div class="cal-upcoming-main"><div class="cal-upcoming-title">'+icon+' '+esc(u.label)+'</div><div class="cal-upcoming-when">'+lbl+'</div></div>';
       html+='</div>';
     });
     html+='</div>';

@@ -44,6 +44,6 @@ T('every app page loads oldsession.js right before idleguard.js', () => {
     assert.match(fs.readFileSync(f, 'utf8'), /<script src="oldsession\.js\?v=1"><\/script>\s*<script src="idleguard\.js\?v=/, f);
   }
   assert.match(fs.readFileSync('nexus-ui.js', 'utf8'), /endedWhy==='moved'/);
-  assert.match(fs.readFileSync('index.html', 'utf8'), /nexus-ui\.js\?v=24/);
+  assert.match(fs.readFileSync('index.html', 'utf8'), /nexus-ui\.js\?v=25/);
 });
 console.log('test-oldsession: all ' + n + ' tests passed');

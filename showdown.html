@@ -897,7 +897,8 @@ function startPvpBattle(b){
   const mine = pvp.role==='host' ? b.host_team : b.guest_team;
   const theirs = pvp.role==='host' ? b.guest_team : b.host_team;
   const myName = pvp.name;
-  const theirName = pvp.role==='host' ? b.guest_name : b.host_name;
+  /* the name comes from the other player's browser and is put into the page, so anything that could be code is taken out */
+  const theirName = String((pvp.role==='host' ? b.guest_name : b.host_name)||'Opponent').replace(/[^\p{L}\p{N} .'-]/gu,'').slice(0,24)||'Opponent';
   battle={
     player:{team:mine.map(makeMon),active:0,name:myName},
     enemy:{team:theirs.map(makeMon),active:0,name:theirName},
@@ -960,12 +961,13 @@ function guestApplyState(st){
   if(!st||!battle)return;
   const applySide=(fromObj,toSide)=>{
     battle[toSide].active=fromObj.active;
-    fromObj.team.forEach((sm,i)=>{const m=battle[toSide].team[i];if(m){m.hp=sm.hp;m.status=sm.status;m.boosts=sm.boosts;m.fainted=sm.fainted;}});
+    fromObj.team.forEach((sm,i)=>{const m=battle[toSide].team[i];if(m){m.hp=Number(sm.hp)||0;m.status=/^[a-z]{2,8}$/.test(sm.status)?sm.status:null;m.boosts=sm.boosts;m.fainted=sm.fainted;}});
   };
   applySide(st.player,'enemy');
   applySide(st.enemy,'player');
   battle.turn=st.turn;
-  battle.log=st.log||battle.log;
+  /* the log also comes from the other browser: only bold is kept */
+  if(Array.isArray(st.log)) battle.log=st.log.slice(-30).map(x=>String(x).replace(/&(?![a-z#0-9]+;)/gi,'&amp;').replace(/<(?!\/?b>)/g,'&lt;'));
   document.getElementById('battleLog').innerHTML=battle.log.slice(-30).join('<br>');
   renderBattle();
   pvp.myAction=null;pvp.oppAction=null;

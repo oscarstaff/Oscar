@@ -625,10 +625,10 @@ function renderLines(){
   const c=document.getElementById('lineItems');c.innerHTML='';
   lineData.forEach((li,i)=>{
     const div=document.createElement('div');div.className='line-item';
-    div.innerHTML=`<input placeholder="Description" value="${li.desc.replace(/"/g,'&quot;')}" oninput="updLine(${i},'desc',this.value)">
-      <input placeholder="Qty" inputmode="decimal" value="${li.qty}" oninput="updLine(${i},'qty',this.value)">
-      <input placeholder="Cost" inputmode="decimal" value="${li.price}" oninput="updLine(${i},'price',this.value)">
-      <input placeholder="Disc" inputmode="decimal" value="${li.disc}" oninput="updLine(${i},'disc',this.value)">
+    div.innerHTML=`<input placeholder="Description" value="${esc(li.desc)}" oninput="updLine(${i},'desc',this.value)">
+      <input placeholder="Qty" inputmode="decimal" value="${esc(li.qty)}" oninput="updLine(${i},'qty',this.value)">
+      <input placeholder="Cost" inputmode="decimal" value="${esc(li.price)}" oninput="updLine(${i},'price',this.value)">
+      <input placeholder="Disc" inputmode="decimal" value="${esc(li.disc)}" oninput="updLine(${i},'disc',this.value)">
       <button class="li-del" onclick="delLine(${i})">×</button>`;
     c.appendChild(div);
   });
@@ -689,7 +689,7 @@ function _renderReceiptBody(){
     const amt=qty*price-disc;
     sub+=qty*price; discTot+=disc;
     const tr=document.createElement('tr');
-    tr.innerHTML=`<td class="desc">${(li.desc||'').toUpperCase()}</td>`+
+    tr.innerHTML=`<td class="desc">${esc((li.desc||'').toUpperCase())}</td>`+
       `<td class="num">${qty}</td>`+
       `<td class="num">${money(price)}</td>`+
       `<td class="num">${money(amt)}</td>`;
