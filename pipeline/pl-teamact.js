@@ -69,7 +69,7 @@ const taFirst = w => String(w || '').trim().split(/\s+/)[0] || w;
 /* the card's frame; the Overview puts it in its right-hand column and loads it after the page is up, so the Overview never waits for it */
 function teamActCard() {
   if (TA.off && Date.now() - TA.offAt < 5 * 60000) return '';
-  afterRender(() => teamActLoad());
+  afterRender(() => { if (TA.data) taPaint(); teamActLoad(); });   /* the page draws itself again when someone saves something: start from the last list, so the box does not shrink and grow back */
   return '<div class="nx-card nx-teamact" id="taCard"><div class="nx-card-h"><h3>What the team has been up to</h3><span id="taPick"></span></div><div id="taBody">' + taSkel() + '</div></div>';
 }
 function taSkel() { return '<div class="nx-muted" style="padding:16px">Loading the last 7 days…</div>'; }
@@ -90,7 +90,7 @@ async function teamActLoad() {
     return;
   }
   if (mine !== TA.seq || !$('#taCard')) return;
-  TA.off = false; TA.data = r || {}; if (TA.who && !(TA.data.people || []).some(p => p.who === TA.who)) TA.who = '';
+  const same = TA.data && $('.nx-ta-people,li,a', $('#taBody')) && JSON.stringify(TA.data) === JSON.stringify(r || {}); TA.off = false; if (same) return; TA.data = r || {}; if (TA.who && !(TA.data.people || []).some(p => p.who === TA.who)) TA.who = '';
   taPaint();
 }
 

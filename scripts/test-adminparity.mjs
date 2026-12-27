@@ -76,7 +76,7 @@ t('the SQL: every change is checked against the live text, backed up, reversible
     .forEach(f => assert.match(q, new RegExp("array\\['public\\." + f + '\\(')));
 });
 t('index.html loads the new Yatra version, and the check workflow runs this file', () => {
-  assert.match(read('index.html'), /nex\.html\?v=352/); assert.match(read('.github/workflows/check.yml'), /test-adminparity\.mjs/);
+  assert.match(read('index.html'), /nex\.html\?v=353/); assert.match(read('.github/workflows/check.yml'), /test-adminparity\.mjs/);
 });
 console.log('test-adminparity: all ' + n + ' tests passed');
 /* Self-Requests: the row spacing has to beat the general .nx-table td rule, which had set it to 0 (28 Dec 2026) */
@@ -91,7 +91,11 @@ console.log('test-adminparity: all ' + n + ' tests passed');
   assert.equal(run('AIN', 'a'), ''); assert.equal(run('Not sure yet', 'a'), ''); assert.equal(run(c3), ''); assert.match(run('', 'a'), /self-sought placement form \(R\).*Certificate IV/); assert.equal(run('', 'q'), ''); assert.equal(o.courseGap('', Q.a), ''); }
 /* a copy button beside the student's email (record and Self-Requests) and the facility's (28 Dec 2026) */
 { const p = fs.readFileSync('pipeline/pl-students.js', 'utf8'), l = p.match(/const mailCopy = (.*);\n/)[1], m = vm.runInNewContext('(' + l + ')', { esc: x => String(x).replace(/"/g, '&quot;').replace(/</g, '&lt;'), ico: () => '' });
-  assert.match(m('a@b.com', 'facility'), /data-cm="a@b\.com" aria-label="Copy the facility email"/); assert.equal(m('no', 'facility'), 'no'); assert.match(m('a@b.com', 'x'), /<span>a<wbr>@b\.com<\/span>/); assert.equal(m(null, 'student'), ''); assert.doesNotMatch(m('"><i>@', 'student'), /"><i>/);
+  assert.match(m('a@b.com', 'facility'), /data-cm="a@b\.com" aria-label="Copy email: the facility email">Copy email</); assert.equal(m('no', 'facility'), 'no'); assert.match(m('a@b.com', 'x'), /<span>a<wbr>@b\.com<\/span>/); assert.equal(m(null, 'student'), ''); assert.doesNotMatch(m('"><i>@', 'student'), /"><i>/);
   assert.equal((p.match(/fact\('(Email|Second email)', mailCopy\(/g) || []).length, 4); assert.equal((fs.readFileSync('pipeline/pl-placement.js', 'utf8').match(/mailCopy\(/g) || []).length, 3); }
 /* the status buttons on Self-Requests are drawn once and only their numbers change, and a short list does not pull the page up (28 Dec 2026) */
 { const p = fs.readFileSync('pipeline/pl-placement.js', 'utf8'), c = p.slice(p.indexOf('const chips = async'), p.indexOf('const load = async')); assert.equal((c.match(/innerHTML/g) || []).length, 1); assert.match(c, /if \(bs\(\)\.length !== list\.length\)/); assert.match(fs.readFileSync('pipeline/pl-motion.js', 'utf8'), /\.nx-seg button, \.nx-rqf button'/); }
+/* Leads and Students start from the last numbers when the page draws itself again, and only change a number that is different (28 Dec 2026) */
+{ const p = fs.readFileSync('pipeline/pl-students.js', 'utf8'), els = { slFuN: { textContent: '', hidden: true } }, f = p.slice(p.indexOf('const SL_KEEP'), p.indexOf("const SL = { q: ''")); const o = vm.runInNewContext(f + ';({SL_KEEP,slNum})', { $: k => els[k.slice(1)] || null });
+  o.slNum('slFuN'); assert.equal(els.slFuN.hidden, true); o.slNum('slFuN', 12); els.slFuN = { textContent: '', hidden: true }; o.slNum('slFuN'); assert.equal(els.slFuN.textContent, 12); assert.equal(els.slFuN.hidden, false); o.slNum('slFuN', 0); assert.equal(els.slFuN.hidden, true); o.slNum('slUfN', 3);
+  assert.match(p, /n = Object\.assign\(\{\}, SL_KEEP\.chips\[view\]\); drawChips\(n\)/); assert.match(p, /data-cm="' \+ esc\(s\.email\) \+ '">' \+ ico\('mail'\) \+ 'Copy email/); }
