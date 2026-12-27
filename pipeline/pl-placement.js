@@ -4,14 +4,22 @@
 /* =========================================================
    Placement, Follow-ups, Admin
    ========================================================= */
-const PL = { tab: 'batches', status: '', q: '', page: 0, size: 50, fview: 'list' };
+const PL = { tab: 'batches', status: '', when: '', q: '', page: 0, size: 50, fview: 'list' };
 
 route(/^\/placement$/, async () => {
   afterRender(() => bindPlacement());
   const seg = [['ready', 'Ready'], ['batches', 'Batches'], ['requests', 'Self-Requests'], ['placements', 'Started placement'], ['hold', 'On hold'], ['facilities', 'Facilities'], ['blacklist', 'Blacklist']];
   return pageHead('pin', 'Ready students, batches and placements', 'Placement', '<button class="nx-btn primary" id="plAdd">' + ico('plus') + '<span id="plAddL">New self-request</span></button>') +
-    '<div id="plPip" aria-live="polite"></div><div class="nx-card"><div class="nx-toolbar" style="border-top:0"><div class="nx-seg" id="plSeg">' + seg.map(([k, l]) => '<button data-v="' + k + '" aria-pressed="' + (PL.tab === k) + '">' + l + (k === 'ready' ? ' <span class="nx-count" id="plReadyN"></span>' : '') + '</button>').join('') + '</div><select class="nx-sel sm" id="plStatus"></select><input class="nx-in sm" id="plQ" style="min-width:220px" placeholder="Search" value="' + esc(PL.q) + '"></div><div id="plBody"></div><div class="nx-foot" id="plFoot"><span></span></div></div>';
+    '<div id="plPip" aria-live="polite"></div><div class="nx-card"><div class="nx-toolbar" style="border-top:0"><div class="nx-seg" id="plSeg">' + seg.map(([k, l]) => '<button data-v="' + k + '" aria-pressed="' + (PL.tab === k) + '">' + l + (k === 'ready' ? ' <span class="nx-count" id="plReadyN"></span>' : '') + '</button>').join('') + '</div><select class="nx-sel sm" id="plStatus"></select><select class="nx-sel sm" id="plWhen" aria-label="When it was received" hidden>' + selectOpts(Object.entries(PL_WHEN).map(([key, label]) => ({ key, label })), PL.when, 'Received any time') + '</select><input class="nx-in sm" id="plQ" style="min-width:220px" placeholder="Search" value="' + esc(PL.q) + '"></div><div id="plChips" class="nx-rqf" role="group" aria-label="Status" hidden></div><div id="plBody"></div><div class="nx-foot" id="plFoot"><span></span></div></div>';
 });
+
+/* Self-Requests by when they came in. Days are Sydney days: the start of a day is the one of the two offsets that really is midnight there. */
+const PL_WHEN = { today: 'Today', d7: 'Last 7 days', d30: 'Last 30 days', old: 'Over 30 days old' };
+function sydMidnight(daysAgo, today) {
+  const d = new Date(new Date((today || sydToday()) + 'T12:00:00Z') - daysAgo * 864e5).toISOString().slice(0, 10);
+  const at = ['+11:00', '+10:00'].map(o => new Date(d + 'T00:00:00' + o)).find(x => x.toLocaleString('sv-SE', { timeZone: TZ }).startsWith(d + ' 00:00')); return (at || new Date(d + 'T00:00:00+10:00')).toISOString();
+}
+const plWhen = () => PL.when === 'today' ? '&created_at=gte.' + sydMidnight(0) : PL.when === 'd7' ? '&created_at=gte.' + sydMidnight(6) : PL.when === 'd30' ? '&created_at=gte.' + sydMidnight(29) : PL.when === 'old' ? '&created_at=lt.' + sydMidnight(29) : '';
 
 function bindPlacement() {
   const body = $('#plBody');
@@ -19,13 +27,24 @@ function bindPlacement() {
   if (RD.sets) RD.sets.at = 0;   /* every page render (a live refresh, coming back from a student) reads fresh; switching tabs inside the page reuses it */
   rdLoad().then(() => rdTabCount(), () => {});   /* the number on Ready, whichever tab is open (shares the read with the Ready tab; a fresh copy is reused) */
   const labels = { batches: '', requests: 'New self-request', facilities: 'New facility', blacklist: 'Add to blacklist' };
+  /* Self-Requests: one button per status with how many there are, matching the search and the time. No counts if they cannot be read, or past 1,000 (one read brings no more). */
+  const chips = async () => {
+    const box = $('#plChips'), q = safeQ(PL.q), w = PL.when; if (!box || PL.tab !== 'requests') return;
+    const all = await sel('nex_placement_requests', 'select=status&limit=1000' + plWhen() + (q ? '&or=(facility_text.ilike.*' + q + '*,student_name.ilike.*' + q + '*)' : '')).catch(() => null);
+    if (!box.isConnected || PL.tab !== 'requests' || q !== safeQ(PL.q) || w !== PL.when) return;
+    const ok = all && all.length < 1000, n = k => ok ? ' <span class="nx-count">' + (k ? all.filter(r => r.status === k).length : all.length) + '</span>' : '';
+    box.innerHTML = [['', 'All'], ...opts('placement', true).map(o => [o.key, o.label])].map(([k, l]) => '<button type="button" class="nx-chip" data-v="' + esc(k) + '" aria-pressed="' + (PL.status === k) + '">' + esc(l) + n(k) + '</button>').join('');
+    box.hidden = false;
+    $$('button', box).forEach(b => b.onclick = () => { PL.status = b.dataset.v; PL.page = 0; $$('button', box).forEach(x => x.setAttribute('aria-pressed', String(x === b))); load(); });
+  };
   const load = async () => {
     const seq = ++LOADSEQ, stale = () => seq !== LOADSEQ || !body.isConnected;
     const bt = PL.tab === 'batches' || PL.tab === 'ready' || PL.tab === 'hold';     /* these three draw their own toolbar */
     $('#plAdd').hidden = bt || PL.tab === 'placements'; $('#plQ').hidden = bt; $('#plFoot').hidden = bt;
     if (!bt) $('#plAddL').textContent = labels[PL.tab];
-    const sf = $('#plStatus'); sf.hidden = !(PL.tab === 'requests' || PL.tab === 'placements');
-    if (!sf.hidden) sf.innerHTML = selectOpts(opts(PL.tab === 'requests' ? 'placement' : 'placement_stage', true), PL.status, 'Any status');
+    const sf = $('#plStatus'); sf.hidden = PL.tab !== 'placements'; $('#plWhen').hidden = PL.tab !== 'requests'; if (PL.tab !== 'requests') $('#plChips').hidden = true;
+    if (!sf.hidden) sf.innerHTML = selectOpts(opts('placement_stage', true), PL.status, 'Any status');
+    const chipsIn = chips();
     holdBody(body);
     try {
       if (PL.tab === 'ready') { await renderReady(body); return; }
@@ -33,27 +52,26 @@ function bindPlacement() {
       if (bt) { await renderBatches(body, stale); return; }
       const q = safeQ(PL.q), from = PL.page * PL.size, to = from + PL.size - 1; let rows, total, html;
       if (PL.tab === 'requests') {
-        let query = 'select=*,nex_facilities(name),nex_enrolments(student_id,nex_students(id,first_name,last_name))&order=created_at.desc'; if (PL.status) query += '&status=eq.' + PL.status; if (q) query += '&or=(facility_text.ilike.*' + q + '*,student_name.ilike.*' + q + '*)';
+        let query = 'select=*,nex_facilities(name),nex_enrolments(student_id,nex_students(id,first_name,last_name,phone,email))&order=created_at.desc' + plWhen(); if (PL.status) query += '&status=eq.' + PL.status; if (q) query += '&or=(facility_text.ilike.*' + q + '*,student_name.ilike.*' + q + '*)';
         ({ rows, total } = await selPage('nex_placement_requests', query, from, to)); if (stale()) return;
         const eids = rows.filter(r => r.enrolment_id).map(r => r.enrolment_id);   /* who is already in a batch or Others confirmed, so a granted self-placement can offer the move */
         const placedE = new Set(eids.length ? (await sel('nex_placements', 'select=enrolment_id,status,confirmation&batch_id=not.is.null&enrolment_id=in.' + inList(eids))).filter(btHolds).map(p => p.enrolment_id) : []);
-        if (stale()) return;
-        /* three columns, one thing each. What used to be pills, a second row of buttons and a note column is now one quiet line of small text,
-           and "Link student" / "Add facility" sit beside the thing they fix. The note and everything else is in Update. */
-        html = rows.length ? '<div class="nx-tablewrap"><table class="nx-table tight nx-reqs"><thead><tr><th>Student</th><th>Facility</th><th>Status</th><th></th></tr></thead><tbody>' + rows.map(r => {
+        await chipsIn; if (stale()) return;   /* the buttons and the list appear together */
+        /* one thing per column. The student's phone and email and the facility's whole address sit under the name, "Link student" and "Add to facilities"
+           beside the thing they fix. Nearly every request comes from the Google Form, so only one that did not says who added it. The note is in Update. */
+        html = rows.length ? '<div class="nx-tablewrap"><table class="nx-table tight nx-reqs"><thead><tr><th>Student</th><th>Facility</th><th>Received</th><th>Status</th><th></th></tr></thead><tbody>' + rows.map(r => {
           const s = (r.nex_enrolments || {}).nex_students, fi = r.form_info || {}, fac = (r.nex_facilities || {}).name || r.facility_text || '';
-          const who = s ? '<a href="#/students/' + s.id + '"><b>' + esc(fullName(s)) + '</b></a>'
-            : r.student_name ? '<b>' + esc(r.student_name) + '</b><div class="nx-sub">Not linked yet · <button type="button" class="nx-linkbtn" data-ln="' + r.id + '">Link student</button></div>'
+          const line = (a, x) => { const t = a.filter(Boolean).map(esc).join(' · '); return t || x ? '<div class="nx-sub">' + t + (t && x ? ' · ' : '') + (x || '') + '</div>' : ''; };
+          const who = s ? '<a href="#/students/' + s.id + '"><b>' + esc(fullName(s)) + '</b></a>' + line([fmtPhone(s.phone), s.email])
+            : r.student_name ? '<b>' + esc(r.student_name) + '</b>' + line([fmtPhone(r.student_phone), r.student_email]) + '<div class="nx-sub">Not linked yet · <button type="button" class="nx-linkbtn" data-ln="' + r.id + '">Link student</button></div>'
             : '–';
-          const contact = !s && (r.student_email || r.student_phone) ? '<div class="nx-sub" title="' + esc([r.student_email, r.student_phone].filter(Boolean).join(' · ')) + '">' + esc([r.student_email, r.student_phone].filter(Boolean).join(' · ')) + '</div>' : '';
-          const where = [fi.address, fi.email].filter(Boolean).join(' · ');
-          const meta = [r.created_by === 'Google Form' ? 'Google Form' : '', r.self_placement ? '' : 'Arranged', r.emailed_on ? 'Emailed ' + fmtDate(r.emailed_on) : ''].filter(Boolean).map(esc).join(' · ') +
-            (safeUrl(r.form_url) ? (r.created_by === 'Google Form' || !r.self_placement || r.emailed_on ? ' · ' : '') + '<a href="' + esc(safeUrl(r.form_url)) + '" target="_blank" rel="noopener noreferrer">Open form</a>' : '');
-          return '<tr><td>' + who + contact + '</td><td><b>' + esc(fac || '–') + '</b>' + (where ? '<div class="nx-sub" title="' + esc(where) + '">' + esc(where) + '</div>' : '') +
-            (meta ? '<div class="nx-sub">' + meta + '</div>' : '') + (!r.facility_id && r.facility_text ? '<div class="nx-sub"><button type="button" class="nx-linkbtn" data-af="' + r.id + '">Add to facilities</button></div>' : '') + '</td>' +
+          const form = safeUrl(r.form_url) ? '<a href="' + esc(safeUrl(r.form_url)) + '" target="_blank" rel="noopener noreferrer">Open form</a>' : '';
+          return '<tr><td>' + who + '</td><td><b>' + esc(fac || '–') + '</b>' + line([fi.address]) + line([fi.email], !r.facility_id && r.facility_text ? '<button type="button" class="nx-linkbtn" data-af="' + r.id + '">Add to facilities</button>' : '') +
+            line([r.self_placement ? '' : 'Arranged', r.emailed_on ? 'Emailed ' + fmtDate(r.emailed_on) : ''], form) + '</td>' +
+            '<td class="nx-rq-d">' + esc(fmtDate(r.created_at) || '–') + (r.created_by && r.created_by !== 'Google Form' ? line(['by ' + r.created_by]) : '') + '</td>' +
             '<td><select class="nx-sel sm" data-st="' + r.id + '" aria-label="Status">' + selectOpts(opts('placement', true), r.status || '', 'Not set') + '</select>' +
             (r.status === 'replied_granted' && r.self_placement && r.enrolment_id ? (placedE.has(r.enrolment_id) ? '<div class="nx-sub">In a batch</div>' : '<div class="nx-sub"><button type="button" class="nx-linkbtn" data-mv="' + r.id + '">Move to Others confirmed</button></div>') : '') + '</td>' +
-            '<td><button class="nx-btn sm" data-ed="' + r.id + '">Update</button></td></tr>'; }).join('') + '</tbody></table></div>' : empty('No placement requests');
+            '<td><button class="nx-btn sm" data-ed="' + r.id + '">Update</button></td></tr>'; }).join('') + '</tbody></table></div>' : empty(PL.status || PL.when || q ? 'No requests match' : 'No placement requests');
         body._rows = rows;
       } else if (PL.tab === 'placements') {
         let query = 'select=*,nex_facilities(name),nex_enrolments(student_id,nex_students(id,first_name,last_name))&archived_at=is.null&order=start_date.desc.nullslast,created_at.desc'; if (PL.status) query += '&status=eq.' + PL.status; if (q) query += '&facility_text=ilike.*' + q + '*';
@@ -90,7 +108,7 @@ function bindPlacement() {
         $$('[data-mv]', body).forEach(b => b.onclick = () => othersConfirmedAsk(rows.find(x => x.id === b.dataset.mv), async () => { load(); }));
         $$('[data-st]', body).forEach(el => el.onchange = async () => {   /* change the status right in the list */
           const r = rows.find(x => x.id === el.dataset.st), was = r.status || '';
-          try { await upd('nex_placement_requests', 'id=eq.' + r.id, { status: el.value || null }); r.status = el.value || null; toast('Status updated'); } catch (e) { el.value = was; toast(e.message, true); return; }
+          try { await upd('nex_placement_requests', 'id=eq.' + r.id, { status: el.value || null }); r.status = el.value || null; toast('Status updated'); chips(); } catch (e) { el.value = was; toast(e.message, true); return; }
           if (r.status === 'replied_granted' && was !== 'replied_granted' && r.self_placement) othersConfirmedAsk(r, async () => { load(); });   /* a granted self-placement goes to Others confirmed, with its own start date */
         });
       }
@@ -102,7 +120,8 @@ function bindPlacement() {
     } catch (e) { body.innerHTML = empty('Could not load', e.message); }
   };
   $$('#plSeg button').forEach(b => b.onclick = () => { if ((PL.tab === 'hold' || PL.tab === 'batches') && RD.sets) RD.sets.at = 0;   /* someone may have been placed or taken off hold there: Ready reads again */
-    PL.tab = b.dataset.v; PL.page = 0; PL.status = ''; $$('#plSeg button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); load(); });
+    PL.tab = b.dataset.v; PL.page = 0; PL.status = ''; PL.when = $('#plWhen').value = ''; $$('#plSeg button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); load(); });
+  $('#plWhen').onchange = e => { PL.when = e.target.value; PL.page = 0; load(); };
   $('#plStatus').onchange = e => { PL.status = e.target.value; PL.page = 0; load(); };
   let t = 0; $('#plQ').addEventListener('input', e => { clearTimeout(t); t = setTimeout(() => { PL.q = e.target.value; PL.page = 0; load(); }, 300); });
   $('#plAdd').onclick = () => {

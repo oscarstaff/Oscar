@@ -76,6 +76,10 @@ t('the SQL: every change is checked against the live text, backed up, reversible
     .forEach(f => assert.match(q, new RegExp("array\\['public\\." + f + '\\(')));
 });
 t('index.html loads the new Yatra version, and the check workflow runs this file', () => {
-  assert.match(read('index.html'), /nex\.html\?v=349/); assert.match(read('.github/workflows/check.yml'), /test-adminparity\.mjs/);
+  assert.match(read('index.html'), /nex\.html\?v=350/); assert.match(read('.github/workflows/check.yml'), /test-adminparity\.mjs/);
 });
 console.log('test-adminparity: all ' + n + ' tests passed');
+/* Self-Requests: the row spacing has to beat the general .nx-table td rule, which had set it to 0 (28 Dec 2026) */
+{ const h = fs.readFileSync('nex.html', 'utf8'), p = fs.readFileSync('pipeline/pl-placement.js', 'utf8'); assert.match(h, /\.nx-table\.nx-reqs td\{height:auto;padding-top:12px/); assert.match(p, /<th>Received<\/th>/); assert.match(p, /id="plChips"/); assert.match(p, /const chips = async/); assert.match(p, /nex_students\(id,first_name,last_name,phone,email\)\)&order=created_at\.desc/); }
+{ const p = fs.readFileSync('pipeline/pl-placement.js', 'utf8'), f = p.slice(p.indexOf('function sydMidnight'), p.indexOf('const plWhen')); const m = vm.runInNewContext("const TZ='Australia/Sydney';" + f + ';sydMidnight');
+  assert.equal(m(0, '2026-12-28'), '2026-12-27T13:00:00.000Z'); assert.equal(m(0, '2026-07-01'), '2026-06-30T14:00:00.000Z'); assert.equal(m(29, '2026-10-20'), '2026-09-20T14:00:00.000Z'); assert.equal(m(0, '2026-10-04'), '2026-10-03T14:00:00.000Z'); assert.equal(m(0, '2027-04-04'), '2027-04-03T13:00:00.000Z'); }
