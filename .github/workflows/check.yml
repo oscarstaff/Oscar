@@ -61,3 +61,4 @@ jobs:
       - run: node scripts/test-placementteam.mjs
       - run: node scripts/test-wellbeing.mjs
       - run: node scripts/test-offboard.mjs
+      - run: node scripts/test-audit27.mjs
