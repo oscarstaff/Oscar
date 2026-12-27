@@ -63,7 +63,7 @@ function motionInit() {
     }
   }, true);
   document.addEventListener('click', e => {
-    const t = e.target.closest && e.target.closest('.nx-tab, .nx-toolbar .nx-seg button'), card = t && t.closest('.nx-card'); if (card) holdPlace(card);
+    const t = e.target.closest && e.target.closest('.nx-tab, .nx-toolbar .nx-seg button, .nx-rqf button'), card = t && t.closest('.nx-card'); if (card) holdPlace(card);
   }, true);
   document.addEventListener('pointerup', () => setTimeout(inkRefresh, 450), true);
   document.addEventListener('pointercancel', () => setTimeout(inkRefresh, 50), true);

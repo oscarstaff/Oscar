@@ -229,7 +229,9 @@
 .nx-sub .nx-linkbtn{font-size:12px}
 .nx-table.nx-reqs{min-width:0}.nx-table.nx-reqs td{height:auto;padding-top:12px;padding-bottom:12px;vertical-align:middle}   /* .nx-table.nx-reqs, not .nx-reqs: the general row rule further down sets the padding back to 0 */
 .nx-reqs td:nth-child(1){width:27%}.nx-reqs td:nth-child(3){width:120px;white-space:nowrap}.nx-reqs td:nth-child(4){width:200px}.nx-reqs td:nth-child(4) .nx-sel{width:100%}.nx-reqs td:last-child{width:1%;text-align:right;white-space:nowrap}
-.nx-rqf{display:flex;flex-wrap:wrap;gap:8px;padding:0 var(--nx-pad,20px) 12px}.nx-rqf[hidden]{display:none}
+.nx-rqf{display:flex;flex-wrap:wrap;gap:8px;padding:0 var(--nx-pad,20px) 12px}.nx-rqf[hidden]{display:none}.nx-rqf .nx-count{min-width:34px;margin-left:0}   /* room for three digits, so a changing number moves nothing */
+.nx-rqm{display:inline-flex;align-items:center;max-width:100%}.nx-rqm>span{min-width:0;overflow-wrap:anywhere}   /* the button stays beside the email, also a long one */
+.nx-rqm .nx-ccopy{flex:none;margin:-7px 0 -7px 2px;vertical-align:middle}@media (max-width:760px),(pointer:coarse){.nx-rqm .nx-ccopy{width:40px;height:40px;margin:-13px -6px -13px -4px}}
 .nx-reqs .nx-rqc{margin-top:6px;color:var(--nx-ink-2)}
 .nx-reqs .nx-sub{max-width:none;white-space:normal;overflow:visible;overflow-wrap:anywhere;margin-top:3px}
 @media (max-width:760px){   /* phone: each request is a block, with the status and Update side by side under it */
