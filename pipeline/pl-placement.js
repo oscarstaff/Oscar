@@ -10,7 +10,7 @@ route(/^\/placement$/, async () => {
   afterRender(() => bindPlacement());
   const seg = [['ready', 'Ready'], ['batches', 'Batches'], ['requests', 'Self-Requests'], ['placements', 'Started placement'], ['hold', 'On hold'], ['facilities', 'Facilities'], ['blacklist', 'Blacklist']];
   return pageHead('pin', 'Ready students, batches and placements', 'Placement', '<button class="nx-btn primary" id="plAdd">' + ico('plus') + '<span id="plAddL">New self-request</span></button>') +
-    '<div id="plPip" aria-live="polite"></div><div class="nx-card"><div class="nx-toolbar" style="border-top:0"><div class="nx-seg" id="plSeg">' + seg.map(([k, l]) => '<button data-v="' + k + '" aria-pressed="' + (PL.tab === k) + '">' + l + (k === 'ready' ? ' <span class="nx-count" id="plReadyN"></span>' : '') + '</button>').join('') + '</div><select class="nx-sel sm" id="plStatus"></select><select class="nx-sel sm" id="plWhen" aria-label="When it was received" hidden>' + selectOpts(Object.entries(PL_WHEN).map(([key, label]) => ({ key, label })), PL.when, 'Received any time') + '</select><input class="nx-in sm" id="plQ" style="min-width:220px" placeholder="Search" value="' + esc(PL.q) + '"></div><div id="plChips" class="nx-rqf" role="group" aria-label="Status" hidden></div><div id="plBody"></div><div class="nx-foot" id="plFoot"><span></span></div></div>';
+    '<div id="plPip" aria-live="polite"></div><div class="nx-card"><div class="nx-toolbar" style="border-top:0"><div class="nx-seg" id="plSeg">' + seg.map(([k, l]) => '<button data-v="' + k + '" aria-pressed="' + (PL.tab === k) + '">' + l + (k === 'ready' ? ' <span class="nx-count" id="plReadyN"></span>' : '') + '</button>').join('') + '</div><input class="nx-in sm" id="plQ" style="min-width:220px" placeholder="Search" value="' + esc(PL.q) + '"><select class="nx-sel sm" id="plStatus" hidden></select><select class="nx-sel sm" id="plWhen" aria-label="When it was received" hidden>' + selectOpts(Object.entries(PL_WHEN).map(([key, label]) => ({ key, label })), PL.when, 'Received any time') + '</select></div><div id="plChips" class="nx-rqf" role="group" aria-label="Status" hidden></div><div id="plBody"></div><div class="nx-foot" id="plFoot"><span></span></div></div>';
 });
 
 /* Self-Requests by when they came in. Days are Sydney days: the start of a day is the one of the two offsets that really is midnight there. */
@@ -27,15 +27,20 @@ function bindPlacement() {
   if (RD.sets) RD.sets.at = 0;   /* every page render (a live refresh, coming back from a student) reads fresh; switching tabs inside the page reuses it */
   rdLoad().then(() => rdTabCount(), () => {});   /* the number on Ready, whichever tab is open (shares the read with the Ready tab; a fresh copy is reused) */
   const labels = { batches: '', requests: 'New self-request', facilities: 'New facility', blacklist: 'Add to blacklist' };
-  /* Self-Requests: one button per status with how many there are, matching the search and the time. No counts if they cannot be read, or past 1,000 (one read brings no more). */
+  /* Self-Requests: one button per status with how many there are, matching the search and the time. The buttons are drawn once and only their numbers and the pressed one change,
+     so nothing moves. No numbers if they cannot be read, or past 1,000 (one read brings no more). */
   const chips = async () => {
     const box = $('#plChips'), q = safeQ(PL.q), w = PL.when; if (!box || PL.tab !== 'requests') return;
+    const list = [['', 'All'], ...opts('placement', true).map(o => [o.key, o.label])], bs = () => $$('button', box), mark = () => bs().forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === PL.status)));
+    if (bs().length !== list.length) {
+      box.innerHTML = list.map(([k, l]) => '<button type="button" class="nx-chip" data-v="' + esc(k) + '">' + esc(l) + ' <span class="nx-count"></span></button>').join('');
+      bs().forEach(b => b.onclick = () => { PL.status = b.dataset.v; PL.page = 0; mark(); load(); });
+    }
+    mark(); box.hidden = false;
     const all = await sel('nex_placement_requests', 'select=status&limit=1000' + plWhen() + (q ? '&or=(facility_text.ilike.*' + q + '*,student_name.ilike.*' + q + '*)' : '')).catch(() => null);
     if (!box.isConnected || PL.tab !== 'requests' || q !== safeQ(PL.q) || w !== PL.when) return;
-    const ok = all && all.length < 1000, n = k => ok ? ' <span class="nx-count">' + (k ? all.filter(r => r.status === k).length : all.length) + '</span>' : '';
-    box.innerHTML = [['', 'All'], ...opts('placement', true).map(o => [o.key, o.label])].map(([k, l]) => '<button type="button" class="nx-chip" data-v="' + esc(k) + '" aria-pressed="' + (PL.status === k) + '">' + esc(l) + n(k) + '</button>').join('');
-    box.hidden = false;
-    $$('button', box).forEach(b => b.onclick = () => { PL.status = b.dataset.v; PL.page = 0; $$('button', box).forEach(x => x.setAttribute('aria-pressed', String(x === b))); load(); });
+    const ok = all && all.length < 1000;
+    bs().forEach(b => { const k = b.dataset.v, n = ok ? String(k ? all.filter(r => r.status === k).length : all.length) : '', c = b.querySelector('.nx-count'); if (c.textContent !== n) c.textContent = n; });
   };
   const load = async () => {
     const seq = ++LOADSEQ, stale = () => seq !== LOADSEQ || !body.isConnected;
@@ -64,11 +69,11 @@ function bindPlacement() {
           const line = (a, x) => { const t = a.filter(Boolean).map(esc).join(' · '); return t || x ? '<div class="nx-sub">' + t + (t && x ? ' · ' : '') + (x || '') + '</div>' : ''; };
           /* the course they ticked on the form is not the one on the enrolment, or the enrolment still says AIN */
           const courseLine = r => { const said = reqCourse(r), ours = qualName((r.nex_enrolments || {}).qualification_id), g = said && !ours ? 'none' : courseGap(said, ours), sh = t => esc(t.replace(/\bCertificate\b/gi, 'Cert')); return g ? '<div class="nx-sub nx-rqc"><span class="nx-pill ' + (g === 'diff' ? 'bad' : 'warn') + '">' + (g === 'diff' ? 'Check course' : 'Set course') + '</span> Form: ' + sh(said) + '. Yatra: ' + (ours ? sh(ours) : 'no course') + '</div>' : ''; };
-          const who = s ? '<a href="#/students/' + s.id + '"><b>' + esc(fullName(s)) + '</b></a>' + line([fmtPhone(s.phone), s.email]) + courseLine(r)
-            : r.student_name ? '<b>' + esc(r.student_name) + '</b>' + line([fmtPhone(r.student_phone), r.student_email]) + '<div class="nx-sub">Not linked yet · <button type="button" class="nx-linkbtn" data-ln="' + r.id + '">Link student</button></div>'
+          const who = s ? '<a href="#/students/' + s.id + '"><b>' + esc(fullName(s)) + '</b></a>' + line([fmtPhone(s.phone)], mailCopy(s.email, 'student')) + courseLine(r)
+            : r.student_name ? '<b>' + esc(r.student_name) + '</b>' + line([fmtPhone(r.student_phone)], mailCopy(r.student_email, 'student')) + '<div class="nx-sub">Not linked yet · <button type="button" class="nx-linkbtn" data-ln="' + r.id + '">Link student</button></div>'
             : '–';
           const form = safeUrl(r.form_url) ? '<a href="' + esc(safeUrl(r.form_url)) + '" target="_blank" rel="noopener noreferrer">Open form</a>' : '';
-          return '<tr><td>' + who + '</td><td><b>' + esc(fac || '–') + '</b>' + line([fi.address]) + line([fi.email], !r.facility_id && r.facility_text ? '<button type="button" class="nx-linkbtn" data-af="' + r.id + '">Add to facilities</button>' : '') +
+          return '<tr><td>' + who + '</td><td><b>' + esc(fac || '–') + '</b>' + line([fi.address]) + line([], [mailCopy(fi.email, 'facility'), !r.facility_id && r.facility_text ? '<button type="button" class="nx-linkbtn" data-af="' + r.id + '">Add to facilities</button>' : ''].filter(Boolean).join(' · ')) +
             line([r.self_placement ? '' : 'Arranged', r.emailed_on ? 'Emailed ' + fmtDate(r.emailed_on) : ''], form) + '</td>' +
             '<td class="nx-rq-d">' + esc(fmtDate(r.created_at) || '–') + (r.created_by && r.created_by !== 'Google Form' ? line(['by ' + r.created_by]) : '') + '</td>' +
             '<td><select class="nx-sel sm" data-st="' + r.id + '" aria-label="Status">' + selectOpts(opts('placement', true), r.status || '', 'Not set') + '</select>' +
