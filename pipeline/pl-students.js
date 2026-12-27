@@ -203,19 +203,30 @@ function qualKey(t) {
   return { lvl, words: new Set(s.split(/\s+/).filter(w => w.length > 2 && !QUAL_STOP.has(w) && !/^(iii|iv)$/.test(w))) };
 }
 function sameQual(formText, ourName) {
-  if (/\bain\b/i.test(ourName)) return true;   /* "AIN course (Cert III or IV)" covers either level */
   const a = qualKey(formText), b = qualKey(ourName);
   if (a.lvl && b.lvl && a.lvl !== b.lvl) return false;
   if (!a.words.size || !b.words.size) return true;   /* cannot tell, so do not flag */
   const sub = (x, y) => Array.from(x).every(w => y.has(w));
   return sub(a.words, b.words) || sub(b.words, a.words);
 }
-/* the banner for a record where the enrolment form course is not one of the enrolments' courses; '' when it matches or there is nothing to compare */
+/* A form's course against ours. 'ain' = we still have "AIN course (Cert III or IV)", which only means nobody has chosen yet, and the student named a real course, so it can be set (28 Dec 2026: this used to pass as a match);
+   'diff' = a different course; '' = the same, or nothing to compare. */
+function courseGap(formText, ourName) {
+  if (!String(formText || '').trim() || !ourName) return '';
+  if (/\bain\b/i.test(ourName)) return /\bain\b|not sure|unsure|undecided|don.?t know/i.test(formText) || /^\W*(n\W?a|no|none|nil|yes)?\W*$/i.test(formText) ? '' : 'ain';
+  return sameQual(formText, ourName) ? '' : 'diff';
+}
+/* the course on a self-sought placement form, from the lines kept in the request's note */
+const reqCourse = r => ((String((r || {}).note || '').match(/^What Certificate are you enrolled in\?:[ \t]*(.+)$/im) || [])[1] || '').trim();
+/* the banner for a record where the course on the form is not one of the enrolments' courses, or the enrolment still says AIN; '' when it matches or there is nothing to compare.
+   The enrolment form decides; the self-sought placement form is used when there is none. */
 function courseFlag(c) {
-  const f = (c.formLog || []).find(x => x.qualification); if (!f) return '';
-  const ours = (c.enr || []).map(e => qualName(e.qualification_id)).filter(Boolean);
-  if (!ours.length || ours.some(n => sameQual(f.qualification, n))) return '';
-  return bigFlag('bad', 'Check the course', 'On the enrolment form (' + esc(fmtDate(f.created_at)) + ') the student chose <b>' + esc(f.qualification) + '</b>, but we have <b>' + ours.map(esc).join('</b> and <b>') + '</b>. Ask the student which one is right, then fix the enrolment or note it.');
+  const log = (c.formLog || []).find(x => x.qualification), rq = log ? null : (c.reqs || []).find(r => reqCourse(r)), said = log ? log.qualification : rq ? reqCourse(rq) : ''; if (!said) return '';
+  const enr = (c.enr || []).filter(e => qualName(e.qualification_id)), gaps = enr.map(e => courseGap(said, qualName(e.qualification_id)));
+  if (!enr.length || gaps.includes('')) return '';
+  const start = 'On the ' + (log ? 'enrolment form' : 'self-sought placement form') + ' (' + esc(fmtDate((log || rq).created_at)) + ') the student chose <b>' + esc(said) + '</b>, but we ', ain = enr[gaps.indexOf('ain')];
+  if (ain) return bigFlag('warn', 'Set the course', start + 'still have <b>' + esc(qualName(ain.qualification_id)) + '</b>. Change the enrolment to the right course, and check the agreed fee.', '<button type="button" class="nx-btn sm" data-a="editEnr" data-id="' + esc(ain.id) + '">' + ico('edit') + 'Edit enrolment</button>');
+  return bigFlag('bad', 'Check the course', start + 'have <b>' + enr.map(e => esc(qualName(e.qualification_id))).join('</b> and <b>') + '</b>. Ask the student which one is right, then fix the enrolment or note it.');
 }
 /* a warning at the top of a person's page that cannot be missed: red (bad) or amber (warn). words and btn are ready-made HTML, so escape what goes in */
 function bigFlag(tone, title, words, btn) {

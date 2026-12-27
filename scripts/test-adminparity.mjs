@@ -76,10 +76,16 @@ t('the SQL: every change is checked against the live text, backed up, reversible
     .forEach(f => assert.match(q, new RegExp("array\\['public\\." + f + '\\(')));
 });
 t('index.html loads the new Yatra version, and the check workflow runs this file', () => {
-  assert.match(read('index.html'), /nex\.html\?v=350/); assert.match(read('.github/workflows/check.yml'), /test-adminparity\.mjs/);
+  assert.match(read('index.html'), /nex\.html\?v=351/); assert.match(read('.github/workflows/check.yml'), /test-adminparity\.mjs/);
 });
 console.log('test-adminparity: all ' + n + ' tests passed');
 /* Self-Requests: the row spacing has to beat the general .nx-table td rule, which had set it to 0 (28 Dec 2026) */
 { const h = fs.readFileSync('nex.html', 'utf8'), p = fs.readFileSync('pipeline/pl-placement.js', 'utf8'); assert.match(h, /\.nx-table\.nx-reqs td\{height:auto;padding-top:12px/); assert.match(p, /<th>Received<\/th>/); assert.match(p, /id="plChips"/); assert.match(p, /const chips = async/); assert.match(p, /nex_students\(id,first_name,last_name,phone,email\)\)&order=created_at\.desc/); }
 { const p = fs.readFileSync('pipeline/pl-placement.js', 'utf8'), f = p.slice(p.indexOf('function sydMidnight'), p.indexOf('const plWhen')); const m = vm.runInNewContext("const TZ='Australia/Sydney';" + f + ';sydMidnight');
   assert.equal(m(0, '2026-12-28'), '2026-12-27T13:00:00.000Z'); assert.equal(m(0, '2026-07-01'), '2026-06-30T14:00:00.000Z'); assert.equal(m(29, '2026-10-20'), '2026-09-20T14:00:00.000Z'); assert.equal(m(0, '2026-10-04'), '2026-10-03T14:00:00.000Z'); assert.equal(m(0, '2027-04-04'), '2027-04-03T13:00:00.000Z'); }
+/* the course flag: an AIN enrolment with a real course on the form is flagged, a match or an unsure answer is not (28 Dec 2026) */
+{ const p = fs.readFileSync('pipeline/pl-students.js', 'utf8'), f = p.slice(p.indexOf('const QUAL_STOP'), p.indexOf("/* a warning at the top of a person's page")); const Q = { a: 'AIN course (Cert III or IV)', t: 'Certificate III in Individual Support (Ageing/Disability)', q: 'Certificate IV in Ageing Support with Medication' };
+  const o = vm.runInNewContext("const esc=x=>x,fmtDate=x=>x,ico=()=>'',bigFlag=(t,h,w,b)=>t+'|'+h+'|'+w+'|'+(b||'');" + f + ';({courseGap,courseFlag,reqCourse})', { qualName: k => Q[k] || '' });
+  const c3 = 'CHC33021 CERTIFICATE III IN INDIVIDUAL SUPPORT (AGEING / DISABILITY)', c4 = 'CHC43015 CERTIFICATE IV IN AGEING SUPPORT', run = (said, ...q) => o.courseFlag({ formLog: said ? [{ qualification: said, created_at: 'D' }] : [], enr: q.map((k, i) => ({ id: 'e' + i, qualification_id: k })), reqs: [{ note: 'Your Address: 1 St\nWhat Certificate are you enrolled in?: Certificate IV in Ageing Support\nYour Full Name: A', created_at: 'R' }] });
+  assert.match(run(c3, 'a'), /^warn\|Set the course.*CERTIFICATE III.*still have <b>AIN course.*data-a="editEnr" data-id="e0"/); assert.match(run(c4, 'a'), /^warn/); assert.equal(run(c3, 't'), ''); assert.equal(run(c3, 'a', 't'), ''); assert.match(run(c4, 't'), /^bad\|Check the course/); assert.match(run(c4, 't', 'a'), /^warn.*data-id="e1"/);
+  assert.equal(run('AIN', 'a'), ''); assert.equal(run('Not sure yet', 'a'), ''); assert.equal(run(c3), ''); assert.match(run('', 'a'), /self-sought placement form \(R\).*Certificate IV/); assert.equal(run('', 'q'), ''); assert.equal(o.courseGap('', Q.a), ''); }

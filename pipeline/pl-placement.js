@@ -52,7 +52,7 @@ function bindPlacement() {
       if (bt) { await renderBatches(body, stale); return; }
       const q = safeQ(PL.q), from = PL.page * PL.size, to = from + PL.size - 1; let rows, total, html;
       if (PL.tab === 'requests') {
-        let query = 'select=*,nex_facilities(name),nex_enrolments(student_id,nex_students(id,first_name,last_name,phone,email))&order=created_at.desc' + plWhen(); if (PL.status) query += '&status=eq.' + PL.status; if (q) query += '&or=(facility_text.ilike.*' + q + '*,student_name.ilike.*' + q + '*)';
+        let query = 'select=*,nex_facilities(name),nex_enrolments(student_id,qualification_id,nex_students(id,first_name,last_name,phone,email))&order=created_at.desc' + plWhen(); if (PL.status) query += '&status=eq.' + PL.status; if (q) query += '&or=(facility_text.ilike.*' + q + '*,student_name.ilike.*' + q + '*)';
         ({ rows, total } = await selPage('nex_placement_requests', query, from, to)); if (stale()) return;
         const eids = rows.filter(r => r.enrolment_id).map(r => r.enrolment_id);   /* who is already in a batch or Others confirmed, so a granted self-placement can offer the move */
         const placedE = new Set(eids.length ? (await sel('nex_placements', 'select=enrolment_id,status,confirmation&batch_id=not.is.null&enrolment_id=in.' + inList(eids))).filter(btHolds).map(p => p.enrolment_id) : []);
@@ -62,7 +62,9 @@ function bindPlacement() {
         html = rows.length ? '<div class="nx-tablewrap"><table class="nx-table tight nx-reqs"><thead><tr><th>Student</th><th>Facility</th><th>Received</th><th>Status</th><th></th></tr></thead><tbody>' + rows.map(r => {
           const s = (r.nex_enrolments || {}).nex_students, fi = r.form_info || {}, fac = (r.nex_facilities || {}).name || r.facility_text || '';
           const line = (a, x) => { const t = a.filter(Boolean).map(esc).join(' · '); return t || x ? '<div class="nx-sub">' + t + (t && x ? ' · ' : '') + (x || '') + '</div>' : ''; };
-          const who = s ? '<a href="#/students/' + s.id + '"><b>' + esc(fullName(s)) + '</b></a>' + line([fmtPhone(s.phone), s.email])
+          /* the course they ticked on the form is not the one on the enrolment, or the enrolment still says AIN */
+          const courseLine = r => { const said = reqCourse(r), ours = qualName((r.nex_enrolments || {}).qualification_id), g = said && !ours ? 'none' : courseGap(said, ours), sh = t => esc(t.replace(/\bCertificate\b/gi, 'Cert')); return g ? '<div class="nx-sub nx-rqc"><span class="nx-pill ' + (g === 'diff' ? 'bad' : 'warn') + '">' + (g === 'diff' ? 'Check course' : 'Set course') + '</span> Form: ' + sh(said) + '. Yatra: ' + (ours ? sh(ours) : 'no course') + '</div>' : ''; };
+          const who = s ? '<a href="#/students/' + s.id + '"><b>' + esc(fullName(s)) + '</b></a>' + line([fmtPhone(s.phone), s.email]) + courseLine(r)
             : r.student_name ? '<b>' + esc(r.student_name) + '</b>' + line([fmtPhone(r.student_phone), r.student_email]) + '<div class="nx-sub">Not linked yet · <button type="button" class="nx-linkbtn" data-ln="' + r.id + '">Link student</button></div>'
             : '–';
           const form = safeUrl(r.form_url) ? '<a href="' + esc(safeUrl(r.form_url)) + '" target="_blank" rel="noopener noreferrer">Open form</a>' : '';
