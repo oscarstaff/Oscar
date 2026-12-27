@@ -227,9 +227,17 @@
 .nx-linkbtn:focus-visible{outline:2px solid var(--nx-accent);outline-offset:2px;border-radius:2px}
 .nx-sub{font-size:12px;line-height:1.35;color:var(--nx-ink-3);margin-top:2px;max-width:46ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .nx-sub .nx-linkbtn{font-size:12px}
-.nx-reqs{min-width:0}.nx-reqs td{height:auto;padding-top:9px;padding-bottom:9px;vertical-align:top}.nx-reqs td:last-child{text-align:right;white-space:nowrap}
-.nx-reqs td:nth-child(2){max-width:380px}.nx-reqs td:nth-child(3){width:190px}
-.nx-reqs .nx-sub{white-space:nowrap;text-wrap:nowrap}
+.nx-table.nx-reqs{min-width:0}.nx-table.nx-reqs td{height:auto;padding-top:12px;padding-bottom:12px;vertical-align:middle}   /* .nx-table.nx-reqs, not .nx-reqs: the general row rule further down sets the padding back to 0 */
+.nx-reqs td:nth-child(1){width:27%}.nx-reqs td:nth-child(3){width:120px;white-space:nowrap}.nx-reqs td:nth-child(4){width:200px}.nx-reqs td:nth-child(4) .nx-sel{width:100%}.nx-reqs td:last-child{width:1%;text-align:right;white-space:nowrap}
+.nx-rqf{display:flex;flex-wrap:wrap;gap:8px;padding:0 var(--nx-pad,20px) 12px}.nx-rqf[hidden]{display:none}
+.nx-reqs .nx-sub{max-width:none;white-space:normal;overflow:visible;overflow-wrap:anywhere;margin-top:3px}
+@media (max-width:760px){   /* phone: each request is a block, with the status and Update side by side under it */
+  .nx-reqs thead{display:none}.nx-table.nx-reqs,.nx-reqs tbody{display:block}
+  .nx-table.nx-reqs tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px 12px;padding:14px 16px;border-bottom:1px solid var(--nx-line)}
+  html[data-theme] .nx-table.nx-reqs.tight td{display:block;width:auto;height:auto;padding:0;border:0}
+  .nx-reqs td:nth-child(2){grid-column:1/-1}.nx-reqs td:nth-child(3){grid-column:2;grid-row:1;font-size:12px;color:var(--nx-ink-3)}
+  .nx-reqs :is(.nx-sel,.nx-btn){min-height:44px}
+}
 .nx-leads{min-width:0}   /* the leads table has fewer columns, so it fits without the 1040px floor */
 #slBody .nx-c-qual .nx-sub{font-size:12px;margin-top:2px;white-space:nowrap;text-wrap:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:190px}   /* text-wrap:pretty on .nx-sub further down would otherwise switch wrapping back on */
 .nx-btn[hidden],.nx-sel[hidden]{display:none}
@@ -2841,12 +2849,12 @@ html[data-look="quiet"][data-theme^="pro"] .nx-ccard .nx-creason{border-color:tr
 @media screen and (min-width:761px){
   html[data-rows="compact"][data-theme] .nx-table.tight td{height:34px}
   html[data-rows="compact"][data-theme] .nx-table.nx-calltable td,html[data-rows="compact"][data-theme] .nx-table.rd-table td{padding-top:4px;padding-bottom:4px}
-  /* these rows are as tall as their lines of text, so compact puts two short lines on one: the email and reference on Payments, the last line and its link on Self-Requests */
+  /* these rows are as tall as their lines of text, so compact puts two short lines on one: the email and reference on Payments; Self-Requests just gets less space */
   html[data-rows="compact"] .nx-pytable a.nx-paywho{display:block}
   html[data-rows="compact"] .nx-pytable .nx-pymail:has(+.nx-refnote){display:inline-block;width:auto;min-width:0;max-width:calc(100% - 96px);margin-right:8px;vertical-align:middle}
   html[data-rows="compact"][data-theme] .nx-table.nx-pytable td{height:56px}html[data-rows="compact"] .nx-pytable .nx-voidnote{-webkit-line-clamp:1;line-clamp:1}   /* one height on every tab, just less of it */
   html[data-rows="compact"] .nx-pytable .nx-pymail+.nx-refnote{display:inline-flex;min-width:0;margin-top:0}
-  html[data-rows="compact"] .nx-reqs :is(td:nth-child(2),.nx-sub){line-height:1.25}html[data-rows="compact"] .nx-reqs td:nth-child(2) .nx-sub+.nx-sub{display:inline-block;margin-right:8px}
+  html[data-rows="compact"] .nx-table.nx-reqs td{padding-top:6px;padding-bottom:6px;line-height:1.3}html[data-rows="compact"] .nx-reqs .nx-sub{line-height:1.25;margin-top:1px}
 }
 @media screen and (min-width:1021px){
   html[data-rows="compact"] #faBook .nx-table td{padding-top:2px;padding-bottom:2px}
