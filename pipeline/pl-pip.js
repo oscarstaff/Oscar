@@ -48,7 +48,8 @@ const PETS = [
   { id: 'pip', name: 'Pip', animal: 'Tibetan mastiff' },
   { id: 'yognose', name: 'Yognose', animal: 'hognose snake' },
   { id: 'nekky', name: 'Nekky', animal: 'African fat-tailed gecko' },
-  { id: 'ibby', name: 'Ibby', animal: 'Australian white ibis' }
+  { id: 'ibby', name: 'Ibby', animal: 'Australian white ibis' },
+  { id: 'vipex', name: 'Vipex', animal: 'green pit viper' }
 ];
 function petArt(id) { return typeof PET_ART !== 'undefined' && PET_ART && PET_ART[id] || null; }
 function petHas(id) { return id === 'pip' || !!(petArt(id) && typeof petArt(id).face === 'function'); }
