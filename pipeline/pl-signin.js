@@ -48,13 +48,32 @@ async function siPassword(name, pass) {
     r = await fetch(SB + '/auth/v1/token?grant_type=password', { method: 'POST', headers: { apikey: KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ email: siEmailFromName(name), password: pass }) });
     try { j = await r.json(); } catch (e) {}
   } catch (e) { return { msg: SI_NET }; }
-  if (r.ok && j && j.access_token && j.refresh_token) return { ok: true, s: { access_token: j.access_token, refresh_token: j.refresh_token } };
+  if (r.ok && j && j.access_token && j.refresh_token) return { ok: true, s: { access_token: j.access_token, refresh_token: j.refresh_token }, full: j };   /* full: siHubKeep only */
   const e = String((j && (j.error_description || j.msg || j.message || j.error)) || '').toLowerCase(), c = String((j && j.error_code) || '');
   if (c === 'invalid_credentials' || e.indexOf('invalid login') !== -1 || e.indexOf('invalid credentials') !== -1) return { msg: "Wrong password. Check for caps lock, or use 'Forgot password' below.", wrong: true };
   if (e.indexOf('email not confirmed') !== -1) return { msg: "Your account isn't activated yet. Ask an admin to set your password." };
   if (r.status === 429 || e.indexOf('rate') !== -1 || e.indexOf('too many') !== -1) return { msg: 'Too many attempts. Wait a few minutes and try again.' };
   if (!e) return { msg: SI_NET };
   return { msg: "Couldn't sign you in. If this keeps happening, ask an admin." };
+}
+/* ---------- keep Nexus signed in after the 6-digit code (28 Dec 2026) ----------
+   A correct code makes the login service end every other sign-in of that person that has no code, on every device (its own rule; a passkey does not do it). Nexus signs in with a password only, so it was
+   signed out about an hour after each code. Here the password that was just typed, and proved by the code, makes a new Nexus sign-in in place of the ended one. The password is not kept.
+   Only when Nexus is signed in on THIS browser as the SAME person (never a new Nexus sign-in where there was none, never over someone else's), and not while Nexus is halfway through its own sign-in
+   (nx_pk_due). If Nexus signed out or renewed meanwhile, theirs stands and the new one is ended. Nexus reads the stored copy again by itself (nexus-core.js, _checkSessionAlive), as it does for
+   appsession.js. Best effort: whatever fails here, Yatra opens and Nexus asks for a sign-in later, as before. Other devices still have to sign in again. */
+const HUB_KEY = 'oscars_auth';
+function siHub(at) {
+  try { const s = JSON.parse(ytLs.get(HUB_KEY) || 'null'); return s && s.access_token && s.refresh_token && !ytLs.get('nx_pk_due') && ownSameStrict(s.access_token, at) ? s : null; } catch (e) { return null; }
+}
+async function siHubKeep(name, pass, at) {
+  try {
+    const had = siHub(at); if (!had) return;   /* read after the code passed: Nexus may have renewed its sign-in while the code was being typed */
+    const t = await siPassword(name, pass); if (!t.ok) return;
+    const j = t.full, now = siHub(at), p = tokenPayload(j.access_token);
+    if (!now || now.refresh_token !== had.refresh_token || !ownSameStrict(j.access_token, at)) { await siLogoutTok(j.access_token); return; }
+    ytLs.set(HUB_KEY, JSON.stringify(Object.assign({}, j, { expires_at: j.expires_at || (p && p.exp), user: j.user || now.user })));
+  } catch (e) {}
 }
 /* the checks made once a password is accepted: access to Yatra, the person's name and the admin flags */
 async function siCheck(at) {
@@ -172,6 +191,7 @@ async function siAttempt(card, typed, pass) {
     }
     s = c.s;
     if (c.fresh) await siLogoutTok(at);   /* the passkey made a new session: the password's one ends here (this browser only), the new one is kept below */
+    else await Promise.race([siHubKeep(name, pass, at), ownSleep(4000)]);   /* a code ended the Nexus sign-in: put it back. Never holds Yatra up for more than 4 seconds */
   }
   siKeep(s, info, Date.now());
   return { ok: true };
