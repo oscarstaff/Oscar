@@ -1,5 +1,5 @@
 'use strict';
-/* pl-pipplay.js · Yatra · the pets that come out to play when nobody has touched Yatra for 10 minutes (Pip, Yognose, Nekky and Ibby).
+/* pl-pipplay.js · Yatra · the pets that come out to play when nobody has touched Yatra for 10 minutes (Pip, Yognose, Nekky, Ibby and Vipex).
    One of the Yatra files loaded by nex.html (list and order: PL_FILES in the loader). All of them share one global scope.
    It is an extra: if this file does not load, Yatra opens as normal and everyone simply has Pip as the helper (petHas in pl-pip.js).
    The drawings and moves come from Sanny's preview (23 Dec 2026). Each frame is a 72 x 58 grid of colour letters, painted as SVG rects;
@@ -81,9 +81,10 @@ function ygDraw(o) {
   const raw = o.pts, S = []; let s = 0;
   for (let i = 1; i < raw.length; i++) { const a = raw[i - 1], c = raw[i], d = Math.hypot(c[0] - a[0], c[1] - a[1]), n = Math.max(1, Math.ceil(d / .7)); for (let j = 0; j < n; j++) { const k = j / n; S.push({ x: a[0] + (c[0] - a[0]) * k, y: a[1] + (c[1] - a[1]) * k, r: a[2] + (c[2] - a[2]) * k, tx: (c[0] - a[0]) / (d || 1), ty: (c[1] - a[1]) / (d || 1), s: s + d * k }); } s += d; }
   const fill = p => { for (let y = Math.floor(p.y - p.r); y <= p.y + p.r + 1; y++) for (let x = Math.floor(p.x - p.r); x <= p.x + p.r + 1; x++) { const dx = x - p.x, dy = y - p.y; if (dx * dx + dy * dy > p.r * p.r + .4) continue; let v = (-dx * p.ty + dy * p.tx) / p.r; if (p.tx < 0 && !o.top) v = -v; const q = p.s + dx * p.tx + dy * p.ty, a = ((q % 10) + 10) % 10, h = (((q + 5) % 10) + 10) % 10; let c = 'C';
-    if (o.belly) c = a < 1 ? 'm' : 'L'; else if (a < 6 && v < .25 && v > -.95) c = (a < 1 || a >= 5 || v > .02) ? 'b' : 'B'; else if (h < 2.6 && v > .3 && v < .72) c = 'B'; else if (v > .72 && p.r > 2) c = 'L'; put(x, y, c); } };
+    if (o.paint) c = o.paint(q, v, p); else if (o.belly) c = a < 1 ? 'm' : 'L'; else if (a < 6 && v < .25 && v > -.95) c = (a < 1 || a >= 5 || v > .02) ? 'b' : 'B'; else if (h < 2.6 && v > .3 && v < .72) c = 'B'; else if (v > .72 && p.r > 2) c = 'L'; put(x, y, c); } };
+  if (o.back) o.back(put);
   S.forEach((p, i) => { const r = p.r + 1.1; for (let y = Math.floor(p.y - r); y <= p.y + r + 1; y++) for (let x = Math.floor(p.x - r); x <= p.x + r + 1; x++) { const dx = x - p.x, dy = y - p.y; if (dx * dx + dy * dy <= r * r) put(x, y, 'o'); } for (let j = Math.max(0, i - 9); j <= i; j++) fill(S[j]); });
-  if (o.head) { const [hx, hy] = o.head; const rows = o.dead ? YG_HEAD.slice().reverse() : YG_HEAD;
+  if (o.head) { const [hx, hy] = o.head; const rows = o.dead ? YG_HEAD.slice().reverse() : o.face || YG_HEAD;
     if (o.tongue) { const ty = hy + (o.dead ? 2 : 7), l = o.tongue; for (let i = 0; i < l; i++) put(hx + 15 + i, ty + (o.dead ? Math.floor(i / 2) : 0), 'P'); if (l > 2) { put(hx + 15 + l, ty - 1 + (o.dead ? 2 : 0), 'P'); put(hx + 15 + l, ty + 1 + (o.dead ? 2 : 0), 'P'); } }
     rows.forEach((r, y) => [...r].forEach((c, x) => { if (c === '.') return; if (o.shut && 'eEW'.includes(c)) c = y === 5 ? 'o' : 'Y'; if (o.dead && 'eEW'.includes(c)) c = (x + y) % 2 ? 'o' : 'Y'; if (o.fright && c === 'e') c = 'W'; put(hx + x, hy + y, c); })); }
   if (o.sand) { const [sx, sy, sr] = o.sand; o.ground = 0; for (let x = -sr; x <= sr; x++) { const h = Math.round(Math.sqrt(1 - (x / (sr + 1)) ** 2) * 6 + ((x * 7 + (o.f || 0) * 5) % 3 + 3) % 3 * .6); for (let y = 0; y < h; y++) put(sx + x, sy - y, y === h - 1 ? 'o' : (x * 3 + y * 5) % 7 < 2 ? 'D' : 'd'); put(sx + x, sy + 1, 'o'); }
@@ -110,6 +111,43 @@ const YG_POSE = {
   pop: () => [0, 1, 2].map(f => ygDraw({ pts: Array.from({ length: 20 }, (_, i) => [42 + Math.sin(i / 19 * 3) * 3, 57 - i * 1.4, 4.8 - i * .03]), head: [38, 21 - (f === 2 ? 1 : 0)], tongue: f === 1 ? 5 : 0, ground: 53, sand: [44, 53, 14], f: 0 })),
   sleep: () => [ygCoil(0, 31, 27, { shut: 1 }), ygCoil(0, 31, 28, { shut: 1 })],
   fright: () => [ygCoil(1, 34, 12, { fright: 1, tongue: 5 }), ygCoil(1, 35, 13, { fright: 1 })]
+};
+
+/* Vipex, a green pit viper (28 Dec 2026). Painted by ygDraw with a skin and head of his own: slim and leaf green with a pale stripe down the side, a wide
+   jaw on a thin neck, amber eyes with upright pupils, the heat pit in front of the eye, and a red tail tip he shakes when he is cross. */
+const VP_COL = { o: '#123f22', G: '#43b04e', g: '#2f8f3e', L: '#dcef9a', y: '#f6f4bd', r: '#b8442b', R: '#8e2f1f', B: '#339544', Y: '#5cc85f', k: '#1a5a2c', e: '#f4b52f', E: '#14110f', W: '#ffffff', P: '#d13a56', T: '#7a5230', t: '#5b3b21', N: '#3c7a35', n: '#5d9f4b' };
+const VP_HEAD = ['.....oooooo......', '...ooBBBBBYoo....', '..oBBBBYYYYYYoo..', '.oBBYYYeeeYYYYYo.', 'oBBYYYYeEeYYkYYYo', 'oBYYYYYeEeYYYYYYo', 'oBYYYyyyyyyyyyyo.', '.oyyyyLLLLLLLoo..', '..oLLLLLLLooo....', '...ooooooo.......'];
+const vpPaint = (q, v, p) => q < 9 ? (((q % 4) + 4) % 4 < 1.4 ? 'R' : 'r') : v > .7 && p.r > 1.8 ? 'L' : v > .3 ? 'y' : v < -.45 && ((q % 7) + 7) % 7 < 3 ? 'g' : 'G';
+const vpDraw = o => ygDraw(Object.assign({ paint: vpPaint, face: VP_HEAD }, o));
+const vpTaper = k => k < .5 ? 1.1 + k * 6.4 : k > .8 ? 4.3 - (k - .8) * 9 : 4.3;
+const vpCrawl = (ph, amp, lift) => ygCrawl(ph, amp, lift).map((p, i) => [p[0], p[1], vpTaper(i / 40)]);
+const vpSlither = (n, amp, t) => Array.from({ length: n }, (_, f) => { const p = vpCrawl(f / n * Math.PI * 2, amp, 6), e = p[p.length - 1]; return vpDraw({ pts: p, top: 1, head: [e[0] - 2, e[1] - 6], tongue: f % 3 === t ? 4 : 0 }); });
+/* coiled up with the head at hx, hy. shake: the tail tip stands up at the side, swung over by that much */
+const vpCoil = (hx, hy, more, shake) => {
+  const p = []; for (let i = 0; i <= 90; i++) { const k = i / 90, a = k * Math.PI * 5 + 2.6, rx = 23 - k * 12, ry = 7 - k * 3; p.push([34 + Math.cos(a) * rx, 49.5 - k * 10 + Math.sin(a) * ry, Math.min(4.3, 1.8 + k * 12)]); }
+  if (shake != null) { const f = p[0]; for (let i = 1; i <= 12; i++) { const k = i / 12; p.unshift([f[0] - k * 5 + shake * k * k, f[1] - k * 19, 1.8 - k * .7]); } }
+  const l = p[p.length - 1], nx = hx + 4, ny = hy + 6; for (let i = 1; i <= 14; i++) { const k = i / 14, u = 1 - k; p.push([u * u * l[0] + 2 * u * k * (l[0] - 9) + k * k * nx, u * u * l[1] + 2 * u * k * (l[1] - (hy > 25 ? 2 : 13)) + k * k * ny, 4.2 - k * 1.7]); }
+  return vpDraw(Object.assign({ pts: p, head: [hx, hy] }, more || {}));
+};
+const vpBranch = y => put => { for (let x = 1; x < 71; x++) { const Y = y + Math.round(Math.sin(x / 11) * 1.2); put(x, Y - 1, 't'); put(x, Y, 'T'); put(x, Y + 1, 'T'); put(x, Y + 2, x % 9 < 3 ? 't' : 'T'); put(x, Y + 3, 't'); }
+  [[5, -7], [64, -8], [58, 6]].forEach(q => { for (let i = -4; i <= 4; i++) for (let j = -2; j <= 2; j++) if (Math.abs(i) / 4.6 + Math.abs(j) / 2.8 <= 1) put(q[0] + i, y + q[1] + j - i * .4, j === 0 ? 'N' : 'n'); for (let i = 0; i < 4; i++) put(q[0], y + q[1] + (q[1] < 0 ? 3 + i : -3 - i), 'N'); }); };
+/* loops of him laid over the branch, the head resting at the front */
+const vpPerch = (b, more) => { const p = []; for (let i = 0; i <= 80; i++) { const k = i / 80; p.push([9 + k * 40, 30 + b - Math.cos(k * Math.PI * 6) * (k > .9 ? 5 : 9.5) - (k < .06 ? -8 : 0), Math.min(4.2, 1.2 + k * 9) - (k > .9 ? (k - .9) * 14 : 0)]); } return vpDraw(Object.assign({ pts: p, back: vpBranch(23), head: [46, 25 + b] }, more || {})); };
+/* hanging off the branch by his tail, head curled up at the bottom, swinging by w */
+const vpDangle = (w, more) => { const p = []; for (let i = 0; i <= 24; i++) { const a = i / 24 * Math.PI * 4; p.push([20 + i * .55 + Math.cos(a) * 2, 11 + Math.sin(a) * 6, 1.4 + i * .1]); }
+  const l = p[p.length - 1]; for (let i = 1; i <= 26; i++) { const k = i / 26, u = 1 - k; p.push([u ** 3 * l[0] + 3 * u * u * k * (l[0] + 2 + w * .3) + 3 * u * k * k * (24 + w) + k ** 3 * (43 + w), u ** 3 * l[1] + 3 * u * u * k * 34 + 3 * u * k * k * 58 + k ** 3 * 41, 3.9 - (k > .75 ? (k - .75) * 5 : 0)]); }
+  return vpDraw(Object.assign({ pts: p, back: vpBranch(9), head: [40 + w, 34] }, more || {})); };
+const VP_POSE = {
+  walk: () => vpSlither(6, 5, 1),
+  run: () => vpSlither(6, 7, 9),
+  stand: () => [0, 0, 1].map(t => { const p = vpCrawl(1, 5, 18), e = p[p.length - 1]; return vpDraw({ pts: p, top: 1, head: [e[0] - 2, e[1] - 6], tongue: t ? 5 : 0 }); }),
+  coil: () => [vpCoil(34, 19), vpCoil(34, 19, { tongue: 5 }), vpCoil(34, 18)],
+  buzz: () => [vpCoil(33, 17, null, -3), vpCoil(33, 17, null, 4)],
+  strike: () => [vpCoil(27, 19), vpCoil(50, 23, { tongue: 4 }), vpCoil(40, 20)],
+  perch: () => [vpPerch(0), vpPerch(0, { tongue: 5 }), vpPerch(1)],
+  dangle: () => [vpDangle(-3), vpDangle(0, { tongue: 5 }), vpDangle(3), vpDangle(0)],
+  sleep: () => [vpCoil(26, 33, { shut: 1 }), vpCoil(26, 34, { shut: 1 })],
+  fright: () => [vpCoil(34, 14, { fright: 1, tongue: 5 }, -3), vpCoil(35, 15, { fright: 1 }, 4)]
 };
 
 /* Nekky, an African fat-tailed gecko: chocolate bands, a white stripe down the back, pinkish legs and a fat ringed tail that stores his snacks. */
@@ -210,7 +248,7 @@ const PET_ART = {
       chase: async a => { await a.pose('chase', 2600); await a.pose('sit', 1500); },
       fetch: async a => { await a.pose('bow', 1300); for (let i = 0; i < 2; i++) { const bx = a.away(); a.toss(bx); await a.wait(260); await a.go([a.beside(bx), a.y], 1); await a.pose('bow', 1000); } a.drop(); await a.pose('sit', 1400); },
       nap: async a => { await a.pose('lie', 900); await a.pose('sleep', 5200); } }, prop: [PP_BALL, { K: '#14110f', R: '#e5484d', r: '#b4292f', W: '#fff' }] },
-  yognose: { name: 'Yognose', kind: 'hognose snake', col: YG_COL, pose: YG_POSE, fps: { walk: 9, run: 14, stand: 3, coil: 2.5, hiss: 5, strike: 5, roll: 5, dead: .8, dig: 8, sand: 8, pop: 2.5, sleep: .8, fright: 12 }, sp: [80, 230], order: ['wander', 'drama', 'wander', 'burrow', 'coil', 'nap'],
+  yognose: { name: 'Yognose', kind: 'hognose snake', col: YG_COL, pose: YG_POSE, fps: { walk: 5.5, run: 8.5, stand: 3, coil: 2.5, hiss: 5, strike: 5, roll: 5, dead: .8, dig: 8, sand: 8, pop: 2.5, sleep: .8, fright: 12 }, sp: [50, 130], order: ['wander', 'drama', 'wander', 'burrow', 'coil', 'nap'],
     acts: {
       wander: async a => { await a.go(a.spot(), 0); await a.pose('stand', 1500); },
       drama: async a => { await a.pose('coil', 900); await a.pose('hiss', 1600); await a.pose('strike', 1200); await a.pose('hiss', 700); await a.pose('roll', 590); await a.pose('dead', 3800); await a.pose('stand', 1700); await a.go(a.spot(), 1); },
@@ -226,7 +264,14 @@ const PET_ART = {
       wander: async a => { await a.go(a.spot(), 0); await a.pose('peck', 1500); await a.pose('stand', 1200); },
       bin: async a => { const bx = a.away(); await a.pose('look', 700); a.place(bx); await a.pose('look', 900); await a.go([a.beside(bx), a.y], 1); await a.pose('rummage', 2800); await a.pose('chip', 1950); await a.pose('rummage', 1600); a.drop(); a.face(a.x + (a.x > a.W() / 2 ? -999 : 999)); await a.go(a.spot(), 1, 'fly', 330); await a.pose('stand', 900); },
       fly: async a => { await a.go([a.side(), 70], 1, 'fly', 340); await a.go([a.side(), a.spot()[1]], 1, 'fly', 340); await a.pose('look', 1300); },
-      preen: async a => { await a.pose('preen', 3000); }, nap: async a => { await a.pose('sleep', 5600); } }, prop: [IB_BIN, IB_BINCOL] }
+      preen: async a => { await a.pose('preen', 3000); }, nap: async a => { await a.pose('sleep', 5600); } }, prop: [IB_BIN, IB_BINCOL] },
+  vipex: { name: 'Vipex', kind: 'green pit viper', col: VP_COL, pose: VP_POSE, fps: { walk: 5, run: 8, stand: 2.5, coil: 2, buzz: 14, strike: 5, perch: 1.6, dangle: 2.4, sleep: .8, fright: 12 }, sp: [45, 120], order: ['wander', 'perch', 'wander', 'ambush', 'dangle', 'nap'],
+    acts: {
+      wander: async a => { await a.go(a.spot(), 0); await a.pose('stand', 1800); },
+      perch: async a => { await a.pose('perch', 5000); await a.pose('stand', 900); },
+      dangle: async a => { await a.pose('dangle', 4200); await a.pose('stand', 900); },
+      ambush: async a => { await a.pose('coil', 1800); await a.pose('buzz', 1500); await a.pose('strike', 600); await a.pose('coil', 1600); },
+      nap: async a => { await a.pose('sleep', 5600); } } }
 };
 const ppRects = (rows, col, ox) => rows.map((row, y) => { let r = ''; for (let x = 0; x < row.length;) { const c = row[x]; let e = x + 1; while (e < row.length && row[e] === c) e++; if (c !== '.') r += '<rect x="' + (x + (ox || 0)) + '" y="' + y + '" width="' + (e - x) + '" height="1" fill="' + (col[c] || c) + '"/>'; x = e; } return r; }).join('');
 const ppCache = {};
@@ -240,14 +285,15 @@ function ppStrip(id, pose) {
 const PET_MS = { fright: 260, dash: 620, dashMin: 300, speed: 1.9 };
 /* the "!" over a caught pet */
 const PET_BANG_SVG = '<svg viewBox="0 0 7 9" shape-rendering="crispEdges">' + (typeof ppRects === 'function' ? ppRects(['.KKKKK.', 'KWWRWWK', 'KWWRWWK', 'KWWRWWK', 'KWWWWWK', 'KWWRWWK', '.KKKKK.', '..KK...', '..K....'], { K: '#14110f', W: '#ffffff', R: '#e5484d' }) : '') + '</svg>';
-/* the round button for each pet. Pip keeps his own (pipSVG in pl-pip.js). The other three get the same life as Pip from pipLife() in pl-pip.js,
+/* the round button for each pet. Pip keeps his own (pipSVG in pl-pip.js). The others get the same life as Pip from pipLife() in pl-pip.js,
    in their own way: the pupils follow the pointer (.pip-eyes), they blink (.pip-shut), hovering shows a reaction (.pip-tongue: Yognose flicks
-   his tongue, Nekky licks his eye, Ibby turns up with a chip), and after 90 quiet seconds they nap (.pet-nap: Yognose coils up, Nekky curls
+   his tongue, Nekky licks his eye, Ibby turns up with a chip, Vipex flicks his too), and after 90 quiet seconds they nap (.pet-nap: Yognose coils up, Nekky curls
    round his tail, Ibby sleeps on one leg). Each layer is only the cells that differ from the awake picture, so nothing has to be rubbed out. */
 const PET_FACE = {
   yognose: { box: [6, 9, 52, 52], awake: () => ygCoil(0, 34, 17), shut: () => ygCoil(0, 34, 17, { shut: 1 }), perk: () => ygCoil(0, 34, 17, { tongue: 5 }), nap: () => YG_POSE.sleep()[0] },
   nekky: { box: [43, 21, 32, 32], awake: () => nkPose({ hy: -3, t: 5 }), shut: () => nkPose({ hy: -3, t: 5, x: { shut: 1 } }), perk: () => nkPose({ hy: -3, t: 5, x: { lick: 2 } }), nap: () => nkCurl(0) },
-  ibby: { box: [33, 1, 34, 34], awake: () => ibDraw(IBU), shut: () => ibDraw(Object.assign({ shut: 1 }, IBU)), perk: () => ibDraw(Object.assign({ chip: 1 }, IBU)), nap: () => IB_POSE.sleep()[0] }
+  ibby: { box: [33, 1, 34, 34], awake: () => ibDraw(IBU), shut: () => ibDraw(Object.assign({ shut: 1 }, IBU)), perk: () => ibDraw(Object.assign({ chip: 1 }, IBU)), nap: () => IB_POSE.sleep()[0] },
+  vipex: { box: [7, 9, 52, 52], awake: () => vpCoil(34, 19), shut: () => vpCoil(34, 19, { shut: 1 }), perk: () => vpCoil(34, 19, { tongue: 5 }), nap: () => VP_POSE.sleep()[0] }
 };
 /* the layers of one face, as grids ('.' = nothing). Pupils ('E') lift off the eye into their own layer, with the eye's own colour ('e') under them */
 function petFaceParts(id) {
@@ -376,10 +422,11 @@ function playMake(layer, btn, id, o) {
   };
 }
 
-/* what they get up to while someone is working (visits). The named moves are theirs above; these are extra, for all four */
+/* what they get up to while someone is working (visits). The named moves are theirs above; these are extra, for all of them */
 const PET_ROAM = {
   pip: ['patrol', 'fetch', 'wander', 'zoom', 'chase', 'visit', 'wander'], yognose: ['patrol', 'burrow', 'wander', 'visit', 'drama', 'wander', 'coil'],
   nekky: ['patrol', 'hunt', 'wander', 'wave', 'visit', 'lick', 'hunt'], ibby: ['patrol', 'bin', 'fly', 'wander', 'visit', 'bin', 'preen'],
+  vipex: ['wander', 'perch', 'ambush', 'patrol', 'dangle', 'visit', 'ambush'],
   acts: {
     /* along the bottom of the screen, there and back */
     patrol: async a => { const y = a.floor(); await a.go([a.side(), y], 0); await a.go([a.side(), y], 1); await a.pose('stand', 900); },
@@ -387,7 +434,7 @@ const PET_ROAM = {
     visit: async a => { const p = a.mouse(); if (!p) return a.go(a.spot(), 0); const l = a.x + 60 < p[0], X = Math.max(8, Math.min(a.W() - 140, p[0] + (l ? -300 : 180))), Y = Math.max(60, Math.min(a.H() - 110, p[1] - 40)); await a.go([X, Y], 1); a.face(p[0]); await a.pose('stand', 1600); await a.go(a.spot(), 0); }
   }
 };
-const PET_YELP = { pip: 'yip', yognose: 'hiss', nekky: 'chirp', ibby: 'honk' };
+const PET_YELP = { pip: 'yip', yognose: 'hiss', nekky: 'chirp', ibby: 'honk', vipex: 'hiss' };
 
 /* ---------- the pets react ----------
    Pointing at the helper button (mouse or pen) brings the chosen pet up over it for a trick with a speech bubble; the same happens over a pet card in
@@ -402,16 +449,18 @@ const PET_TRICKS = {
   pip: [['stand', 'Woof! Woof!', 'woof', 1300, 'hop'], ['chase', 'Got my tail… nope', 'growl', 1700], ['sit', 'Awoooo!', 'howl', 1600, 'tilt'], ['bow', 'Play? Play?', 'pant', 1600, 'wag']],
   yognose: [['hiss', 'Hissssss!', 'hiss', 1700, 'swell'], ['faint', '*dies dramatically*', 'faint', 2700], ['coil', 'thlp thlp', 'flick', 1500], ['pop', 'Boop!', 'dig', 1700, 'hop']],
   nekky: [['lick', 'mlem', 'mlem', 1500], ['wiggle', 'Wiggle wiggle…', 'rattle', 1500], ['munch', 'crunch crunch', 'crunch', 1400], ['wave', 'chirp! chirp!', 'chirp', 1500, 'hop']],
-  ibby: [['chip', 'My chip!', 'crunch', 1800], ['look', 'HONK! HONK!', 'honk', 1200, 'hop'], ['flap', 'flap flap flap', 'flap', 1500, 'rise'], ['preen', 'So pretty', 'flick', 1700]]
+  ibby: [['chip', 'My chip!', 'crunch', 1800], ['look', 'HONK! HONK!', 'honk', 1200, 'hop'], ['flap', 'flap flap flap', 'flap', 1500, 'rise'], ['preen', 'So pretty', 'flick', 1700]],
+  vipex: [['dangle', 'Just hanging out', 'flick', 1800], ['buzz', 'Brrrrrr!', 'rattle', 1500], ['strike', 'Snap!', 'hiss', 1300, 'hop'], ['perch', 'I am a leaf', 'flick', 1900]]
 };
 /* the odd noise by themselves, the thank-you when picked, and what five fast clicks get */
-const PET_MUTTER = { pip: [['woof', 'Woof?'], ['pant', 'heh heh heh']], yognose: [['flick', 'thlp'], ['hiss', 'hsss?']], nekky: [['chirp', 'chirp?'], ['mlem', 'mlem']], ibby: [['honk', 'honk?'], ['bin', '*smells chips*']] };
-const PET_PETTED = { pip: ['pant', 'Good boy? Good boy!', 'sit'], yognose: ['flick', 'Ssso nice', 'coil'], nekky: ['chirp', 'Happy chirp!', 'look'], ibby: ['honk', 'Got any chips?', 'look'] };
-const PET_POKED = { pip: ['howl', 'OK OK, I’m up!', 'chase'], yognose: ['faint', 'That’s it. I’m dead.', 'faint'], nekky: ['rattle', 'Hey! Mind the tail!', 'wiggle'], ibby: ['honk', 'HONK! Personal space!', 'flap'] };
+const PET_MUTTER = { pip: [['woof', 'Woof?'], ['pant', 'heh heh heh']], yognose: [['flick', 'thlp'], ['hiss', 'hsss?']], nekky: [['chirp', 'chirp?'], ['mlem', 'mlem']], ibby: [['honk', 'honk?'], ['bin', '*smells chips*']], vipex: [['flick', 'thlp thlp'], ['hiss', 'sssup?']] };
+const PET_PETTED = { pip: ['pant', 'Good boy? Good boy!', 'sit'], yognose: ['flick', 'Ssso nice', 'coil'], nekky: ['chirp', 'Happy chirp!', 'look'], ibby: ['honk', 'Got any chips?', 'look'], vipex: ['flick', 'Sssweet', 'coil'] };
+const PET_POKED = { pip: ['howl', 'OK OK, I’m up!', 'chase'], yognose: ['faint', 'That’s it. I’m dead.', 'faint'], nekky: ['rattle', 'Hey! Mind the tail!', 'wiggle'], ibby: ['honk', 'HONK! Personal space!', 'flap'], vipex: ['rattle', 'Back off, buddy!', 'buzz'] };
 /* while out playing: the noise and words that go with a pose */
 const PET_OUTSAY = {
   pip: { bow: ['woof', 'Woof!'], chase: ['growl', 'Grrr'], sleep: ['snore', 'zzz'] }, yognose: { hiss: ['hiss', 'Hissss!'], dead: ['faint', '*dies*'], dig: ['dig', 'dig dig dig'], pop: ['flick', 'Boop!'] },
-  nekky: { munch: ['crunch', 'crunch'], lick: ['mlem', 'mlem'], wiggle: ['rattle', 'wiggle…'], wave: ['chirp', 'chirp!'] }, ibby: { rummage: ['bin', 'rustle rustle'], chip: ['crunch', 'CHIP!'], fly: ['flap', ''], look: ['honk', 'HONK!'] }
+  nekky: { munch: ['crunch', 'crunch'], lick: ['mlem', 'mlem'], wiggle: ['rattle', 'wiggle…'], wave: ['chirp', 'chirp!'] }, ibby: { rummage: ['bin', 'rustle rustle'], chip: ['crunch', 'CHIP!'], fly: ['flap', ''], look: ['honk', 'HONK!'] },
+  vipex: { buzz: ['rattle', 'Brrrrrr!'], strike: ['hiss', 'Snap!'], perch: ['flick', '*is a leaf*'], dangle: ['flick', 'Just hanging out'] }
 };
 const PR_MS = { hover: 150, gap: 500, watch: 200, say: 2400, outSay: 1500, pokes: 2500, poked: 2400, petted: 1300, mutMin: 900000, mutMax: 1200000, active: 120000, wake: 250, hello: 1200, owed: 10000 };
 const PR_UP = { hop: .09, swell: .09, rise: .28 };   /* how far each extra movement goes up, as a part of the pet's height, so it stays on screen and off its bubble */

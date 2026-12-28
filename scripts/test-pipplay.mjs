@@ -1,4 +1,4 @@
-// The pets (23 Dec 2026): Pip, Yognose, Nekky and Ibby come out to play after 10 quiet minutes and run home on any input.
+// The pets (23 Dec 2026): Pip, Yognose, Nekky, Ibby and Vipex come out to play after 10 quiet minutes and run home on any input.
 // Runs the real pipeline/pl-pip.js and pipeline/pl-pipplay.js (and the pet part of pl-view.js) in a small fake page with a fake clock.
 // Every rule in the build brief has a check below. Made-up names only, no network, no debug switch in the shipped code.
 import fs from 'node:fs';
@@ -238,12 +238,13 @@ await T('17. the chosen pet is the helper: name, button and greeting; the answer
   assert.match(read('pipeline/pl-batches.js'), /nx-pipask">' \+ petFace\(\)/); assert.match(read('pipeline/pl-batches.js'), /toast\(petName\(\) \+ ' will ask again on '/);
   const help = read('pipeline/pl-help.js'); assert.match(help, /What can I ask Pip\?/, 'the help words themselves are unchanged');
 });
-await T('18. the drawings: four pets, a button face each, Pip keeps his own button, and his full body has its own head', async () => {
+await T('18. the drawings: five pets, a button face each, Pip keeps his own button, and his full body has its own head', async () => {
   const P = page();
-  for (const id of ['pip', 'yognose', 'nekky', 'ibby']) { const A = P.r('PET_ART.' + id); for (const p of ['walk', 'run', 'stand', 'sleep', 'fright']) assert.ok(A.pose[p], id + ' ' + p); assert.ok(A.fps.fright, id); for (const k of A.order) assert.equal(typeof A.acts[k], 'function', id + ' ' + k); }
-  for (const id of ['yognose', 'nekky', 'ibby']) assert.match(P.r('petFace("", "' + id + '")'), new RegExp('^<svg class="pip pet-face pet-' + id + ' " viewBox="[\\d ]+"'));
+  for (const id of ['pip', 'yognose', 'nekky', 'ibby', 'vipex']) { const A = P.r('PET_ART.' + id); for (const p of ['walk', 'run', 'stand', 'sleep', 'fright']) assert.ok(A.pose[p], id + ' ' + p); assert.ok(A.fps.fright, id); for (const k of A.order) assert.equal(typeof A.acts[k], 'function', id + ' ' + k); }
+  for (const id of ['yognose', 'nekky', 'ibby', 'vipex']) assert.match(P.r('petFace("", "' + id + '")'), new RegExp('^<svg class="pip pet-face pet-' + id + ' " viewBox="[\\d ]+"'));
   assert.equal(P.r('petFace("", "pip")'), P.r('pipSVG("")'), "Pip's button picture is unchanged");
   const src = read('pipeline/pl-pipplay.js').replace(/\/\*[\s\S]*?\*\//g, ''); assert.doesNotMatch(src, /PIP_MAP/, 'the full body never uses the button picture (its bottom rows are paws on the rim)');
+  for (const id of ['yognose', 'vipex']) { const sp = P.r('PET_ART.' + id + '.sp'); assert.ok(sp[0] <= 50 && sp[1] <= 130, id + ': the snakes take it slowly'); }
   const head = P.r('PP_HEAD'); assert.equal(head.length, 20); const frame = P.r('PP_POSE.stand()[0]'); assert.equal(frame.length, 58); assert.equal(frame[0].length, 72);
   const cells = frame.flat(); assert.ok(cells.includes('w'), 'white chest patch'); assert.ok(cells.includes('T') && cells.includes('L'), 'tan legs and chest');
 });
@@ -262,12 +263,12 @@ await T('20. a broken drawing takes the pet away and Yatra carries on', async ()
   assert.equal(out(P), false); assert.equal(P.stage(), 'wait'); assert.equal(P.warns.length, 1);
 });
 await T('21. wired into the build: the version bump, the CI job, and the architecture notes', async () => {
-  assert.match(read('index.html'), /nex\.html\?v=357/); assert.match(read('.github/workflows/check.yml'), /test-pipplay\.mjs/); assert.match(read('docs/ARCHITECTURE.md'), /`pl-pipplay`/);
+  assert.match(read('index.html'), /nex\.html\?v=358/); assert.match(read('.github/workflows/check.yml'), /test-pipplay\.mjs/); assert.match(read('docs/ARCHITECTURE.md'), /`pl-pipplay`/);
   assert.doesNotMatch(read('pipeline/pl-pipplay.js'), /debug|PET_DEBUG|\?pets=/i, 'no debug switch shipped');
 });
-await T('22. Yognose, Nekky and Ibby have Pip’s life on the button: eyes that look and blink, a reaction on hover, and a nap', async () => {
+await T('22. Yognose, Nekky, Ibby and Vipex have Pip’s life on the button: eyes that look and blink, a reaction on hover, and a nap', async () => {
   const P = page(); const css = read('nex.html');
-  for (const id of ['yognose', 'nekky', 'ibby']) {
+  for (const id of ['yognose', 'nekky', 'ibby', 'vipex']) {
     const svg = P.r('petFace("", "' + id + '")'), parts = P.r('JSON.stringify(petFaceParts("' + id + '"))'), F = JSON.parse(parts), cells = g => g.flat().filter(c => c !== '.').length;
     for (const g of ['pip-b', 'pet-awake', 'pip-eyes', 'pip-shut', 'pip-tongue', 'pet-nap']) assert.ok(svg.includes('class="' + g + '"'), id + ' ' + g);
     assert.ok(cells(F.eyes) > 0, id + ': pupils to follow the pointer'); assert.ok(cells(F.shut) > 0, id + ': eyes that close'); assert.ok(cells(F.perk) > 0, id + ': a reaction');
@@ -282,7 +283,7 @@ await T('22. Yognose, Nekky and Ibby have Pip’s life on the button: eyes that 
   const pip = read('pipeline/pl-pip.js'); assert.match(pip, /const all = \(\) => \$\$\('\.pip'\)/, 'pipLife reaches every .pip, so the other pets blink, perk and sleep the same way');
 });
 await T('23. pointing at the button: a trick with a bubble, never the same twice running; leaving lets it finish; touch does nothing', async () => {
-  for (const id of ['pip', 'yognose', 'nekky', 'ibby']) {
+  for (const id of ['pip', 'yognose', 'nekky', 'ibby', 'vipex']) {
     const P = page({ view: true }); P.r('VW.d.pet = "' + id + '"'); const L = P.r('PET_TRICKS.' + id); assert.equal(L.length, 4); for (const k of L) { assert.ok(P.r('PET_ART.' + id + '.pose["' + k[0] + '"]'), id + ' ' + k[0]); assert.ok(P.r('PET_ART.' + id + '.fps["' + k[0] + '"]')); assert.equal(P.r('typeof PET_NOISE["' + k[2] + '"]'), 'function', k[2]); }
     let last = null; const seen = new Set(); P.fab.fire('pointerenter');
     let told = 0; for (let i = 0; i < 400; i++) { await P.C.go(100); const s = P.say(); if (s && s !== last) { seen.add(s); told++; } last = s; if (P.pop()) assert.ok(P.r('PR.pop.ans.length') <= 3, 'old pictures are let go'); }
@@ -345,7 +346,7 @@ await T('30. how often: all the time has short breaks, only when away never visi
   P.store['yl_view_Test Staff'] = '{"petroam":"party"}'; P.r('viewLoad()'); assert.equal(P.r('petRoam()'), ''); P.r('viewPet("pets", "off")'); await busy(P, 12 * MIN); assert.equal(out(P), false, 'switched off');
 });
 await T('31. the pointer coming close: a fright and away, never home; every pet gets through its whole list; typing keeps it at the bottom', async () => {
-  for (const id of ['pip', 'yognose', 'nekky', 'ibby']) {
+  for (const id of ['pip', 'yognose', 'nekky', 'ibby', 'vipex']) {
     const P = page({ visits: true, view: true }); P.r('VW.d.pet = "' + id + '"; viewPet("petroam", "lots")'); for (const k of P.r('PET_ROAM.' + id)) assert.ok(P.r('!!(PET_ART.' + id + '.acts["' + k + '"] || PET_ROAM.acts["' + k + '"])'), id + ' ' + k); assert.equal(P.r('typeof PET_NOISE[PET_YELP.' + id + ']'), 'function');
     await busy(P, 6000); assert.ok(out(P)); const me = P.layer().querySelector('.pet-me'); me.rect = { left: 400, top: 300, width: 126, height: 101 }; let scares = 0, was = false;
     for (let i = 0; i < 200; i++) { P.fire('pointermove', { screenX: 460 + i % 3, screenY: 350, clientX: 460, clientY: 350 }); await P.C.go(200); const c = me.cls.has('pet-caught'); if (c && !was) scares++; was = c; assert.ok(out(P) && P.stage() === 'play'); } assert.ok(scares > 3, id + ' scared ' + scares);
