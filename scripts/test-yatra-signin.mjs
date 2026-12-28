@@ -263,11 +263,13 @@ T('name match is exact and ignores capitals; % and _ are not wildcards', async (
   assert.equal(await m('%'), null); assert.equal(await m('Test%'), null); assert.equal(await m('T_st Person'), null); assert.equal(await m('Test'), null); assert.equal(await m(''), null);
   assert.ok(!S.calls.some(c => /ilike|name=like/i.test(c.path)), 'must not ask the database to pattern-match');
 });
-T('a name that is not on the list says so and never asks for a password', async () => {
+T('a name that is not on the list gives the same words as a wrong password, in Yatra and Nexus, and waits after five tries the same way', async () => {
   const S = serverWithUsers(); const tab = openTab(makeBrowser(), S).load();
   await typeAndSubmit(tab, '%', 'whatever');
-  assert.equal(formErr(tab), 'Name not found. You may have been removed from the system.');
+  assert.equal(formErr(tab), "Wrong name or password. Check your spelling and caps lock, or use 'Forgot password' below.");
   assert.ok(!S.calls.some(c => c.path.includes('grant_type=password')));
+  for (let i = 0; i < 4; i++) await typeAndSubmit(tab, 'Nobody Here', 'x'); assert.match(formErr(tab), /^Too many tries\. Wait \d+ seconds/);
+  const hub = read('nexus-core.js'); assert.equal(/const SIGNIN_WRONG = ("[^"]+")/.exec(hub)[1], /const SI_BAD = ("[^"]+")/.exec(read('pipeline/pl-signin.js'))[1]); assert.equal(hub.split('textContent=SIGNIN_WRONG').length + hub.split('textContent = SIGNIN_WRONG').length, 4); assert.ok(!/may have been removed|Wrong password/.test(hub));
 });
 T('the staff list being unreachable gives the connection message', async () => {
   const S = serverWithUsers(); S.nameListDown = true; const tab = openTab(makeBrowser(), S).load();
@@ -277,7 +279,7 @@ T('the staff list being unreachable gives the connection message', async () => {
 // ---------- password step ----------
 T('password errors use the Nexus wording', async () => {
   const S = serverWithUsers(); const tab = openTab(makeBrowser(), S).load();
-  await typeAndSubmit(tab, fullName, 'wrong'); assert.equal(formErr(tab), "Wrong password. Check for caps lock, or use 'Forgot password' below.");
+  await typeAndSubmit(tab, fullName, 'wrong'); assert.equal(formErr(tab), "Wrong name or password. Check your spelling and caps lock, or use 'Forgot password' below.");
   S.rate = true; await typeAndSubmit(tab, fullName, 'wrong'); assert.equal(formErr(tab), 'Too many attempts. Wait a few minutes and try again.'); S.rate = false;
   S.unconfirmed = true; await typeAndSubmit(tab, fullName, 'wrong'); assert.equal(formErr(tab), "Your account isn't activated yet. Ask an admin to set your password."); S.unconfirmed = false;
   S.tokenDown = true; await typeAndSubmit(tab, fullName, 'wrong'); assert.equal(formErr(tab), "Couldn't reach the sign-in service. Check your connection and try again."); S.tokenDown = false;
@@ -298,8 +300,8 @@ T('opened from a signed-in Nexus: the name Nexus left is filled in; an old or em
 });
 T('five wrong passwords in a row make the form wait 30 seconds (no request is sent while it waits)', async () => {
   const S = serverWithUsers(); const tab = openTab(makeBrowser(), S).load();
-  for (let i = 0; i < 4; i++) { await typeAndSubmit(tab, fullName, 'bad' + i); assert.match(formErr(tab), /^Wrong password/); }
-  await typeAndSubmit(tab, fullName, 'bad4'); assert.match(formErr(tab), /^Too many wrong passwords\. Wait \d+ seconds/);
+  for (let i = 0; i < 4; i++) { await typeAndSubmit(tab, fullName, 'bad' + i); assert.match(formErr(tab), /^Wrong name or password/); }
+  await typeAndSubmit(tab, fullName, 'bad4'); assert.match(formErr(tab), /^Too many tries\. Wait \d+ seconds/);
   const before = S.calls.length;
   await typeAndSubmit(tab, fullName, 'pw-' + fullName); assert.equal(S.calls.length, before, 'no request while waiting');
   assert.match(formErr(tab), /Wait \d+ seconds/);

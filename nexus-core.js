@@ -654,6 +654,8 @@ async function doLogin(){
   _signInBusy = true; _signInKind = 'password';
   try{ await doLoginWork(); }finally{ _signInBusy = false; _signInKind = ''; signInBusyDone(); }
 }
+/* One message for a wrong name and a wrong password, so the page does not say who has an account (29 Dec 2026). Keep in step with SI_BAD in pipeline/pl-signin.js. */
+const SIGNIN_WRONG = "Wrong name or password. Check your spelling and caps lock, or use 'Forgot password' below.";
 async function doLoginWork(){
   const name=document.getElementById("loginName").value.trim();
   const pass=document.getElementById("loginPass").value;
@@ -665,7 +667,7 @@ async function doLoginWork(){
   btn.disabled=true;btn.innerHTML='<span class="sp"></span> Signing in...';
   try{
     const m=await validateStaffName(name);
-    if(!m){err.textContent="Name not found. You may have been removed from the system.";err.classList.add("show");btn.disabled=false;btn.textContent="Sign In";return;}
+    if(!m){err.textContent=SIGNIN_WRONG;err.classList.add("show");btn.disabled=false;btn.textContent="Sign In";return;}
 
     const auth = getAuthClient();
     let authedViaSupabase = false;
@@ -712,7 +714,7 @@ async function doLoginWork(){
     if(AUTH_ONLY_MODE){
       const e = (_authErrMsg || '').toLowerCase();
       if(e.indexOf('invalid login') !== -1 || e.indexOf('invalid credentials') !== -1){
-        err.textContent = "Wrong password. Check for caps lock, or use 'Forgot password' below.";
+        err.textContent = SIGNIN_WRONG;
       }else if(e.indexOf('email not confirmed') !== -1){
         err.textContent = "Your account isn't activated yet. Ask an admin to set your password.";
       }else if(e.indexOf('rate') !== -1 || e.indexOf('too many') !== -1){
@@ -828,7 +830,7 @@ async function doPasskeyLoginWork(){
     if(!lookupOk){ await pkDropSession(auth, 'local'); say("Couldn't check your account. Try again, or use your password."); return; }
     if(!name){ await pkDropSession(auth); say("This passkey isn't linked to a staff account. Use your password."); return; }
     const m = await validateStaffName(name);
-    if(!m){ await pkDropSession(auth); say("Name not found. You may have been removed from the system."); return; }
+    if(!m){ await pkDropSession(auth); say("Couldn't sign you in. If this keeps happening, ask an admin."); return; }
     if(await pkMustReset(m)){
       /* The password change needs a code-verified session when the person has an authenticator app, so the code is asked first even though the passkey is fresh (never start setup here). */
       const g0 = await nexSignInGate({ mode:'passkey', skipEnrol:true, forceCode:true });

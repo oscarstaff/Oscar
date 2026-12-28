@@ -16,6 +16,7 @@
    localStorage nx_yt_rt (the one refresh token) and nx_yt_t0 (when the visit began). The refresh token is never in sessionStorage.
    ========================================================= */
 const SI_WRONG_MAX = 5, SI_COOLDOWN_MS = 30000;   /* 5 wrong passwords in a row, then the form waits 30 seconds (a courtesy, the login service has its own limit) */
+const SI_BAD = "Wrong name or password. Check your spelling and caps lock, or use 'Forgot password' below.";   /* the same for a wrong name and a wrong password, so the page does not say who has an account (29 Dec 2026). Keep in step with SIGNIN_WRONG in nexus-core.js */
 const SI_NET = "Couldn't reach the sign-in service. Check your connection and try again.";
 let siWrong = 0, siUntil = 0, siBusy = false, siStarted = false, siReload = false, siTick = null, siIcon = '';
 (function () { const g = document.querySelector('#__gate .gate-ic') || document.querySelector('#lock .gate-ic'); siIcon = g ? g.outerHTML : ''; })();
@@ -50,7 +51,7 @@ async function siPassword(name, pass) {
   } catch (e) { return { msg: SI_NET }; }
   if (r.ok && j && j.access_token && j.refresh_token) return { ok: true, s: { access_token: j.access_token, refresh_token: j.refresh_token }, full: j };   /* full: siHubKeep only */
   const e = String((j && (j.error_description || j.msg || j.message || j.error)) || '').toLowerCase(), c = String((j && j.error_code) || '');
-  if (c === 'invalid_credentials' || e.indexOf('invalid login') !== -1 || e.indexOf('invalid credentials') !== -1) return { msg: "Wrong password. Check for caps lock, or use 'Forgot password' below.", wrong: true };
+  if (c === 'invalid_credentials' || e.indexOf('invalid login') !== -1 || e.indexOf('invalid credentials') !== -1) return { msg: SI_BAD, wrong: true };
   if (e.indexOf('email not confirmed') !== -1) return { msg: "Your account isn't activated yet. Ask an admin to set your password." };
   if (r.status === 429 || e.indexOf('rate') !== -1 || e.indexOf('too many') !== -1) return { msg: 'Too many attempts. Wait a few minutes and try again.' };
   if (!e) return { msg: SI_NET };
@@ -174,7 +175,7 @@ async function siResume(card) {
 /* (2) to (5) for a typed name and password. Resolves {ok:true} or {msg, wrong?, nexus?}; throws never (the caller still guards). */
 async function siAttempt(card, typed, pass) {
   let name; try { name = await siMatchName(typed); } catch (e) { return { msg: SI_NET }; }
-  if (!name) return { msg: 'Name not found. You may have been removed from the system.' };
+  if (!name) return { msg: SI_BAD, wrong: true };   /* wrong: counts towards the wait too, or the wait would tell the two apart */
   const t = await siPassword(name, pass);
   if (!t.ok) return t;
   const at = t.s.access_token;
@@ -229,7 +230,7 @@ function siForm(card, note, typed) {
   if (note && note.text) { if (note.bad) say(note.text, note.nexus); else { nt.textContent = note.text; nt.hidden = false; } }
   /* the wait after too many wrong passwords: the button is off and the words count down */
   const waitLeft = () => Math.max(0, siUntil - Date.now());
-  const waitText = () => 'Too many wrong passwords. Wait ' + Math.max(1, Math.ceil(waitLeft() / 1000)) + ' seconds and try again.';
+  const waitText = () => 'Too many tries. Wait ' + Math.max(1, Math.ceil(waitLeft() / 1000)) + ' seconds and try again.';
   const waiting = () => {
     if (siTick) { clearInterval(siTick); siTick = null; }
     if (!waitLeft()) { go.disabled = false; return; }
