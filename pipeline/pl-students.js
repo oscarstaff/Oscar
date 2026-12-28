@@ -2041,7 +2041,7 @@ function standardFee(m, qSel, feeSel, fillNow = true) {
   const q = $('#' + qSel, m.el), fe = $('#' + feeSel, m.el); if (!q || !fe) return;
   let auto = fe.value === '' ? true : (REF.quals.some(x => x.default_fee != null && String(Number(x.default_fee)) === fe.value));
   fe.addEventListener('input', () => { auto = false; });
-  const apply = () => { const c = REF.quals.find(x => x.id === q.value); if (c && c.default_fee != null && (auto || fe.value === '')) { fe.value = String(Number(c.default_fee)); auto = true; } };
+  const apply = () => { const c = REF.quals.find(x => x.id === q.value); if (c && (auto || fe.value === '')) { fe.value = c.default_fee != null ? String(Number(c.default_fee)) : ''; auto = true; } };   /* a course with no standard fee yet: empty, never the last course's fee */
   q.addEventListener('change', apply);
   if (fillNow && fe.value === '') apply();
 }
@@ -2056,6 +2056,7 @@ function courseFee(m, e) {
     const to = std(q.value); note.textContent = '';
     if (q.value === first) { if (!typed) fe.value = was; return; }
     if (!typed && was === std(first) && to) { fe.value = to; if (to !== was) note.textContent = 'Changed from $' + was + ' to $' + to + ', the standard fee for this course.'; }
+    else if (!typed && was !== '' && was === std(first)) { fe.value = ''; note.textContent = 'There is no standard fee for this course yet. Type the fee agreed with the student.'; }
     else { if (!typed) fe.value = was; if (to && fe.value !== '' && String(Number(fe.value)) !== to) note.textContent = 'Kept at $' + Number(fe.value) + '. The standard fee for this course is $' + to + '.'; }
   });
 }
