@@ -61,7 +61,7 @@ function etHtml(text, key) {
     });
     flush();
   });
-  const css = 'font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.55;color:#222222', logo = (f, w, alt) => '<p style="margin:14px 0 0"><img src="https://oscarstaff.github.io/Oscar/assets/' + f + '" width="' + w + '" alt="' + alt + '" style="display:block;width:' + w + 'px;max-width:100%;height:auto;border:0"></p>';
+  const css = 'font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:1.5;color:#222222', logo = (f, w, alt) => '<p style="margin:14px 0 0"><img src="https://oscarstaff.github.io/Oscar/assets/' + f + '" width="' + w + '" alt="' + alt + '" style="display:block;width:' + w + 'px;max-width:100%;height:auto;border:0"></p>';
   const sc = logo('students-center-email-logo.png', 190, 'Students Center, Journey to Excellence');
   /* the class confirmation looks like an email typed by hand: no card, no colours, no picture from the web. The designed one went to spam while the same words sent by hand did not (25 Dec 2026). */
   if (key === 'class_confirm') return '<div style="' + css + '">' + out.join('\n') + '</div>';
