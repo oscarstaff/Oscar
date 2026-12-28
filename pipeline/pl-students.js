@@ -1346,6 +1346,47 @@ function askUntickDoc(c, enrId, docId) {
     (d.received_on ? '. It was ticked for ' + fmtDate(d.received_on) + (d.created_by ? ' by ' + d.created_by : '') : '') +
     '. If it is ticked again, the received date will be that day.', 'Yes, untick it');
 }
+/* ---------- All docs received (28 Dec 2026) ----------
+   One button on a document list marks everything still missing as received today. A document marked Problem keeps its note, and a care work document nobody has asked about yet is left alone.
+   group: 'placement' or 'course'. left = the documents it would mark, bad = how many have a problem. */
+function docsLeft(c, e, group) {
+  if (group === 'placement') { const r = placementDocState(c, e).rows; return { left: r.filter(x => !x.on && !x.prob).map(x => x.t), bad: r.filter(x => x.prob).length }; }
+  const need = docTypesFor(e).filter(t => !docOf(c.docs, e.id, t.id)), hasBad = t => docOf(c.problems, e.id, t.id);
+  return { left: need.filter(t => docNeed(t, e) === 'need' && !hasBad(t)), bad: need.filter(hasBad).length };
+}
+function docsAllBtn(c, e, group) {
+  const busy = DOC_ALL === e.id; if (!busy && !docsLeft(c, e, group).left.length) return '';
+  return '<button type="button" class="nx-btn sm" data-a="docsAll" data-enr="' + e.id + '" data-g="' + group + '"' + (busy ? ' disabled' : '') + lockIf(!ME.viewOnly, LOCK.vo) + '>' + ico('check') + (busy ? 'Saving' : 'All docs received') + '</button>';
+}
+let DOC_ALL = '';   /* the enrolment being saved */
+async function pressDocsAll(ds, c) {
+  if (ME.viewOnly) return showError(new Error(VIEW_ONLY_MSG));
+  const e = c.enr.find(x => x.id === ds.enr); if (!e || DOC_ALL || Object.keys(DOC_BUSY).some(k => k.startsWith(e.id + '|'))) return;
+  /* what the database has now: someone else may have marked one, or noted a problem, since this page opened */
+  const read = async () => {
+    const at = Date.now(), [docs, probs] = await Promise.all([sel('nex_enrolment_docs', 'select=*&enrolment_id=eq.' + e.id), DS.ready ? sel('nex_doc_problems', 'select=*&enrolment_id=eq.' + e.id) : []]);
+    [c, SR_NOW].forEach(k => { if (!k || !k.enr.some(x => x.id === e.id)) return; const rest = l => (l || []).filter(x => x.enrolment_id !== e.id); k.docs = rest(k.docs).concat(docs); k.problems = rest(k.problems).concat(probs); });
+    if (DS.ready) c.probsBad = false; return at;
+  };
+  try { await read(); } catch (err) { return showError(new Error('Nothing was changed. The documents could not be read. Check the internet and try again.')); }
+  const { left, bad } = docsLeft(c, e, ds.g); if (SR_REDRAW) SR_REDRAW(); if (!left.length) return toast(bad ? 'Only documents with a problem are left. Check those one by one.' : 'They are all in already.', false, false);
+  const n = left.length, many = n > 1;
+  if (!await confirmBox(many ? 'Mark ' + n + ' documents as received?' : 'Mark this document as received?', 'Only do this if you have checked ' + (many ? 'them all' : 'it') + '. Marked as received today: ' + left.map(t => t.name.trim()).join(', ') + '.' +
+    (bad ? ' ' + (bad === 1 ? 'The document with a problem stays' : 'The ' + bad + ' documents with a problem stay') + ' as ' + (bad === 1 ? 'it is.' : 'they are.') : ds.g === 'placement' ? ' The 3-week placement wait starts today.' : ''), many ? 'Yes, all received' : 'Yes, received')) return;
+  DOC_ALL = e.id; if (SR_REDRAW) SR_REDRAW();
+  let fail = null;
+  try {
+    /* one save: all of them or none */
+    await api('nex_enrolment_docs?on_conflict=enrolment_id,doc_type_id', { method: 'POST', body: left.map(t => ({ enrolment_id: e.id, doc_type_id: t.id })), headers: { Prefer: 'resolution=ignore-duplicates,return=minimal' } });
+  } catch (err) { fail = new Error('The documents were not saved. ' + ((err && err.message) || 'Something went wrong.')); }
+  if (!fail) try {
+    await read(); left.forEach(t => { DOC_DONE.push({ enrId: e.id, docId: t.id, doc: docOf(c.docs, e.id, t.id), problem: docOf(c.problems, e.id, t.id), at: Date.now() }); }); while (DOC_DONE.length > 50) DOC_DONE.shift();
+    await docStageRead(c, e.id);
+  } catch (err) { fail = new Error('The documents were saved, but the page could not be refreshed. Reload it to see them.'); }
+  DOC_ALL = ''; if (SR_REDRAW) SR_REDRAW();
+  if (fail) return showError(fail);
+  toast(many ? n + ' documents marked as received' : 'Marked as received', false, false);
+}
 /* ---------- Missing, Received, Problem (nex_set_doc in scripts/sql/document-states.sql) ---------- */
 const docOf = (list, enrId, docId) => (list || []).find(x => x.enrolment_id === enrId && x.doc_type_id === docId) || null;
 /* the placement row of a document (its course-list twin decides what may be pressed there), or null for a course document */
@@ -1581,7 +1622,7 @@ function docsBadge(c) {
 /* the course's document list (Missing, Received, Problem; tick boxes until DS.ready), inside its enrolment's section on the Enrolments and payments tab. note: what the section's heading says about it. */
 function courseDocsBlock(c, e) {
   const types = docTypesFor(e);
-  const wrap = (head, inner) => '<div class="nx-subblock"><h4 class="nx-sub-t">' + head + '</h4>' + inner + '</div>';
+  const wrap = (head, inner, btn) => '<div class="nx-subblock">' + (btn ? '<div class="nx-sub-r"><h4 class="nx-sub-t">' + head + '</h4>' + btn + '</div>' : '<h4 class="nx-sub-t">' + head + '</h4>') + inner + '</div>';
   if (!types.length) return { note: '', html: wrap('Documents', '<div style="padding:0 16px 16px" class="nx-muted">' + (e.qualification_id ? 'There is no document list for this course yet.' : 'Choose a qualification on this enrolment to see its document list.') + '</div>') };
   const got = {}; c.docs.filter(d => d.enrolment_id === e.id).forEach(d => { got[d.doc_type_id] = d; });
   const bad = {}; (c.problems || []).forEach(p => { if (p.enrolment_id === e.id && !got[p.doc_type_id]) bad[p.doc_type_id] = p; });   /* a problem counts as needed and not received */
@@ -1593,7 +1634,7 @@ function courseDocsBlock(c, e) {
     '<ul class="nx-list nx-doclist">' + shown.map(t => { const g = got[t.id], maybe = docNeed(t, e) === 'maybe';
       if (DS.ready) return docStateRow(e, t, { doc: g, prob: bad[t.id], maybe });
       return '<li><label class="nx-check"><input type="checkbox" data-doc="' + t.id + '" data-enr="' + e.id + '"' + (g ? ' checked' : '') + '> <span><b>' + esc(t.name) + '</b>' + (t.note ? '<small>' + esc(t.note) + '</small>' : '') + '</span></label>' +
-        (g ? '<span class="nx-muted">' + esc(fmtDate(g.received_on)) + (g.created_by ? ' · ' + esc(g.created_by) : '') + '</span>' : maybe ? '<span class="nx-pill">Only if worked in care</span>' : '<span class="nx-pill warn">Missing</span>') + '</li>'; }).join('') + '</ul>') };
+        (g ? '<span class="nx-muted">' + esc(fmtDate(g.received_on)) + (g.created_by ? ' · ' + esc(g.created_by) : '') + '</span>' : maybe ? '<span class="nx-pill">Only if worked in care</span>' : '<span class="nx-pill warn">Missing</span>') + '</li>'; }).join('') + '</ul>', docsAllBtn(c, e, 'course')) };
 }
 /* The question above an aged care document list: has this student worked in aged care or disability care? Three buttons (Not asked yet, Yes, No), saved on the enrolment
    (nex_enrolments.care_work) as soon as one is pressed. Shown only when the list has care work documents (and so only after scripts/sql/care-work-docs.sql). */
@@ -1642,7 +1683,7 @@ function placementDocsSection(c, e, title) {
     return section('Placement documents' + (c.enr.length > 1 ? ' (' + title + ')' : '') + ' · not needed', '<div class="nx-muted" style="padding:16px">Not needed while the Placement status is <b>' + esc(why) + '</b>. If it changes to Yes, the documents come back and the student goes into the placement email box on the Overview.</div>'); }
   if (!st.rows.length) return '';
   return section('Placement documents' + (c.enr.length > 1 ? ' (' + title + ')' : '') + ' · ' + (st.rows.length - st.miss) + ' of ' + st.rows.length + ' received' + docProblemCount(st.rows.filter(r => r.prob).length) + (st.last ? ' · complete ' + fmtDate(st.last) : ''),
-    '<div class="nx-help" style="padding:10px 16px 0">All of these are needed before a placement request is sent or a student goes in a batch. The 3-week wait counts from the day the last one arrives.</div>' +
+    '<div class="nx-docall"><div class="nx-help">All of these are needed before a placement request is sent or a student goes in a batch. The 3-week wait counts from the day the last one arrives.</div>' + docsAllBtn(c, e, 'placement') + '</div>' +
     '<ul class="nx-list nx-doclist">' + st.rows.map(r => {
       if (DS.ready) return docStateRow(e, r.t, { doc: r.own || r.other, prob: r.prob, from: r.from });
       /* ticked in the course list: untick it there */
@@ -1740,6 +1781,7 @@ async function studentAction(a, ds, c) {
     if (!await confirmBox('Delete this note', 'It disappears for everyone.', 'Delete')) return;
     await del('nex_student_notes', 'id=eq.' + ds.id); c.notes = (c.notes || []).filter(n => n.id !== ds.id); toast('Note deleted'); return showActivity(c);
   }
+  if (a === 'docsAll') return pressDocsAll(ds, c);   /* everything still missing on one list */
   if (a === 'docState') return pressDocState(ds, c);   /* Missing, Received or Problem on a document */
   if (a === 'careWork') {   /* the care work answer on an enrolment's document list (careWorkQuestion) */
     if (ME.viewOnly) return toast(VIEW_ONLY_MSG, true);

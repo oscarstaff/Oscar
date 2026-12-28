@@ -89,34 +89,38 @@ function ppBadge(c) {
   c.enr.forEach(e => { const st = placementDocState(c, e); if (st.rows.length) { any = true; miss += st.miss; } });
   return pp.hold ? ' · on hold' : (pp.english_check === 'flagged' ? ' · English check' : (any ? (miss ? ' · ' + miss + ' docs missing' : ' · docs complete') : ''));
 }
+const PP_OTHER = 'other';   /* "Another one" in the aged care list: only for the page, never saved */
 function tabPlacement(c) {
   const pp = c.pp || {}, s = c.s;
   const chk = (k, l) => '<label class="nx-check"><input type="checkbox" data-pps="' + k + '"' + ((pp.pref_shifts || []).includes(k) ? ' checked' : '') + '> ' + l + '</label>';
   const facOpts = (c.facs || []).map(x => ({ id: x.id, label: x.label }));
-  const form = [
-    '<div class="full"><span class="nx-lbl">Preferred shift</span><div class="nx-btnrow">' + BT_SHIFTS.map(([k, l]) => chk(k, l)).join('') + '</div><div class="nx-help">Leave all empty if they have no preference.</div></div>',
-    fieldHtml({ k: 'availability', label: 'Availability', type: 'select', options: [{ id: 'regular', label: 'Regular' }, { id: 'irregular', label: 'Irregular (flagged when booking)' }], value: pp.availability || 'regular' }, 'pp'),
-    fieldHtml({ k: 'availability_note', label: 'What is irregular?', value: pp.availability_note, placeholder: 'e.g. only Tue to Thu, works weekends' }, 'pp'),
-    fieldHtml({ k: 'english_check', label: 'English', type: 'select', options: [{ id: 'flagged', label: 'Needs to be assessed (flagged when placing)' }, { id: 'assessed', label: 'Assessed, no concern' }], value: pp.english_check, blank: 'Nothing noted' }, 'pp'),
-    fieldHtml({ k: 'english_note', label: 'English note', value: pp.english_note, placeholder: 'What did you notice?' }, 'pp'),
-    fieldHtml({ k: 'state', label: 'State', type: 'select', options: PP_STATES.map(x => ({ id: x, label: x })), value: pp.state, blank: 'Not set' }, 'pp'),
-    fieldHtml({ k: 'interest_area', label: 'Interested area', value: pp.interest_area, placeholder: 'e.g. Strathfield' }, 'pp'),
-    fieldHtml({ k: 'readiness', label: 'Readiness', type: 'select', options: PP_READY.map(([id, label]) => ({ id, label })), value: pp.readiness, blank: 'Not set' }, 'pp'),
-    '<div></div>',
-    fieldHtml({ k: 'want_start', label: 'Wants to start on', type: 'date', value: pp.want_start }, 'pp'),
-    fieldHtml({ k: 'want_facility_id', label: 'Wants this aged care', type: 'select', options: facOpts, value: pp.want_facility_id, blank: 'No particular one' }, 'pp'),
-    fieldHtml({ k: 'want_facility_text', label: 'Or type its name', value: pp.want_facility_text }, 'pp'),
-    fieldHtml({ k: 'want_note', label: 'About their request', value: pp.want_note, placeholder: 'e.g. promised by an agent' }, 'pp'),
-    fieldHtml({ k: 'placement_note', label: 'Placement note', type: 'textarea', value: pp.placement_note, full: true }, 'pp')].join('');
+  /* four short groups. Notes only show when there is something to note, and "Another one" in the aged care list opens a box for its name (28 Dec 2026) */
+  const other = !pp.want_facility_id && !!pp.want_facility_text, grp = (t, inner) => '<fieldset class="pp-grp"><legend>' + t + '</legend><div class="pp-row">' + inner + '</div></fieldset>', f = x => fieldHtml(x, 'pp');
+  const form = grp('Shifts',
+    '<div><span class="nx-lbl">Preferred shift</span><div class="nx-btnrow pp-shifts">' + BT_SHIFTS.map(([k, l]) => chk(k, l)).join('') + '</div><div class="nx-help">Leave empty for no preference.</div></div>' +
+    f({ k: 'availability', label: 'Availability', type: 'select', options: [{ id: 'regular', label: 'Regular' }, { id: 'irregular', label: 'Irregular (flagged when booking)' }], value: pp.availability || 'regular', noBlank: true }) +
+    f({ k: 'availability_note', label: 'What is irregular?', value: pp.availability_note, placeholder: 'e.g. only Tue to Thu, works weekends' })) +
+  grp('Where and when',
+    f({ k: 'state', label: 'State', type: 'select', options: PP_STATES.map(x => ({ id: x, label: x })), value: pp.state, blank: 'Not set' }) +
+    f({ k: 'interest_area', label: 'Area they want', value: pp.interest_area, placeholder: 'e.g. Strathfield' }) +
+    f({ k: 'want_start', label: 'Wants to start on', type: 'date', value: pp.want_start }) +
+    f({ k: 'want_facility_id', label: 'Aged care they want', type: 'select', options: facOpts.concat({ id: PP_OTHER, label: 'Another one (type its name)' }), value: other ? PP_OTHER : pp.want_facility_id, blank: 'No particular one' }) +
+    f({ k: 'want_facility_text', label: 'Name of that aged care', value: pp.want_facility_text }) +
+    f({ k: 'want_note', label: 'About their request', value: pp.want_note, placeholder: 'e.g. promised by an agent' })) +
+  grp('Ready to go',
+    f({ k: 'readiness', label: 'Readiness', type: 'select', options: PP_READY.map(([id, label]) => ({ id, label })), value: pp.readiness, blank: 'Not set' }) +
+    f({ k: 'english_check', label: 'English', type: 'select', options: [{ id: 'flagged', label: 'Needs to be assessed (flagged when placing)' }, { id: 'assessed', label: 'Assessed, no concern' }], value: pp.english_check, blank: 'Nothing noted' }) +
+    f({ k: 'english_note', label: 'English note', value: pp.english_note, placeholder: 'What did you notice?' })) +
+  grp('Placement note', '<div class="full"><textarea class="nx-ta" id="pp_placement_note" rows="2" aria-label="Placement note" placeholder="Anything else the Placement team should know">' + esc(pp.placement_note || '') + '</textarea></div>');
   const hold = pp.hold
     ? '<div class="nx-warnbox"><b>On hold</b> since ' + esc(fmtDate(pp.hold_on)) + (pp.hold_by ? ' (' + esc(pp.hold_by) + ')' : '') + '. ' + esc(pp.hold_reason || '') + (pp.hold_contact ? ' · ' + esc(ppWays(pp.hold_contact)) : '') + (pp.hold_until ? ' · back around ' + esc(fmtDate(pp.hold_until)) : '') + (pp.hold_note ? '<br>' + esc(pp.hold_note) : '') +
       '<div class="nx-btnrow" style="margin-top:8px"><button class="nx-btn sm" id="ppHoldEdit">Update hold</button><button class="nx-btn sm primary" id="ppUnhold">Take off hold</button></div></div>'
-    : '<div style="padding:0 16px 16px"><button class="nx-btn" id="ppHold">' + ico('lock') + 'Put placement on hold</button><div class="nx-help">Use this when the student asks to wait and has been told by call or email. They move to Placement, On hold.</div></div>';
+    : '<div style="padding:16px"><button class="nx-btn" id="ppHold">' + ico('lock') + 'Put placement on hold</button><div class="nx-help">Use this when the student asks to wait and has been told by call or email. They move to Placement, On hold.</div></div>';
   const docs = c.enr.length ? c.enr.map(e => placementDocsSection(c, e, (qualName(e.qualification_id) || 'Enrolment') + (e.year ? ' · ' + e.year : ''))).join('') : section('Placement documents', '<div style="padding:16px" class="nx-muted">Add an enrolment to track the documents needed before placement.</div>');
   const reqs = (c.reqs || []).map(r => '<li><div><b>' + esc((r.nex_facilities || {}).name || r.facility_text || 'Request') + '</b> ' + pill('placement', r.status) + '<small>Request' + (r.emailed_on ? ' · emailed ' + esc(fmtDate(r.emailed_on)) : '') + '</small></div></li>');
   const plcs = (c.plcs || []).map(p => '<li><div><b>' + esc((p.nex_facilities || {}).name || p.facility_text || 'Placement') + '</b> ' + pill('placement_stage', p.status) + '<small>' + esc([p.start_date ? 'starts ' + fmtDate(p.start_date) : '', BT_SHIFT_L[p.shift] || ''].filter(Boolean).join(' · ')) + '</small></div></li>');
   return (hold.indexOf('nx-warnbox') > -1 ? hold : '') +
-    section('Placement preferences and flags', '<div class="nx-form" id="ppForm" style="padding:16px">' + form + '</div><div style="padding:0 16px 16px"><button class="nx-btn primary" id="ppSave">Save</button> <span class="nx-muted" id="ppMsg"></span></div>') +
+    section('Placement preferences and flags', '<div id="ppForm" class="pp-form">' + form + '<div class="pp-save"><button class="nx-btn primary" id="ppSave">Save</button></div></div>') +
     (pp.hold ? '' : section('Hold', hold)) + docs +
     (reqs.length || plcs.length ? section('Placement requests and placements', '<ul class="nx-list">' + plcs.concat(reqs).join('') + '</ul>') : '');
 }
@@ -132,6 +136,9 @@ function ppBindTab(c, root, redraw) {
   const en = q('#pp_english_check'), enn = q('#pp_english_note');
   const sync2 = () => { if (enn) enn.closest('div').hidden = !en.value; };
   if (en) { en.onchange = sync2; sync2(); }
+  const fa = q('#pp_want_facility_id'), ft = q('#pp_want_facility_text');
+  const sync3 = () => { ft.closest('div').hidden = fa.value !== PP_OTHER; };
+  if (fa) { fa.onchange = () => { sync3(); if (fa.value === PP_OTHER) ft.focus(); }; sync3(); }
   if (q('#ppSave')) q('#ppSave').onclick = async () => {
     const btn = q('#ppSave'); btn.disabled = true;
     try {
@@ -139,7 +146,8 @@ function ppBindTab(c, root, redraw) {
       const patch = { pref_shifts: $$('[data-pps]', root).filter(x => x.checked).map(x => x.dataset.pps), availability: get('availability') || 'regular', availability_note: get('availability_note'),
         english_check: get('english_check'), english_note: get('english_note'), state: get('state'), interest_area: get('interest_area'), readiness: get('readiness'),
         want_start: get('want_start'), want_facility_id: get('want_facility_id'), want_facility_text: get('want_facility_text'), want_note: get('want_note'), placement_note: get('placement_note') };
-      if (patch.want_facility_id) patch.want_facility_text = null;
+      if (patch.want_facility_id === PP_OTHER) { patch.want_facility_id = null; if (!patch.want_facility_text) { btn.disabled = false; return showError(new Error('Type the name of the aged care, or choose No particular one.'), 'Which aged care?'); } }
+      else patch.want_facility_text = null;
       c.pp = await ppSave(stu.id, patch); toast('Saved'); redraw();
     } catch (e) { toast(e.message, true); btn.disabled = false; }
   };

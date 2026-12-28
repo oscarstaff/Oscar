@@ -164,6 +164,16 @@
 .nx-sec + .nx-sec{margin-top:12px;border-top:1px solid var(--nx-line)}   /* a gap, so each section reads as its own block */
 .nx-subblock{border-top:1px solid var(--nx-line)}.nx-subblock:first-child{border-top:0}
 .nx-sub-t{margin:0;padding:14px 16px 10px;font-size:13px;font-weight:600;color:var(--nx-ink)}
+.nx-sub-r,.nx-docall{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;justify-content:space-between;padding-right:16px}
+.nx-docall{padding:12px 16px 4px}.nx-docall .nx-help{flex:1 1 320px;margin:0;max-width:none}
+.pp-form{container-type:inline-size;padding:4px 16px 16px}
+.pp-grp{margin:0;padding:12px 0 16px;border:0;min-width:0}.pp-grp+.pp-grp{border-top:1px solid var(--nx-line)}
+.pp-grp legend{float:left;width:100%;padding:0;margin:0 0 10px;font-size:13px;font-weight:600;color:var(--nx-ink)}
+.pp-row{clear:both;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 16px;align-items:start}
+.pp-row .full{grid-column:1/-1}.pp-row .nx-ta{min-height:64px}
+.pp-shifts{min-height:34px;align-items:center}
+@container (max-width:760px){.pp-row{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container (max-width:460px){.pp-row{grid-template-columns:minmax(0,1fr)}}
 .nx-sec-h{display:flex;align-items:center;gap:8px;width:100%;padding:14px 16px;border:0;background:var(--nx-sunken);font:inherit;font-weight:600;color:var(--nx-ink);cursor:pointer;text-align:left}
 .nx-sec-h .nx-ico{transition:transform .15s}
 .nx-sec-h[aria-expanded="false"] .nx-ico{transform:rotate(-90deg)}
