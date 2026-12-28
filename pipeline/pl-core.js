@@ -43,7 +43,7 @@ function payStatusHtml(p) {
     : p.verify_status === 'rejected' ? '<span class="nx-pill bad" title="' + esc(p.verify_note || '') + '">Not received</span>' : '<span class="nx-pill ok"' + (p.verify_note === PAY_ACC ? ' title="Added by ' + esc(p.verified_by || 'Accounts') + ' of Accounts. Nobody else checked it."' : '') + '>' + (p.verify_note === PAY_ACC ? 'Verified: added by Accounts' : 'Confirmed') + '</span>';
   if (p.auto_verified) h += ' <span class="nx-pill info" title="' + esc(p.auto_review_at ? 'Added by ' + (p.auto_verified_by || 'a hub admin') + ' and checked by ' + (p.auto_review_by || 'Accounts') : 'Added by ' + (p.auto_verified_by || 'a hub admin') + '. Accounts check it later.') + '">Auto-verified</span>';
   /* a hub admin's cash skips the second-person handover check (the database writes handover_status verified with a note saying so): never show that as "checked" */
-  if (p.auto_verified && p.handover_status === 'verified') h += ' <span class="nx-pill warn" title="' + esc(p.handover_note || 'Added by a hub admin, so no second person checked the handover') + '">Cash handover not checked</span>';
+  if (p.auto_verified && p.handover_status === 'verified') h += ' <span class="nx-pill warn" title="' + esc(p.handover_note || 'Added by a hub admin, so no second person checked the handover') + '">Admin Entry</span>';
   else if (p.handover_status === 'awaiting') h += ' <span class="nx-pill warn" title="An admin checks the cash handover">Cash: admin to check</span>';
   else if (p.handover_status === 'verified') h += ' <span class="nx-pill ok" title="' + esc('Checked by ' + (p.handover_by || 'an admin')) + '">Cash handover checked</span>';
   return h;
