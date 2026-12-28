@@ -242,7 +242,7 @@ T('a tab left over from a Nexus launch (before this change) is forgotten and ask
 T('the gate and the page no longer read a Nexus launch token or hold the launch key', async () => {
   const html = read('nex.html'); assert.ok(!html.includes(LAUNCH_KEY), 'the launch key must not be in nex.html');
   assert.ok(!/hmacHex|sb_at\b.*payload|nex_mode',?\s*'hub'/.test(gateSrc), 'no token check left in the gate');
-  for (const f of ['pl-core', 'pl-security', 'pl-signin', 'pl-help', 'pl-faq']) { const src = read('pipeline/' + f + '.js'); assert.ok(!/askHub|Enter your code in Nexus|Open Yatra from the Nexus Nodes page/.test(src), f + ' still has a hub path'); }
+  for (const f of ['pl-core', 'pl-security', 'pl-signin']) { const src = read('pipeline/' + f + '.js'); assert.ok(!/askHub|Enter your code in Nexus|Open Yatra from the Nexus Nodes page/.test(src), f + ' still has a hub path'); }
 });
 T('the inline gate script parses and its sha256 is in the Content-Security-Policy', async () => {
   const html = read('nex.html'); const csp = /Content-Security-Policy"\s+content="([^"]*)"/.exec(html)[1];
@@ -823,8 +823,7 @@ T('admin actions that need a real code (aal2) skip the passkey card; a passkey t
   assert.ok(/pkEnd\(v\.j\.access_token\)/.test(src) && /if \(done\) \{ pkEnd\(b\.access_token\)/.test(src), 'a passkey session made after the card closed is ended');
   assert.ok(/o\.must && !locked && typeof siSignOut === 'function'\) await siSignOut\(\); \}   \/\* never a different person/.test(src), 'a failed swap while opening Yatra signs out');
 });
-T('the passkey card and its words: plain, no Nexus-only wording, and the Yatra FAQ and Nexus notes say passkeys now work in Yatra', async () => {
-  const faq = read('pipeline/pl-help.js'); assert.ok(/How do I add a passkey\?/.test(faq) && /Profile, then Passkeys/.test(faq));
+T('the passkey card and its words: plain, no Nexus-only wording, and the Nexus notes say passkeys now work in Yatra', async () => {
   const idx = read('index.html'), prof = read('nexus-profile.js');
   assert.ok(!/will come back for Yatra later|not used to sign in at the moment/.test(idx)); assert.ok(!/used for Yatra later|ready when Yatra uses/.test(prof)); assert.ok(/shared computer/.test(idx));
   assert.ok(!/no passkeys on this page/i.test(read('pipeline/pl-signin.js')));

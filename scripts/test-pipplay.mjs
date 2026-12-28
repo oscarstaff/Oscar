@@ -74,7 +74,6 @@ function page(o = {}) {
   const body = new El('body', P), app = new El('div', P); app.id = 'app'; body.appendChild(app);
   for (const id of ['mfa', 'lock', '__gate']) { const e = new El('div', P); e.id = id; e.hidden = true; body.appendChild(e); }
   const fab = new El('button', P); fab.id = 'nexiFab'; fab.className = 'nx-nexifab'; fab.rect = { left: 1300, top: 720, width: 52, height: 52 }; body.appendChild(fab);
-  const panel = new El('section', P); panel.id = 'nexiPanel'; panel.hidden = true; body.appendChild(panel);
   const find = s => s === 'body' ? body : body.all().find(e => s[0] === '#' ? e.id === s.slice(1) : e.cls.has(s.slice(1))) || null;
   const add = (list, t, f, opt) => list.push({ t, f, opt });
   const del = (list, t, f) => { const i = list.findIndex(x => x.t === t && x.f === f); if (i > -1) list.splice(i, 1); };
@@ -95,7 +94,7 @@ function page(o = {}) {
   vm.runInContext(read('pipeline/pl-pip.js'), ctx, { filename: 'pl-pip' });
   if (o.view) vm.runInContext(viewPart(), ctx, { filename: 'pl-view' });
   if (!o.noPlay) vm.runInContext(read('pipeline/pl-pipplay.js'), ctx, { filename: 'pl-pipplay' });
-  Object.assign(P, { ctx, body, app, fab, panel, document, r: s => vm.runInContext(s, ctx) });
+  Object.assign(P, { ctx, body, app, fab, document, r: s => vm.runInContext(s, ctx) });
   P.layer = () => find('#petLayer');
   P.stage = () => P.r('PLAY.stage');
   P.fire = (t, e = {}, where = 'win') => P.listeners[where].filter(x => x.t === t).forEach(x => x.f(Object.assign({ type: t, isTrusted: true, screenX: 0, screenY: 0, preventDefault() { P.prevented = true; }, stopPropagation() { P.stopped = true; } }, e)));
@@ -103,10 +102,8 @@ function page(o = {}) {
   P.hide = on => { document.hidden = on; P.fire('visibilitychange', {}, 'doc'); };
   P.timers = () => C.timers.size - (o.noPlay || !C.timers.has(P.r('PR.mt')) ? 0 : 1);   /* the muttering has one long timer of its own (tests 26) */
   P.pop = () => find('#petPop'); P.say = () => { const b = P.pop() && P.pop().querySelector('.pr-say'); return b ? b.textContent : null; };
-  /* the helper button as pl-faq.js has it: one click opens or closes help, before the pet hears of it */
-  fab.addEventListener('click', () => { panel.hidden = !panel.hidden; P.toggles = (P.toggles || 0) + 1; });
   if (!o.noPlay && !o.visits) P.r('petRoam = () => "away"');   /* tests 1 to 28 are about coming out when nobody is there; visits while someone works have their own (29 on) */
-  if (!o.noInit) P.r('petPlayInit(document.getElementById("nexiFab"), document.getElementById("nexiPanel"))');
+  if (!o.noInit) P.r('petPlayInit(document.getElementById("nexiFab"))');
   return P;
 }
 /* only the pet part of pl-view.js: loading, saving and resetting */
@@ -147,9 +144,9 @@ await T('4. the layer never takes a click, is hidden from screen readers and pri
   assert.match(css, /#petLayer \*\{pointer-events:none\}/); assert.match(css, /@media print\{#petLayer\{display:none!important\}\}/);
   assert.equal(L.style.width, '1366px'); assert.equal(L.style.height, '800px');
 });
-await T('5. never shows over a dialog, the help panel, the tour, a lock or sign-in screen, or a hidden app; leaves within 1 second', async () => {
+await T('5. never shows over a dialog, the tour, a lock or sign-in screen, or a hidden app; leaves within 1 second', async () => {
   const blocks = {
-    dialog: P => { P.ctx.modalStack.push({}); }, panel: P => { P.panel.hidden = false; }, tour: P => { const t = new El('div', P); t.className = 'nx-tour'; P.body.appendChild(t); },
+    dialog: P => { P.ctx.modalStack.push({}); }, tour: P => { const t = new El('div', P); t.className = 'nx-tour'; P.body.appendChild(t); },
     mfa: P => { P.document.getElementById('mfa').hidden = false; }, lock: P => { P.document.getElementById('lock').hidden = false; }, gate: P => { P.document.getElementById('__gate').hidden = false; },
     hrsLock: P => { const e = new El('div', P); e.id = 'hrsLock'; P.body.appendChild(e); }, ogPanel: P => { const e = new El('div', P); e.id = 'ogPanel'; P.body.appendChild(e); },
     ogCover: P => { const e = new El('div', P); e.id = 'ogCover'; P.body.appendChild(e); }, app: P => { P.app.hidden = true; }, hours: P => { P.ctx.HRS.locked = true; }
@@ -211,11 +208,11 @@ await T('14. no leftovers after 50 starts and stops', async () => {
   for (let i = 0; i < 50; i++) { await P.C.go(10 * MIN + 3000); assert.ok(out(P), 'start ' + i); P.fire(i % 2 ? 'keydown' : 'pointerdown'); await P.C.go(1100); assert.equal(out(P), false, 'stop ' + i); }
   assert.equal(P.listeners.win.length, lw); assert.equal(P.listeners.doc.length, ld); assert.equal(P.body.all().filter(e => e.id === 'petLayer').length, 0);
   assert.equal(P.timers(), 1); assert.equal(P.C.anims.size, 0); assert.equal(P.fab.cls.has('pet-out'), false); assert.deepEqual(P.warns, []);
-  P.r('petPlayInit(document.getElementById("nexiFab"), document.getElementById("nexiPanel"))'); assert.equal(P.listeners.win.length, lw, 'init twice binds once');
+  P.r('petPlayInit(document.getElementById("nexiFab"))'); assert.equal(P.listeners.win.length, lw, 'init twice binds once');
 });
 await T('15. if the pets file does not load, Yatra still opens and the helper is Pip', async () => {
   const html = read('nex.html'); assert.match(html, /'pl-pip','pl-pipplay','pl-motion'/); assert.match(html, /if\(n==='pl-pipplay'\)\{try\{console\.warn\([^)]*\);\}catch\(e\)\{\} return;\}/);
-  assert.match(read('pipeline/pl-faq.js'), /if \(typeof petPlayInit === 'function'\) \{ try \{ petPlayInit\(fab, panel\); \} catch/);
+  assert.match(read('pipeline/pl-pip.js'), /if \(typeof petPlayInit === 'function'\) \{ try \{ petPlayInit\(fab\); \} catch/);
   const P = page({ noPlay: true, noInit: true, view: true, store: { 'yl_view_Test Staff': '{"pet":"ibby"}' } }); P.r('viewLoad()');
   assert.equal(P.r('petName()'), 'Pip', 'no pictures for Ibby: Pip'); assert.match(P.r('petFace()'), /class="pip /);
   const s = read('pipeline/pl-core.js') + read('pipeline/pl-lock.js'); assert.match(s, /typeof petStop === 'function'/);
@@ -223,20 +220,19 @@ await T('15. if the pets file does not load, Yatra still opens and the helper is
 await T('16. each person picks their pet in My view and can switch pets off; Reset brings back Pip, switched on', async () => {
   const P = page({ view: true, store: { 'yl_view_Test Staff': '{"pet":"nekky"}' } }); P.r('viewLoad()');
   assert.equal(P.r('petName()'), 'Nekky'); assert.match(P.r('petFace()'), /class="pip pet-face/);
-  P.r('viewPet("pet", "ibby")'); assert.equal(JSON.parse(P.store['yl_view_Test Staff']).pet, 'ibby'); assert.equal(P.fab.getAttribute('aria-label'), 'Ask Ibby about Yatra or a student');
+  P.r('viewPet("pet", "ibby")'); assert.equal(JSON.parse(P.store['yl_view_Test Staff']).pet, 'ibby'); assert.equal(P.fab.getAttribute('aria-label'), 'Pat Ibby, your pet');
   await P.C.go(10 * MIN + 1000); assert.equal(P.layer().dataset.pet, 'ibby');
   P.r('viewPet("pet", "yognose")'); assert.equal(out(P), false, 'a new pick takes the old pet away'); await P.C.go(10 * MIN + 1000); assert.equal(P.layer().dataset.pet, 'yognose');
   P.r('viewPet("pets", "off")'); await P.C.go(1000); assert.equal(out(P), false); await P.C.go(30 * MIN); assert.equal(out(P), false, 'switched off');
   P.r('viewReset()'); assert.equal(P.store['yl_view_Test Staff'], undefined); assert.equal(P.r('petName()'), 'Pip'); assert.equal(P.r('petOn()'), true);
   for (const bad of ['{"pet":"cat"}', '{"pet":"<b>"}', '{"pet":7,"pets":"maybe"}', '{"pets":true}']) { P.store['yl_view_Test Staff'] = bad; P.r('viewLoad()'); assert.equal(P.r('petName()'), 'Pip', bad); assert.equal(P.r('petOn()'), true, bad); }
 });
-await T('17. the chosen pet is the helper: name, button and greeting; the answers stay the same', async () => {
+await T('17. the chosen pet: name, button and greeting', async () => {
   const P = page({ view: true }); P.r('VW.d.pet = "ibby"');
   assert.equal(P.r('petWords("What can I ask Pip?")'), 'What can I ask Ibby?'); assert.equal(P.r("petWords('Pip’s panel')"), 'Ibby’s panel'); assert.equal(P.r('petWords("Pipeline")'), 'Pipeline');
-  const faq = read('pipeline/pl-faq.js'); assert.match(faq, /fab\.innerHTML = petFace\(\);/); assert.match(faq, /I’m ' \+ esc\(petName\(\)\)/); assert.match(faq, /esc\(petWords\(pipFill\(h\.a\)\)\)/);
-  assert.match(read('pipeline/pl-pip.js'), /'! I am ' \+ petName\(\) \+ '\. Tap me if you get stuck\.'/);
+  assert.match(read('pipeline/pl-pip.js'), /fab\.innerHTML = petFace\(\);/);
+  assert.match(read('pipeline/pl-pip.js'), /'! I am ' \+ petName\(\) \+ '\.', 6500/);
   assert.match(read('pipeline/pl-batches.js'), /nx-pipask">' \+ petFace\(\)/); assert.match(read('pipeline/pl-batches.js'), /toast\(petName\(\) \+ ' will ask again on '/);
-  const help = read('pipeline/pl-help.js'); assert.match(help, /What can I ask Pip\?/, 'the help words themselves are unchanged');
 });
 await T('18. the drawings: five pets, a button face each, Pip keeps his own button, and his full body has its own head', async () => {
   const P = page();
@@ -263,7 +259,7 @@ await T('20. a broken drawing takes the pet away and Yatra carries on', async ()
   assert.equal(out(P), false); assert.equal(P.stage(), 'wait'); assert.equal(P.warns.length, 1);
 });
 await T('21. wired into the build: the version bump, the CI job, and the architecture notes', async () => {
-  assert.match(read('index.html'), /nex\.html\?v=362/); assert.match(read('.github/workflows/check.yml'), /test-pipplay\.mjs/); assert.match(read('docs/ARCHITECTURE.md'), /`pl-pipplay`/);
+  assert.match(read('index.html'), /nex\.html\?v=363/); assert.match(read('.github/workflows/check.yml'), /test-pipplay\.mjs/); assert.match(read('docs/ARCHITECTURE.md'), /`pl-pipplay`/);
   assert.doesNotMatch(read('pipeline/pl-pipplay.js'), /debug|PET_DEBUG|\?pets=/i, 'no debug switch shipped');
 });
 await T('22. Yognose, Nekky, Ibby and Vipex have Pip’s life on the button: eyes that look and blink, a reaction on hover, and a nap', async () => {
@@ -294,13 +290,10 @@ await T('23. pointing at the button: a trick with a bubble, never the same twice
   const P = page(); P.fab.fire('pointerenter', { pointerType: 'touch' }); await P.C.go(1000); assert.equal(P.pop(), null);
   P.fab.fire('pointerenter'); await P.C.go(100); P.fab.fire('pointerleave'); await P.C.go(1000); assert.equal(P.pop(), null, 'a quick pass does nothing');
 });
-await T('24. clicks: help opens and closes exactly as before; closing gets a thank-you, five fast clicks get a pet that has had enough; the keyboard and touch get neither', async () => {
-  const P = page(); P.fab.fire('pointerdown'); P.fab.fire('click'); assert.equal(P.panel.hidden, false); await P.C.go(200); assert.equal(P.pop(), null, 'nothing over open help');
-  P.fab.fire('pointerenter'); await P.C.go(2000); assert.equal(P.pop(), null, 'pointing does nothing while help is open'); P.fab.fire('pointerleave');
-  await P.C.go(3000); P.fab.fire('click'); assert.equal(P.panel.hidden, true); assert.equal(P.say(), P.r('PET_PETTED.pip[1]')); assert.equal(P.pop().querySelectorAll('.pr-heart').length, 4); await P.C.go(3000); assert.equal(P.pop(), null);
-  for (const from of [true, false]) { const Q = page(); Q.panel.hidden = from; for (let i = 0; i < 5; i++) { Q.fab.fire('click'); await Q.C.go(100); } assert.equal(Q.toggles, 5, 'five clicks, five toggles'); assert.equal(Q.panel.hidden, !from);
-    if (!Q.panel.hidden) { assert.equal(Q.pop(), null); Q.fab.fire('click'); assert.equal(Q.toggles, 6); } assert.equal(Q.say(), Q.r('PET_POKED.pip[1]'), 'had enough, once help is shut'); }
-  const K = page(); K.panel.hidden = false; K.fab.fire('click', { detail: 0 }); await K.C.go(300); assert.equal(K.pop(), null, 'keyboard'); K.panel.hidden = false; K.fab.fire('pointerdown', { pointerType: 'touch' }); K.fab.fire('click'); assert.equal(K.pop(), null, 'touch');
+await T('24. a press gets a thank-you with hearts, from a mouse, a finger or the keyboard; five fast ones get a pet that has had enough; there is no help panel', async () => {
+  for (const e of [{}, { detail: 0 }, { pointerType: 'touch' }]) { const P = page(); P.fab.fire('pointerdown', e); P.fab.fire('click', e); assert.equal(P.say(), P.r('PET_PETTED.pip[1]')); assert.equal(P.pop().querySelectorAll('.pr-heart').length, 4); await P.C.go(3000); assert.equal(P.pop(), null); }
+  const Q = page(); for (let i = 0; i < 5; i++) { Q.fab.fire('click'); await Q.C.go(100); } assert.equal(Q.say(), Q.r('PET_POKED.pip[1]'), 'had enough');
+  const N = page(); N.fab.fire('click', { isTrusted: false }); assert.equal(N.pop(), null); assert.doesNotMatch(read('nex.html') + read('pipeline/pl-pip.js') + read('pipeline/pl-pipplay.js'), /nexiPanel|pl-faq|pl-piplook|pl-help|get stuck/);
 });
 await T('25. sound is off to start with: nothing is even made; on, it plays, is saved, and Reset switches it off', async () => {
   const P = page({ view: true }); P.r('viewLoad()'); P.fab.fire('pointerenter'); await P.C.go(12 * MIN); assert.equal(P.audio.length, 0); P.fab.fire('pointerleave');
@@ -314,7 +307,7 @@ await T('25. sound is off to start with: nothing is even made; on, it plays, is 
 await T('26. muttering: about every 15 to 20 minutes, only when someone is there and nothing is in the way', async () => {
   const run = async (f, o) => { const P = page(o); if (f) f(P); let k = 0, was = null, at = []; for (let i = 0; i < 61 * 60; i++) { if (!P.idle && i % 30 === 0) P.fire('keydown'); await P.C.go(1000); const s = P.say(); if (s && !was) { k++; at.push(i); } was = s; } return { k, at, P }; };
   const A = await run(); assert.ok(A.k >= 3 && A.k <= 4, 'in an hour: ' + A.k); for (let i = 1; i < A.at.length; i++) assert.ok(A.at[i] - A.at[i - 1] >= 899 && A.at[i] - A.at[i - 1] <= 1202);
-  assert.equal((await run(P => { P.panel.hidden = false; })).k, 0, 'help open'); assert.equal((await run(P => { P.ctx.modalStack.push({}); })).k, 0, 'a dialog'); assert.equal((await run(P => { P.r('VW.d.pets = "off"'); }, { view: true })).k, 0, 'switched off');
+  assert.equal((await run(P => { P.ctx.modalStack.push({}); })).k, 0, 'a dialog'); assert.equal((await run(P => { P.r('VW.d.pets = "off"'); }, { view: true })).k, 0, 'switched off');
   const I = page(); let m = 0; for (let i = 0; i < 200; i++) { await I.C.go(20000); if (I.pop()) m++; } assert.equal(m, 0, 'nobody there');
   const O = page({ view: true }); O.r('VW.d.pets = "off"'); O.fab.fire('pointerenter'); await O.C.go(500); assert.ok(O.pop(), 'pointing still works with play switched off');
 });
@@ -356,7 +349,7 @@ await T('31. the pointer coming close: a fright and away, never home; every pet 
 });
 await T('32. a visit carries on behind a dialog, and makes way for help, a lock, sign-out and a hidden tab; reduced motion and touch', async () => {
   const up = async () => { const P = page({ visits: true, view: true }); await busy(P, 47000); assert.ok(out(P)); return P; };
-  let P = await up(); P.ctx.modalStack.push({}); P.r('petHush()'); assert.ok(out(P), 'it stays, behind the dialog'); await busy(P, 3000); assert.ok(out(P)); P.ctx.modalStack.length = 0; await busy(P, 2000); assert.ok(out(P)); assert.ok(/#petLayer\{[^}]*z-index:8001/.test(read('nex.html')) && /\.modal-bg\{[^}]*z-index:9000/.test(read('nex.html')), 'dialogs are over the pet'); P = await up(); P.panel.hidden = false; await P.C.go(1000); assert.equal(out(P), false);
+  let P = await up(); P.ctx.modalStack.push({}); P.r('petHush()'); assert.ok(out(P), 'it stays, behind the dialog'); await busy(P, 3000); assert.ok(out(P)); P.ctx.modalStack.length = 0; await busy(P, 2000); assert.ok(out(P)); assert.ok(/#petLayer\{[^}]*z-index:8001/.test(read('nex.html')) && /\.modal-bg\{[^}]*z-index:9000/.test(read('nex.html')), 'dialogs are over the pet');
   P = await up(); P.ctx.locked = true; P.r('petStop()'); assert.equal(out(P), false); assert.equal(P.C.timers.size, 0); P = await up(); P.hide(true); assert.equal(out(P), false); P.hide(false); await busy(P, 7000); assert.equal(out(P), false, 'not the moment they come back');
   const D = page({ visits: true }); D.ctx.modalStack.push({}); await busy(D, 60000); assert.equal(out(D), false, 'waits behind a dialog'); D.ctx.modalStack.length = 0; await busy(D, 5000); assert.ok(out(D));
   const R = page({ visits: true, reduce: true }); await busy(R, 9 * MIN); assert.equal(out(R), false); const X = page({ visits: true }); X.fire('pointermove', { screenX: 1, clientX: 5, clientY: 5, pointerType: 'touch' }); assert.equal(X.r('playPtr()'), null);

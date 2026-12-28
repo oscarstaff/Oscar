@@ -41,8 +41,8 @@ function pipSVG(extra) {
   return '<svg class="pip ' + (extra || '') + '" viewBox="2 2.5 28 28" aria-hidden="true" focusable="false" shape-rendering="crispEdges">' + PIP_BODY + '</svg>';
 }
 
-/* ---------- the pets: each person picks one in My view (pl-view.js), and it is their helper too ----------
-   Only the name, greeting and button picture change; the answers stay the same. Pip is the standard one and is always there. The other pets
+/* ---------- the pets: each person picks one in My view (pl-view.js) ----------
+   Only the name, greeting and button picture change. Pip is the standard one and is always there. The other pets
    need their pictures from pl-pipplay.js (PET_ART), so if that file did not load, everyone simply has Pip. */
 const PETS = [
   { id: 'pip', name: 'Pip', animal: 'Tibetan mastiff' },
@@ -69,25 +69,23 @@ function petWords(s) { const n = petName(); return n === 'Pip' ? String(s) : Str
 /* the chosen pet changed (My view, or another tab): the button, its label and an open panel follow */
 function petRefresh() {
   const f = typeof document !== 'undefined' && document.getElementById('nexiFab'); if (!f) return;
-  const n = petName(); f.innerHTML = petFace(); f.setAttribute('aria-label', 'Ask ' + n + ' about Yatra or a student'); f.dataset.pet = petPick().id;
-  const p = document.getElementById('nexiPanel'); if (p) p.setAttribute('aria-label', n + ' help');
-  if (p && !p.hidden && typeof p.pipHome === 'function') p.pipHome();
+  const n = petName(); f.innerHTML = petFace(); f.setAttribute('aria-label', 'Pat ' + n + ', your pet'); f.dataset.pet = petPick().id;
   if (typeof petPlayChanged === 'function') petPlayChanged();
 }
 
-const PIP_TIPS = [
-  [/^#\/leads/, 'Tip: the Follow-up tag shows who is due a 1st, 2nd or 3rd follow-up. The No Show tab lists everyone who missed, cancelled or moved a class.'],
-  [/^#\/firstaid/, 'Tip: press Attended on a booking and your name is kept against it.'],
-  [/^#\/calls/, 'Tip: log every call. A number we do not know becomes a lead flagged to you.'],
-  [/^#\/payments/, 'Tip: a lead who pays $200 or more becomes a student on their own.'],
-  [/^#\/logbooks/, 'Tip: choose the logbook the receipt is for. If it is not the one they were given, it is flagged.']
-];
-function pipLife(fab, panel, first) {
+/* the round button in the corner: the chosen pet, only for fun since Yatra 363 (Sanny, 28 Dec 2026: the help panel and its typed questions were taken out). Pressing it pats the pet. */
+function nexiInit() {
+  if ($('#nexiFab')) return;
+  const fab = document.createElement('button'); fab.id = 'nexiFab'; fab.type = 'button'; fab.className = 'nx-nexifab nx-noprint'; fab.setAttribute('aria-label', 'Pat ' + petName() + ', your pet'); fab.dataset.pet = petPick().id; fab.innerHTML = petFace();
+  document.body.appendChild(fab); pipLife(fab, (ME.name || '').split(' ')[0]);
+  if (typeof petPlayInit === 'function') { try { petPlayInit(fab); } catch (e) { console.warn('[pets] play', e); } }   /* tricks, noises and coming out to play (pl-pipplay.js); Yatra works the same without them */
+}
+function pipLife(fab, first) {
   const reduce = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const all = () => $$('.pip');
   const mark = (cls, on) => all().forEach(s => s.classList.toggle(cls, on));
   const fx = document.createElement('div'); fx.id = 'pipFx'; fx.className = 'nx-noprint'; fx.setAttribute('aria-hidden', 'true'); document.body.appendChild(fx);
-  let last = Date.now(), asleep = false, say = null, sayT = 0, lastTip = 0, dwell = 0;
+  let last = Date.now(), asleep = false, say = null, sayT = 0, dwell = 0;
 
   /* eyes follow the pointer, a pixel at a time */
   const look = (cx, cy) => {
@@ -111,10 +109,10 @@ function pipLife(fab, panel, first) {
   };
   const hush = () => { clearTimeout(sayT); if (say) { say.remove(); say = null; } };
   const speak = (text, ms) => {
-    if (!panel.hidden || modalStack.length) return;
+    if (modalStack.length) return;
     hush(); say = document.createElement('div'); say.id = 'pipSay'; say.className = 'nx-noprint'; say.setAttribute('role', 'status');
     say.innerHTML = '<span></span><button type="button" aria-label="Dismiss">' + ico('x') + '</button>'; say.firstChild.textContent = text;
-    say.onclick = e => { const dismiss = e.target.closest('button'); hush(); if (!dismiss) fab.click(); };
+    say.onclick = hush;
     document.body.appendChild(say); sayT = setTimeout(hush, ms || 7000);
   };
   const wake = () => { last = Date.now(); if (asleep) { asleep = false; mark('sleep', false); fab.classList.remove('sleep'); perk(); } };
@@ -124,16 +122,10 @@ function pipLife(fab, panel, first) {
   document.addEventListener('keydown', wake); document.addEventListener('pointerdown', wake);
   fab.addEventListener('pointerenter', () => { mark('perk', true); dwell = setTimeout(hearts, 900); });
   fab.addEventListener('pointerleave', () => { clearTimeout(dwell); mark('perk', false); });
-  fab.addEventListener('click', () => { if (panel.hidden) return; hush(); fab.classList.remove('bark'); void fab.offsetWidth; fab.classList.add('bark'); setTimeout(() => fab.classList.remove('bark'), 560); hearts(); });
-  panel.addEventListener('click', e => { if (e.target.closest('[data-q]')) { const s = panel.querySelector('.pip'); if (s) { s.classList.add('nod'); setTimeout(() => s.classList.remove('nod'), 600); } } });
-  setInterval(() => { if (!asleep && Date.now() - last > 90000 && panel.hidden) { asleep = true; mark('sleep', true); fab.classList.add('sleep'); hush(); } }, 5000);
+  fab.addEventListener('click', () => { hush(); if (typeof prButton === 'function') return;   /* pl-pipplay.js does the thank-you */ fab.classList.remove('bark'); void fab.offsetWidth; fab.classList.add('bark'); setTimeout(() => fab.classList.remove('bark'), 560); hearts(); });
+  setInterval(() => { if (!asleep && Date.now() - last > 90000) { asleep = true; mark('sleep', true); fab.classList.add('sleep'); hush(); } }, 5000);
   fab.classList.toggle('pip-calm', reduce);
 
-  window.addEventListener('hashchange', () => {
-    const h = location.hash || ''; const t = PIP_TIPS.find(x => x[0].test(h)); if (!t) return;
-    const seen = (sessionStorage.getItem('pip_tips') || '').split('|'); if (seen.indexOf(t[1]) >= 0 || Date.now() - lastTip < 45000) return;
-    setTimeout(() => { if (!panel.hidden || modalStack.length || (location.hash || '') !== h) return; seen.push(t[1]); try { sessionStorage.setItem('pip_tips', seen.join('|')); } catch (e) { } lastTip = Date.now(); speak(t[1], 8000); }, 1400);
-  });
-  if (!sessionStorage.getItem('pip_hi')) { try { sessionStorage.setItem('pip_hi', '1'); } catch (e) { } setTimeout(() => { lastTip = Date.now(); speak('Hi' + (first ? ' ' + first : '') + '! I am ' + petName() + '. Tap me if you get stuck.', 6500); }, 2500); }
+  if (!sessionStorage.getItem('pip_hi')) { try { sessionStorage.setItem('pip_hi', '1'); } catch (e) { } setTimeout(() => { speak('Hi' + (first ? ' ' + first : '') + '! I am ' + petName() + '.', 6500); }, 2500); }
   blinkLoop();
 }

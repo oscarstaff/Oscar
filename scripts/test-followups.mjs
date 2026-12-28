@@ -35,7 +35,7 @@ vm.runInContext([
   line(core, 'const STUDENT_MIN'), line(core, 'const payConfirmed'), line(core, 'const sumPaid'), line(core, 'const FE ='), lift(core, 'feReady'), line(core, 'const kindQ'), lift(core, 'kindOf'), lift(core, 'countKind'),
   line(src, 'const FU_NTH'), between(src, 'const FU_SORT = {', '/* the status tag for one lead').replace(/^const /gm, 'var '), lift(src, 'fuFilter'), line(src, 'const leadWho'), lift(src, 'leadFuCount'),
   line(src, 'const FU_AUTO'), line(src, 'const fuLead'), lift(src, 'fuCourseTag'), line(src, 'const fuReturning'), line(src, 'const FU_STAGE_OFF'), lift(src, 'fuPaidStop'), line(src, 'const fuStopped'), line(src, 'const fuDocsDue'), line(src, 'const fuChasePay'), line(src, 'const FU_DOCS_IN'), line(src, 'const fuOwed'), line(src, 'const fuAllDone'), line(src, 'const fuOwes'), line(src, 'const fuOpenEnr'), line(src, 'const fuNoneLeft'), lift(src, 'fuStartable'), line(src, 'const fuCanStart'),
-  lift(src, 'fuNextSlot'), line(src, 'const fuEnrOpts'), lift(src, 'startFollowups'), lift(src, 'fuDocsDone'), line(src, 'const fuMin'), lift(src, 'fuPayDue'), lift(src, 'fuDueAt'), lift(src, 'addFollowup'), 'function nyOfferBox() { return ""; }', lift(src, 'sideCards'),
+  lift(src, 'fuNextSlot'), line(src, 'const fuEnrOpts'), lift(src, 'startFollowups'), lift(src, 'fuDocsDone'), line(src, 'const fuMin'), lift(src, 'fuPayDue'), lift(src, 'fuDueAt'), lift(src, 'addFollowup'), 'function nyOfferBox() { return ""; } function freshTake() { return null; }', lift(src, 'sideCards'),
   line(src, 'const nlBtnText'), line(src, 'const nlWhy'), lift(src, 'nlOpen'), line(src, 'const returnPill'), lift(rep, 'crReturning')
 ].join('\n'), ctx);
 const R = n => vm.runInContext(n, ctx), plain = v => JSON.parse(JSON.stringify(v));

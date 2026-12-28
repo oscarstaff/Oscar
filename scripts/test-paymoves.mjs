@@ -255,13 +255,8 @@ t('errors are never shown in a toast: the dialogs use showError, and pl-ui route
   assert.ok(!/toast\([^)]*,\s*true\)/.test(tail), 'the new code never calls toast(..., true)');
   assert.match(src['pl-ui'], /if \(bad\) \{ showError\(msg\); return; \}/);
 });
-t('the help text and the docs say admins (Yatra or hub, 19 Dec 2026)', () => {
-  const f = read('pipeline/pl-help.js'); assert.match(f, /Only admins can void\./); assert.match(f, /Only admins \(open Edit on the payment\), and only when/); assert.match(f, /Only admins can void, restore or delete a payment/); assert.ok(!/hub admin/i.test(f.split('\n').filter(l => !l.includes('"id":"conversion-report"')).join('\n')), 'no hub-only wording left in the help, except for the Conversion report');
+t('the docs say admins (Yatra or hub, 19 Dec 2026)', () => {
   assert.match(read('docs/ARCHITECTURE.md'), /ADMINS: `is_current_user_yatra_admin\(\)` since 19 Dec 2026/); assert.match(read('docs/ARCHITECTURE.md'), /nex\.pay_verify/);
-});
-t('the help entries are in pl-help.js', () => {
-  const f = read('pipeline/pl-help.js');
-  ['How do I move a payment to another enrolment?', 'How do I void a wrong payment?', 'Can a payment be deleted for good?', 'Where can I see what was moved, voided or deleted?'].forEach(q => assert.ok(f.includes(q), q));
 });
 t('the page, its docs and its workflow are wired', () => {
   assert.match(read('docs/ARCHITECTURE.md'), /Moving, voiding and deleting a payment/);

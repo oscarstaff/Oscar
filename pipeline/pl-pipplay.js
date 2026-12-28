@@ -614,16 +614,14 @@ function prEnter(T, e) {
   PR.over = T; PR.run = 0; PR.ht = prTimer(() => { PR.ht = 0; const p = PR.pop; if (prOn(T) && !(p && p.T.btn === T.btn && !p.mut && !p.going)) prNext(T); }, PR_MS.hover);
 }
 function prLeave(T) { if (!prOn(T)) return; clearTimeout(PR.ht); PR.ht = 0; PR.over = null; const p = PR.pop; if (p && p.T.btn === T.btn && !p.busy) prDown(); }
-/* the helper button. It opens and closes help by itself (pl-faq.js, before this runs) and nothing here changes that. While help is open the pet stays out of the way;
-   the click that closes it gets a thank-you with hearts, or, after five fast clicks, a pet that has had enough */
-function prButton(fab, panel) {
+/* the pet's button: a press gets a thank-you with hearts or, after five fast ones, a pet that has had enough */
+function prButton(fab) {
   const T = () => ({ btn: fab, at: fab, id: petPick().id });
   fab.addEventListener('pointerenter', e => prTry(() => prEnter(T(), e))); fab.addEventListener('pointerleave', () => prTry(() => prLeave(T())));
   fab.addEventListener('pointerdown', e => { PR.by = e.pointerType; });
   fab.addEventListener('click', e => prTry(() => {
-    prStop(); if (e.isTrusted === false || !e.detail || PR.by === 'touch') return;   /* detail 0: the keyboard */
+    prStop(); if (e.isTrusted === false) return;
     const n = playNow(); PR.clicks = PR.clicks.filter(c => n - c < PR_MS.pokes).concat(n); if (PR.clicks.length >= 5) { PR.clicks = []; PR.owed = n; }
-    if (!panel.hidden) return;
     const id = petPick().id, fed = PR.owed && n - PR.owed < PR_MS.owed, p = (fed ? PET_POKED : PET_PETTED)[id]; PR.owed = 0;
     prTrick(T(), [p[2], p[1], p[0], fed ? PR_MS.poked : PR_MS.petted], !fed);
   }));
@@ -654,7 +652,7 @@ function prMutter() {
    When nobody is around it plays about 75 seconds, naps 2 to 4 minutes beside the button, and plays again; once it has been out 30 minutes it plays once every 10. */
 const PLAY_MS = { idle: 600000, play: 75000, restMin: 120000, restMax: 240000, late: 1800000, gap: 600000, skew: 60000, look: 750, home: PET_MS.fright + PET_MS.dash + 100, busy: 15000,
   visit: { '': [60000, 240000, 360000], lots: [150000, 15000, 40000] }, vfirst: 45000, vsoon: 1500, vbusy: 4000, typing: 6000 };   /* visit: how long it stays, and the shortest and longest time until the next */
-const PLAY = { bound: false, fab: null, panel: null, last: 0, sx: null, sy: null, t: 0, due: 0, stage: 'off', out: 0, playAt: 0, next: 0, layer: null, actor: null, dead: false, visit: false, vdue: 0, px: null, py: 0, typed: 0 };
+const PLAY = { bound: false, fab: null, last: 0, sx: null, sy: null, t: 0, due: 0, stage: 'off', out: 0, playAt: 0, next: 0, layer: null, actor: null, dead: false, visit: false, vdue: 0, px: null, py: 0, typed: 0 };
 const PLAY_INPUT = ['pointermove', 'pointerdown', 'keydown', 'touchstart', 'touchmove', 'wheel'];
 const PLAY_BLOCK = ['mfa', 'lock', 'hrsLock', '__gate', 'ogPanel', 'ogCover'];
 
@@ -663,7 +661,7 @@ function playNow() { return Date.now(); }
 function playStamp() { let v = 0; try { v = parseInt(localStorage.getItem('oscars_idle_last'), 10) || 0; } catch (e) { v = 0; } return v > playNow() + PLAY_MS.skew ? 0 : v; }
 function playLast() { return Math.max(PLAY.last, playStamp()); }
 function playSeen(id) { const e = document.getElementById(id); return !!(e && !e.hidden && e.getClientRects().length); }
-/* never over a dialog, the open help panel, the tour, the sign-in, lock and sign-out screens, or a hidden app; never when switched off or the tab is hidden */
+/* never over a dialog, the tour, the sign-in, lock and sign-out screens, or a hidden app; never when switched off or the tab is hidden */
 function playBlocked() { return !petOn() || playCovered(); }
 /* view: asking for a pet card in My view, so that one dialog does not count (one on top of it does) */
 function playCovered(view, behind) {   /* behind: an open dialog does not count, the pet carries on under it */
@@ -674,7 +672,6 @@ function playCovered(view, behind) {   /* behind: an open dialog does not count,
   if (behind ? false : view ? !(top && typeof VW !== 'undefined' && VW.panel && VW.panel.el === top.el) : top) return true;
   if ((typeof TOUR_ST !== 'undefined' && TOUR_ST && TOUR_ST.el) || document.querySelector('.nx-tour')) return true;
   const app = document.getElementById('app'); if (!app || app.hidden) return true;
-  if (!view && PLAY.panel && !PLAY.panel.hidden) return true;
   return PLAY_BLOCK.some(playSeen);
 }
 function playArm(at) { clearTimeout(PLAY.t); PLAY.due = at; PLAY.t = setTimeout(playTick, Math.max(0, at - playNow())); }
@@ -758,16 +755,16 @@ function playInput(e) {
 function playSeenTab() { if (document.hidden) { clearTimeout(PLAY.t); clearTimeout(PR.mt); prStop(); playDrop(); PLAY.stage = 'off'; } else { PLAY.last = playNow(); if (PLAY.vdue) PLAY.vdue = Math.max(PLAY.vdue, PLAY.last + 8000); playWait(); prArm(); } }
 function playStorage(e) { if (e && e.key === 'oscars_idle_last' && playStamp() > PLAY.last) { PLAY.last = playStamp(); if (!PLAY.visit && PLAY.stage !== 'wait' && PLAY.stage !== 'off' && PLAY.stage !== 'home') playHome(); } }
 
-/* nexiInit (pl-faq.js), once the helper button exists */
-function petPlayInit(fab, panel) {
-  PLAY.fab = fab; PLAY.panel = panel;
+/* nexiInit (pl-pip.js), once the pet's button exists */
+function petPlayInit(fab) {
+  PLAY.fab = fab;
   if (PLAY.bound) return; PLAY.bound = true;
   PLAY_INPUT.forEach(t => window.addEventListener(t, playInput, { capture: true, passive: true }));
   document.addEventListener('visibilitychange', playSeenTab);
   window.addEventListener('storage', playStorage);
   PLAY.last = playNow();
   if (!document.hidden) playWait(); else PLAY.stage = 'off';
-  prTry(() => { prButton(fab, panel); prArm(); });
+  prTry(() => { prButton(fab); prArm(); });
 }
 /* signing out, or the opening-hours lock: gone at once. After sign-out it never comes back on this page */
 function petStop() { clearTimeout(PLAY.t); clearTimeout(PR.mt); prStop(); playDrop(); if (typeof locked !== 'undefined' && locked) { PLAY.dead = true; PLAY.stage = 'off'; if (PR.ctx) { try { PR.ctx.close(); } catch (e) { } PR.ctx = null; } return; } PLAY.last = playNow(); if (PLAY.bound && !document.hidden) { playWait(); prArm(); } else PLAY.stage = 'off'; }
