@@ -6,7 +6,7 @@ let db = [], enr = [], refs = [], diff = [], bad = null; const L = [];
 let can = true, me = 'u9'; const ctx = { console, ME: { viewOnly: false }, canVerify: () => can, payMine: p => p.created_uid === me, Object, Set, Map, Promise, Date, Math, TZ: 'Australia/Sydney', document: { addEventListener() {} }, SR: {}, location: {}, payCents: n => Math.round(n * 100) / 100, inList: a => '(' + a.join() + ')', money: v => '$' + v, esc: v => String(v == null ? '' : v).replace(/</g, '&lt;'), fmtDate: d => d,
   sel: async (t, q) => { L.push([t, q]); if (bad) throw bad; if (t === 'nex_payment_different') return diff; if (t === 'nex_enrolments') return enr; if (t === 'nex_refunds') return refs;
     const e = /[&?]enrolment_id=eq\.(\w+)/.exec(q), s = /student_id=eq\.(\w+)/.exec(q), a = /amount=eq\.([\d.]+)/.exec(q); return db.filter(p => !p.voided_at && (!e || p.enrolment_id === e[1]) && (!s || p.student_id === s[1]) && (!a || p.amount === Number(a[1])) && (!/student_id=is\.null/.test(q) || !p.student_id)); } };
-vm.createContext(ctx); vm.runInContext(code + '\nthis.X = { PD, pdSame, pdFind, pdOver, pdMark, pdTag, pdKey, pdDay, pdList };', ctx); const X = ctx.X;
+vm.createContext(ctx); vm.runInContext(code + '\nthis.X = { PD, pdSame, pdFind, pdOver, pdMark, pdTag, pdKey, pdDay, pdList, shParse, shOther, shParts, shTag };', ctx); const X = ctx.X;
 const P = (id, o) => Object.assign({ id, student_id: 's1', enrolment_id: 'e1', amount: 200, paid_on: '2026-12-25', method: 'Bank transfer', reference: '', payer_name: 'Test Person', verify_status: 'pending_verification', voided_at: null }, o);
 let n = 0; const T = async (name, f) => { db = []; enr = []; refs = []; diff = []; bad = null; L.length = 0; X.PD.off = false; await f(); n++; console.log('ok  ' + name); };
 await T('what counts as a match', () => {
@@ -36,4 +36,14 @@ await T('Verify is on the warning itself: for Accounts, on one still waiting, ne
   assert.equal(v({ created_uid: 'u9' }), false); assert.match(X.pdList([P('a', { created_uid: 'u9' })], true), /You added this one, so someone else has to verify it/); can = false; assert.equal(v({ created_uid: 'u1' }), false); can = true; ctx.ME.viewOnly = true; assert.equal(v({ created_uid: 'u1' }), false); ctx.ME.viewOnly = false;
   assert.ok(!/data-pdv/.test(X.pdList([P('a')])), 'not in the verify question, which has its own buttons'); assert.equal((py.match(/pdWire\((b|m\.el), /g) || []).length, 3);
 });
+await T('a shared payment is found from the whole amount, and the whole amount from a part', async () => {
+  const note = 'Part of one $1,000 payment: Test Person $500, Sita Example $500.', part = (id, o) => P(id, Object.assign({ amount: 500, note }, o));
+  assert.deepEqual({ ...X.shParse({ note: note + ' own words' }) }, { total: 1000, key: note }); assert.equal(X.shParse({ note: 'Part of one $x' }), null); assert.equal(X.shParse({}), null); assert.equal(X.shParse({ note: 'Part of one $1,000.50 payment: A $500.25, B $500.25. x' }).total, 1000.5); assert.match(X.shTag(part('a')), /Part of \$1000</); assert.equal(X.shTag(P('a')), ''); assert.equal(X.shTag(part('a', { voided_at: 'x' })), '');
+  const keep = ctx.sel; let got = []; ctx.sel = async (t, q) => { L.push(q); return got; };
+  got = [part('a'), part('b', { student_id: 's2' })]; assert.equal((await X.shOther(P(undefined, { amount: 1000, student_id: null, payer_name: 'ANYBODY' }))).length, 2, 'whoever the bank says paid it'); assert.match(decodeURIComponent(L.at(-1)), /note=like\.Part of one \$1000 payment:\*&paid_on=gte\.2026-12-22&paid_on=lte\.2026-12-28&voided_at=is\.null&verify_status=neq\.rejected/);
+  assert.deepEqual(Array.from(await X.shParts(part('a')), p => p.id), ['b']);
+  const w = o => P('w', Object.assign({ amount: 1000 }, o)); for (const [o, n1] of [[{}, 1], [{ student_id: null, payer_name: 'Zed' }, 1], [{ student_id: 's9', payer_name: 'sita  example' }, 1], [{ student_id: 's9', payer_name: 'Zed' }, 0], [{ note }, 0]]) { got = [w(o)]; assert.equal((await X.shOther(part('a'))).length, n1, JSON.stringify(o)); }
+  got = [w({ student_id: 's2', payer_name: 'Zed' })]; assert.equal((await X.shOther(Object.assign({ _ids: ['s1', 's2'] }, part(undefined)))).length, 1); ctx.sel = keep;
+});
+await T('the shared question is asked when adding, linking and verifying', () => { assert.equal((py.match(/await shOk\(p, /g) || []).length, 2); assert.match(py, /if \(!await pdAsk\(m, Object\.assign\(\{ _ids/); assert.match(py, /p\.verify_status === 'confirmed' && !shParse\(p\)\) b\.push\(btn\('split'/); });
 console.log('\ntest-paydup: all ' + n + ' tests passed');

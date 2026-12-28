@@ -855,6 +855,7 @@ function linkPayment(p, queueRow) {
       const finish = async enrId => {
         const as = Object.assign({}, p, { student_id: st.id, enrolment_id: enrId, payer_name: p.payer_name || fullName(st) }), hit = await pdFind(as), over = hit.length ? null : await pdOver(as);
         if ((hit.length || over) && !await pdConfirmLink(st, hit, over)) return;
+        if (!await shOk(p, 'Yes, link it')) return;
         await upd('nex_payments', 'id=eq.' + p.id, { student_id: st.id, enrolment_id: enrId });
         if (queueRow) await upd('nex_payment_queue', 'id=eq.' + queueRow.id, { enrolment_id: enrId, updated_by: ME.name });
         toast('Linked to ' + fullName(st)); render();
@@ -1100,6 +1101,35 @@ async function pdFind(p) {
   const hit = mine.concat(loose).filter(x => pdSame(p, x)), no = await pdDifferent(p.id ? hit.concat(p) : []);
   return hit.filter(x => !no.has(pdKey(p.id, x.id)));
 }
+/* ---------- shared payments (one transfer for several people, 29 Dec 2026) ----------
+   Each part carries the note splitSave writes (and nex_split_payment in the database): "Part of one $1,000 payment: Ram $500, Sita $500." So $500 and $500 never look like the $1,000 on the bank statement,
+   and the same money could be recorded twice. shOther answers both ways round: for a whole payment, the shared parts that add up to it; for a part, the whole payment that is already here. At most 3 days apart. */
+const shParse = p => { const m = /^Part of one \$([\d,]+(?:\.\d+)?) payment: .*?\.(?= |$)/.exec(String((p && p.note) || '')); return m ? { total: Number(m[1].replace(/,/g, '')), key: m[0] } : null; };
+const SH_COLS = PD_COLS + ',note';
+const shNear = d => '&paid_on=gte.' + pdDay(d, -PD_DAYS) + '&paid_on=lte.' + pdDay(d, PD_DAYS) + '&voided_at=is.null&verify_status=neq.rejected&limit=200';
+async function shOther(p) {
+  if (!(Number(p.amount) > 0) || !p.paid_on) return [];
+  const me = shParse(p);
+  if (me) {   /* a part: the whole amount on one of these people, on nobody yet, or on the same payer */
+    const note = pdName(p.note);
+    return (await sel('nex_payments', 'select=' + SH_COLS + '&amount=eq.' + me.total + shNear(p.paid_on))).filter(x => !shParse(x) && (!x.student_id || (p._ids || [p.student_id]).includes(x.student_id) || (!!pdName(x.payer_name) && (note.includes(pdName(x.payer_name)) || pdName(x.payer_name) === pdName(p.payer_name)))));
+  }
+  return (await sel('nex_payments', 'select=' + SH_COLS + '&note=like.' + encodeURIComponent('Part of one ' + money(p.amount) + ' payment:*') + shNear(p.paid_on) + '&order=created_at')).filter(x => (shParse(x) || {}).total === Number(p.amount));
+}
+/* the other parts of the same shared payment */
+async function shParts(p) {
+  const me = shParse(p); if (!me) return [];
+  return (await sel('nex_payments', 'select=' + SH_COLS + '&paid_on=eq.' + p.paid_on + '&note=like.' + encodeURIComponent('Part of one ' + money(me.total) + ' payment:*') + '&voided_at=is.null&limit=200')).filter(x => x.id !== p.id && (shParse(x) || {}).key === me.key);
+}
+async function shVerify(l, note) { for (const x of l) await api('rpc/nex_verify_payment', { method: 'POST', body: { p_payment: x.id, p_result: 'confirmed', p_note: note || null } }); }
+/* one plain question for linking and verifying. true = carry on */
+async function shOk(p, go) {
+  let l = []; try { l = await shOther(p); } catch (e) { return true; }
+  if (!l.length) return true;
+  return confirmBox('Is this money already in Yatra?', shParse(p) ? 'This is part of one ' + money(shParse(p).total) + ' payment, and the full ' + money(shParse(p).total) + ' is also here, on ' + (l[0].payer_name || 'another record') + '. It can only count once. Is there another ' + money(shParse(p).total) + ' on the bank statement?'
+    : 'A payment of ' + money(p.amount) + ' is already here, shared between people. ' + shParse(l[0]).key + ' It can only count once. Is there another ' + money(p.amount) + ' on the bank statement?', go);
+}
+const shTag = p => { const s = p && !p.voided_at && shParse(p); return s ? '<span class="nx-pill accent" title="' + esc(s.key) + '">Part of ' + money(s.total) + '</span>' : ''; };
 const pdKey = (a, b) => a < b ? a + '|' + b : b + '|' + a;
 /* the pairs Accounts have said are different */
 async function pdDifferent(list) {
@@ -1121,7 +1151,7 @@ async function pdMarkPage(rows) {
   const more = ids.length ? await sel('nex_payments', 'select=' + PD_COLS + '&voided_at=is.null&student_id=in.' + inList(ids) + '&limit=1000') : [];
   await pdMark([...new Map(rows.concat(more).map(p => [p.id, p])).values()], true);
 }
-const pdTag = p => p && !p.voided_at && PD.by[p.id] ? '<button type="button" class="nx-pill bad nx-pdtag" data-pd="' + p.id + '">Possible duplicate</button>' : '';
+const pdTag = p => shTag(p) + (p && !p.voided_at && PD.by[p.id] ? '<button type="button" class="nx-pill bad nx-pdtag" data-pd="' + p.id + '">Possible duplicate</button>' : '');
 const pdLine = p => '<b>' + money(p.amount) + '</b>' + (p.method ? ', ' + esc(p.method) : '') + ', ' + esc(fmtDate(p.paid_on)) + (p.created_by ? '<small>Added by ' + esc(p.created_by) + (p.created_at ? ' on ' + esc(new Date(p.created_at).toLocaleString('en-AU', { timeZone: TZ, day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })) : '') + '</small>' : '') +
   '<small>' + (p.verify_status === 'pending_verification' ? 'Waiting for Accounts to verify' : 'Confirmed') + (p.student_id ? '' : ' · not linked to a student yet') + '</small>';
 /* act: with a Verify button on each one still waiting, for whoever may verify it (never the person who added it: the database refuses that too) */
@@ -1150,23 +1180,29 @@ function pdPoint(root) {
   PD.hi = ''; b.classList.add('nx-pdhi'); setTimeout(() => b.classList.remove('nx-pdhi'), 6000); try { b.scrollIntoView({ block: 'center' }); } catch (e) {}
 }
 /* the check inside a Record payment form. true = save it. false = the question is showing; its buttons decide. Changing the amount, date, student or course asks again. */
-async function pdAsk(m, p, who) {
-  const key = [p.student_id, p.enrolment_id, Number(p.amount), p.paid_on, pdName(p.reference), pdName(p.payer_name)].join('|');
+async function pdAsk(m, p, who, only) {
+  const key = [p.student_id, p.enrolment_id, Number(p.amount), p.paid_on, pdName(p.reference), pdName(p.payer_name), only ? 'shared' : ''].join('|');
   const said = m.pdOk || (m.pdOk = new Set());   /* every question already answered: a split payment can ask one for each person */
   if (said.has(key)) return true;
-  let hit = [], over = null, fail = false;
-  try { [hit, over] = await Promise.all([pdFind(p), pdOver(p)]); } catch (e) { fail = true; }
+  let hit = [], over = null, fail = false, sh = [];   /* only: just the question about the whole of a shared payment (splitSave) */
+  try { [hit, over, sh] = await Promise.all([only ? [] : pdFind(p), only ? null : pdOver(p), only || !shParse(p) ? shOther(p) : []]); } catch (e) { fail = true; }
+  const shared = sh.length > 0; if (shared) hit = sh.concat(hit.filter(x => !sh.some(y => y.id === x.id)));
   if (m.gone) return false;
   if (!hit.length && !over && !fail) return true;
   let b = $('.nx-pdbox', m.el); if (b) b.remove();
   b = document.createElement('div'); b.className = 'nx-pdbox'; b.setAttribute('role', 'alert');
-  b.innerHTML = hit.length ? '<h4>This payment looks like it is already here</h4>' + pdList(hit, true) + (over ? '<p>' + pdOverText(over) + '</p>' : '') + '<p>If it is the same money, do not add it again. ' + (hit.some(pdCanVerify) ? 'Verify the one that is there.' : 'Open the one that is there' + (hit.some(x => x.verify_status === 'pending_verification') ? ', so it can be verified' : '') + '.') + '</p>'
+  const shWait = shared && !shParse(p) ? sh.filter(pdCanVerify) : [];
+  b.innerHTML = shared ? '<h4>' + (shParse(p) ? 'The full ' + money(shParse(p).total) + ' is already here' : 'This ' + money(p.amount) + ' may already be here, shared between ' + sh.length + ' people') + '</h4>' + (shParse(p) ? '' : '<p style="margin:0 0 8px">' + esc(shParse(sh[0]).key) + '</p>') + pdList(hit) + '<p>' + (shParse(p) ? 'If it is the same money, do not add it again. Open that payment and use Split on it.' : 'If it is the same money, do not add it again. ' + (shWait.length ? 'Verify the parts that are there.' : 'It is already covered by these.')) + '</p>'
+    : hit.length ? '<h4>This payment looks like it is already here</h4>' + pdList(hit, true) + (over ? '<p>' + pdOverText(over) + '</p>' : '') + '<p>If it is the same money, do not add it again. ' + (hit.some(pdCanVerify) ? 'Verify the one that is there.' : 'Open the one that is there' + (hit.some(x => x.verify_status === 'pending_verification') ? ', so it can be verified' : '') + '.') + '</p>'
     : fail ? '<h4>Yatra could not check for a duplicate</h4><p>Look at the student’s payments first, or try again.</p>' : '<h4>Check the amount</h4><p>' + pdOverText(over) + ' Is the amount right, and is it not in Yatra already?</p>';
   if (who) b.insertAdjacentHTML('afterbegin', '<p class="nx-splitwho"><b>' + esc(who) + '</b></p>');
   const row = document.createElement('div'); row.className = 'nx-btnrow'; b.appendChild(row);
   const main = $('.modal-f .primary', m.el), body = $('.modal-b', m.el), btn = (t, cls, fn) => { const x = document.createElement('button'); x.type = 'button'; x.className = 'nx-btn ' + cls; x.textContent = t; x.onclick = fn; row.appendChild(x); return x; };
   const clear = () => { b.remove(); if (main) main.hidden = false; body.removeEventListener('input', clear); body.removeEventListener('change', clear); };
-  const first = hit.length ? btn('Open that payment', hit.some(pdCanVerify) ? '' : 'primary', () => { clear(); m.close(); pdOpen(hit[0]); }) : btn(fail ? 'Try again' : 'Go back and check', 'primary', () => { clear(); if (fail && main) main.click(); });
+  const first = shWait.length ? btn(sh.length === shWait.length ? 'It’s the same money, verify ' + (sh.length === 2 ? 'both' : 'all ' + sh.length) : 'It’s the same money, verify the rest', 'primary', async () => {
+    if (row.dataset.busy) return; row.dataset.busy = '1';
+    try { await shVerify(shWait); toast('Verified. Nothing new was added.'); m.close(); render(); } catch (e) { delete row.dataset.busy; showError(e); }
+  }) : hit.length ? btn('Open that payment', hit.some(pdCanVerify) ? '' : 'primary', () => { clear(); m.close(); pdOpen(hit[0]); }) : btn(fail ? 'Try again' : 'Go back and check', 'primary', () => { clear(); if (fail && main) main.click(); });
   btn(hit.length ? 'It’s a different payment, add it' : fail ? 'Add it anyway' : 'It’s right, add it', '', () => { said.add(key); clear(); if (main) { main.disabled = false; main.click(); } });
   if (main) main.hidden = true;   /* one question at a time: the two buttons here are the way on */
   pdWire(b, hit, () => { toast('Payment verified. Nothing new was added.'); m.close(); render(); });
@@ -1245,6 +1281,7 @@ function splitRead(m, total) {
 async function splitSave(m, base, parts, queue) {
   const say = 'Part of one ' + money(base.amount) + ' payment: ' + parts.map(p => fullName(p.s) + ' ' + money(p.amount)).join(', ') + '.';
   const rows = parts.map(p => Object.assign({}, base, { payer_name: base.payer_name || fullName(parts[0].s), student_id: p.s.id, enrolment_id: p.e ? p.e.id : null, amount: p.amount, note: say + (base.note ? ' ' + base.note : '') }));
+  if (!await pdAsk(m, Object.assign({ _ids: parts.map(p => p.s.id) }, rows[0]), null, true)) return false;   /* the whole amount is already here on one person */
   for (let i = 0; i < rows.length; i++) if (!await pdAsk(m, rows[i], fullName(parts[i].s) + ', ' + money(parts[i].amount))) return false;
   const saved = await insAll('nex_payments', rows), out = rows.map(r => saved.find(p => p.student_id === r.student_id));
   if (queue) for (const p of out) if (p && p.enrolment_id) await queuePayment(p.enrolment_id, p.id);
@@ -1281,21 +1318,23 @@ async function verifyPayment(p, result, after, note0) {
   if (!canVerify()) return toast('Only the Accounts team can verify a payment.', true);
   if (payMine(p)) return toast('You added this payment, so someone else has to verify it.', true);
   const who = esc(p.payer_name || 'this payer'), ok = result === 'confirmed';
+  if (ok && !await shOk(p, 'Yes, verify this one')) return;
+  let sib = []; if (ok && shParse(p)) { try { sib = (await shParts(p)).filter(pdCanVerify); } catch (e) {} }
   let dup = []; if (ok) { try { dup = await pdFind(p); } catch (e) { dup = PD.by[p.id] || []; } }   /* one line on the bank statement can only be one payment */
   const body = '<p style="margin:0 0 12px">' + (ok ? 'Confirm that ' + money(p.amount) + ' from ' + who + ' (' + esc(fmtDate(p.paid_on)) + ') is on the bank statement.' : 'Say why ' + money(p.amount) + ' from ' + who + ' was not found on the bank statement. It will not count as received.') +
-    '</p><label class="nx-lbl" for="vpNote">Note' + (ok ? '' : ' *') + '</label><input class="nx-in" id="vpNote" autocomplete="off" value="' + esc(note0 || '') + '" placeholder="' + (ok ? 'Optional, for example the statement line' : 'For example: not on the statement yet') + '">';
+    '</p><label class="nx-lbl" for="vpNote">Note' + (ok ? '' : ' *') + '</label><input class="nx-in" id="vpNote" autocomplete="off" value="' + esc(note0 || '') + '" placeholder="' + (ok ? 'Optional, for example the statement line' : 'For example: not on the statement yet') + '">' + (sib.length ? '<p class="nx-help" style="margin:10px 0 0">' + esc(shParse(p).key) + ' On the statement it is one line of ' + money(shParse(p).total) + '.</p>' : '');
   if (dup.length) return openModal({ title: 'Are there two of these on the bank statement?', noFocus: true,
     body: '<p class="nx-pdlead">Yatra has ' + (dup.length + 1) + ' payments that look the same. Each one needs its own line on the statement.</p>' + pdList([p].concat(dup)) + '<label class="nx-lbl" for="vpNote">Note</label><input class="nx-in" id="vpNote" autocomplete="off" placeholder="Optional, for example the statement line">',
     buttons: [{ label: 'Cancel', close: true }, { label: 'Only one', run: async mm => pdOnlyOne(p, dup, $('#vpNote', mm.el).value.trim(), after) }, { label: dup.length > 1 ? 'Yes, all ' + (dup.length + 1) : 'Yes, both', primary: true, run: async mm => {
       await api('rpc/nex_verify_payment', { method: 'POST', body: { p_payment: p.id, p_result: 'confirmed', p_note: $('#vpNote', mm.el).value.trim() || null } });
       if (!PD.off) await pdSayDifferent(p, dup).catch(() => {});
       toast('Payment verified'); after(); } }] });
-  return openModal({ title: ok ? 'Verify payment' : 'Money not found', body, buttons: [{ label: 'Cancel', close: true }, { label: ok ? 'Verify' : 'Not found', primary: true, run: async mm => {
+  return openModal({ title: ok ? 'Verify payment' : 'Money not found', body, buttons: [{ label: 'Cancel', close: true }].concat(sib.length ? [{ label: 'Verify ' + (sib.length === 1 ? 'both parts' : 'all ' + (sib.length + 1) + ' parts'), run: async mm => { await shVerify([p].concat(sib), $('#vpNote', mm.el).value.trim()); toast('All parts verified'); after(); } }] : [], { label: ok ? (sib.length ? 'Verify this part' : 'Verify') : 'Not found', primary: true, run: async mm => {
     const note = $('#vpNote', mm.el).value.trim();
     if (!ok && !note) throw fieldError('#vpNote', 'Say why the money was not found.');
     await api('rpc/nex_verify_payment', { method: 'POST', body: { p_payment: p.id, p_result: result, p_note: note || null } });
     toast(ok ? 'Payment verified' : 'Marked as not received'); after();
-  } }] });
+  } }) });
 }
 /* An admin checks that the cash was handed over. The payment must already be on a student's profile, which is where it is recorded. */
 function handoverCheck(p, after) {
@@ -1378,6 +1417,7 @@ function pmButtons(p, ev) {
     if (vd) b.push(btn('more', 'More', true, '', ' quiet'));   /* Delete for good sits behind this, for admins only */
   } else {
     if (p.student_id && p.verify_status !== 'rejected') b.push(btn('move', 'Move', mv, payLockWhy(LOCK.pay)));
+    if (p.student_id && p.verify_status === 'confirmed' && !shParse(p)) b.push(btn('split', 'Split', mv, payLockWhy(LOCK.pay)));
     if (ev && ev.kind === 'move' && !ev.reverses) b.push(btn('back', 'Move back', mv, payLockWhy(LOCK.pay)));
     /* Void and Delete are not on the row: an admin finds them inside Edit (pmEditExtras) */
   }
@@ -1391,7 +1431,7 @@ function pmBind(root, find) {
     const k = b.dataset.pm;
     b.dataset.busy = '1'; b.classList.add('busy'); b.setAttribute('aria-busy', 'true');   /* the dialog opens after a short read: the button shows it is working */
     try {
-      if (k === 'move') return await pmMove(p); if (k === 'more') return pmVoidedMore(p);
+      if (k === 'split') return await pmSplit(p); if (k === 'move') return await pmMove(p); if (k === 'more') return pmVoidedMore(p);
       if (k === 'tcancel') return await pmTransferCancel(PMT.byPay[p.id], pmPaidLine(p)); if (k === 'treview') return await pmTransferReview(PMT.byPay[p.id]);
       if (k === 'restore') return await pmUndo(p, b.dataset.ev, 'void'); if (k === 'back') return await pmUndo(p, b.dataset.ev, 'move');
     } finally { delete b.dataset.busy; b.classList.remove('busy'); b.removeAttribute('aria-busy'); }
@@ -1410,9 +1450,23 @@ function pmSettle(root, listOnly) {
 /* call one of the functions. A 404 means the database step has not been run: say so, and stop showing the buttons. */
 async function pmRpc(fn, body) {
   try { const r = await api('rpc/' + fn, { method: 'POST', body }); return await r.json(); }
-  catch (e) { if (e && e.status === 404) { if (/transfer/.test(fn)) { PAYT.ok = false; PAYT.p = null; } else { PAYM.ok = false; PAYM.p = null; } throw new Error('This is not switched on yet. Ask an admin to finish the database update, then try again.'); }
+  catch (e) { if (e && e.status === 404) { if (/split/.test(fn)) { /* only this button is missing */ } else if (/transfer/.test(fn)) { PAYT.ok = false; PAYT.p = null; } else { PAYM.ok = false; PAYM.p = null; } throw new Error('This is not switched on yet. Ask an admin to finish the database update, then try again.'); }
     if (e && e.status && !e.offline && /^Request failed/.test(e.message || '')) throw new Error('That did not save, and nothing was changed. Try again. If it keeps happening, tell an admin.');
     throw e; }
+}
+/* share a payment that is already here between people (scripts/sql/payment-split.sql). The payment keeps the first person's share; the others get their own, with the same verified marks. */
+async function pmSplit(p) {
+  if (!canMovePay()) return toast(payLockWhy(LOCK.pay), true);
+  let s, e; try { [[s], [e]] = await Promise.all([sel('nex_students', 'select=id,first_name,last_name&id=eq.' + p.student_id), p.enrolment_id ? sel('nex_enrolments', 'select=id,qualification_id,year,stage&id=eq.' + p.enrolment_id) : []]); } catch (x) { return showError(x); }
+  if (!s) return showError(new Error('This student is no longer in Yatra.'));
+  const m = formModal('Split ' + money(p.amount) + ' between people', [{ k: 'amount', label: 'Full payment ($)', type: 'number', value: p.amount }, splitField], async () => {
+    const parts = splitRead(m, p.amount); if (!parts) return false;
+    const r = await pmRpc('nex_split_payment', { p_payment: p.id, p_parts: parts.map(x => ({ student_id: x.s.id, enrolment_id: x.e ? x.e.id : null, amount: x.amount })) });
+    toast('Split between ' + parts.length + ' people: ' + parts.map(x => fullName(x.s) + ' ' + money(x.amount)).join(', ') + '.' + (r && r.queue_reset ? ' It went back to Drafts so Processing can check it again.' : '')); render();
+  }, 'Split payment', pmLead('Use this when one payment was for more than one person. It stays verified. If Processing already processed it, it goes back to Drafts for them to check. A split cannot be undone with one button, so check the people first.'));
+  $('#f_amount', m.el).readOnly = true; const t = $('#f_split_on', m.el); t.checked = true;
+  splitWire(m, () => ({ s, e: e || null, name: fullName(s) })); t.closest('.full').hidden = true; m.split.draw();
+  return m;
 }
 const pmEnrName = e => e ? (qualName(e.qualification_id) || 'Enrolment') + (e.year ? ' · ' + e.year : '') : 'an enrolment';
 /* what the student has paid on one enrolment: confirmed payments less its refunds (the same sum as the Money tab) */
@@ -1950,6 +2004,7 @@ function pmEventItem(ev, c) {
     : ev.kind === 'transfer_decline' ? ' declined moving ' + esc(amt) + dir
     : ev.kind === 'transfer_cancel' ? ' cancelled the request to move ' + esc(amt) + dir
     : ev.kind === 'move' ? ' moved ' + esc(amt) + (ev.reverses ? ' back' : '') + (other ? (mine(ev.to_student_id) ? ' to this student' : ' to another student') : ' from <b>' + esc(nm(ev.from_enrolment_id)) + '</b> to <b>' + esc(nm(ev.to_enrolment_id)) + '</b>')
+    : ev.kind === 'split' ? ' split a payment: ' + esc(amt) + dir
     : ev.kind === 'void' ? ' voided ' + esc(amt)  : ev.kind === 'restore' ? ' restored ' + esc(amt) : ' deleted ' + esc(amt) + ' for good (a copy is kept in the history)';
   return '<li><span class="dot ' + (ev.kind === 'delete' || ev.kind === 'void' || ev.kind === 'transfer_decline' ? 'warn' : 'info') + '">' + ico('list') + '</span><div>' + who + what + (ev.reason ? '<div class="nx-diff">' + (ev.kind === 'transfer' ? 'Why it was asked: ' : 'Reason: ') + esc(ev.reason) + '</div>' : '') + '<time>' + fmtDT(ev.created_at) + '</time></div></li>';
 }
