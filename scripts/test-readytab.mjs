@@ -291,11 +291,11 @@ await ok('Add a student: a name searches every word, a number searches phones, a
 await ok('Find someone who is not on this list: one student search, and the money and flags are read for the student picked in it', () => {
   const f = lift(bt, 'batchAddStudent'); assert.doesNotMatch(f, /pickStudent\(/); assert.equal((f.match(/pickEnrolment\(/g) || []).length, 1); assert.match(f, /pickEnrolment\('Find a student', async \(en, st\) =>/);
 });
-await ok('a record opens on Activity; a save keeps the tab; the next person starts on Activity; a name on this list opens Placement', () => {
-  const stu = fs.readFileSync('pipeline/pl-students.js', 'utf8'), c = vm.createContext({}); vm.runInContext(line(stu, 'const SR = ') + '\n' + lift(stu, 'srOpen'), c);
+await ok('a record opens on Overview; a save keeps the tab; the next person starts on Overview; a name on this list opens Placement', () => {
+  const stu = fs.readFileSync('pipeline/pl-students.js', 'utf8'), c = vm.createContext({}); vm.runInContext('const ACT = {};\n' + line(stu, 'const SR = ') + '\n' + lift(stu, 'srOpen'), c);
   const SR = c.SR, open = id => { c.srOpen(id); return SR.tab; };
   assert.equal(open('a'), 'details'); SR.tab = 'money'; assert.equal(open('a'), 'money'); assert.equal(open('b'), 'details');
   SR.next = 'placement'; assert.equal(open('c'), 'placement'); assert.equal(open('c'), 'placement'); assert.equal(open('d'), 'details'); SR.next = 'placement'; assert.equal(open('d'), 'placement');
-  assert.match(stu, /\[\['details', 'Overview'\], .*\['placement', 'Placement' \+ ppBadge\(ctx\)\]\]/); assert.doesNotMatch(stu, /tabActivity|'activity', 'Activity'/); assert.equal((src.match(/SR\.next = 'placement'/g) || []).length, 2); assert.doesNotMatch(src, /SR\.tab =/);
+  assert.match(stu, /\[\['details', 'Overview'\], .*\['placement', 'Placement' \+ ppBadge\(ctx\)\], \['activity', 'Activity'\]\]/); assert.equal((src.match(/SR\.next = 'placement'/g) || []).length, 2); assert.doesNotMatch(src, /SR\.tab =/);
 });
 console.log(n + ' passed');

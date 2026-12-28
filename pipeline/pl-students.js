@@ -1000,7 +1000,7 @@ function newStudentForm(loading) {
 /* A person's record opens on Overview, the first tab. Saving something redraws the page and stays on the tab being used; opening someone else starts on Overview again.
    next: a link that wants another tab this once (a name on the Placement lists opens Placement). */
 const SR = { tab: 'details', id: null, next: '' };
-function srOpen(id) { if (SR.next || id !== SR.id) SR.tab = SR.next || 'details'; SR.id = id; SR.next = ''; }
+function srOpen(id) { if (id !== SR.id) ACT.who = 'all'; if (SR.next || id !== SR.id) SR.tab = SR.next || 'details'; SR.id = id; SR.next = ''; }
 route(/^\/students\/([0-9a-f-]{36})$/, async m => {
   const id = m[1], readAt = Date.now(); srOpen(id);
   const [two] = await Promise.all([ctReady(), feReady(), psReady(), cwReady(), dsReady(), payMovesReady().then(ok => ok ? payTransferReady() : false).catch(() => false), payStatusReady().catch(() => false)]);   /* payStatusReady: which payment tags the list offers. psReady: the Placement status item on the enrolment card shows for everyone, not only the Placement team */
@@ -1070,7 +1070,7 @@ route(/^\/students\/([0-9a-f-]{36})$/, async m => {
     '<div class="nx-btnrow"><button class="nx-btn" data-a="editStu">' + ico('edit') + 'Edit</button><button type="button" class="nx-btn" data-a="copyInfo">' + ico('copy') + 'Copy info</button>' + (/@/.test(s.email || '') ? '<button type="button" class="nx-btn" data-cm="' + esc(s.email) + '">' + ico('mail') + 'Copy email</button>' : '') + (isStudent ? '' : '<button class="nx-btn primary" data-a="bookFA">' + ico('aid') + 'Book class</button>') + (isStudent ? (!enr.length || enr.some(e => !e.other_college) ? (ctx.hasForm ? '<button class="nx-btn" data-a="fillForm" data-tool="formcraft" style="display:none">' + ico('notebook') + 'Fill form</button>' : '<button class="nx-btn" disabled aria-disabled="true" data-tool="formcraft" style="display:none" title="The student has not filled in the enrolment form yet.">' + ico('notebook') + 'Fill form</button><span class="nx-muted" data-tool="formcraft" style="display:none">Form not filled</span>') : '<span class="nx-pill info" title="They are doing the course at a different college, so no form is needed.">Form not needed: different college</span>') : '') + '' + '<button class="nx-btn quiet' + lockCls(ME.admin) + '" data-a="archive"' + lockIf(ME.admin, LOCK.admin) + '>' + lockIco(ME.admin, 'archive') + 'Archive</button><button class="nx-btn quiet' + lockCls(ME.admin) + '" data-a="wipe"' + lockIf(ME.admin, LOCK.admin) + '>' + lockIco(ME.admin, 'trash') + 'Delete permanently</button>' + '</div></div>' +
     (main.id ? '<div style="padding:0 16px 16px"><ol class="nx-path">' + PATH.map((p, i) => '<li class="' + (i < idx ? 'done' : i === idx ? 'now' : '') + '" title="' + esc(statusLabel('enrolment', p)) + '">' + (i < idx ? ico('check') : '') + esc(statusLabel('enrolment', p)) + '</li>').join('') + '</ol>' + (idx < 0 && main.stage ? '<div style="margin-top:8px">Current stage: ' + pill('enrolment', main.stage) + '</div>' : '') + '</div>' : '') + '</div>' +
     '<div class="nx-cols"><div class="nx-colmain"><div class="nx-card"><div class="nx-tabs" role="tablist">' +
-    [['details', 'Overview'], ['money', 'Enrolments and payments' + docsBadge(ctx)], ['placement', 'Placement' + ppBadge(ctx)]].map(([k, l]) => '<button class="nx-tab" role="tab" data-tab="' + k + '" aria-selected="' + (SR.tab === k) + '">' + l + '</button>').join('') + '</div><div id="srTab"></div></div></div>' +
+    [['details', 'Overview'], ['money', 'Enrolments and payments' + docsBadge(ctx)], ['placement', 'Placement' + ppBadge(ctx)], ['activity', 'Activity']].map(([k, l]) => '<button class="nx-tab" role="tab" data-tab="' + k + '" aria-selected="' + (SR.tab === k) + '">' + l + '</button>').join('') + '</div><div id="srTab"></div></div></div>' +
     '<div class="nx-colside">' + qprops + sideCards(ctx) + '</div></div>';
 });
 
@@ -1354,6 +1354,7 @@ function bindStudent(c) {
   const showTab = () => {
     $$('.nx-tab', view).forEach(t => { t.setAttribute('aria-selected', String(t.dataset.tab === SR.tab)); if (t.dataset.tab === 'money') t.textContent = 'Enrolments and payments' + docsBadge(c); if (t.dataset.tab === 'placement') t.textContent = 'Placement' + ppBadge(c); });
     tabIcons(view);   /* the badge text above replaced the tab's icon */
+    if (SR.tab === 'activity') { ACT.all = false; actOpen(c, tabBody); return; }
     tabBody.innerHTML = SR.tab === 'money' ? tabMoney(c) : SR.tab === 'placement' ? tabPlacement(c) : tabDetails(c);
     if (SR.tab === 'placement') ppBindTab(c, tabBody, showTab);
     if (ME.viewOnly) $$('[data-a="cneed"],[data-a="plcst"]', tabBody).forEach(b => lockEl(b, LOCK.vo));   /* tidyView only locks the first page draw, not a tab drawn later */
@@ -1365,6 +1366,7 @@ function bindStudent(c) {
   revealTools(view);
   view.onclick = async e => {
     const tb = e.target.closest('.nx-tab'); if (tb) { SR.tab = tb.dataset.tab; showTab(); return; }
+    const ab = e.target.closest('[data-act]'); if (ab && c.act) { const k = ab.dataset.act; if (k === 'more') ACT.all = true; else { ACT.who = k; ACT.all = false; } tabBody.innerHTML = tabActivity(c); const f = tabBody.querySelector('[data-act="' + ACT.who + '"]'); if (f) f.focus({ preventScroll: true }); return; }
     const sh = e.target.closest('.nx-sec-h'); if (sh) { const open = sh.getAttribute('aria-expanded') !== 'false'; sh.setAttribute('aria-expanded', String(!open)); sh.nextElementSibling.hidden = open; if (sh.dataset.sk) SEC_OPEN[sh.dataset.sk] = !open; return; }
     const b = e.target.closest('[data-a]'); if (!b) return;
     try { await studentAction(b.dataset.a, b.dataset, c); } catch (err) { toast(err.message, true); }
@@ -1611,22 +1613,23 @@ function tabDetails(c) {
   return section('Timeline', noteBox() + timeline(c)) + section('Other information', info) + personal + formSection(c) + section('Emails', welcomeSection(c) + fuMailSection(c) + placementMailSection(c) + classMailSection(c));
 }
 /* Timeline: notes and the big moments only (paid, moved, voided, refunded, placement, class, status), newest first, from the records themselves. The newest 4 show and the rest are under a fold.
-   There is no Activity tab since Yatra 332 (Sanny, 25 Dec 2026). Every edit is still in nex_audit. feedItem and its helpers above word one; nothing on this page shows them now. */
+   Everything else is on the Activity tab below, which starts from these items. stu = something the student did. */
 const TL_SHOW = 4;
 function timelineItems(c) {
   const out = [], by = who => who && !/^(import|sheet import|class sheet|added )/i.test(who) ? 'by ' + esc(who) : '';
   const day = x => String(x).length <= 10 ? x + 'T12:00:00+10:00' : x;   /* a date with no time sits in the middle of its day */
   const add = (t, tone, icon, html, who, more) => { if (t) out.push({ t: new Date(day(t)).getTime(), html: '<li><span class="dot ' + tone + '">' + ico(icon) + '</span><div>' + html + (more ? '<div class="nx-diff">' + more + '</div>' : '') + '<time>' + [esc(fmtDate(t)), by(who)].filter(Boolean).join(' · ') + '</time></div></li>' }); };
+  const stu = (...a) => { const n = out.length; add(...a); if (out.length > n) out[n].stu = true; };
   (c.notes || []).forEach(n => out.push({ t: new Date(n.created_at).getTime(), html: noteItem(n) }));
   add(c.s.created_at, '', 'users', '<b>Added to Yatra</b>', c.s.created_by);
   (c.pays || []).forEach(p => { const off = !!p.voided_at, wait = !off && p.verify_status === 'pending_verification', no = !off && p.verify_status && !['confirmed', 'pending_verification'].includes(p.verify_status);
-    add(p.paid_on || p.created_at, off || no ? 'warn' : 'ok', 'cash', '<b>' + (no ? 'Payment not received: ' : 'Paid ') + money(p.amount) + '</b>' + (p.method ? ' · ' + esc(p.method) : '') + (off ? ' <span class="nx-pill bad">Voided</span>' : wait ? ' <span class="nx-pill warn">Not verified yet</span>' : ''), p.created_by); });
+    stu(p.paid_on || p.created_at, off || no ? 'warn' : 'ok', 'cash', '<b>' + (no ? 'Payment not received: ' : 'Paid ') + money(p.amount) + '</b>' + (p.method ? ' · ' + esc(p.method) : '') + (off ? ' <span class="nx-pill bad">Voided</span>' : wait ? ' <span class="nx-pill warn">Not verified yet</span>' : ''), p.created_by); });
   (c.refunds || []).forEach(r => add(r.refunded_on || r.created_at, 'warn', 'cash', '<b>Refunded ' + money(r.amount) + '</b>', r.created_by, esc(r.reason)));
   (c.plcs || []).forEach(p => add(p.created_at, 'ok', 'flag', '<b>Placement allotted</b>' + ((p.nex_facilities || {}).name || p.facility_text ? ' at ' + esc((p.nex_facilities || {}).name || p.facility_text) : '') + (p.status ? ' ' + pill('placement_stage', p.status) : ''), p.created_by, p.start_date ? 'Starts ' + esc(fmtDate(p.start_date)) : ''));
-  (c.books || []).forEach(b => { const cd = (b.nex_class_sessions || {}).class_date, on = cd ? ' for ' + esc(fmtDate(cd)) : '', word = BK_WORD[b.status], tone = b.status === 'attended' ? 'ok' : 'warn';
-    if (cd && b.created_at && cd < new Date(b.created_at).toLocaleDateString('sv-SE', { timeZone: TZ })) { if (word) add(cd, tone, 'aid', '<b>Class: ' + esc(word) + '</b>', b.attendance_by); return; }   /* put into Yatra after the class (an old sheet): the class day is what counts, not the day it was typed in */
+  (c.books || []).forEach(b => { const cd = (b.nex_class_sessions || {}).class_date, on = cd ? ' for ' + esc(fmtDate(cd)) : '', word = BK_WORD[b.status], tone = b.status === 'attended' ? 'ok' : 'warn', did = ['attended', 'no_show'].includes(b.status) ? stu : add;
+    if (cd && b.created_at && cd < new Date(b.created_at).toLocaleDateString('sv-SE', { timeZone: TZ })) { if (word) did(cd, tone, 'aid', '<b>Class: ' + esc(word) + '</b>', b.attendance_by); return; }   /* put into Yatra after the class (an old sheet): the class day is what counts, not the day it was typed in */
     add(b.created_at, '', 'aid', '<b>Class booked</b>' + on, b.created_by);
-    if (b.attendance_at && word) add(b.attendance_at, tone, 'aid', '<b>Class: ' + esc(word) + '</b>' + on, b.attendance_by); });
+    if (b.attendance_at && word) did(b.attendance_at, tone, 'aid', '<b>Class: ' + esc(word) + '</b>' + on, b.attendance_by); });
   (c.hist || []).filter(h => h.context === 'enrolment' && h.to_status).forEach(h => add(h.changed_at, h.to_status === 'certificate_issued' ? 'ok' : '', 'list', '<b>Status:</b> ' + pill('enrolment', h.to_status), h.changed_by));
   (c.pevents || []).forEach(ev => out.push({ t: new Date(ev.created_at).getTime(), html: pmEventItem(ev, c) }));   /* moves, voids, restores and deletes of this student's payments: who, when and why */
   return out.sort((a, b) => b.t - a.t);
@@ -1634,6 +1637,82 @@ function timelineItems(c) {
 function timeline(c) {
   const it = timelineItems(c), list = l => '<ul class="nx-feed">' + l.map(x => x.html).join('') + '</ul>', old = it.slice(TL_SHOW);
   return (it.length ? list(it.slice(0, TL_SHOW)) : empty('Nothing here yet')) + (old.length ? '<details class="nx-fu-more nx-tl-more"><summary><span class="nx-fu-show">Show ' + old.length + ' older</span><span class="nx-fu-hide">Hide older</span></summary>' + list(old) + '</details>' : '');
+}
+/* ---------- Activity tab (Sanny, 28 Dec 2026) ----------
+   Everything the student did and everything done for them, newest first. Notes are written on Overview; they are listed here too. Nothing is recorded for this tab: it is read when the tab is opened
+   (actLoad), from the records and from nex_audit. Each item is { t, html, stu }: stu = the student did it (paid, came to class, sent a form, called, gave back a logbook). Who opened the record is not
+   listed. Personal details: only the names of the fields that changed, never what was in them (the database shows those rows to admins only). */
+const ACT = { who: 'all', all: false, run: 0 }, ACT_SHOW = 40, ACT_ROBOT = /^(import|sheet|class sheet|added |nex \(|system|google form)/i;
+/* the changes other entries already tell, or that are only bookkeeping */
+const ACT_HIDE = ['attendance_at', 'attendance_by', 'followup_done_at', 'followup_done_by', 'rescheduled_to', 'rescheduled_from', 'verified_at', 'verified_by', 'handover_at', 'handover_by', 'auto_verified', 'auto_verified_at', 'auto_verified_by', 'auto_review_at', 'auto_review_by', 'linked_at', 'linked_by', 'linked_by_uid', 'created_uid', 'voided_by', 'seat_no'];
+const ACT_NEW = new Set(['nex_students', 'nex_payments', 'nex_class_bookings', 'nex_placements', 'nex_refunds', 'nex_payment_queue', 'nex_placement_requests', 'nex_student_details']);   /* "added" is told by the record itself (or, for a queue row and the details row, says nothing) */
+async function actLoad(c) {
+  let bad = false; const id = c.s.id, eids = c.enr.map(e => e.id), inE = inList(eids), get = (t, q) => sel(t, q).catch(() => { bad = true; return []; }), aud = (t, a, w, n) => get('nex_audit', 'select=*&table_name=eq.' + t + '&action=in.(' + a + ')&' + w + '&order=changed_at.desc&limit=' + (n || 60));
+  const ids = [id].concat(eids, [c.pays, c.books, c.queue, c.reqs, c.plcs].flatMap(l => (l || []).map(x => x.id)));
+  const [main, docGone, probIn, probOut, bookGone, plcGone, calls, tasks, logs, hands] = await Promise.all([
+    get('nex_audit', 'select=*&table_name=in.(nex_students,nex_student_details,nex_placement_profile,nex_enrolments,nex_payments,nex_class_bookings,nex_payment_queue,nex_placement_requests,nex_placements)&row_id=in.' + inList(ids) + '&order=changed_at.desc&limit=500'),
+    eids.length ? aud('nex_enrolment_docs', 'DELETE', 'old_row->>enrolment_id=in.' + inE) : [],
+    eids.length ? aud('nex_doc_problems', 'INSERT,UPDATE', 'new_row->>enrolment_id=in.' + inE) : [],
+    eids.length ? aud('nex_doc_problems', 'DELETE', 'old_row->>enrolment_id=in.' + inE) : [],
+    aud('nex_class_bookings', 'DELETE', 'old_row->>student_id=eq.' + encodeURIComponent(id)),
+    eids.length ? aud('nex_placements', 'DELETE', 'old_row->>enrolment_id=in.' + inE) : [],
+    get('call_log', 'select=id,caller_name,phone_e164,reason,note,direction,logged_by,created_at,resolved_at' + (CT.ready ? ',for_other' : '') + '&student_id=eq.' + id + '&deleted_at=is.null&order=created_at.desc&limit=200'),
+    get('nex_tasks', 'select=id,title,status,created_by,created_at,done_at,done_by&student_id=eq.' + id + '&order=created_at.desc&limit=100'),
+    get('nex_logbook_receipts', 'select=*&student_id=eq.' + id + '&order=created_at.desc&limit=50'),
+    get('nex_logbook_handouts', 'select=*&student_id=eq.' + id + '&order=created_at.desc&limit=50')
+  ]);
+  const seen = new Set();
+  return { bad, calls, tasks, logs, hands, aud: [main, docGone, probIn, probOut, bookGone, plcGone].flat().filter(a => !seen.has(a.id) && seen.add(a.id)) };
+}
+function activityItems(c, x) {
+  const cx = Object.assign({}, c, { aud: x.aud }), near = (a, b, ms) => Math.abs(Date.parse(a) - Date.parse(b)) <= ms, robot = w => !w || ACT_ROBOT.test(w), staff = w => '<b>' + esc(robot(w) ? 'System (automatic)' : w) + '</b> ', me = '<b>' + esc(fullName(c.s)) + '</b> ';
+  /* a status change is in the change history with who did it; the status history fills in the older ones */
+  const out = timelineItems(Object.assign({}, c, { hist: (c.hist || []).filter(h => !x.aud.some(a => a.table_name === 'nex_enrolments' && a.row_id === h.entity_id && near(a.changed_at, h.changed_at, 3000) && (a.action === 'INSERT' || (a.old_row || {}).stage !== (a.new_row || {}).stage))) }));
+  const put = (t, tone, icon, words, more, stu) => { if (t) out.push({ t: Date.parse(t), stu: !!stu, html: '<li><span class="dot ' + tone + '">' + ico(icon) + '</span><div>' + words + (more ? '<div class="nx-diff">' + more + '</div>' : '') + '<time>' + fmtDT(t) + '</time></div></li>' }); };
+  (c.pays || []).forEach(p => { if (!robot(p.created_by)) put(p.created_at, 'info', 'cash', staff(p.created_by) + 'recorded the payment of ' + money(p.amount), p.paid_on ? 'Paid on ' + esc(fmtDate(p.paid_on)) : ''); });
+  (c.formLog || []).forEach(f => put(f.created_at, 'ok', 'inbox', me + 'sent the enrolment form', f.qualification ? 'Course chosen: ' + esc(f.qualification) : '', true));
+  (c.reqs || []).forEach(r => { const where = (r.nex_facilities || {}).name || r.facility_text, form = r.created_by === 'Google Form'; put(r.created_at, form ? 'ok' : 'info', 'flag', (form ? me + 'sent a placement request' : staff(r.created_by) + 'added a placement request') + (where ? ' for ' + esc(where) : ''), '', form); });
+  /* documents ticked in one go (one person, one enrolment, within 10 minutes of each other) read as one line */
+  const packs = []; (c.docs || []).slice().sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)).forEach(d => { const p = packs[packs.length - 1]; if (p && p.by === d.created_by && p.enr === d.enrolment_id && near(p.last, d.created_at, 600000)) { p.docs.push(d); p.last = d.created_at; } else packs.push({ by: d.created_by, enr: d.enrolment_id, at: d.created_at, last: d.created_at, docs: [d] }); });
+  packs.forEach(p => put(p.at, '', 'check', staff(p.by) + 'marked ' + (p.docs.length === 1 ? 'a document' : p.docs.length + ' documents') + ' as received', p.docs.map(d => esc(lookupDocName(d.doc_type_id))).join(', ')));
+  (x.calls || []).forEach(k => { const inn = k.direction !== 'out', more = [k.for_other ? esc(k.caller_name || 'Someone') + ' called for ' + esc(fullName(c.s)) + (k.phone_e164 ? ' · ' + esc(callPhoneFmt(k.phone_e164)) : '') : '', esc(k.note), inn && k.logged_by ? 'Call logged by ' + esc(k.logged_by) : ''].filter(Boolean).join('<br>');
+    put(k.created_at, 'info', 'phone', (inn ? (k.for_other ? '<b>' + esc(k.caller_name || 'Someone') + '</b> ' : me) + 'called us' : staff(k.logged_by) + 'called them') + (k.reason ? ': ' + esc(k.reason) : '') + (k.resolved_at ? '' : ' <span class="nx-pill warn">Waiting for a callback</span>'), more, inn && !k.for_other); });
+  /* emails: what was sent, to whom, by whom */
+  const mail = (t, by, what, to) => put(t, 'info', 'mail', staff(by) + 'sent the ' + what + ' email', to ? 'To ' + esc(to) : '');
+  if (c.welcome && c.welcome.status === 'sent') mail(c.welcome.sent_at, c.welcome.created_by, 'enrolment', c.welcome.to_email);
+  (c.plcMail || []).concat(c.plcLog || []).forEach(m => mail(m.updated_at, m.updated_by || m.created_by, 'placement', m.to_email));
+  (c.confMail || []).forEach(m => mail(m.updated_at, m.updated_by || m.created_by, 'class details'));
+  (c.fuMails || []).forEach(m => mail(m.sent_at, m.sent_by, m.kind === 'offer_ny2027' ? 'New Year offer' : FU_NTH(m.step) + ' follow-up', m.to_email));
+  (c.followups || []).forEach(f => { const step = f.kind === 'lead_cycle' && f.step ? FU_NTH(f.step) + ' follow-up' : 'follow-up', note = f.note ? esc(f.note) : '';
+    if (f.kind !== 'lead_cycle' && !robot(f.created_by)) put(f.created_at, 'info', 'bell', staff(f.created_by) + 'set a follow-up for ' + esc(fmtDate(f.due_at)), note);
+    if (f.done_at) put(f.done_at, '', 'check', FU_AUTO[f.done_by] ? 'The ' + step + ' was ' + esc(FU_AUTO[f.done_by].replace(/^replaced:/, 'replaced,').replace(/^closed:/, 'closed,')) : staff(f.done_by) + 'did the ' + step, f.kind === 'lead_cycle' ? '' : note); });
+  (x.tasks || []).forEach(k => { put(k.created_at, 'info', 'list', staff(k.created_by) + 'added a task', esc(k.title)); if (k.done_at) put(k.done_at, '', 'check', staff(k.done_by) + 'finished a task', esc(k.title)); });
+  (x.logs || []).forEach(k => put(k.created_at, k.qualification_mismatch ? 'warn' : 'ok', 'notebook', me + 'handed in their logbook' + (k.qualification_id ? ' for ' + esc(qualName(k.qualification_id) || 'a course') : ''), ['Received on ' + esc(fmtDate(k.received_on)) + (k.receiver ? ' by ' + esc(k.receiver) : ''), k.qualification_mismatch ? 'Not the logbook they were given' : '', esc(k.comments)].filter(Boolean).join('<br>'), true));
+  (x.hands || []).forEach(h => put(h.created_at, 'info', 'notebook', staff(h.created_by) + 'gave them ' + (h.qualification_id ? 'the ' + esc(qualName(h.qualification_id) || '') + ' logbook' : 'a logbook'), esc(h.note)));
+  x.aud.forEach(a => {
+    if (a.action === 'INSERT' && ACT_NEW.has(a.table_name)) return;
+    if (a.action === 'UPDATE' && a.table_name === 'nex_payments' && (c.pevents || []).some(ev => near(ev.created_at, a.changed_at, 3000))) return;   /* a move or a void: its own entry says who and why */
+    if (docFolded(a, cx)) return;
+    if (a.table_name === 'nex_student_details') { const ch = Object.keys(a.new_row || {}).filter(k => !SKIP_KEYS.has(k) && JSON.stringify(a.new_row[k]) !== JSON.stringify((a.old_row || {})[k])); if (a.action === 'UPDATE' && ch.length) put(a.changed_at, 'info', 'lock', staff(a.changed_by) + 'changed personal details', ch.map(k => esc(audLabel(k, a.table_name))).join(', ')); return; }
+    if (a.table_name === 'nex_enrolments' && a.action === 'INSERT') { const n = a.new_row || {}; put(a.changed_at, '', 'plus', staff(a.changed_by || n.created_by) + 'added an enrolment', [esc(qualName(n.qualification_id) || 'No course yet'), n.fee != null ? 'fee ' + money(n.fee) : ''].filter(Boolean).join(' · ')); return; }
+    if (a.action === 'UPDATE' && ['nex_students', 'nex_enrolments'].includes(a.table_name) && !(a.old_row || {}).deleted_at !== !(a.new_row || {}).deleted_at) { put(a.changed_at, 'warn', 'archive', staff(a.changed_by) + ((a.new_row || {}).deleted_at ? 'archived' : 'brought back') + (a.table_name === 'nex_students' ? ' this record' : ' an enrolment')); return; }
+    let b = a; if (a.action === 'UPDATE' && a.table_name !== 'nex_doc_problems') { const lean = r => { const o = Object.assign({}, r); ACT_HIDE.forEach(k => delete o[k]); return o; }; b = Object.assign({}, a, { old_row: lean(a.old_row), new_row: lean(a.new_row) }); if (!diffHtml(b, cx)) return; }
+    out.push({ t: Date.parse(a.changed_at), html: feedItem(b, cx) });
+  });
+  return out.sort((a, b) => b.t - a.t);
+}
+function tabActivity(c) {
+  const x = c.act; if (!x) return '<div class="nx-act" aria-busy="true">' + empty('Loading the activity…') + '</div>';
+  const it = activityItems(c, x), pick = { all: it, stu: it.filter(i => i.stu), us: it.filter(i => !i.stu) }, l = pick[ACT.who], show = ACT.all ? l : l.slice(0, ACT_SHOW), li = i => i.stu && ACT.who === 'all' ? i.html.replace('<div>', '<div><span class="nx-pill accent">Student</span> ') : i.html;
+  return '<div class="nx-act"><div class="nx-act-h"><div class="nx-seg" role="group" aria-label="Whose activity to show">' + [['all', 'Everything'], ['stu', 'By the student'], ['us', 'By us']].map(([k, w]) => '<button type="button" data-act="' + k + '" aria-pressed="' + (ACT.who === k) + '">' + w + ' <small>' + pick[k].length + '</small></button>').join('') + '</div></div>' +
+    (x.bad ? '<div class="nx-note" role="alert">' + ico('bell') + '<span>Some of the history could not be loaded, so this list may not be complete. Refresh to try again.</span></div>' : '') +
+    (l.length ? '<ul class="nx-feed">' + show.map(li).join('') + '</ul>' : empty(ACT.who === 'stu' ? 'Nothing from the student yet' : 'Nothing here yet')) +
+    (l.length > show.length ? '<div class="nx-act-more"><button type="button" class="nx-btn sm" data-act="more">Show ' + (l.length - show.length) + ' older</button></div>' : '') + '</div>';
+}
+/* opened: draw what is there, fetch, draw again. run: only the newest fetch may draw, and only while this person's Activity is still the open tab. */
+function actOpen(c, box) {
+  const run = ++ACT.run; box.innerHTML = tabActivity(c);
+  actLoad(c).then(x => { if (run !== ACT.run || SR_NOW !== c) return; c.act = x; if (SR.tab === 'activity') box.innerHTML = tabActivity(c); }).catch(e => { if (run === ACT.run && SR.tab === 'activity') box.innerHTML = empty('The activity could not be loaded', e.message); });
 }
 /* the enrolment email (steps and documents list, from the support mailbox): sent when staff tick the box on the New lead form, or press the button here */
 /* the enrolment email: leads and students alike (it was held for students until 22 Dec 2026, because the imported ones had already had theirs). Nothing is sent by itself. */

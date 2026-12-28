@@ -107,7 +107,7 @@ t('pyStatusCell: only the exceptions show; a plain Confirmed shows nothing', () 
     assert.ok(!/Confirmed|Cash handover checked/.test(text), 'never the plain words: ' + text);
     if (v === 'rejected') assert.ok(text.includes('Not received')); if (v === 'pending_verification') assert.ok(text.includes('Pending verification'));
     if (ho === 'awaiting') assert.ok(text.includes('Cash: admin to check')); if (auto) assert.ok(text.includes('Auto-verified'));
-    if (auto && ho === 'verified') assert.ok(text.includes('Cash handover not checked'));
+    if (auto && ho === 'verified') assert.ok(text.includes('Admin Entry'));
     if (v === 'confirmed' && !auto && ho !== 'awaiting') assert.equal(cell, '', 'nothing for ' + JSON.stringify({ v, auto, ho }));
     assert.ok(pills <= 1, 'at most one pill');
     cases++;
@@ -119,7 +119,7 @@ t('pyStatusCell: the main pill follows what needs doing, and the control gaps st
   assert.match(T.pyStatusCell(P({ handover_status: 'awaiting' })), /nx-pill warn"[^>]*>Cash: admin to check</);
   assert.match(T.pyStatusCell(P({ verify_status: 'rejected', verify_note: 'nope' })), /nx-pill bad" title="nope">Not received</);
   assert.equal(T.pyStatusCell(P()), '');
-  assert.match(T.pyStatusCell(P({ auto_verified: true, handover_status: 'verified' })), /class="w"[^>]*>Cash handover not checked</, 'a hub admin cash payment is never shown as checked');
+  assert.match(T.pyStatusCell(P({ auto_verified: true, handover_status: 'verified' })), /class="w"[^>]*>Admin Entry</, 'a hub admin cash payment is never shown as checked');
   assert.ok(!/Cash handover checked/.test(T.pyStatusCell(P({ auto_verified: true, handover_status: 'verified' }))));
   assert.equal(T.pyStatusCell(P({ handover_status: 'verified', handover_by: 'Test Admin' })), '', 'a checked handover is plain');
 });
