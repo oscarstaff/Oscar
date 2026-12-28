@@ -7,7 +7,7 @@
 //        if(d.action === 'sendOffboardEmail') return _offboardEmail(d);
 // 4. Save, then Deploy > Manage deployments > pencil > Version: New version > Deploy. The address stays the same.
 //
-// It has its own check, so it needs no password: the database is asked, with the sender's own Oprs EMS sign-in, whether they are a hub admin with their code confirmed,
+// It has its own check, so it needs no password: the database is asked, with the sender's own Oprs EMS sign-in, whether they are a hub admin who has just typed their password,
 // who the person is and what their email address is. Nothing in the request can choose the address. (The key below is the public one that is in the web pages too.)
 var OFB_URL = 'https://kokvtrlhdbxwtbcppzuo.supabase.co/rest/v1/';
 var OFB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imtva3Z0cmxoZGJ4d3RiY3BwenVvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc2NTQxMjQsImV4cCI6MjExMzIzMDEyNH0.zt0BUhXnh6Kv3dXY87dxJp2b-7UDI-65ugXZ39pY2io';
@@ -25,8 +25,8 @@ function _offboardEmail(d){
       if(r.getResponseCode() >= 300) throw new Error('refused');
       return JSON.parse(r.getContentText() || 'null');
     };
-    var hub = false; try{ hub = ask('rpc/is_current_user_hub_admin', {}) === true && (ask('rpc/nex_mfa_required', {}) === false || ask('rpc/nex_second_step_ok', {}) === true); }catch(e){}
-    if(!hub) return no('Only hub admins can send this, with their 6-digit code confirmed in Nexus.');
+    var hub = false; try{ hub = ask('rpc/staff_offboard_check', {}) === true; }catch(e){}
+    if(!hub) return no('Only hub admins can send this, and the password has to be typed again after 10 minutes.');
     var row = ask('staff_offboarding?id=eq.' + id + '&status=eq.scheduled&select=staff_name')[0];
     if(!row) return no('This is already finished or cancelled.');
     var them = ask('staff_credentials?staff_name=eq.' + encodeURIComponent(row.staff_name) + '&select=email')[0], to = String((them && them.email) || '').trim();

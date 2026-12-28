@@ -207,6 +207,7 @@ async function _soFreshTok(){
 
 (function(){
   const _origFetch = window.fetch.bind(window);
+  window._soRawFetch = _origFetch;   /* for 17-offboard.js only: its calls carry a sign-in made by typing the password just now, which the wrapper below would swap for the older one */
   window.fetch = function(input, init){
     try{
       const url = (typeof input === 'string') ? input : (input && input.url) || '';
