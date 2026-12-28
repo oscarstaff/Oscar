@@ -551,7 +551,7 @@ function prKill() {
 /* everything here, at once: pet, bubble, timers and noise. Pointing has to start again */
 function prStop() { PR.over = null; clearTimeout(PR.ht); PR.ht = 0; prKill(); prQuiet(true); }
 /* a dialog is opening (openModal in pl-ui.js) or My view is closing (pl-view.js) */
-function petHush() { prTry(() => { prStop(); if (PLAY.layer && PLAY.stage !== 'home') playWait(); }); }
+function petHush() { prTry(() => { prStop(); if (PLAY.layer && !PLAY.visit && PLAY.stage !== 'home') playWait(); }); }   /* one that is visiting stays: dialogs are drawn over it (Sanny, 28 Dec 2026) */
 /* the layer: as big as the screen, so nothing can make a scrollbar. In My view it lives in the dialog, so it shows over the cards but under anything newer */
 function prLayer(T) {
   prKill(); const L = document.createElement('div'); L.id = 'petPop'; L.className = 'nx-noprint'; L.setAttribute('aria-hidden', 'true');
@@ -666,12 +666,12 @@ function playSeen(id) { const e = document.getElementById(id); return !!(e && !e
 /* never over a dialog, the open help panel, the tour, the sign-in, lock and sign-out screens, or a hidden app; never when switched off or the tab is hidden */
 function playBlocked() { return !petOn() || playCovered(); }
 /* view: asking for a pet card in My view, so that one dialog does not count (one on top of it does) */
-function playCovered(view) {
+function playCovered(view, behind) {   /* behind: an open dialog does not count, the pet carries on under it */
   if (PLAY.dead || document.hidden) return true;
   if (typeof locked !== 'undefined' && locked) return true;
   if (typeof HRS !== 'undefined' && HRS && HRS.locked) return true;
   const top = typeof modalStack !== 'undefined' && modalStack.length ? modalStack[modalStack.length - 1] : null;
-  if (view ? !(top && typeof VW !== 'undefined' && VW.panel && VW.panel.el === top.el) : top) return true;
+  if (behind ? false : view ? !(top && typeof VW !== 'undefined' && VW.panel && VW.panel.el === top.el) : top) return true;
   if ((typeof TOUR_ST !== 'undefined' && TOUR_ST && TOUR_ST.el) || document.querySelector('.nx-tour')) return true;
   const app = document.getElementById('app'); if (!app || app.hidden) return true;
   if (!view && PLAY.panel && !PLAY.panel.hidden) return true;
@@ -731,7 +731,7 @@ function playTick() {
     if (playBlocked()) return playArm(n + PLAY_MS.busy);   /* a dialog or lock screen is up: look again shortly, still without showing */
     return playOut();
   }
-  if (playBlocked()) return playWait();   /* out, and something it must not cover came up: gone at once */
+  if (PLAY.visit ? !petOn() || playCovered(false, true) : playBlocked()) return playWait();   /* out, and something it must not cover came up: gone at once */
   if (PLAY.visit) { if (n >= PLAY.next) return playHome(null); return playArm(n + PLAY_MS.look); }
   if (playStamp() > PLAY.out) return playHome();   /* someone used another tab */
   if (PLAY.stage === 'play' && n >= PLAY.next) { PLAY.stage = 'rest'; PLAY.next = n + playRestFor(n); try { PLAY.actor.rest(); } catch (e) { return playFail(e); } }
