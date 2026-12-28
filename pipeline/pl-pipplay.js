@@ -85,7 +85,7 @@ function ygDraw(o) {
   if (o.back) o.back(put);
   S.forEach((p, i) => { const r = p.r + 1.1; for (let y = Math.floor(p.y - r); y <= p.y + r + 1; y++) for (let x = Math.floor(p.x - r); x <= p.x + r + 1; x++) { const dx = x - p.x, dy = y - p.y; if (dx * dx + dy * dy <= r * r) put(x, y, 'o'); } for (let j = Math.max(0, i - 9); j <= i; j++) fill(S[j]); });
   if (o.head) { const [hx, hy] = o.head; const rows = o.dead ? YG_HEAD.slice().reverse() : o.face || YG_HEAD;
-    if (o.tongue) { const ty = hy + (o.dead ? 2 : 7), l = o.tongue; for (let i = 0; i < l; i++) put(hx + 15 + i, ty + (o.dead ? Math.floor(i / 2) : 0), 'P'); if (l > 2) { put(hx + 15 + l, ty - 1 + (o.dead ? 2 : 0), 'P'); put(hx + 15 + l, ty + 1 + (o.dead ? 2 : 0), 'P'); } }
+    if (o.tongue) { const ty = hy + (o.dead ? 2 : 7), l = o.tongue, mx = hx + (o.mouth || 15); for (let i = 0; i < l; i++) put(mx + i, ty + (o.dead ? Math.floor(i / 2) : 0), 'P'); if (l > 2) { put(mx + l, ty - 1 + (o.dead ? 2 : 0), 'P'); put(mx + l, ty + 1 + (o.dead ? 2 : 0), 'P'); } }
     rows.forEach((r, y) => [...r].forEach((c, x) => { if (c === '.') return; if (o.shut && 'eEW'.includes(c)) c = y === 5 ? 'o' : 'Y'; if (o.dead && 'eEW'.includes(c)) c = (x + y) % 2 ? 'o' : 'Y'; if (o.fright && c === 'e') c = 'W'; put(hx + x, hy + y, c); })); }
   if (o.sand) { const [sx, sy, sr] = o.sand; o.ground = 0; for (let x = -sr; x <= sr; x++) { const h = Math.round(Math.sqrt(1 - (x / (sr + 1)) ** 2) * 6 + ((x * 7 + (o.f || 0) * 5) % 3 + 3) % 3 * .6); for (let y = 0; y < h; y++) put(sx + x, sy - y, y === h - 1 ? 'o' : (x * 3 + y * 5) % 7 < 2 ? 'D' : 'd'); put(sx + x, sy + 1, 'o'); }
     if (o.spray) [[-9, -13], [-4, -17], [5, -16], [10, -12], [13, -9], [-13, -8]].forEach((p, i) => { if ((i + o.f) % 2) { put(sx + p[0], sy + p[1] + o.f, 'd'); put(sx + p[0] + 1, sy + p[1] + o.f, 'D'); } }); }
@@ -113,29 +113,36 @@ const YG_POSE = {
   fright: () => [ygCoil(1, 34, 12, { fright: 1, tongue: 5 }), ygCoil(1, 35, 13, { fright: 1 })]
 };
 
-/* Vipex, a green pit viper (28 Dec 2026). Painted by ygDraw with a skin and head of his own: slim and leaf green with a pale stripe down the side, a wide
-   jaw on a thin neck, amber eyes with upright pupils, the heat pit in front of the eye, and a red tail tip he shakes when he is cross. */
-const VP_COL = { o: '#123f22', G: '#43b04e', g: '#2f8f3e', L: '#dcef9a', y: '#f6f4bd', r: '#b8442b', R: '#8e2f1f', B: '#339544', Y: '#5cc85f', k: '#1a5a2c', e: '#f4b52f', E: '#14110f', W: '#ffffff', P: '#d13a56', T: '#7a5230', t: '#5b3b21', N: '#3c7a35', n: '#5d9f4b' };
-const VP_HEAD = ['.....oooooo......', '...ooBBBBBYoo....', '..oBBBBYYYYYYoo..', '.oBBYYYeeeYYYYYo.', 'oBBYYYYeEeYYkYYYo', 'oBYYYYYeEeYYYYYYo', 'oBYYYyyyyyyyyyyo.', '.oyyyyLLLLLLLoo..', '..oLLLLLLLooo....', '...ooooooo.......'];
-const vpPaint = (q, v, p) => q < 9 ? (((q % 4) + 4) % 4 < 1.4 ? 'R' : 'r') : v > .7 && p.r > 1.8 ? 'L' : v > .3 ? 'y' : v < -.45 && ((q % 7) + 7) % 7 < 3 ? 'g' : 'G';
-const vpDraw = o => ygDraw(Object.assign({ paint: vpPaint, face: VP_HEAD }, o));
-const vpTaper = k => k < .5 ? 1.1 + k * 6.4 : k > .8 ? 4.3 - (k - .8) * 9 : 4.3;
+/* Vipex, a green pit viper (28 Dec 2026, redrawn the same day to look more like the real thing, from photos Sanny sent). Painted by ygDraw with a skin and head of his
+   own: a heavy wedge of a head with a low brow, amber eyes with upright pupils, the heat pit in front of the eye and a black streak behind it; bright green
+   scales with a black zigzag down the back, a row of pale scales along the side, a yellow belly and a dark tail, which he shakes when he is cross. */
+const VP_COL = { o: '#0f1f12', G: '#45bd2b', H: '#7ddc3a', g: '#2c8a25', K: '#17231a', L: '#dfe05a', l: '#b9cf3c', y: '#f3fbc4', B: '#2fa02a', Y: '#5fd035', k: '#0f1f12', e: '#ffa91f', E: '#0b0b0b', W: '#ffffff', P: '#d13a56', T: '#5a3626', t: '#35201a', N: '#3c7a35', n: '#5d9f4b' };
+const VP_HEAD = ['.....oooooooo.......', '...ooBYBYBYBBoo.....', '..oBYBYBYBYKKBYoo...', '.oBYBYBYBYKKKKBYYoo.', 'oBYBYBYBKKeeeKKKYYYo', 'oYBYBKKKKKeEeYYKKYYo', 'oBYKKKKKKKeEeYYKYYYo', 'oYKKKKKYYYYYYYYYYYYo', 'oBKKKYYYHHHLLLLLLLo.', 'oYYYHHLLLLLLLLLLLo..', '.oHHLLLLLLLLLLooo...', '..ooLLLLLLLooo......', '....ooooooo.........'];
+const vpMod = (a, b) => ((a % b) + b) % b;
+const vpPaint = (q, v, p) => {
+  if (q < 11) return vpMod(q, 4) < 1.3 ? 'g' : 'K';
+  if (v > .74 && p.r > 2) return 'L'; if (v > .5) return vpMod(q, 3) < 1.2 ? 'y' : 'l';
+  const m = vpMod(q, 13); if (m < 9.5 && Math.abs(v + .22 - .34 * Math.sin(m / 9.5 * Math.PI * 2)) < .27) return 'K';
+  return (Math.floor(q / 1.6) + Math.floor((v + 1) * 3.2)) % 2 ? 'G' : 'H';
+};
+const vpDraw = o => ygDraw(Object.assign({ paint: vpPaint, face: VP_HEAD, mouth: 18 }, o, { head: [o.head[0] - 3, o.head[1] - 1] }));   /* a bigger head than Yognose's, set back over the neck */
+const vpTaper = k => k < .45 ? 1.1 + k * 9 : k > .82 ? 5.1 - (k - .82) * 12 : 5.1;
 const vpCrawl = (ph, amp, lift) => ygCrawl(ph, amp, lift).map((p, i) => [p[0], p[1], vpTaper(i / 40)]);
 const vpSlither = (n, amp, t) => Array.from({ length: n }, (_, f) => { const p = vpCrawl(f / n * Math.PI * 2, amp, 6), e = p[p.length - 1]; return vpDraw({ pts: p, top: 1, head: [e[0] - 2, e[1] - 6], tongue: f % 3 === t ? 4 : 0 }); });
 /* coiled up with the head at hx, hy. shake: the tail tip stands up at the side, swung over by that much */
 const vpCoil = (hx, hy, more, shake) => {
-  const p = []; for (let i = 0; i <= 90; i++) { const k = i / 90, a = k * Math.PI * 5 + 2.6, rx = 23 - k * 12, ry = 7 - k * 3; p.push([34 + Math.cos(a) * rx, 49.5 - k * 10 + Math.sin(a) * ry, Math.min(4.3, 1.8 + k * 12)]); }
+  const p = []; for (let i = 0; i <= 90; i++) { const k = i / 90, a = k * Math.PI * 5 + 2.6, rx = 23 - k * 12, ry = 7 - k * 3; p.push([34 + Math.cos(a) * rx, 49.5 - k * 10 + Math.sin(a) * ry, Math.min(5, 1.8 + k * 13)]); }
   if (shake != null) { const f = p[0]; for (let i = 1; i <= 12; i++) { const k = i / 12; p.unshift([f[0] - k * 5 + shake * k * k, f[1] - k * 19, 1.8 - k * .7]); } }
-  const l = p[p.length - 1], nx = hx + 4, ny = hy + 6; for (let i = 1; i <= 14; i++) { const k = i / 14, u = 1 - k; p.push([u * u * l[0] + 2 * u * k * (l[0] - 9) + k * k * nx, u * u * l[1] + 2 * u * k * (l[1] - (hy > 25 ? 2 : 13)) + k * k * ny, 4.2 - k * 1.7]); }
+  const l = p[p.length - 1], nx = hx + 4, ny = hy + 6; for (let i = 1; i <= 14; i++) { const k = i / 14, u = 1 - k; p.push([u * u * l[0] + 2 * u * k * (l[0] - 9) + k * k * nx, u * u * l[1] + 2 * u * k * (l[1] - (hy > 25 ? 2 : 13)) + k * k * ny, 4.9 - k * 2]); }
   return vpDraw(Object.assign({ pts: p, head: [hx, hy] }, more || {}));
 };
 const vpBranch = y => put => { for (let x = 1; x < 71; x++) { const Y = y + Math.round(Math.sin(x / 11) * 1.2); put(x, Y - 1, 't'); put(x, Y, 'T'); put(x, Y + 1, 'T'); put(x, Y + 2, x % 9 < 3 ? 't' : 'T'); put(x, Y + 3, 't'); }
   [[5, -7], [64, -8], [58, 6]].forEach(q => { for (let i = -4; i <= 4; i++) for (let j = -2; j <= 2; j++) if (Math.abs(i) / 4.6 + Math.abs(j) / 2.8 <= 1) put(q[0] + i, y + q[1] + j - i * .4, j === 0 ? 'N' : 'n'); for (let i = 0; i < 4; i++) put(q[0], y + q[1] + (q[1] < 0 ? 3 + i : -3 - i), 'N'); }); };
 /* loops of him laid over the branch, the head resting at the front */
-const vpPerch = (b, more) => { const p = []; for (let i = 0; i <= 80; i++) { const k = i / 80; p.push([9 + k * 40, 30 + b - Math.cos(k * Math.PI * 6) * (k > .9 ? 5 : 9.5) - (k < .06 ? -8 : 0), Math.min(4.2, 1.2 + k * 9) - (k > .9 ? (k - .9) * 14 : 0)]); } return vpDraw(Object.assign({ pts: p, back: vpBranch(23), head: [46, 25 + b] }, more || {})); };
+const vpPerch = (b, more) => { const p = []; for (let i = 0; i <= 80; i++) { const k = i / 80; p.push([9 + k * 40, 30 + b - Math.cos(k * Math.PI * 6) * (k > .9 ? 5 : 9.5) - (k < .06 ? -8 : 0), Math.min(4.6, 1.2 + k * 10) - (k > .9 ? (k - .9) * 14 : 0)]); } return vpDraw(Object.assign({ pts: p, back: vpBranch(23), head: [46, 25 + b] }, more || {})); };
 /* hanging off the branch by his tail, head curled up at the bottom, swinging by w */
 const vpDangle = (w, more) => { const p = []; for (let i = 0; i <= 24; i++) { const a = i / 24 * Math.PI * 4; p.push([20 + i * .55 + Math.cos(a) * 2, 11 + Math.sin(a) * 6, 1.4 + i * .1]); }
-  const l = p[p.length - 1]; for (let i = 1; i <= 26; i++) { const k = i / 26, u = 1 - k; p.push([u ** 3 * l[0] + 3 * u * u * k * (l[0] + 2 + w * .3) + 3 * u * k * k * (24 + w) + k ** 3 * (43 + w), u ** 3 * l[1] + 3 * u * u * k * 34 + 3 * u * k * k * 58 + k ** 3 * 41, 3.9 - (k > .75 ? (k - .75) * 5 : 0)]); }
+  const l = p[p.length - 1]; for (let i = 1; i <= 26; i++) { const k = i / 26, u = 1 - k; p.push([u ** 3 * l[0] + 3 * u * u * k * (l[0] + 2 + w * .3) + 3 * u * k * k * (24 + w) + k ** 3 * (43 + w), u ** 3 * l[1] + 3 * u * u * k * 34 + 3 * u * k * k * 58 + k ** 3 * 41, 4.4 - (k > .75 ? (k - .75) * 6 : 0)]); }
   return vpDraw(Object.assign({ pts: p, back: vpBranch(9), head: [40 + w, 34] }, more || {})); };
 const VP_POSE = {
   walk: () => vpSlither(6, 5, 1),
@@ -146,7 +153,7 @@ const VP_POSE = {
   strike: () => [vpCoil(27, 19), vpCoil(50, 23, { tongue: 4 }), vpCoil(40, 20)],
   perch: () => [vpPerch(0), vpPerch(0, { tongue: 5 }), vpPerch(1)],
   dangle: () => [vpDangle(-3), vpDangle(0, { tongue: 5 }), vpDangle(3), vpDangle(0)],
-  sleep: () => [vpCoil(26, 33, { shut: 1 }), vpCoil(26, 34, { shut: 1 })],
+  sleep: () => [vpCoil(29, 31, { shut: 1 }), vpCoil(29, 32, { shut: 1 })],
   fright: () => [vpCoil(34, 14, { fright: 1, tongue: 5 }, -3), vpCoil(35, 15, { fright: 1 }, 4)]
 };
 
