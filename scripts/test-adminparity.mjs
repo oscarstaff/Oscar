@@ -60,7 +60,7 @@ t('Admin page: choosing admins stays hub-only, and the card says what a Yatra ad
   assert.match(a, /their payments wait for verification, their cash waits for another admin to check the handover, and they cannot choose admins/);
 });
 t('no screen still says only hub admins can void, delete, restore or decide a transfer', () => {
-  const s = ['pl-payments', 'pl-core', 'pl-help'].map(f => read('pipeline/' + f + '.js')).join('\n');
+  const s = ['pl-payments', 'pl-core'].map(f => read('pipeline/' + f + '.js')).join('\n');
   assert.ok(!/Only hub admins can (void|delete|restore|decline|check)/.test(s)); assert.ok(!/different hub admin/.test(s)); assert.ok(!/Only a hub admin can/.test(s));
   assert.ok(!/ME\.hub \? ' You are a hub admin/.test(s));
 });
@@ -76,7 +76,7 @@ t('the SQL: every change is checked against the live text, backed up, reversible
     .forEach(f => assert.match(q, new RegExp("array\\['public\\." + f + '\\(')));
 });
 t('index.html loads the new Yatra version, and the check workflow runs this file', () => {
-  assert.match(read('index.html'), /nex\.html\?v=362/); assert.match(read('.github/workflows/check.yml'), /test-adminparity\.mjs/);
+  assert.match(read('index.html'), /nex\.html\?v=363/); assert.match(read('.github/workflows/check.yml'), /test-adminparity\.mjs/);
 });
 console.log('test-adminparity: all ' + n + ' tests passed');
 /* Self-Requests: the row spacing has to beat the general .nx-table td rule, which had set it to 0 (28 Dec 2026) */

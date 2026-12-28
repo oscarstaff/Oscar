@@ -159,7 +159,7 @@ await t('the SQL: says whether it was applied, signed-in staff only, one row, ne
   const view = read('scripts/sql/placement-queue-placement-calls.sql'); for (const k of R('BT_OFF')) { assert.ok(code.includes("'" + k + "'")); assert.ok(view.includes("'" + k + "'")); }
 });
 await t('no wording still asks for a separate start date', () => {
-  for (const f of ['pl-batches', 'pl-help', 'pl-placement']) assert.doesNotMatch(read('pipeline/' + f + '.js'), /target (placement )?start|date you want students to start|day you want students to start/i, f);
-  const f = read('pipeline/pl-help.js'); assert.match(f, /How do I add an aged care for placement\?/); assert.match(f, /press Remove on the student/); assert.match(read('.github/workflows/check.yml'), /test-agedcare\.mjs/);
+  for (const f of ['pl-batches', 'pl-placement']) assert.doesNotMatch(read('pipeline/' + f + '.js'), /target (placement )?start|date you want students to start|day you want students to start/i, f);
+  assert.match(read('.github/workflows/check.yml'), /test-agedcare\.mjs/);
 });
 console.log(n + ' passed');

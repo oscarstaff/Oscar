@@ -1,5 +1,5 @@
 // Tests for one shared status (nex_enrolments.stage) on Payments: pipeline/pl-core.js (PST, payTagOpts), pl-payments.js (the picker, the tag, filters, old links, inline, bulk, drawer), pl-ui.js, pl-students.js,
-// pl-convreport.js, pl-teamact.js, pl-admin.js, pl-faq.js, and the source of scripts/sql/shared-status-*.sql. The SQL itself is proven by scripts/scratch-pg/run-shared-status.sh.
+// pl-convreport.js, pl-teamact.js, pl-admin.js, and the source of scripts/sql/shared-status-*.sql. The SQL itself is proven by scripts/scratch-pg/run-shared-status.sh.
 // The real files run in a node `vm` with a stub page. Every network call is stubbed: nothing here touches a database. Names are made up.
 import fs from 'node:fs';
 import vm from 'node:vm';
@@ -15,7 +15,7 @@ const ctx = vm.createContext({
   setTimeout, clearTimeout, setInterval() {}, route() {}, fetch: async () => { throw new Error('network is stubbed'); }, Element: { prototype: {} }, location: { hash: '' }, history: { state: null, replaceState() {} },
   URLSearchParams, AbortController, HRS: { locked: false }, BroadcastChannel: class { addEventListener() {} postMessage() {} close() {} }
 });
-['pl-core', 'pl-ui', 'pl-payments', 'pl-students', 'pl-convreport', 'pl-teamact', 'pl-faq'].forEach(f => vm.runInContext(read('pipeline/' + f + '.js').replace(/^route\(/m, 'route('), ctx, { filename: f }));
+['pl-core', 'pl-ui', 'pl-payments', 'pl-students', 'pl-convreport', 'pl-teamact'].forEach(f => vm.runInContext(read('pipeline/' + f + '.js').replace(/^route\(/m, 'route('), ctx, { filename: f }));
 const R = s => vm.runInContext(s, ctx), J = x => JSON.parse(JSON.stringify(x));
 R(`
   var lvChanged, LOG, ANSWER, YES = true, HTTP = null, REFLOADS = 0, READY = true;
@@ -163,7 +163,7 @@ await t('student page and reports: Evershine for students only, not a stop for f
   const k = (s, c) => R('stageOpts')(s, c).map(o => o.key); assert.ok(k(true).includes('evershine')); assert.ok(!k(false).includes('evershine')); assert.ok(!k(true).includes('incomplete_docs') && !k(true).includes('placement'), 'as before');
   assert.ok(!R('FU_STAGE_OFF').includes('evershine')); assert.ok(!R('ENR_CLOSED').includes('evershine')); assert.equal(R('CR_ORDER').length + 1, R('CR_COLORS').length); assert.equal(new Set(R('CR_COLORS')).size, R('CR_COLORS').length); assert.ok(R('CR_ORDER').includes('evershine')); assert.match(R("pill('enrolment', 'evershine')"), /nx-pill info">Evershine/);
   assert.equal(R('taPhrase')({ kind: 'queue', detail: 'not_found', n: 1, student: 'x' }), 'set the payment tag to Not Found'); assert.equal(R('taPhrase')({ kind: 'queue', detail: '', n: 1, student: 'x' }), 'set the payment tag to blank');
-  const st = read('pipeline/pl-students.js'); assert.match(st, /money\(p\.amount\) \+ \(q && q\.queue_status && !p\.voided_at && !own \? ' ' \+ payTagPill/); assert.match(st, /queue_status: 'payment tag'/); assert.match(read('pipeline/pl-admin.js'), /payment_queue: 'Payment tags'/); assert.match(read('pipeline/pl-help.js'), /What is a payment tag\?/);
+  const st = read('pipeline/pl-students.js'); assert.match(st, /money\(p\.amount\) \+ \(q && q\.queue_status && !p\.voided_at && !own \? ' ' \+ payTagPill/); assert.match(st, /queue_status: 'payment tag'/); assert.match(read('pipeline/pl-admin.js'), /payment_queue: 'Payment tags'/);
 });
 await t('the answer is asked for again after two minutes, so a rollback is noticed and a late SQL is picked up', async () => {
   R('PST.ok = false; PST.p = null; PST.at = 0; lists(true); REFLOADS = 0'); assert.equal(await R('payStatusReady()'), true); const n1 = R('LOG.rpc.length'); await R('payStatusReady()'); assert.equal(R('LOG.rpc.length'), n1, 'kept for a short while');

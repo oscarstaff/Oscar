@@ -35,9 +35,6 @@ In load order.
 | `pl-quizzes` | Quizzes: taking them, and admin Manage (access, results, retakes, CSV report, edit questions, publish, delete) plus the quiz builder (manual or AI via the generate-quiz edge function). "Make quiz" is on Documents |
 | `pl-profile` | Documents (admins upload and delete; files live in private Google Drive via the Apps Script web app, so the CSP allows `script.google.com`), Profile, Team achievements, Staff profile view |
 | `pl-teamreport` | Team report |
-| `pl-help` | `PIP_HELP`: the only copy of the help text, as strict JSON (`id`, `group`, `q`, `a`, `link`; status words as `{{list.key}}`). `check.mjs` checks it. Change what Yatra does, change its entry here |
-| `pl-piplook` | Pip looks up one person: sorting a typed question, finding the person, the sentence and card (see "Pip looks up a student") |
-| `pl-faq` | Pip's panel: quick questions from `PIP_HELP`, typed questions (see "Pip answers typed questions") and lookups |
 | `pl-emails` (end of the file) | Follow-up emails that were sent: `fmState`, `fmDiff`, `fuMailSection` on the record and `#/sentemails` for hub admins. `nex-send-followup` signs the draft it shows (`draftSig`) and saves it as `orig_subject`, `orig_body` in `nex_email_log` beside what was sent (`scripts/sql/email-edit-record.sql`); nobody signed in can write that table |
 | `pl-convreport` | Conversion report (hub admins only since 24 Dec 2026: the menu and the route; the lists it counts from are still readable by staff) |
 | `pl-emails` | Admin > Emails: hub admins edit the wording of seven emails (`nex_email_templates`, SQL in `scripts/sql/email-templates.sql`). No row = original wording. The tag code is shared letter for letter with `scripts/edge/email-template.ts`, deployed as `template.ts` in the four `nex-send-*` mail functions; a broken or unreadable row falls back to the built-in wording. |
@@ -72,27 +69,15 @@ Opened from **My view** in the top bar (every look, phones too) and at the foot 
 - **Two tabs:** a change arrives by the `storage` event. The menu follows at once; an open panel waits while a name is being typed.
 - Test: `scripts/test-myview.mjs`.
 
-### Pip answers typed questions (v311, 23 Dec 2026)
+### "Write a fresh version" on follow-up emails (v363, 28 Dec 2026)
 
-`pl-faq.js` -> edge function `pip-ask` (`scripts/edge/pip-ask.ts`) -> Google Gemini. **Off until** `scripts/sql/pip-ask.sql` is run, the function is deployed (verify_jwt on), the secret `PIP_GEMINI_KEY` is set and `nex_pip_config.mode` is `admins` or `on`. Until `nex_pip_state()` says yes no how-to question is sent; the quick questions and student lookups work on their own, also when anything fails.
+The 4th follow-up email and later has a button that asks Google Gemini to reword it: `freshTake()` in `pl-students.js` -> edge function `nex-fresh-words` (`scripts/edge/nex-fresh-words.ts`, verify_jwt on). Pip's help panel (typed questions, how-to answers and student lookup) was taken out the same day: the pets are only for fun now.
 
-- **Scope:** it answers only from `PIP_HELP`, which the function downloads from the live site (kept 10 minutes). It reads no student records and changes nothing. Each question stands alone: no page, record or earlier question is sent.
-- **Privacy:** `pipMask` hides links, emails, dates, street addresses, USIs and numbers of 6 or more digits (money and years stay) in the browser and again in the function (same function in both files; cases in `scripts/pip-mask-cases.json`). `pipNoNames` then lets only listed words out (the help text, `PIP_WORDS` and the other lists in `pl-piplook.js`): a misspelt word goes as the word it stands for, any other as `[name]`, a number of 4 or more digits as `[number]`. Everyday words that are also names (Will, Mark, Page) are hidden unless they stand where only the everyday word fits (`pipRead`, `PIP_PLAIN`). Questions and answers are never stored or logged. The chat is in memory and `pipForget()` clears it on sign-out and when the opening-hours lock comes on.
-- **Limits:** `nex_pip_take()` is the gate, called with the person's own token: `nex_open()`, the mode, 5 a minute, `per_user` 30 and `per_day` 300 a Sydney day. It counts first, so a failed answer counts. View-only accounts may ask (`fn(..., { read: true })`).
-- **The answer is checked** (`checked()`): each source needs a quote that is in that entry's answer, or nearly (4 long words or more, 70% of them there), or else the answer itself (6 long words or more, 60% of them there); the answer may hold no link, web address or phone-like number. If not, Pip says it does not know. This cannot prove every word, so every answer shows the source entries right under it as buttons. Links on screen come from `PIP_HELP` by id.
-- `PIP_GEMINI_MODELS` (optional) changes the models: the first is used, the second is the only fallback, so 300 questions is at most 600 calls.
-- An automatic update waits while Pip is answering or a question is half typed in the open panel (`pipHolds()`), not for a closed panel.
-- Tests: `scripts/test-pipask.mjs`, `scripts/scratch-pg/run-pip-ask.sh`; `scripts/pip-ask-live.mjs` asks the 40 questions in `scripts/pip-questions.json` for real.
-
-### Pip looks up a student (v313, 23 Dec 2026)
-
-`pl-piplook.js`. Works in the browser with the person's own sign-in: GET reads only, no AI, no daily limit, and it does not need typed questions to be on.
-
-- **Sorting** (`pipSort`, nothing is sent first): a clear how-to goes to Google; an email, a phone or a question about a person is a lookup; a person without a name is asked for the name; counts over many people point to the reports; anything else shows close quick questions and, if it may have been one, **Ask as a how-to**. A lookup that finds nobody never falls through to Google. New everyday words go in `PIP_WORDS`; words in the help text are known already.
-- **Who** (`pipFind`): a card opens only for one whole-word match (or one exact email or phone). A small word beside the name (My, An, Do), a second name, or a name that does not fit the number typed with it gives a list instead. Several, or near spellings (`pipNear`), are always a list to pick from. Archived people are not found.
-- **The answer** (`pipRecord`, `pipSentence`, `pipCard`): the same helpers as the record page (`sumPaid`, `pmPaidOn`, `bkListPick`, `docsBadge`, `placementDocState`), and all payments are read page by page, so change a rule there and both follow. If one read fails there is no card, only a message with Retry. It never calls `nex_get_details` and shows no date of birth, USI, address or seat number.
-- **Privacy:** results are in memory only, never in the console or the page address (`pipSearch` sets the search directly). `pipForget()` clears them and drops late results.
-- Test: `scripts/test-piplook.mjs`.
+- **What goes to Google:** the subject, the first line and the last line, with `[Course]` and `[Phone]` in place of the real ones. Never a name, email, number, link, document, fee or date: the page leaves out any line that has one, and the function refuses numbers, emails and links again.
+- **What comes back** is checked (`cleanOut`): the same tags, no numbers, links, greeting, promises, pressure or new talk of money or visas. A part that fails keeps the team's own words. Documents, class and fees are always Yatra's own text.
+- Staff read and can edit it before sending; nothing is sent, stored or logged by the function.
+- **Who and how often:** `nex_pip_state()` shows the button and `nex_pip_take()` counts each use (`scripts/sql/pip-ask.sql`): `nex_pip_config.mode` off, admins or on; 5 a minute, 30 a person and 300 for everyone a day. Secrets `PIP_GEMINI_KEY` and, optional, `PIP_GEMINI_MODELS`.
+- Test: `scripts/test-freshwords.mjs`; the limits: `scripts/scratch-pg/run-pip-ask.sh`.
 
 Training (quizzes) and Documents no longer exist in Nexus (`index.html`, `nexus-*.js`). They live only in Yatra (`pl-quizzes`, `pl-profile`). Old Nexus links to them land on Home. Staff need Yatra access to take quizzes.
 

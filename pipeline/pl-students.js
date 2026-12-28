@@ -1263,6 +1263,24 @@ async function doneFollowup(id) {
       async v => { await done(v.next); toast('Done. Next follow-up on ' + fmtDate(v.next)); render(); }, 'Save and mark done');
   }
 }
+/* ---------- "Write a fresh version" (4th follow-up email and later, 28 Dec 2026) ----------
+   Gemini (scripts/edge/nex-fresh-words.ts) rewords the subject, the first line and the last line. Only those three go out, without the name and with [Course] and [Phone] in place of the real ones.
+   Everything in between (documents, class, fees) stays exactly as Yatra wrote it. null = there is nothing in this email that can go out like that. */
+const FW_PHONE = '0481487715';
+function freshTake(s, subject, body) {
+  const names = REF.quals.map(q => q.name).filter(Boolean).sort((a, b) => b.length - a.length).map(x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), re = new RegExp(names.concat(FW_PHONE).join('|'), 'g');
+  const mine = [s.first_name, s.last_name].join(' ').toLowerCase().split(/[^\p{L}]+/u).filter(x => x.length > 2);
+  const mask = t => { const was = { Course: [], Phone: [] }; return { t: t.replace(re, x => { const k = x === FW_PHONE ? 'Phone' : 'Course'; was[k].push(x); return '[' + k + ']'; }), was }; };
+  /* one plain sentence or two: no list, number, address or link, not the person's name, and not a line that states a rule */
+  const plain = m => m.t.length >= 25 && m.t.length <= 600 && !/[\n\d@$%|<>{}\\]|https?:|www\.|:$/i.test(m.t) && !/[[\]]/.test(m.t.replace(/\[(Course|Phone)\]/g, '')) && !/screenshot|reply to this email|placement|processed|DESCRIPTION/i.test(m.t) && !m.t.toLowerCase().split(/[^\p{L}]+/u).some(w => mine.includes(w));
+  const P = String(body).split(/\n{2,}/), end = P.findIndex(p => /^Best Regards,/.test(p)), a = /^Dear /.test(P[0]) ? 1 : 0, z = (end < 0 ? P.length : end) - 1;
+  const one = i => { const m = i >= a && i <= z ? mask(P[i]) : null; return m && plain(m) ? Object.assign(m, { i }) : null; }, o = one(a), c = z > a ? one(z) : null, sub = mask(String(subject));
+  if ((!o && !c) || !/\S/.test(sub.t) || /[\d@$%|<>{}\\]/.test(sub.t) || sub.t.toLowerCase().split(/[^\p{L}]+/u).some(w => mine.includes(w))) return null;
+  return { send: { subject: sub.t, opening: o ? o.t : '', closing: c ? c.t : '' }, put(r) {
+    const back = (t, was) => { const n = { Course: 0, Phone: 0 }, x = String(t).replace(/\[(Course|Phone)\]/g, (w, k) => was[k][n[k]++] || ''); if (n.Course !== was.Course.length || n.Phone !== was.Phone.length) throw new Error('The fresh version did not come out right. Try again.'); return x; };
+    const Q = P.slice(); if (o) Q[o.i] = back(r.opening, o.was); if (c) Q[c.i] = back(r.closing, c.was); return { subject: back(r.subject, sub.was), body: Q.join('\n\n') };
+  } };
+}
 /* f: the follow-up itself, so the email ticks that one and not the same step of another course */
 async function emailFollowup(s, f) {
   if (!f) return;
@@ -1291,6 +1309,22 @@ async function emailFollowup(s, f) {
   if (pv.all_in) q('note').innerHTML = '<div class="nx-pill warn" style="white-space:normal;height:auto;padding:6px 10px">Every document is in for this course. If you have checked them, change the status instead of sending this.</div>';
   $('#efSub', m.el).value = pv.subject; $('#efBody', m.el).value = pv.body;
   $('#efSub', m.el).disabled = false; $('#efBody', m.el).disabled = false; go.disabled = false;
+  const fw = step >= 4 && freshTake(s, pv.subject, pv.body);
+  if (fw) api('rpc/nex_pip_state').then(r => r.json()).then(on => {   /* shown only to the people it is switched on for (nex_pip_config.mode) */
+    if (on !== true || m.gone || sending) return;
+    const S = $('#efSub', m.el), B = $('#efBody', m.el), row = document.createElement('div'); let shown = { subject: pv.subject, body: pv.body };
+    row.className = 'nx-btnrow nx-fresh'; row.innerHTML = '<button type="button" class="nx-btn sm" data-fw="new">' + ico('edit') + 'Write a fresh version</button><button type="button" class="nx-btn sm quiet" data-fw="back" hidden>Back to Yatra’s wording</button><span class="nx-help" role="status"></span>'; B.parentNode.insertBefore(row, B.previousSibling);
+    const [nb, bb] = $$('[data-fw]', row), say = $('.nx-help', row), put = x => { S.value = x.subject; B.value = x.body; shown = x; bb.hidden = x.body === pv.body && x.subject === pv.subject; };
+    /* words they typed themselves are never replaced without asking */
+    const safe = () => S.value === shown.subject && B.value === shown.body ? true : confirmBox('Replace what you typed?', 'The changes you made to this email will be lost.', 'Replace it');
+    nb.onclick = async () => {
+      if (sending || nb.disabled || !await safe()) return; S.disabled = B.disabled = bb.disabled = nb.disabled = go.disabled = true; say.textContent = 'Writing…';
+      try { const r = await fn('nex-fresh-words', fw.send); if (m.gone) return; put(fw.put(r)); say.textContent = 'Only the subject, first line and last line changed. Read it before you send.'; }
+      catch (e) { say.textContent = e.message; }
+      S.disabled = B.disabled = bb.disabled = nb.disabled = false; go.disabled = left != null && left <= 0;
+    };
+    bb.onclick = async () => { if (!sending && await safe()) { put({ subject: pv.subject, body: pv.body }); say.textContent = ''; } };
+  }).catch(() => {});
   fn('nex-send-followup', { quota: true }).then(r => { if (typeof r.remaining === 'number') { left = r.remaining; if (!m.gone) { q('top').textContent = topText(); if (left <= 0) { go.disabled = true; q('err').hidden = false; q('err').textContent = 'The enrolment mailbox has reached its daily sending limit. Try again tomorrow.'; } } } }).catch(() => {});
   go.onclick = async () => {
     if (sending) return;

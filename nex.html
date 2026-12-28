@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#ffffff">
 <meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-kuUDs3udYXfaO4Ajtg+/halg93Gsg4l7XiHVtr5UbXA=' 'sha256-nLmCG8Nr9YmkT9hHq8f7kNidOA5KNLxmrbJ0fH1TRjY='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data: https://kokvtrlhdbxwtbcppzuo.supabase.co https://oscarstaff.github.io https://tile.openstreetmap.org; frame-src https://oscarstaff.github.io; connect-src 'self' https://kokvtrlhdbxwtbcppzuo.supabase.co wss://kokvtrlhdbxwtbcppzuo.supabase.co https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-kuUDs3udYXfaO4Ajtg+/halg93Gsg4l7XiHVtr5UbXA=' 'sha256-Cafr/M359fidFz6oq8497tqrCm5B2lTjlNZNPp8R35c='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data: https://kokvtrlhdbxwtbcppzuo.supabase.co https://oscarstaff.github.io https://tile.openstreetmap.org; frame-src https://oscarstaff.github.io; connect-src 'self' https://kokvtrlhdbxwtbcppzuo.supabase.co wss://kokvtrlhdbxwtbcppzuo.supabase.co https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>Yatra · Student management</title>
 <script src="pipeline/theme.js?v=9"></script>
 <script src="oldsession.js?v=1"></script>
@@ -164,6 +164,7 @@
 .nx-sec + .nx-sec{margin-top:12px;border-top:1px solid var(--nx-line)}   /* a gap, so each section reads as its own block */
 .nx-subblock{border-top:1px solid var(--nx-line)}.nx-subblock:first-child{border-top:0}
 .nx-sub-t{margin:0;padding:14px 16px 10px;font-size:13px;font-weight:600;color:var(--nx-ink)}
+.nx-fresh{align-items:center;flex-wrap:wrap;margin:0 0 8px}.nx-fresh .nx-help{margin:0;flex:1 1 200px}
 .nx-offer{display:grid;gap:4px;margin:12px 16px;padding:12px;border:1px solid var(--nx-accent-line);border-radius:var(--nx-r);background:var(--nx-accent-weak);font-size:13px}
 .nx-offer span{color:var(--nx-ink-2)}.nx-offer .nx-btnrow{margin-top:8px;flex-wrap:wrap}
 .nx-offer.is-sent{display:flex;gap:8px;align-items:center;padding:0;border:0;background:none}.nx-offer.is-sent>svg{width:15px;height:15px;color:var(--nx-ink-3)}
@@ -1149,62 +1150,6 @@ body.nx-busy::before{opacity:1;animation:nxbar 1s linear infinite}
 .nx-nexifab:active{transform:scale(.94);transition-duration:.06s}
 .nx-nexifab:focus-visible{outline:2px solid var(--nx-accent);outline-offset:3px}
 .nx-nexifab img{width:100%;height:100%;display:block;image-rendering:pixelated}
-.nx-nexi{position:fixed;right:20px;bottom:84px;z-index:8000;width:min(400px,calc(100vw - 24px));max-height:min(620px,calc(100vh - 120px));display:flex;flex-direction:column;background:var(--nx-surface);border:1px solid var(--nx-line-strong);border-radius:var(--nx-r-lg,0);box-shadow:var(--nx-shadow-pop);transform-origin:bottom right;animation:nxnexi .16s var(--nx-ease) both}
-@keyframes nxnexi{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
-.nx-nexi header{display:flex;align-items:center;gap:12px;padding:12px 12px 12px 16px;border-bottom:1px solid var(--nx-line)}
-.nx-nexi header img{width:36px;height:36px;border-radius:50%;border:1px solid var(--nx-line);background:#fff;image-rendering:pixelated}
-.nx-nexi header div{flex:1;min-width:0;display:flex;flex-direction:column}
-.nx-nexi header b{font-weight:600}
-.nx-nexi header span{color:var(--nx-ink-3);font-size:12px}
-.nx-nexibody{padding:6px 16px 18px;overflow:auto}
-.nx-nexibody h4{margin:14px 0 8px;font-family:var(--nx-font);font-size:12px;font-weight:600;color:var(--nx-ink-3);letter-spacing:0}
-.nx-nexiqs{display:flex;flex-wrap:wrap;gap:6px}
-.nx-nexiqs .nx-chip{height:auto;min-height:30px;padding:6px 12px;text-align:left;line-height:1.3;font-size:13px}
-.nx-nexiq{margin:14px 0 10px;font-weight:600}
-.nx-nexia{padding:12px 14px;border-radius:var(--nx-r);background:var(--nx-accent-weak);color:var(--nx-ink);line-height:1.55;text-wrap:pretty}
-.nx-nexia:focus{outline:0}
-/* typed questions (v311): the box stays put under the header, the answers and the quick questions scroll under it */
-.nx-pipform{flex:none;padding:12px 16px;border-bottom:1px solid var(--nx-line)}
-.nx-pipform>div:first-of-type{display:flex;gap:8px}
-.nx-piphint{display:flex;align-items:center;gap:8px;margin-top:6px}
-.nx-piphint .nx-help{flex:1;min-width:0;margin:0;hyphens:none}
-#pipForm .nx-piphint .nx-btn{flex:none;height:auto;min-height:32px}
-#pipForm .nx-btn[aria-disabled="true"]{opacity:.55}
-.nx-nexibody h3.nx-nexiq{font-family:var(--nx-font);font-size:inherit;letter-spacing:0}
-#pipLog:not(:empty)+#pipPicks{margin-top:16px}
-#pipPicks h3+h4{margin-top:10px}
-#nexiPanel .nx-nexibody[hidden],#pipPicks[hidden]{display:none}
-#nexiPanel .nx-nexibody{overflow-anchor:none}
-.nx-pipx:focus{outline:0}
-.nx-pipform #pipQ{flex:1;min-width:0;height:44px;font-size:16px}
-#pipForm .nx-btn{height:44px}
-.nx-pipform .nx-err:empty{display:none}
-.nx-pipx{display:flow-root;padding-bottom:14px;border-bottom:1px solid var(--nx-line);overflow-wrap:anywhere}
-.nx-pipx .nx-nexia{white-space:pre-line}
-.nx-pipx .nx-nexiq+.nx-help{margin:-4px 0 8px}
-.nx-pipx .nx-btnrow{margin-top:10px}
-.nx-pipx .nx-nexia+.nx-nexiqs{margin-top:10px}
-/* one person Pip looked up (pl-piplook.js) */
-.nx-pipcard{margin-top:10px;padding:10px 14px;border:1px solid var(--nx-line);border-radius:var(--nx-r);font-size:13px;line-height:1.5}
-.nx-piphead{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;font-size:14px;font-weight:600}
-.nx-pipcard dl{margin:8px 0 -4px}
-.nx-pipcard dl>div{display:grid;grid-template-columns:80px minmax(0,1fr);gap:8px;padding:6px 0;border-top:1px solid var(--nx-line)}
-.nx-pipcard dt{color:var(--nx-ink-3)}
-.nx-pipcard dd{margin:0}
-.nx-pipcard dl>div:has(.nx-pipcourse){display:block}   /* a course is its own heading: name and status share the full width, the word Course is for screen readers */
-.nx-pipcard div:has(>dd>.nx-pipcourse)>dt{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
-.nx-pipcourse{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:2px 8px}
-#nexiPanel header span{text-wrap:balance}
-#nexiPanel.is-short header{padding-block:6px}
-#nexiPanel.is-short #pipHint{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
-#nexiPanel.is-short .nx-pipform{padding-block:8px}
-.nx-pipx .nx-nexia+.nx-help,.nx-pipx .nx-btnrow+.nx-help{margin:10px 0 6px}
-.nx-piperr{background:var(--nx-warn-weak)}   /* calm: nothing is lost, the quick questions still work */
-.nx-pipwait{animation:nxpipwait 1.2s ease-in-out infinite alternate}
-@keyframes nxpipwait{from{opacity:1}to{opacity:.7}}
-@media (prefers-reduced-motion:reduce){.nx-pipwait{animation:none}}
-@media (pointer:coarse){#pipForm .nx-piphint .nx-btn,.nx-pipx .nx-btn,.nx-pipx .nx-nexiqs .nx-chip,.nx-piphead a{min-height:40px}.nx-piphead a{display:inline-flex;align-items:center}}
-
 /* printing the weekly team report: only the report leaves the screen */
 @media print{
   .nx-top,.nx-nav,.nx-noprint,.toasts,#modalRoot,body::before{display:none!important}
@@ -1215,7 +1160,7 @@ body.nx-busy::before{opacity:1;animation:nxbar 1s linear infinite}
   .nx-report{padding:0}
   .nx-report h3{break-after:avoid}
   .nx-report .nx-tablewrap{overflow:visible;break-inside:avoid}
-  .nx-beta,.nx-vobar,.hrs-bar,.nx-skip,.nx-nexifab,.nx-nexi{display:none!important}
+  .nx-beta,.nx-vobar,.hrs-bar,.nx-skip,.nx-nexifab{display:none!important}
   .nx-table th{position:static!important}
   .nx-table thead{display:table-header-group}
   .nx-table tr{break-inside:avoid}
@@ -1570,7 +1515,6 @@ body{font-variant-numeric:tabular-nums;text-rendering:optimizeLegibility}
 @keyframes nxtoast{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 @keyframes nxtoastout{to{opacity:0}}
 @keyframes nxmenu{from{opacity:0}to{opacity:1}}
-@keyframes nxnexi{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
 .modal{animation-duration:.16s}.gate-card{animation-duration:.18s}
 
 /* numbers and counts keep their width as they change */
@@ -1834,7 +1778,6 @@ html[data-theme$="-dark"] #faBook tr.nx-conf .nx-flag{box-shadow:0 0 0 1.5px rgb
 /* v35: Pip, the pixel Tibetan mastiff, is alive */
 .nx-nexifab{background:#eaf2ff;border-color:var(--nx-line-strong)}
 .nx-nexifab .pip{width:100%;height:100%;display:block}
-.nx-nexi header .pip{width:40px;height:40px;flex:none;border-radius:50%;border:1px solid var(--nx-line);background:#eaf2ff}
 .pip .pip-shut,.pip .pip-tongue{display:none}
 .pip.blink .pip-eyes,.pip.sleep .pip-eyes{display:none}
 .pip.blink .pip-shut,.pip.sleep .pip-shut{display:inline}
@@ -1844,8 +1787,8 @@ html[data-theme$="-dark"] #faBook tr.nx-conf .nx-flag{box-shadow:0 0 0 1.5px rgb
 .pip-b{animation:pipBreath 3.6s steps(1) infinite}
 .pip.sleep .pip-b{animation-duration:5.5s}
 .pip.nod .pip-b{animation:pipNod .5s steps(1) 1}
-.nx-nexifab:hover .pip-earL,.nx-nexi .pip.nod .pip-earL{animation:pipEarL .7s ease-in-out 2}
-.nx-nexifab:hover .pip-earR,.nx-nexi .pip.nod .pip-earR{animation:pipEarR .7s ease-in-out 2}
+.nx-nexifab:hover .pip-earL{animation:pipEarL .7s ease-in-out 2}
+.nx-nexifab:hover .pip-earR{animation:pipEarR .7s ease-in-out 2}
 .nx-nexifab.bark{animation:pipHop .5s cubic-bezier(.3,.7,.4,1)}
 @keyframes pipBreath{0%,60%{transform:translateY(0)}61%,100%{transform:translateY(-1px)}}
 @keyframes pipNod{0%{transform:translateY(0)}25%{transform:translateY(1px)}50%{transform:translateY(0)}75%{transform:translateY(1px)}100%{transform:translateY(0)}}
@@ -1865,7 +1808,7 @@ html[data-theme$="-dark"] #faBook tr.nx-conf .nx-flag{box-shadow:0 0 0 1.5px rgb
 #pipSay button:hover{background:var(--nx-hover)}
 #pipSay button svg{width:14px;height:14px}
 @keyframes pipSay{from{opacity:0;transform:translateX(8px)}to{opacity:1;transform:none}}
-@media (prefers-reduced-motion:reduce){.pip-b,.nx-nexifab.bark,.nx-nexifab:hover .pip-earL,.nx-nexifab:hover .pip-earR,.nx-nexi .pip.nod .pip-earL,.nx-nexi .pip.nod .pip-earR,#pipSay,.pip-heart{animation:none}.pip-heart{opacity:1}}
+@media (prefers-reduced-motion:reduce){.pip-b,.nx-nexifab.bark,.nx-nexifab:hover .pip-earL,.nx-nexifab:hover .pip-earR,#pipSay,.pip-heart{animation:none}.pip-heart{opacity:1}}
 @media print{#pipFx,#pipSay{display:none}}
 /* v316: the pets come out to play after 10 quiet minutes (pl-pipplay.js). The layer never takes a click, never scrolls the page and never prints */
 #petLayer{position:fixed;left:0;top:0;z-index:8001;overflow:hidden;pointer-events:none;contain:strict}
@@ -2441,7 +2384,7 @@ html[data-theme^="pro"] .nx-att.zero .n .nx-ico{width:18px;height:18px;color:var
 html[data-theme^="pro"] .nx-bcard{border-radius:var(--nx-r-lg)}
 html[data-theme="pro-dark"] .nx-skip{background:var(--nx-surface)}
 @media screen{
-html[data-theme="pro-dark"] .nx-nexifab,html[data-theme="pro-dark"] .nx-nexi header .pip,html[data-theme="pro-dark"] .nx-nexi header img{background:var(--nx-sunken)}
+html[data-theme="pro-dark"] .nx-nexifab{background:var(--nx-sunken)}
 html[data-theme="pro-dark"] #pipSay,html[data-theme="pro-dark"] #pipSay::after{background:var(--nx-surface)}
 html[data-theme="pro-dark"] .nx-md-frame{background:var(--nx-sunken)}
 html[data-theme="pro-dark"] #plmEl{background:var(--nx-sunken)!important}   /* inline style on the map box */
@@ -2838,7 +2781,6 @@ html[data-look="quiet"][data-theme^="pro"] .nx-ccard .nx-creason{border-color:tr
 @media screen and (min-width:761px){
   html[data-look="quiet"][data-theme^="pro"] .nx-cl-form{max-height:calc(var(--q-vh,100vh) - 24px)}
   html[data-look="quiet"][data-theme^="pro"] .modal-b{max-height:min(calc(var(--q-vh,100vh) * .72),calc(var(--q-vh,100vh) - 150px))}
-  html[data-look="quiet"][data-theme^="pro"] .nx-nexi{max-height:min(620px,calc(var(--q-vh,100vh) - 120px))}
   html[data-look="quiet"][data-theme^="pro"] .nx-idpop{max-height:min(260px,calc(var(--q-vh,100vh) * .45))}
 }
 
@@ -2868,7 +2810,6 @@ html[data-look="quiet"][data-theme^="pro"] .nx-ccard .nx-creason{border-color:tr
   /* the older looks at a chosen size: boxes sized to the screen use the screen height in page pixels, as in the New look */
   html[data-size] .nx-cl-form{max-height:calc(var(--q-vh,100vh) - 24px)}
   html[data-size] .modal-b{max-height:min(calc(var(--q-vh,100vh) * .72),calc(var(--q-vh,100vh) - 150px))}
-  html[data-size] .nx-nexi{max-height:min(620px,calc(var(--q-vh,100vh) - 120px))}
   html[data-size] .nx-idpop{max-height:min(260px,calc(var(--q-vh,100vh) * .45))}
 }
 @media screen{
@@ -3160,7 +3101,7 @@ html .hrs-adm .hrs-lk.is-armed{background:var(--nx-warn-weak);border-color:var(-
    The cache-busting number is this page's own ?v= (the Nexus Nodes card opens nex.html?v=N), so bumping that one number in index.html
    refreshes every file. */
 (function(){
-  var PL_FILES=['pl-core','pl-ui','pl-router','pl-suburb','pl-students','pl-payments','pl-firstaid','pl-placement','pl-map','pl-batches','pl-readyq','pl-tasks','pl-admin','pl-emails','pl-staff','pl-quizzes','pl-profile','pl-teamreport','pl-help','pl-piplook','pl-faq','pl-convreport','pl-calls','pl-logbooks','pl-classes','pl-pip','pl-pipplay','pl-motion','pl-security','pl-signin','pl-lock','pl-view','pl-live','pl-teamact','pl-start'];
+  var PL_FILES=['pl-core','pl-ui','pl-router','pl-suburb','pl-students','pl-payments','pl-firstaid','pl-placement','pl-map','pl-batches','pl-readyq','pl-tasks','pl-admin','pl-emails','pl-staff','pl-quizzes','pl-profile','pl-teamreport','pl-convreport','pl-calls','pl-logbooks','pl-classes','pl-pip','pl-pipplay','pl-motion','pl-security','pl-signin','pl-lock','pl-view','pl-live','pl-teamact','pl-start'];
   var m=(location.search||'').match(/[?&]v=([^&]*)/), v=m?m[1]:'0';
   function broke(n){
     try{console.error('Yatra: could not load pipeline/'+n+'.js');}catch(e){}
