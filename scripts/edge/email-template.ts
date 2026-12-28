@@ -109,7 +109,7 @@ export async function etTest(o) {
   if (!o.mailUrl || !o.mailKey) return [{ error: "not_configured", message: "The mailbox for this email isn't connected." }, 503];
   const m = o.make({ subject: o.subject, body: o.body });
   if (!m || !m.subject || !m.body) return [{ error: "bad_template", field: "body", message: "There is nothing left to send once the tags are filled in. Add some words of your own." }, 400];
-  const r = await fetch(o.mailUrl, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, redirect: "follow", body: JSON.stringify({ key: o.mailKey, to, subject: ("Test: " + m.subject).slice(0, 200), text: m.body, html: m.html, fromName: o.fromName }) });
+  const r = await fetch(o.mailUrl, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, redirect: "follow", body: JSON.stringify({ key: o.mailKey, to, subject: ("Test: " + m.subject).slice(0, 200), text: m.body, html: m.html, fromName: o.fromName, attachments: o.files }) });
   let j = null; try { j = JSON.parse(await r.text()); } catch { /* not json */ }
   if (j && j.error === "daily_limit") return [{ error: "daily_limit", message: "This mailbox has reached its daily sending limit. Try the test again tomorrow." }, 429];
   if (!r.ok || !j || j.ok !== true) return [{ error: "mail_failed", message: "The mailbox did not accept the test email." }, 502];

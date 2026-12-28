@@ -65,3 +65,4 @@ jobs:
       - run: node scripts/test-wellbeing.mjs
       - run: node scripts/test-offboard.mjs
       - run: node scripts/test-audit27.mjs
+      - run: node scripts/test-nexrelay.mjs

@@ -101,8 +101,11 @@ export const COURSE_BODY = "Dear [First name],\n\nThanks for your interest in [C
 // Step 1 (28 Dec 2026): the Google form for a course with the First Aid and CPR class (it has 'Enrolment form' on its document list); for any other course, the details the team's own checklists ask for.
 export const COURSE_FORM_STEP = "**Step 1:** Complete the RPL Enrolment Form\nhttps://forms.gle/i5GjLWhp2CzGeCEt8";
 export const COURSE_DETAILS_STEP = "**Step 1:** Send us these details:\n* Full name, date of birth, country of birth and gender\n* Mobile number and full address\n* Your employer's name, work address, phone number and email\n* Your start date there, and your finish date if you have left";
+// The same details asked for in a Word file attached to the email (checklist.ts). Used once the mail script says it can attach files; until then the details are listed in the email.
+export const COURSE_FILE_STEP = "**Step 1:** Fill in the attached checklist (your details and your work details) and save it. Send it back to us with your documents.";
 const isForm = (t: { name: string }) => /^(completed )?enrolment form/i.test(String(t.name || "").trim());
-export const courseFirstStep = (types: { name: string }[]) => (types.some(isForm) ? COURSE_FORM_STEP : COURSE_DETAILS_STEP);
+export const courseHasForm = (types: { name: string }[]) => types.some(isForm);
+export const courseFirstStep = (types: { name: string }[], file = false) => (courseHasForm(types) ? COURSE_FORM_STEP : file ? COURSE_FILE_STEP : COURSE_DETAILS_STEP);
 type DocType = { name: string; note?: string | null; only_if?: string | null };
 // The numbered list for the email. The enrolment form is Step 1 when the course has one, so it is left out. only_if 'optional' goes under "if you have them"; care work documents belong to the care email.
 export function courseDocList(types: DocType[]): string {
