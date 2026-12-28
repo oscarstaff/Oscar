@@ -1,4 +1,5 @@
 -- APPLIED to the live project on 28 Dec 2026 (practice run first). Safe to run again. One transaction.
+-- Later on 28 Dec 2026 (Sanny): 18 months became 3 years for Certificate IV in Baking, the national entry rule.
 -- WHAT IT DOES (Sanny, 28 Dec 2026): adds the courses the team has checklists for, each with its own document list, so the enrolment email asks for the right documents. Names are the national ones (training.gov.au) or the ones in the team's 2026 certificate sheet.
 --   'Building and Construction' becomes 'Certificate IV in Building and Construction'. Carpentry and Bricklaying use the same list as it. No fee is set: hub admins set it in Yatra > Admin > Qualifications.
 --   Bathroom Renovation is not here: there is no national certificate by that name.
@@ -27,7 +28,7 @@ do $$ declare n int; begin
     ('{mentalhealth,youthwork}', 3, 'One Australian ID', 'Bank card with the CVC covered, driver licence or photo card', null),
     ('{roofing,aircon,automotive,baking4,security,mentalhealth,youthwork}', 4, 'Visa copy', 'Old visa as well as current', null), ('{landscaping,mechanical,beauty}', 4, 'Visa copy', 'Old visa as well as current, if you are not an Australian citizen', null),
     ('{roofing,aircon,automotive,baking4,security,mentalhealth,youthwork}', 5, 'Academic certificate', 'Onshore or offshore', null), ('{landscaping,mechanical,beauty}', 5, 'Academic certificate and transcript', 'Onshore or offshore', null),
-    ('{baking4}', 6, 'Certificate III in Baking, or proof of 18 months full time baking experience', null, null),
+    ('{baking4}', 6, 'Certificate III in Baking, or proof of 3 years full time baking experience', null, null),
     ('{roofing,landscaping,aircon,automotive,mechanical,baking4,security,beauty,mentalhealth,youthwork}', 7, 'Most recent resume', 'Word file', null),
     ('{roofing,aircon,automotive,security}', 8, 'Reference letters', 'Current and previous, from the same kind of work', null), ('{landscaping,mechanical,beauty}', 8, 'Reference letter', '2 signed letters, or 1 letter signed by 2 referees', null),
     ('{baking4}', 8, 'Reference letter', 'Current or previous', null), ('{mentalhealth,youthwork}', 8, 'Reference letter', null, null),

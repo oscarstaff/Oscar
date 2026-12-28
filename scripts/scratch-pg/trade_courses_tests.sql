@@ -11,3 +11,9 @@ select ok('every course has a list that asks for the form, a passport and a USI 
 select ok('each document once per list, in its own place', (select count(*)::text from (select 1 from nex_doc_types group by group_key, name having count(*) > 1 union all select 1 from nex_doc_types group by group_key, position having count(*) > 1) x), '0');
 select ok('sizes', (select string_agg(g || ' ' || n || '/' || o, ', ' order by g) from (select group_key g, count(*) n, count(*) filter (where only_if = 'optional') o from nex_doc_types where group_key not in ('building', 'cookery') group by 1) x), 'aircon 15/1, automotive 11/1, baking4 12/0, beauty 13/2, landscaping 15/2, mechanical 14/2, mentalhealth 9/1, roofing 12/1, security 10/1, youthwork 10/1');
 select ok('renamed, no fee made up', (select name || ' ' || (select count(default_fee) from nex_qualifications) from nex_qualifications where code = 'BUILD-CON'), 'Certificate IV in Building and Construction 0');
+insert into nex_doc_types (group_key, name) values ('kitchen', 'Passport');
+\i :more
+\i :more
+select ok('27 courses, once', (select count(*) || '/' || count(distinct name) from nex_qualifications), '27/27');
+select ok('the new lists are whole', (select string_agg(g || ' ' || n || '/' || o, ', ' order by g) from (select group_key g, count(*) n, count(*) filter (where only_if = 'optional') o from nex_doc_types where group_key in ('hair', 'glazing', 'massage', 'training', 'realestate') group by 1) x), 'glazing 12/0, hair 11/0, massage 14/3, realestate 9/1, training 9/0');
+select ok('no document or place twice, no course without a list', (select count(*)::text from (select 1 from nex_doc_types group by group_key, name having count(*) > 1 union all select 1 from nex_doc_types group by group_key, position having count(*) > 1 union all select 1 from nex_qualifications q where not exists (select 1 from nex_doc_types t where t.group_key = q.doc_group)) x), '0');
