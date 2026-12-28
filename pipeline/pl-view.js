@@ -1,7 +1,7 @@
 'use strict';
 /* pl-view.js · Yatra · My view: each person's own page size, row spacing, menu, start page and pet.
    One of the Yatra files loaded by nex.html (list and order: PL_FILES in the loader). All of them share one global scope. */
-/* Saved in this browser only, under yl_view_<name>: { v, size, rows, start, pet, pets, petsound, menu: { groups: [{ id, name, items }], hidden } }. pet: the chosen pet
+/* Saved in this browser only, under yl_view_<name>: { v, size, rows, start, pet, pets, petsound, petroam, menu: { groups: [{ id, name, items }], hidden } }. pet: the chosen pet
    when it is not Pip (PETS in pl-pip.js); pets: 'off' when it should not come out to play, petsound: 'on' when it may make noises (pl-pipplay.js). Only what was changed is kept, so with
    nothing saved every look is exactly the standard one. theme.js keeps a copy of size and rows (yl_size, yl_rows) for the first paint.
    The menu is presentation only: hiding or showing a page never changes who may open it (each route checks that itself). Overview is always first,
@@ -61,6 +61,7 @@ function viewLoad() {
   if (typeof PETS !== 'undefined' && r.pet !== 'pip' && PETS.some(p => p.id === r.pet)) d.pet = r.pet;
   if (r.pets === 'off') d.pets = 'off';
   if (r.petsound === 'on') d.petsound = 'on';
+  if (r.petroam === 'lots' || r.petroam === 'away') d.petroam = r.petroam;
   if (r.menu && typeof r.menu === 'object') d.menu = r.menu;
   VW.d = d;
 }
@@ -182,9 +183,10 @@ function viewPanel() {
     body: '<div class="vw"><p class="nx-muted vw-lead">Changes show straight away and are saved for you on this device only.</p><div class="nx-err" id="vwBlocked" role="alert" hidden></div>' +
       sec('Appearance', '', '<div class="vw-line"><div class="nx-seg" role="group" aria-label="Light or dark"><button type="button" data-theme-tone="light">Light</button><button type="button" data-theme-tone="dark">Dark</button></div>' +
         '<button type="button" class="nx-chip" data-look-toggle>New look</button></div>') +
-      (typeof PETS !== 'undefined' ? sec('Pet', 'Your helper in the corner. After 10 minutes with nothing touched, it comes out to play. Move the mouse, tap or type and it runs home.',
+      (typeof PETS !== 'undefined' ? sec('Pet', 'Your helper in the corner. It comes out to roam around the screen. You can click straight through it, and it runs off if your mouse gets close.',
         '<div class="vw-pets" role="group" aria-label="Pet">' + PETS.filter(p => petHas(p.id)).map(p => '<button type="button" class="vw-pet" data-pet="' + p.id + '" aria-pressed="false">' + petFace('', p.id) + '<span><b>' + esc(p.name) + '</b><small>' + esc(p.animal) + '</small></span></button>').join('') + '</div>' +
         '<label class="nx-check vw-play"><input type="checkbox" id="vwPlay"> Let my pet come out and play</label>' +
+        (typeof petRoam === 'function' ? '<div class="vw-line" id="vwRoamL">' + seg('vwRoam', 'How often it roams', [['lots', 'All the time'], ['', 'Now and then'], ['away', 'Only when I’m away']]) + '</div>' : '') +
         (typeof petCard === 'function' ? '<label class="nx-check vw-play"><input type="checkbox" id="vwNoise" aria-describedby="vwNoiseH"> Pet noises</label><p class="nx-help" id="vwNoiseH">Off to start with. Turn it on to hear them.</p>' : '')) : '') +
       sec('Size', '<span id="vwSizeH"></span>', seg('vwSize', 'Size', VW_SIZES)) +
       sec('Row spacing', 'How tall the rows are in tables and lists.', seg('vwRows', 'Row spacing', [['', 'Comfortable'], ['compact', 'Compact']])) +
@@ -216,7 +218,7 @@ function viewPanel() {
     $$('#vwRows button', el).forEach(b => on(b, b.dataset.v === (VW.d.rows || '')));
     q('#vwSizeH').textContent = phone ? 'You can change this on a computer. Phones stay at 100%.' : 'How big everything looks on this computer.'; q('#vwOld').hidden = quiet;
     q('#vwFoldL').hidden = !quiet || phone; q('#vwFold').checked = root.getAttribute('data-nav') === 'folded';
-    if (typeof petPick === 'function') { const id = petPick().id; $$('[data-pet]', el).forEach(b => on(b, b.dataset.pet === id)); const pl = q('#vwPlay'); if (pl) pl.checked = petOn(); const nz = q('#vwNoise'); if (nz) nz.checked = petSoundOn(); }
+    if (typeof petPick === 'function') { const id = petPick().id; $$('[data-pet]', el).forEach(b => on(b, b.dataset.pet === id)); const pl = q('#vwPlay'); if (pl) pl.checked = petOn(); if (typeof petRoam === 'function') { $$('#vwRoam button', el).forEach(b => { on(b, b.dataset.v === petRoam()); b.disabled = !petOn(); }); } const nz = q('#vwNoise'); if (nz) nz.checked = petSoundOn(); }
   }
   const starts = () => { q('#vwStart').innerHTML = viewStarts().map(x => '<option value="' + x[0] + '"' + (x[0] === viewStartOf() ? ' selected' : '') + '>' + esc(x[1]) + '</option>').join(''); };
   const menu = () => { later = false; q('#vwMenu').innerHTML = viewMenuHtml(); starts(); };
@@ -249,6 +251,7 @@ function viewPanel() {
     const box = b.closest('[data-g]'); if (box && !viewLayout().groups.some(g => g.id === box.dataset.g)) return menu();   /* gone in another tab */
     if (b.closest('#vwSize')) { viewSet('size', b.dataset.v); press(); }
     else if (b.closest('#vwRows')) { viewSet('rows', b.dataset.v); press(); }
+    else if (b.closest('#vwRoam')) { viewPet('petroam', b.dataset.v); press(); viewSay(petName() + (b.dataset.v === 'lots' ? ' will be around all the time' : b.dataset.v ? ' will only come out when you are away' : ' will come out now and then')); }
     else if (b.dataset.pet) { viewPet('pet', b.dataset.pet === 'pip' ? '' : b.dataset.pet); press(); viewSay(petName() + ' is your pet now'); if (typeof petThanks === 'function') petThanks(b); }
     else if (b.dataset.mv) { const k = row.dataset.p, d = Number(b.dataset.mv); viewMove(k, d); glide(); focus(k, '[data-mv="' + d + '"]'); placed(viewPages().find(p => p.k === k).label, d, viewLayout().groups.find(g => g.items.includes(k)).items, k); }
     else if (b.dataset.gmv) {
@@ -262,7 +265,7 @@ function viewPanel() {
   q('.vw').addEventListener('change', e => {
     const t = e.target, row = t.closest('[data-p]'), k = row && row.dataset.p;
     if (t.id === 'vwFold') { if (window.ylLook) window.ylLook.fold(t.checked); navFoldSync(); }
-    else if (t.id === 'vwPlay') { viewPet('pets', t.checked ? '' : 'off'); viewSay(t.checked ? petName() + ' will come out to play' : petName() + ' will stay in the corner'); }
+    else if (t.id === 'vwPlay') { viewPet('pets', t.checked ? '' : 'off'); press(); viewSay(t.checked ? petName() + ' will come out to play' : petName() + ' will stay in the corner'); }
     else if (t.id === 'vwNoise') { viewPet('petsound', t.checked ? 'on' : ''); viewSay(t.checked ? 'Pet noises are on' : 'Pet noises are off'); if (t.checked) petHello(); }
     else if (t.id === 'vwStart') viewSet('start', t.value === '/' ? '' : t.value);
     else if (t.hasAttribute('data-grp')) { viewRegroup(k, t.value); glide(); focus(k, '[data-grp]'); }

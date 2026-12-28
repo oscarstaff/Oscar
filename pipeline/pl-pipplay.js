@@ -282,18 +282,18 @@ Object.keys(PET_FACE).forEach(id => {
 function playMake(layer, btn, id, o) {
   const P = PET_ART[id], W = () => o.size()[0], H = () => o.size()[1], z = () => o.size()[2];
   layer.innerHTML = '<div class="pet-prop"></div><div class="pet-me"><div class="pet-face"></div><i class="pet-z">z</i><span class="pet-bang">' + PET_BANG_SVG + '</span></div>';
-  const dog = layer.querySelector('.pet-me'), face = layer.querySelector('.pet-face'), ball = layer.querySelector('.pet-prop'), px = innerWidth <= 760 ? 1.5 : 2.5, w = 72 * px, h = 58 * px;
+  const dog = layer.querySelector('.pet-me'), face = layer.querySelector('.pet-face'), ball = layer.querySelector('.pet-prop'), px = innerWidth <= 760 ? 1.5 : o.visit ? 1.75 : 2.5, w = 72 * px, h = 58 * px;
   dog.style.width = w + 'px'; dog.style.height = h + 'px'; let bw = 0, bh = 0;
   if (P.prop) { bw = P.prop[0][0].length * px; bh = P.prop[0].length * px; ball.innerHTML = '<svg viewBox="0 0 ' + P.prop[0][0].length + ' ' + P.prop[0].length + '" shape-rendering="crispEdges">' + ppRects(P.prop[0], P.prop[1]) + '</svg>'; }
   ball.style.width = bw + 'px'; ball.style.height = bh + 'px'; ball.style.opacity = '0';
-  let said = null, sayT = 0, dead = false, mode = 'play', napping = false, an = null, ban = null, fan = null, tm = 0, rej = null, wakeUp = null;
-  const stopErr = { stop: 1 }, restErr = { rest: 1 }, why = () => dead ? stopErr : restErr;
+  let said = null, sayT = 0, dead = false, mode = 'play', napping = false, scared = false, fleeing = false, up = false, an = null, ban = null, fan = null, tm = 0, rej = null, wakeUp = null;
+  const stopErr = { stop: 1 }, restErr = { rest: 1 }, spookErr = { spook: 1 }, why = () => dead ? stopErr : scared ? spookErr : restErr;
   const at = (X, Y, s) => 'translate(' + Math.round(X) + 'px,' + Math.round(Y) + 'px)' + (s == null ? '' : ' scale(' + s + ')');
   const home = () => { const r = btn.getBoundingClientRect(), k = z(); return [(r.left + r.width / 2) / k - w / 2, (r.top + r.height / 2) / k - h / 2]; };
-  const live = () => { if (dead) throw stopErr; if (mode === 'rest' && !napping) throw restErr; };
+  const live = () => { if (dead) throw stopErr; if (scared && !fleeing) throw spookErr; if (mode === 'rest' && !napping) throw restErr; };
   const move = async (k, opt) => { an = dog.animate(k, Object.assign({ fill: 'forwards' }, opt)); try { await an.finished; } catch (e) { throw why(); } live(); };
   const a = {
-    x: 0, y: 0, W, H,
+    x: 0, y: 0, W, H, mouse: () => o.ptr && o.ptr(),
     wait: ms => new Promise((r, j) => { rej = j; tm = setTimeout(() => { tm = 0; rej = null; r(); }, ms); }),
     /* the noise and words of a pose (PET_OUTSAY); a new pose, or being caught, clears them */
     say(p) {
@@ -309,13 +309,28 @@ function playMake(layer, btn, id, o) {
     async leap(X) { const x0 = a.x; await move([{ transform: at(x0, a.y) }, { transform: at((x0 + X) / 2, a.y - 46), offset: .5 }, { transform: at(X, a.y) }], { duration: 380 }); a.x = X; },
     jump(t) { a.x = t[0]; a.y = t[1]; if (an) an.cancel(); an = dog.animate([{ transform: at(a.x, a.y) }, { transform: at(a.x, a.y) }], { duration: 1, fill: 'forwards' }); },
     hide(on) { face.style.visibility = on ? 'hidden' : ''; },
-    spot: () => [16 + Math.random() * Math.max(1, W() - w - 32), 60 + Math.random() * Math.max(1, H() - h - 76)],
+    /* where to go next. While someone is working it is often along the bottom of the screen (always while they type), and well away from the pointer */
+    spot() {
+      const one = () => [16 + Math.random() * Math.max(1, W() - w - 32), o.visit && (o.typing() || Math.random() < .4) ? H() - h - 8 - Math.random() * 30 : 60 + Math.random() * Math.max(1, H() - h - 76)];
+      if (!o.visit) return one(); let best = one(), far = -1; for (let i = 0; i < 6; i++) { const s = one(), d = a.gap(s[0], s[1]); if (d > 260) return s; if (d > far) { far = d; best = s; } } return best;
+    },
+    floor: () => H() - h - 8,
+    /* how far the pointer is from the middle of the pet, if the pet were at X, Y */
+    gap(X, Y) { const p = o.ptr && o.ptr(); return p ? Math.hypot(p[0] - X - w / 2, p[1] - Y - h / 2) : 9999; },
     side: () => a.x > W() / 2 - w / 2 ? 20 : Math.max(20, W() - w - 20),
     away: () => { const c = a.x + w / 2, l = c > W() / 2; return Math.max(40, Math.min(W() - 40, c + (l ? -1 : 1) * (240 + Math.random() * W() * .28))); },
     beside: bx => Math.max(4, Math.min(W() - w - 4, bx > a.x + w / 2 ? bx - w + 22 : bx - 22)),
-    toss(bx, bug) { const x0 = bug ? bx + (bx > a.x ? 160 : -160) : a.x + w / 2, gy = a.y + h - bh - 3 * px, K = []; for (let t = 0; t <= 30; t++) { const q = t / 30, u = bug ? Math.abs(Math.sin(q * 3 * Math.PI)) * 34 : q < .5 ? Math.sin(q * 2 * Math.PI) * 120 : q < .8 ? Math.sin((q - .5) / .3 * Math.PI) * 46 : Math.sin((q - .8) / .2 * Math.PI) * 16; K.push({ transform: at(x0 + (bx - x0) * q - bw / 2, gy - u) + (bug ? '' : ' rotate(' + Math.round(q * 4) * 90 + 'deg)'), opacity: 1 }); } if (ban) ban.cancel(); ban = ball.animate(K, { duration: bug ? 1400 : 1300, fill: 'forwards' }); },
+    toss(bx, bug) { const x0 = bug ? bx + (bx > a.x ? 160 : -160) : a.x + w / 2, gy = a.y + h - bh - 3 * px, K = []; for (let t = 0; t <= 30; t++) { const q = t / 30, u = bug ? Math.abs(Math.sin(q * 3 * Math.PI)) * 34 : q < .5 ? Math.sin(q * 2 * Math.PI) * 120 : q < .8 ? Math.sin((q - .5) / .3 * Math.PI) * 46 : Math.sin((q - .8) / .2 * Math.PI) * 16; K.push({ transform: at(x0 + (bx - x0) * q - bw / 2, gy - u) + (bug ? '' : ' rotate(' + Math.round(q * 4) * 90 + 'deg)'), opacity: 1 }); } if (ban) ban.cancel(); ban = ball.animate(K, { duration: bug ? 1400 : 1300, fill: 'forwards' }); prTry(() => prNoise(bug ? 'cricket' : 'bounce')); },
     place(bx) { const X = bx - bw / 2, Y = a.y + h - bh - 2 * px; if (ban) ban.cancel(); ban = ball.animate([{ transform: at(X, Y - 26), opacity: 0 }, { transform: at(X, Y), opacity: 1 }], { duration: 260, fill: 'forwards', easing: 'cubic-bezier(.3,0,.3,1)' }); },
     drop(now) { if (ban) { const m = getComputedStyle(ball).transform; ban.cancel(); ball.style.transform = m; ban = ball.animate([{ opacity: now ? 0 : 1 }, { opacity: 0 }], { duration: 250, fill: 'forwards' }); } }
+  };
+  /* the pointer came too close while someone is working: a jump with a "!", then off to a far corner, and it carries on mucking around */
+  const flee = async () => {
+    fleeing = true; a.hide(false); a.drop(1); a.show('fright'); dog.classList.add('pet-caught'); prTry(() => prNoise(PET_YELP[id]));
+    try {
+      await move([{ transform: at(a.x, a.y) }, { transform: at(a.x, a.y - 16), offset: .35 }, { transform: at(a.x, a.y) }], { duration: PET_MS.fright, easing: 'cubic-bezier(.2,.8,.4,1)' });
+      dog.classList.remove('pet-caught'); await a.go(a.spot(), 1, P.home || 'run', P.sp[1] * 1.3); await a.pose('stand', 500);
+    } finally { dog.classList.remove('pet-caught'); fleeing = scared = false; }
   };
   /* the nap between plays: back beside the button, asleep, until wake() */
   const nap = async () => {
@@ -331,11 +346,17 @@ function playMake(layer, btn, id, o) {
       a.show('stand'); const x1 = Math.max(16, a.x - w * .8), y1 = Math.min(H() - h - 12, a.y);
       await move([{ transform: at(a.x, a.y, .35), opacity: 0 }, { transform: at((a.x + x1) / 2, y1 - 60, .8), opacity: 1, offset: .55 }, { transform: at(x1, y1, 1), opacity: 1 }], { duration: 620, easing: 'cubic-bezier(.2,.7,.2,1)' });
       a.x = x1; a.y = y1; await a.wait(700); live();
-      for (let i = 0; ; i++) { try { await P.acts[P.order[i % P.order.length]](a); } catch (e) { if (e !== restErr) throw e; await nap(); } }
+      const order = o.visit ? PET_ROAM[id] : P.order, first = o.visit ? Math.floor(Math.random() * order.length) : 0;
+      up = true; for (let i = first; ; i++) { try { await (P.acts[order[i % order.length]] || PET_ROAM.acts[order[i % order.length]])(a); } catch (e) { if (e === spookErr) await flee(); else if (e === restErr) await nap(); else throw e; } }
     } catch (e) { if (e !== stopErr && e !== restErr) o.fail(e); }
   })();
   return {
     rest() { if (dead || o.reduce || mode === 'rest') return; mode = 'rest'; if (napping) return; clearTimeout(tm); tm = 0; if (an) an.cancel(); if (rej) { const j = rej; rej = null; j(restErr); } },
+    /* the pointer moved: X, Y in page pixels */
+    near() {
+      if (dead || !up || scared || o.reduce) return; const r = dog.getBoundingClientRect(), k = z(), X = r.left / k, Y = r.top / k; if (a.gap(X, Y) > w * .75) return;
+      scared = true; a.x = X; a.y = Y; clearTimeout(tm); tm = 0; const j = rej; rej = null; if (an) an.cancel(); if (j) j(spookErr);
+    },
     wake() { if (dead || mode === 'play') return; mode = 'play'; if (wakeUp) wakeUp(); },
     stop(fast, done) {
       if (dead) return; dead = true; clearTimeout(tm); tm = 0; const r = dog.getBoundingClientRect(), k = z(), [hx, hy] = home(), rx = r.left / k, ry = r.top / k;
@@ -343,8 +364,8 @@ function playMake(layer, btn, id, o) {
       let ended = false; const end = () => { if (ended) return; ended = true; prTry(() => a.say()); if (fan) fan.cancel(); fan = null; btn.classList.remove('pet-out'); if (done) done(); };
       if (fast || o.reduce) return end();
       /* caught: a frightened jump on the spot with a "!" (PET_MS.fright), then a dash home in its own way of moving (PET_MS.dash at most) */
-      a.hide(false); a.show('fright'); dog.classList.add('pet-caught'); face.style.transform = hx < rx ? 'scaleX(-1)' : '';
-      an = dog.animate([{ transform: at(rx, ry) }, { transform: at(rx, ry - 16), offset: .35 }, { transform: at(rx, ry) }], { duration: PET_MS.fright, fill: 'forwards', easing: 'cubic-bezier(.2,.8,.4,1)' });
+      const calm = fast === null; a.hide(false); a.show(calm ? P.home || 'run' : 'fright'); if (!calm) dog.classList.add('pet-caught');   /* null: the visit is over, so it just trots home */ face.style.transform = hx < rx ? 'scaleX(-1)' : '';
+      an = dog.animate([{ transform: at(rx, ry) }, { transform: at(rx, ry - (calm ? 0 : 16)), offset: .35 }, { transform: at(rx, ry) }], { duration: calm ? 1 : PET_MS.fright, fill: 'forwards', easing: 'cubic-bezier(.2,.8,.4,1)' });
       an.finished.then(() => {
         if (ended) return; dog.classList.remove('pet-caught'); a.show(P.home || 'run', 1.8);
         const d = Math.hypot(hx - rx, hy - ry), ms = Math.max(PET_MS.dashMin, Math.min(PET_MS.dash, d / PET_MS.speed));
@@ -354,6 +375,19 @@ function playMake(layer, btn, id, o) {
     }
   };
 }
+
+/* what they get up to while someone is working (visits). The named moves are theirs above; these are extra, for all four */
+const PET_ROAM = {
+  pip: ['patrol', 'fetch', 'wander', 'zoom', 'chase', 'visit', 'wander'], yognose: ['patrol', 'burrow', 'wander', 'visit', 'drama', 'wander', 'coil'],
+  nekky: ['patrol', 'hunt', 'wander', 'wave', 'visit', 'lick', 'hunt'], ibby: ['patrol', 'bin', 'fly', 'wander', 'visit', 'bin', 'preen'],
+  acts: {
+    /* along the bottom of the screen, there and back */
+    patrol: async a => { const y = a.floor(); await a.go([a.side(), y], 0); await a.go([a.side(), y], 1); await a.pose('stand', 900); },
+    /* over to the pointer to see what is going on, stopping short, a look, then away */
+    visit: async a => { const p = a.mouse(); if (!p) return a.go(a.spot(), 0); const l = a.x + 60 < p[0], X = Math.max(8, Math.min(a.W() - 140, p[0] + (l ? -300 : 180))), Y = Math.max(60, Math.min(a.H() - 110, p[1] - 40)); await a.go([X, Y], 1); a.face(p[0]); await a.pose('stand', 1600); await a.go(a.spot(), 0); }
+  }
+};
+const PET_YELP = { pip: 'yip', yognose: 'hiss', nekky: 'chirp', ibby: 'honk' };
 
 /* ---------- the pets react ----------
    Pointing at the helper button (mouse or pen) brings the chosen pet up over it for a trick with a speech bubble; the same happens over a pet card in
@@ -376,7 +410,7 @@ const PET_PETTED = { pip: ['pant', 'Good boy? Good boy!', 'sit'], yognose: ['fli
 const PET_POKED = { pip: ['howl', 'OK OK, I’m up!', 'chase'], yognose: ['faint', 'That’s it. I’m dead.', 'faint'], nekky: ['rattle', 'Hey! Mind the tail!', 'wiggle'], ibby: ['honk', 'HONK! Personal space!', 'flap'] };
 /* while out playing: the noise and words that go with a pose */
 const PET_OUTSAY = {
-  pip: { bow: ['woof', 'Woof!'], chase: ['growl', 'Grrr'], sleep: ['', 'zzz'] }, yognose: { hiss: ['hiss', 'Hissss!'], dead: ['faint', '*dies*'], dig: ['dig', 'dig dig dig'], pop: ['flick', 'Boop!'] },
+  pip: { bow: ['woof', 'Woof!'], chase: ['growl', 'Grrr'], sleep: ['snore', 'zzz'] }, yognose: { hiss: ['hiss', 'Hissss!'], dead: ['faint', '*dies*'], dig: ['dig', 'dig dig dig'], pop: ['flick', 'Boop!'] },
   nekky: { munch: ['crunch', 'crunch'], lick: ['mlem', 'mlem'], wiggle: ['rattle', 'wiggle…'], wave: ['chirp', 'chirp!'] }, ibby: { rummage: ['bin', 'rustle rustle'], chip: ['crunch', 'CHIP!'], fly: ['flap', ''], look: ['honk', 'HONK!'] }
 };
 const PR_MS = { hover: 150, gap: 500, watch: 200, say: 2400, outSay: 1500, pokes: 2500, poked: 2400, petted: 1300, mutMin: 900000, mutMax: 1200000, active: 120000, wake: 250, hello: 1200, owed: 10000 };
@@ -388,7 +422,8 @@ function prTry(f) { try { return f(); } catch (e) { try { console.warn('[pets] r
 const prTimer = (f, ms) => setTimeout(() => prTry(f), ms);
 const prStillOnly = () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
-/* noises: made in the browser, no sound files. Off unless this person switched them on in My view */
+/* noises: real recordings, one small file each in pet-sounds (all CC0, see the README there), fetched only once this person has switched noises on in My view.
+   If a file cannot load, the simple noise made in the browser further down (PET_NOISE) plays instead. */
 function petSoundOn() { return typeof VW !== 'undefined' && VW.d.petsound === 'on'; }
 function prTone(t, f0, f1, d, type, v, lp) { const c = PR.ctx, o = c.createOscillator(), g = c.createGain(), l = c.createBiquadFilter(), n = c.currentTime + t; o.type = type; l.type = 'lowpass'; l.frequency.value = lp || 6000; o.frequency.setValueAtTime(f0, n); o.frequency.exponentialRampToValueAtTime(Math.max(30, f1), n + d); g.gain.setValueAtTime(.0001, n); g.gain.exponentialRampToValueAtTime(v, n + Math.min(.02, d / 3)); g.gain.exponentialRampToValueAtTime(.0001, n + d); o.connect(l); l.connect(g); g.connect(PR.out); o.start(n); o.stop(n + d + .02); PR.src.push(o); }
 function prAir(t, d, freq, q, v, type) { const c = PR.ctx, len = Math.ceil(c.sampleRate * d), b = c.createBuffer(1, len, c.sampleRate), x = b.getChannelData(0), n = c.currentTime + t; for (let i = 0; i < len; i++) x[i] = Math.random() * 2 - 1; const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = b; f.type = type || 'bandpass'; f.frequency.value = freq; f.Q.value = q; g.gain.setValueAtTime(.0001, n); g.gain.exponentialRampToValueAtTime(v, n + d * .2); g.gain.exponentialRampToValueAtTime(.0001, n + d); s.connect(f); f.connect(g); g.connect(PR.out); s.start(n); PR.src.push(s); }
@@ -409,6 +444,22 @@ const PET_NOISE = {
   flap: () => [0, .15, .3, .45, .6].forEach(t => prAir(t, .11, 420, .7, .2)),
   bin: () => { prTone(0, 180, 120, .1, 'square', .06, 700); [.15, .32, .5].forEach(t => prAir(t, .1, 3200, 1, .09)); }
 };
+const PET_SND = { v: 1, buf: {}, load: {} };
+['yip', 'snore', 'bounce', 'cricket'].forEach(k => { PET_NOISE[k] = () => { }; });   /* only as recordings */
+/* the recording, or null. Asked for once; a failed one is not asked for again on this page */
+function prLoad(k) {
+  return PET_SND.load[k] = PET_SND.load[k] || (async () => { try { const r = await fetch('pet-sounds/' + k + '.mp3?v=' + PET_SND.v); if (!r.ok) return null; const raw = await r.arrayBuffer(); return PET_SND.buf[k] = await PR.ctx.decodeAudioData(raw); } catch (e) { return null; } })();
+}
+/* the chosen pet's noises, ahead of time, so the first one is not late */
+function prLoadPet() {
+  if (!petSoundOn() || !PR.ctx || !PR.ctx.decodeAudioData || typeof fetch !== 'function') return; const id = petPick().id, s = new Set([PET_YELP[id], PET_PETTED[id][0], PET_POKED[id][0]]);
+  PET_TRICKS[id].forEach(t => s.add(t[2])); PET_MUTTER[id].forEach(m => s.add(m[0])); Object.values(PET_OUTSAY[id]).forEach(m => m[0] && s.add(m[0])); if (id === 'pip') s.add('bounce'); if (id === 'nekky') s.add('cricket');
+  s.forEach(k => { prLoad(k); });
+}
+function prPlay(k) {
+  const b = PET_SND.buf[k]; if (!b) return PET_NOISE[k]();
+  const s = PR.ctx.createBufferSource(); s.buffer = b; s.playbackRate.value = .95 + Math.random() * .1; s.connect(PR.out); s.start(); PR.src.push(s);   /* never quite the same twice */
+}
 /* stop the noise that is playing. rest: nothing follows straight away, so the browser's sound can sleep too */
 function prQuiet(rest) {
   PR.tok = null; PR.src.forEach(s => { try { s.stop(); } catch (e) { } }); PR.src = [];
@@ -423,9 +474,10 @@ function prNoise(k, view, wait) {
     const C = window.AudioContext || window.webkitAudioContext, ua = typeof navigator !== 'undefined' && navigator.userActivation;
     if (!C || (ua && !ua.hasBeenActive)) return;
     const c = PR.ctx = PR.ctx || new C(), tok = PR.tok = {}, at = playNow();
-    Promise.resolve(c.resume()).then(() => {
+    prLoadPet(); const first = c.decodeAudioData && typeof fetch === 'function' && !PET_SND.buf[k] ? Promise.race([prLoad(k), new Promise(r => setTimeout(r, wait ? 700 : 150))]) : 0;
+    Promise.all([c.resume(), first]).then(() => {
       if (PR.tok !== tok || c.state !== 'running' || playNow() - at > (wait || PR_MS.wake) || playCovered(view)) return;
-      PR.out = c.createGain(); PR.out.connect(c.destination); PET_NOISE[k]();
+      PR.out = c.createGain(); if (PET_SND.buf[k] && PR.out.gain) PR.out.gain.value = PLAY.visit ? .3 : .5; PR.out.connect(c.destination); prPlay(k);
     }).catch(() => { });
   } catch (e) { }
 }
@@ -538,9 +590,12 @@ function prMutter() {
 /* ---------- when the pet comes out ----------
    After 10 minutes with nothing touched in this tab or any other Nexus or Yatra tab (the shared stamp oscars_idle_last, read only; idleguard.js writes it).
    One timer: it waits for the 10 minutes, then while the pet is out it looks every 750 ms for anything it must never cover. Any input sends it home.
-   It plays about 75 seconds, naps 2 to 4 minutes beside the button, and plays again; once it has been out 30 minutes it plays once every 10. */
-const PLAY_MS = { idle: 600000, play: 75000, restMin: 120000, restMax: 240000, late: 1800000, gap: 600000, skew: 60000, look: 750, home: PET_MS.fright + PET_MS.dash + 100, busy: 15000 };
-const PLAY = { bound: false, fab: null, panel: null, last: 0, sx: null, sy: null, t: 0, due: 0, stage: 'off', out: 0, playAt: 0, next: 0, layer: null, actor: null, dead: false };
+   While someone IS working it also comes out for short visits (playVisitDue): it roams and mucks around, clicks go straight through it, it keeps away from the pointer,
+   runs off if the pointer comes close, and goes home by itself. My view says how often: all the time, now and then (the standard), or only when away.
+   When nobody is around it plays about 75 seconds, naps 2 to 4 minutes beside the button, and plays again; once it has been out 30 minutes it plays once every 10. */
+const PLAY_MS = { idle: 600000, play: 75000, restMin: 120000, restMax: 240000, late: 1800000, gap: 600000, skew: 60000, look: 750, home: PET_MS.fright + PET_MS.dash + 100, busy: 15000,
+  visit: { '': [60000, 240000, 360000], lots: [150000, 15000, 40000] }, vfirst: 45000, vsoon: 1500, vbusy: 4000, typing: 6000 };   /* visit: how long it stays, and the shortest and longest time until the next */
+const PLAY = { bound: false, fab: null, panel: null, last: 0, sx: null, sy: null, t: 0, due: 0, stage: 'off', out: 0, playAt: 0, next: 0, layer: null, actor: null, dead: false, visit: false, vdue: 0, px: null, py: 0, typed: 0 };
 const PLAY_INPUT = ['pointermove', 'pointerdown', 'keydown', 'touchstart', 'touchmove', 'wheel'];
 const PLAY_BLOCK = ['mfa', 'lock', 'hrsLock', '__gate', 'ogPanel', 'ogCover'];
 
@@ -569,7 +624,7 @@ function playSize() { const k = bodyZoom() || 1, r = document.body.getBoundingCl
 function playFit() { if (!PLAY.layer) return; const s = playSize(); PLAY.layer.style.width = s[0] + 'px'; PLAY.layer.style.height = s[1] + 'px'; }
 /* take the pet away at once: no animation, nothing left behind */
 function playDrop() {
-  const L = PLAY.layer, act = PLAY.actor; PLAY.layer = null; PLAY.actor = null;
+  const L = PLAY.layer, act = PLAY.actor; PLAY.layer = null; PLAY.actor = null; if (PLAY.visit) { PLAY.visit = false; if (L) playVisitNext(); }
   if (act) { try { act.stop(true); } catch (e) { } }
   if (L) L.remove();
   if (PLAY.fab) PLAY.fab.classList.remove('pet-out');
@@ -579,19 +634,29 @@ function playDrop() {
 function playWait() {
   playDrop();
   if (PLAY.dead) { PLAY.stage = 'off'; clearTimeout(PLAY.t); return; }
-  PLAY.stage = 'wait'; playArm(playLast() + PLAY_MS.idle);
+  PLAY.stage = 'wait'; playArm(Math.min(playLast() + PLAY_MS.idle, playVisitDue()));
 }
+/* '' now and then, 'lots' all the time, 'away' only when nobody is around */
+function petRoam() { const r = typeof VW !== 'undefined' && VW.d && VW.d.petroam; return r === 'lots' || r === 'away' ? r : ''; }
+/* the next visit while someone is working; never for reduced motion */
+function playVisitDue() {
+  if (!petOn() || petRoam() === 'away' || prStillOnly()) return Infinity;
+  if (!PLAY.vdue) PLAY.vdue = playNow() + (petRoam() === 'lots' ? PLAY_MS.vsoon : PLAY_MS.vfirst); return PLAY.vdue;
+}
+function playVisitNext() { const v = PLAY_MS.visit[petRoam()] || PLAY_MS.visit['']; PLAY.vdue = playNow() + v[1] + Math.random() * (v[2] - v[1]); }
+/* the pointer, in page pixels, or null when there is none (a touch screen, or it left the window) */
+function playPtr() { const k = bodyZoom() || 1; return PLAY.px == null ? null : [PLAY.px / k, PLAY.py / k]; }
 function playRestFor(n) { return n - PLAY.out >= PLAY_MS.late ? Math.max(PLAY_MS.restMin, PLAY.playAt + PLAY_MS.gap - n) : PLAY_MS.restMin + Math.random() * (PLAY_MS.restMax - PLAY_MS.restMin); }
-function playOut() {
+function playOut(visit) {
   const pet = petPick(), art = PET_ART[pet.id];
   if (!art || !PLAY.fab) return playWait();
   prStop();   /* a mouse left on the button: the pet over it makes way */
   const n = playNow(), L = document.createElement('div'); L.id = 'petLayer'; L.className = 'nx-noprint'; L.setAttribute('aria-hidden', 'true'); L.dataset.pet = pet.id;
-  document.body.appendChild(L); PLAY.layer = L; playFit(); window.addEventListener('resize', playFit);
+  document.body.appendChild(L); PLAY.layer = L; PLAY.visit = !!visit; if (visit) L.dataset.visit = '1'; playFit(); window.addEventListener('resize', playFit);
   const reduce = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const tok = PLAY.tok = {};   /* an old pet's late error must not take away a new one */
-  try { PLAY.actor = playMake(L, PLAY.fab, pet.id, { reduce, size: playSize, fail: e => { if (PLAY.tok === tok) playFail(e); } }); } catch (e) { return playFail(e); }
-  PLAY.out = PLAY.playAt = n; PLAY.stage = reduce ? 'still' : 'play'; PLAY.next = reduce ? Infinity : n + PLAY_MS.play;
+  try { PLAY.actor = playMake(L, PLAY.fab, pet.id, { reduce, size: playSize, visit: !!visit, ptr: playPtr, typing: () => playNow() - PLAY.typed < PLAY_MS.typing, fail: e => { if (PLAY.tok === tok) playFail(e); } }); } catch (e) { return playFail(e); }
+  PLAY.out = PLAY.playAt = n; PLAY.stage = reduce ? 'still' : 'play'; PLAY.next = reduce ? Infinity : n + (visit ? PLAY_MS.visit[petRoam()] || PLAY_MS.visit[''] : [PLAY_MS.play])[0];
   playArm(n + PLAY_MS.look);
 }
 /* something went wrong in the drawing: the pet goes, Yatra carries on, and it tries again after the next quiet 10 minutes */
@@ -601,35 +666,38 @@ function playTick() {
   if (PLAY.stage === 'off' || PLAY.stage === 'home') return;
   if (late) { PLAY.last = n; return playWait(); }   /* the computer was asleep: that does not count as 10 quiet minutes */
   if (PLAY.stage === 'wait') {
-    const due = playLast() + PLAY_MS.idle;
-    if (n < due) return playArm(due);
+    const due = playLast() + PLAY_MS.idle, vis = playVisitDue();
+    if (n < due && n >= vis) { if (playBlocked()) return playArm(n + PLAY_MS.vbusy); return playOut(true); }   /* a visit; a dialog is up: look again shortly */
+    if (n < due) return playArm(Math.min(due, vis));
     if (playBlocked()) return playArm(n + PLAY_MS.busy);   /* a dialog or lock screen is up: look again shortly, still without showing */
     return playOut();
   }
   if (playBlocked()) return playWait();   /* out, and something it must not cover came up: gone at once */
+  if (PLAY.visit) { if (n >= PLAY.next) return playHome(null); return playArm(n + PLAY_MS.look); }
   if (playStamp() > PLAY.out) return playHome();   /* someone used another tab */
   if (PLAY.stage === 'play' && n >= PLAY.next) { PLAY.stage = 'rest'; PLAY.next = n + playRestFor(n); try { PLAY.actor.rest(); } catch (e) { return playFail(e); } }
   else if (PLAY.stage === 'rest' && n >= PLAY.next) { PLAY.stage = 'play'; PLAY.playAt = n; PLAY.next = n + PLAY_MS.play; try { PLAY.actor.wake(); } catch (e) { return playFail(e); } }
   playArm(n + PLAY_MS.look);
 }
 /* the frightened jump and the dash back into the button (under a second), then a fresh 10 minutes */
-function playHome() {
+function playHome(calm) {
   if (!PLAY.actor) return playWait();
   PLAY.stage = 'home'; clearTimeout(PLAY.t);
   const act = PLAY.actor; PLAY.actor = null;
   let gone = false; const done = () => { if (gone) return; gone = true; if (PLAY.stage !== 'home') return; clearTimeout(PLAY.t); playWait(); };   /* hidden, stopped or changed meanwhile: that already cleaned up */
-  try { act.stop(false, done); } catch (e) { return done(); }
+  try { act.stop(calm === null ? null : false, done); } catch (e) { return done(); }
   PLAY.t = setTimeout(done, PLAY_MS.home);   /* the same one timer, as a backstop */
 }
 /* any trusted input. Nothing is stopped or changed: the click or key still does its normal job */
 function playInput(e) {
   if (!e || e.isTrusted === false) return;
   if (e.type === 'pointermove') { if (e.screenX === PLAY.sx && e.screenY === PLAY.sy) return; PLAY.sx = e.screenX; PLAY.sy = e.screenY; }
-  PLAY.last = PR.seen = playNow();
+  PLAY.last = PR.seen = playNow(); if (e.type === 'keydown') PLAY.typed = PLAY.last; if (/^pointer/.test(e.type)) { if (e.pointerType === 'touch') PLAY.px = null; else if (e.clientX != null) { PLAY.px = e.clientX; PLAY.py = e.clientY; } }
+  if (PLAY.visit) { if (PLAY.actor && PLAY.actor.near && PLAY.px != null && e.type === 'pointermove' && PLAY.last - (PLAY.nearAt || 0) > 80 && (PLAY.nearAt = PLAY.last)) prTry(() => PLAY.actor.near()); return; }   /* a visit is not disturbed by work; it only keeps out of the pointer's way */
   if (PLAY.stage === 'play' || PLAY.stage === 'rest' || PLAY.stage === 'still') playHome();
 }
-function playSeenTab() { if (document.hidden) { clearTimeout(PLAY.t); clearTimeout(PR.mt); prStop(); playDrop(); PLAY.stage = 'off'; } else { PLAY.last = playNow(); playWait(); prArm(); } }
-function playStorage(e) { if (e && e.key === 'oscars_idle_last' && playStamp() > PLAY.last) { PLAY.last = playStamp(); if (PLAY.stage !== 'wait' && PLAY.stage !== 'off' && PLAY.stage !== 'home') playHome(); } }
+function playSeenTab() { if (document.hidden) { clearTimeout(PLAY.t); clearTimeout(PR.mt); prStop(); playDrop(); PLAY.stage = 'off'; } else { PLAY.last = playNow(); if (PLAY.vdue) PLAY.vdue = Math.max(PLAY.vdue, PLAY.last + 8000); playWait(); prArm(); } }
+function playStorage(e) { if (e && e.key === 'oscars_idle_last' && playStamp() > PLAY.last) { PLAY.last = playStamp(); if (!PLAY.visit && PLAY.stage !== 'wait' && PLAY.stage !== 'off' && PLAY.stage !== 'home') playHome(); } }
 
 /* nexiInit (pl-faq.js), once the helper button exists */
 function petPlayInit(fab, panel) {
@@ -645,4 +713,4 @@ function petPlayInit(fab, panel) {
 /* signing out, or the opening-hours lock: gone at once. After sign-out it never comes back on this page */
 function petStop() { clearTimeout(PLAY.t); clearTimeout(PR.mt); prStop(); playDrop(); if (typeof locked !== 'undefined' && locked) { PLAY.dead = true; PLAY.stage = 'off'; if (PR.ctx) { try { PR.ctx.close(); } catch (e) { } PR.ctx = null; } return; } PLAY.last = playNow(); if (PLAY.bound && !document.hidden) { playWait(); prArm(); } else PLAY.stage = 'off'; }
 /* the pet was changed or switched off in My view. A card in My view keeps its pet: that is the one being picked */
-function petPlayChanged() { if (!petSoundOn()) prQuiet(true); if (PR.pop && !PR.pop.T.view) prStop(); if (!PLAY.bound || PLAY.dead) return; if (PLAY.stage === 'off') return; playWait(); }
+function petPlayChanged() { if (!petSoundOn()) prQuiet(true); if (PR.pop && !PR.pop.T.view) prStop(); if (!PLAY.bound || PLAY.dead) return; if (PLAY.stage === 'off') return; PLAY.vdue = petRoam() === 'away' ? 0 : playNow() + PLAY_MS.vsoon; playWait(); }   /* so they see what they picked as soon as My view closes */

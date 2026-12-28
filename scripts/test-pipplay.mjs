@@ -105,6 +105,7 @@ function page(o = {}) {
   P.pop = () => find('#petPop'); P.say = () => { const b = P.pop() && P.pop().querySelector('.pr-say'); return b ? b.textContent : null; };
   /* the helper button as pl-faq.js has it: one click opens or closes help, before the pet hears of it */
   fab.addEventListener('click', () => { panel.hidden = !panel.hidden; P.toggles = (P.toggles || 0) + 1; });
+  if (!o.noPlay && !o.visits) P.r('petRoam = () => "away"');   /* tests 1 to 28 are about coming out when nobody is there; visits while someone works have their own (29 on) */
   if (!o.noInit) P.r('petPlayInit(document.getElementById("nexiFab"), document.getElementById("nexiPanel"))');
   return P;
 }
@@ -261,7 +262,7 @@ await T('20. a broken drawing takes the pet away and Yatra carries on', async ()
   assert.equal(out(P), false); assert.equal(P.stage(), 'wait'); assert.equal(P.warns.length, 1);
 });
 await T('21. wired into the build: the version bump, the CI job, and the architecture notes', async () => {
-  assert.match(read('index.html'), /nex\.html\?v=353/); assert.match(read('.github/workflows/check.yml'), /test-pipplay\.mjs/); assert.match(read('docs/ARCHITECTURE.md'), /`pl-pipplay`/);
+  assert.match(read('index.html'), /nex\.html\?v=354/); assert.match(read('.github/workflows/check.yml'), /test-pipplay\.mjs/); assert.match(read('docs/ARCHITECTURE.md'), /`pl-pipplay`/);
   assert.doesNotMatch(read('pipeline/pl-pipplay.js'), /debug|PET_DEBUG|\?pets=/i, 'no debug switch shipped');
 });
 await T('22. Yognose, Nekky and Ibby have Pip’s life on the button: eyes that look and blink, a reaction on hover, and a nap', async () => {
@@ -322,12 +323,47 @@ await T('27. a dialog, a lock or signing out takes it away at once, sound too; a
   P = await up(); P.ctx.locked = true; P.r('petStop()'); assert.equal(P.pop(), null); assert.equal(P.audio[0].state, 'closed'); assert.equal(P.C.timers.size, 0); await P.C.go(60 * MIN); assert.equal(P.pop(), null);
   P = await up(); const og = new El('div', P); og.id = 'ogPanel'; P.body.appendChild(og); await P.C.go(200); assert.equal(P.pop(), null, 'the red sign-out panel');
   P = await up(); assert.deepEqual(P.wrote || [], []); assert.equal(P.pop().getAttribute('aria-hidden'), 'true'); assert.ok(P.pop().cls.has('nx-noprint')); assert.match(read('nex.html'), /#petPop\{[^}]*pointer-events:none/);
-  assert.doesNotMatch(read('pipeline/pl-pipplay.js'), /fetch\(|XMLHttp|sendBeacon|https?:/, 'nothing leaves the browser');
+  assert.doesNotMatch(read('pipeline/pl-pipplay.js'), /XMLHttp|sendBeacon|https?:/, 'nothing leaves the browser'); assert.deepEqual(read('pipeline/pl-pipplay.js').match(/fetch\([^)]*/g), ["fetch('pet-sounds/' + k + '.mp3?v=' + PET_SND.v"], 'only its own sound files are read');
 });
 await T('28. out playing it says its noises; reduced motion gets a still picture and a bubble; 50 visits leave nothing behind; it stays on screen', async () => {
   const P = page({ view: true }); P.r('VW.d.pet = "yognose"'); await P.C.go(10 * MIN); const said = new Set(); for (let i = 0; i < 700; i++) { await P.C.go(100); P.layer().querySelectorAll('.pr-say').forEach(b => { said.add(b.textContent); assert.ok(!b.parent.cls.has('pet-face'), 'never mirrored with the pet'); }); } assert.ok(said.size >= 2, [...said].join());
   const R = page({ reduce: true }); R.fab.fire('pointerenter'); await R.C.go(500); assert.ok(R.say()); assert.equal(R.anims.length, 0);
   const Q = page(), kids = Q.body.all().length; for (let i = 0; i < 50; i++) { Q.fab.fire('pointerenter'); await Q.C.go(300); Q.fab.fire('pointerleave'); await Q.C.go(4000); } assert.equal(Q.body.all().length, kids); assert.equal(Q.timers(), 1); assert.deepEqual(Q.warns, []);
   for (const o of [{ w: 375, h: 667 }, { zoom: .7 }, { zoom: .85 }, {}]) { const Z = page(o), z = o.zoom || 1, W = (o.w || 1366) / z, H = (o.h || 800) / z; Z.fab.rect = { left: (o.w || 1366) - 72, top: (o.h || 800) - 72, width: 52, height: 52 }; for (let i = 0; i < 4; i++) { Z.r('prTrick({ btn: PLAY.fab, at: PLAY.fab, id: "pip" }, PET_TRICKS.pip[' + i + '])'); for (const c of ['.pr-stage', '.pr-say']) { const e = Z.pop().querySelector(c), x = parseFloat(e.style.left), y = parseFloat(e.style.top), w = parseFloat(e.style.width) || e.offsetWidth; assert.ok(x >= 0 && x + w <= W && y >= 0 && y < H, c + JSON.stringify(o)); } } }
+});
+const busy = async (P, ms, f) => { for (let t = 0; t < ms; t += 500) { P.fire('pointermove', { screenX: 5 + t % 7, screenY: 9, clientX: 5, clientY: 9 }); if (f) f(t); await P.C.go(500); } };
+await T('29. visits while someone works: out after 45 seconds, stays through mouse, clicks and keys, home by itself after a minute, back in 4 to 6', async () => {
+  const P = page({ visits: true, view: true }); await busy(P, 44000); assert.equal(out(P), false); await busy(P, 2500); assert.ok(out(P)); assert.equal(P.layer().dataset.visit, '1');
+  P.prevented = P.stopped = false; for (const t of ['pointerdown', 'keydown', 'wheel', 'touchstart']) P.fire(t, { clientX: 5, clientY: 5 }); assert.equal(P.stage(), 'play', 'work does not send it home'); assert.equal(P.prevented, false); assert.equal(P.stopped, false);
+  await busy(P, 55000); assert.ok(out(P)); await busy(P, 9000); assert.equal(out(P), false); assert.equal(P.fab.cls.has('pet-out'), false);
+  let gone = 0; while (!out(P) && gone < 400) { await busy(P, 1000); gone++; } assert.ok(gone >= 235 && gone <= 365, 'back after ' + gone + ' s'); assert.deepEqual(P.warns, []);
+});
+await T('30. how often: all the time has short breaks, only when away never visits; saved, and anything else counts as now and then', async () => {
+  const P = page({ visits: true, view: true }); P.r('viewPet("petroam", "lots")'); assert.equal(JSON.parse(P.store['yl_view_Test Staff']).petroam, 'lots'); await busy(P, 3000); assert.ok(out(P), 'soon after it is picked');
+  let on = 0; for (let i = 0; i < 1200; i++) { await busy(P, 500); if (out(P)) on++; } assert.ok(on / 1200 > .7, 'around most of the time: ' + on / 1200);
+  P.r('viewPet("petroam", "away")'); await busy(P, 20 * MIN); assert.equal(out(P), false); await P.C.go(10 * MIN + 1000); assert.ok(out(P), 'still plays when nobody is there'); assert.equal(P.layer().dataset.visit, undefined);
+  P.store['yl_view_Test Staff'] = '{"petroam":"party"}'; P.r('viewLoad()'); assert.equal(P.r('petRoam()'), ''); P.r('viewPet("pets", "off")'); await busy(P, 12 * MIN); assert.equal(out(P), false, 'switched off');
+});
+await T('31. the pointer coming close: a fright and away, never home; every pet gets through its whole list; typing keeps it at the bottom', async () => {
+  for (const id of ['pip', 'yognose', 'nekky', 'ibby']) {
+    const P = page({ visits: true, view: true }); P.r('VW.d.pet = "' + id + '"; viewPet("petroam", "lots")'); for (const k of P.r('PET_ROAM.' + id)) assert.ok(P.r('!!(PET_ART.' + id + '.acts["' + k + '"] || PET_ROAM.acts["' + k + '"])'), id + ' ' + k); assert.equal(P.r('typeof PET_NOISE[PET_YELP.' + id + ']'), 'function');
+    await busy(P, 6000); assert.ok(out(P)); const me = P.layer().querySelector('.pet-me'); me.rect = { left: 400, top: 300, width: 126, height: 101 }; let scares = 0, was = false;
+    for (let i = 0; i < 200; i++) { P.fire('pointermove', { screenX: 460 + i % 3, screenY: 350, clientX: 460, clientY: 350 }); await P.C.go(200); const c = me.cls.has('pet-caught'); if (c && !was) scares++; was = c; assert.ok(out(P) && P.stage() === 'play'); } assert.ok(scares > 3, id + ' scared ' + scares);
+    me.rect = { left: 0, top: 0, width: 0, height: 0 }; await busy(P, 90000); assert.deepEqual(P.warns, [], id);
+  }
+  const Q = page({ visits: true }); await busy(Q, 47000); Q.fire('keydown'); assert.equal(Q.r('playNow() - PLAY.typed < PLAY_MS.typing'), true);
+});
+await T('32. a visit makes way for a dialog, help, a lock, sign-out and a hidden tab; reduced motion and touch', async () => {
+  const up = async () => { const P = page({ visits: true, view: true }); await busy(P, 47000); assert.ok(out(P)); return P; };
+  let P = await up(); P.ctx.modalStack.push({}); P.r('petHush()'); assert.equal(out(P), false); P = await up(); P.panel.hidden = false; await P.C.go(1000); assert.equal(out(P), false);
+  P = await up(); P.ctx.locked = true; P.r('petStop()'); assert.equal(out(P), false); assert.equal(P.C.timers.size, 0); P = await up(); P.hide(true); assert.equal(out(P), false); P.hide(false); await busy(P, 7000); assert.equal(out(P), false, 'not the moment they come back');
+  const D = page({ visits: true }); D.ctx.modalStack.push({}); await busy(D, 60000); assert.equal(out(D), false, 'waits behind a dialog'); D.ctx.modalStack.length = 0; await busy(D, 5000); assert.ok(out(D));
+  const R = page({ visits: true, reduce: true }); await busy(R, 9 * MIN); assert.equal(out(R), false); const X = page({ visits: true }); X.fire('pointermove', { screenX: 1, clientX: 5, clientY: 5, pointerType: 'touch' }); assert.equal(X.r('playPtr()'), null);
+  const K = page({ visits: true, view: true }); K.r('viewPet("petroam", "lots")'); const kids = K.body.all().length; await busy(K, 40 * MIN); K.r('VW.d.petroam = "away"; playWait()'); assert.equal(K.body.all().length, kids, 'nothing left behind'); assert.deepEqual(K.warns, []);
+});
+await T('33. the sounds: a real recording for every noise, small, credited, and a made noise if one is missing', async () => {
+  const P = page({ visits: true }), dir = 'pet-sounds/', files = fs.readdirSync(dir).filter(f => /\.mp3$/.test(f)); let kb = 0;
+  for (const k of P.r('Object.keys(PET_NOISE)')) assert.ok(files.includes(k + '.mp3'), k); for (const f of files) { assert.equal(P.r('typeof PET_NOISE["' + f.slice(0, -4) + '"]'), 'function', f); kb += fs.statSync(dir + f).size / 1024; } assert.ok(kb < 250, kb + ' KB'); assert.match(read(dir + 'README.md'), /CC0/);
+  assert.match(read('nex.html'), /connect-src 'self'/);
 });
 console.log(n + ' passed');
