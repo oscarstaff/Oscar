@@ -105,7 +105,8 @@ function makeServer() {
       if (!w || !w.u.factor || w.u.factor.id !== m[1]) return resp(404, {});
       S.verifyCalls = (S.verifyCalls || 0) + 1;
       if (body.code !== '123456') return resp(400, { error_code: 'mfa_verification_failed', msg: 'Invalid TOTP code entered' });
-      w.u.factor.status = 'verified'; w.s.aal = 'aal2'; return resp(200, tokens(w.p.session_id));
+      w.u.factor.status = 'verified'; w.s.aal = 'aal2'; for (const k of Object.keys(S.sessions)) if (S.sessions[k].uid === w.u.uid && S.sessions[k].aal !== 'aal2') delete S.sessions[k];   /* the login service ends the person's sign-ins that have no code */
+      if (S.onCode) S.onCode(); return resp(200, tokens(w.p.session_id));
     }
     if (path.startsWith('/rest/v1/rpc/')) {
       const fnName = path.slice('/rest/v1/rpc/'.length);
@@ -828,6 +829,33 @@ T('the passkey card and its words: plain, no Nexus-only wording, and the Nexus n
   assert.ok(!/will come back for Yatra later|not used to sign in at the moment/.test(idx)); assert.ok(!/used for Yatra later|ready when Yatra uses/.test(prof)); assert.ok(/shared computer/.test(idx));
   assert.ok(!/no passkeys on this page/i.test(read('pipeline/pl-signin.js')));
 });
+
+// ---------- Nexus stays signed in after the 6-digit code ----------
+const hubOf = B => JSON.parse(B.ls.getItem('oscars_auth') || 'null'), sidOf = at => JSON.parse(Buffer.from(at.split('.')[1], 'base64url').toString()).session_id;
+function withNexus(who, o) {   // a browser where `who` is signed in to Nexus, and a server that knows it
+  const S = serverWithUsers(), B = makeBrowser(), u = S.users[who || fullName]; S.users[fullName].factor = { id: 'f-1', factor_type: 'totp', status: 'verified' };
+  S.sessions['nexus-1'] = { uid: u.uid, aal: 'aal1', user: u, rt: 'hub-rt' }; B.ls.setItem('oscars_auth', JSON.stringify(Object.assign({ access_token: jwt({ sub: u.uid, session_id: 'nexus-1', aal: 'aal1', exp: Math.floor(Date.now() / 1000) + 900 }), refresh_token: 'hub-rt', user: { id: u.uid } }, o)));
+  return { S, B, u, tab: openTab(B, S).load() };
+}
+const pwCalls = S => S.calls.filter(c => c.path.includes('grant_type=password')).length;
+T('Nexus after a code: the ended Nexus sign-in is replaced by a working one of the same person, and Yatra keeps its own', async () => {
+  const w = withNexus(), { done } = await signInToCode(w.S, w.tab); await typeCode(w.tab, '123456'); await done;
+  const h = hubOf(w.B), sid = sidOf(h.access_token); assert.equal(w.S.sessions['nexus-1'], undefined, 'the login service ended the old one'); assert.notEqual(sid, 'nexus-1'); assert.ok(w.S.sessions[sid], 'the new one is alive'); assert.equal(w.S.sessions[sid].uid, w.u.uid); assert.equal(w.S.sessions[sid].aal, 'aal1', 'Nexus never gets the code-verified sign-in'); assert.equal(w.S.sessions[sid].rt, h.refresh_token); assert.ok(h.expires_at > Date.now() / 1000); assert.equal(h.user.id, w.u.uid);
+  assert.equal(w.tab.ss.getItem('ngate_nex'), '1'); assert.notEqual(sidOf(w.tab.ss.getItem('nex_sb_at')), sid); assert.notEqual(w.B.ls.getItem('nx_yt_rt'), h.refresh_token); assert.equal(pwCalls(w.S), 2);
+  assert.ok(!allKeys(w.tab).some(k => String(w.B.ls.getItem(k) || w.tab.ss.getItem(k)).includes('pw-' + fullName)), 'the password is not stored'); });
+T('Nexus after a code: it renewed its sign-in while the code was being typed: still put back', async () => {
+  const w = withNexus(), { done } = await signInToCode(w.S, w.tab); const h0 = hubOf(w.B); w.S.sessions['nexus-1'].rt = 'hub-rt-2'; w.B.ls.setItem('oscars_auth', JSON.stringify(Object.assign(h0, { refresh_token: 'hub-rt-2' })));
+  await typeCode(w.tab, '123456'); await done; assert.ok(w.S.sessions[sidOf(hubOf(w.B).access_token)]); });
+T('Nexus after a code: nothing is made when Nexus is not signed in here, is someone else, is halfway through signing in, or the saved copy is damaged', async () => {
+  for (const [who, prep, want] of [[fullName, B => B.ls.removeItem('oscars_auth'), null], ['Alex Example', () => {}, 'hub-rt'], [fullName, B => B.ls.setItem('nx_pk_due', '1'), 'hub-rt'], [fullName, B => B.ls.setItem('oscars_auth', '{bad'), '{bad']]) {
+    const w = withNexus(who); prep(w.B); const { done } = await signInToCode(w.S, w.tab); await typeCode(w.tab, '123456'); await done; const raw = w.B.ls.getItem('oscars_auth');
+    assert.equal(pwCalls(w.S), 1); if (want === null) assert.equal(raw, null); else assert.ok(raw.includes(want)); assert.equal(w.tab.ss.getItem('ngate_nex'), '1'); } });
+T('Nexus after a code: Nexus signed out meanwhile: it is not brought back, and the spare sign-in is ended', async () => {
+  const w = withNexus(), { done } = await signInToCode(w.S, w.tab), f = w.S.fetch; w.S.fetch = async (u, i) => { const r = await f(u, i); if (u.includes('grant_type=password')) w.B.ls.removeItem('oscars_auth'); return r; };
+  await typeCode(w.tab, '123456'); await done; assert.equal(w.B.ls.getItem('oscars_auth'), null); assert.equal(Object.values(w.S.sessions).filter(s => s.aal === 'aal1').length, 0); assert.equal(w.tab.ss.getItem('ngate_nex'), '1'); });
+T('Nexus after a code: a failed or refused second password never stops Yatra; a wrong code or Cancel makes nothing', async () => {
+  for (const k of ['rate', 'tokenDown']) { const w = withNexus(), { done } = await signInToCode(w.S, w.tab); w.S[k] = true; await typeCode(w.tab, '123456'); await done; assert.equal(w.tab.ss.getItem('ngate_nex'), '1', k); assert.equal(hubOf(w.B).refresh_token, 'hub-rt'); }
+  const w = withNexus(); await signInToCode(w.S, w.tab); await typeCode(w.tab, '000000'); assert.equal(pwCalls(w.S), 1); assert.equal(hubOf(w.B).refresh_token, 'hub-rt'); });
 
 let failed = 0;
 for (const [name, fn] of tests) {
