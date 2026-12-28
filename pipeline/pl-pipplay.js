@@ -115,7 +115,7 @@ const YG_POSE = {
 
 /* Vipex, a green pit viper (28 Dec 2026, redrawn the same day to look more like the real thing, from photos Sanny sent). Painted by ygDraw with a skin and head of his
    own: a heavy wedge of a head with a low brow, amber eyes with upright pupils, the heat pit in front of the eye and a black streak behind it; bright green
-   scales with a black zigzag down the back, a row of pale scales along the side, a yellow belly and a dark tail, which he shakes when he is cross. */
+   scales with a black zigzag down the back, a row of pale scales along the side, a yellow belly and a dark tail, which he shakes when he is cross. He has no rattle (only rattlesnakes do): the shaking sounds like dry leaves. */
 const VP_COL = { o: '#0f1f12', G: '#45bd2b', H: '#7ddc3a', g: '#2c8a25', K: '#17231a', L: '#dfe05a', l: '#b9cf3c', y: '#f3fbc4', B: '#2fa02a', Y: '#5fd035', k: '#0f1f12', e: '#ffa91f', E: '#0b0b0b', W: '#ffffff', P: '#d13a56', T: '#5a3626', t: '#35201a', N: '#3c7a35', n: '#5d9f4b' };
 const VP_HEAD = ['.....oooooooo.......', '...ooBYBYBYBBoo.....', '..oBYBYBYBYKKBYoo...', '.oBYBYBYBYKKKKBYYoo.', 'oBYBYBYBKKeeeKKKYYYo', 'oYBYBKKKKKeEeYYKKYYo', 'oBYKKKKKKKeEeYYKYYYo', 'oYKKKKKYYYYYYYYYYYYo', 'oBKKKYYYHHHLLLLLLLo.', 'oYYYHHLLLLLLLLLLLo..', '.oHHLLLLLLLLLLooo...', '..ooLLLLLLLooo......', '....ooooooo.........'];
 const vpMod = (a, b) => ((a % b) + b) % b;
@@ -441,7 +441,7 @@ const PET_ROAM = {
     visit: async a => { const p = a.mouse(); if (!p) return a.go(a.spot(), 0); const l = a.x + 60 < p[0], X = Math.max(8, Math.min(a.W() - 140, p[0] + (l ? -300 : 180))), Y = Math.max(60, Math.min(a.H() - 110, p[1] - 40)); await a.go([X, Y], 1); a.face(p[0]); await a.pose('stand', 1600); await a.go(a.spot(), 0); }
   }
 };
-const PET_YELP = { pip: 'yip', yognose: 'hiss', nekky: 'chirp', ibby: 'honk', vipex: 'hiss' };
+const PET_YELP = { pip: 'yip', yognose: 'hiss', nekky: 'chirp', ibby: 'honk', vipex: 'spit' };
 
 /* ---------- the pets react ----------
    Pointing at the helper button (mouse or pen) brings the chosen pet up over it for a trick with a speech bubble; the same happens over a pet card in
@@ -457,17 +457,17 @@ const PET_TRICKS = {
   yognose: [['hiss', 'Hissssss!', 'hiss', 1700, 'swell'], ['faint', '*dies dramatically*', 'faint', 2700], ['coil', 'thlp thlp', 'flick', 1500], ['pop', 'Boop!', 'dig', 1700, 'hop']],
   nekky: [['lick', 'mlem', 'mlem', 1500], ['wiggle', 'Wiggle wiggle…', 'rattle', 1500], ['munch', 'crunch crunch', 'crunch', 1400], ['wave', 'chirp! chirp!', 'chirp', 1500, 'hop']],
   ibby: [['chip', 'My chip!', 'crunch', 1800], ['look', 'HONK! HONK!', 'honk', 1200, 'hop'], ['flap', 'flap flap flap', 'flap', 1500, 'rise'], ['preen', 'So pretty', 'flick', 1700]],
-  vipex: [['dangle', 'Just hanging out', 'flick', 1800], ['buzz', 'Brrrrrr!', 'rattle', 1500], ['strike', 'Snap!', 'hiss', 1300, 'hop'], ['perch', 'I am a leaf', 'flick', 1900]]
+  vipex: [['dangle', 'Just hanging out', 'flick', 1800], ['buzz', '*shakes tail*', 'rustle', 1500], ['strike', 'Snap!', 'snap', 1300, 'hop'], ['perch', 'I am a leaf', 'flick', 1900]]
 };
 /* the odd noise by themselves, the thank-you when picked, and what five fast clicks get */
-const PET_MUTTER = { pip: [['woof', 'Woof?'], ['pant', 'heh heh heh']], yognose: [['flick', 'thlp'], ['hiss', 'hsss?']], nekky: [['chirp', 'chirp?'], ['mlem', 'mlem']], ibby: [['honk', 'honk?'], ['bin', '*smells chips*']], vipex: [['flick', 'thlp thlp'], ['hiss', 'sssup?']] };
+const PET_MUTTER = { pip: [['woof', 'Woof?'], ['pant', 'heh heh heh']], yognose: [['flick', 'thlp'], ['hiss', 'hsss?']], nekky: [['chirp', 'chirp?'], ['mlem', 'mlem']], ibby: [['honk', 'honk?'], ['bin', '*smells chips*']], vipex: [['flick', 'thlp thlp'], ['spit', 'sss?']] };
 const PET_PETTED = { pip: ['pant', 'Good boy? Good boy!', 'sit'], yognose: ['flick', 'Ssso nice', 'coil'], nekky: ['chirp', 'Happy chirp!', 'look'], ibby: ['honk', 'Got any chips?', 'look'], vipex: ['flick', 'Sssweet', 'coil'] };
-const PET_POKED = { pip: ['howl', 'OK OK, I’m up!', 'chase'], yognose: ['faint', 'That’s it. I’m dead.', 'faint'], nekky: ['rattle', 'Hey! Mind the tail!', 'wiggle'], ibby: ['honk', 'HONK! Personal space!', 'flap'], vipex: ['rattle', 'Back off, buddy!', 'buzz'] };
+const PET_POKED = { pip: ['howl', 'OK OK, I’m up!', 'chase'], yognose: ['faint', 'That’s it. I’m dead.', 'faint'], nekky: ['rattle', 'Hey! Mind the tail!', 'wiggle'], ibby: ['honk', 'HONK! Personal space!', 'flap'], vipex: ['spit', 'Back off, buddy!', 'buzz'] };
 /* while out playing: the noise and words that go with a pose */
 const PET_OUTSAY = {
   pip: { bow: ['woof', 'Woof!'], chase: ['growl', 'Grrr'], sleep: ['snore', 'zzz'] }, yognose: { hiss: ['hiss', 'Hissss!'], dead: ['faint', '*dies*'], dig: ['dig', 'dig dig dig'], pop: ['flick', 'Boop!'] },
   nekky: { munch: ['crunch', 'crunch'], lick: ['mlem', 'mlem'], wiggle: ['rattle', 'wiggle…'], wave: ['chirp', 'chirp!'] }, ibby: { rummage: ['bin', 'rustle rustle'], chip: ['crunch', 'CHIP!'], fly: ['flap', ''], look: ['honk', 'HONK!'] },
-  vipex: { buzz: ['rattle', 'Brrrrrr!'], strike: ['hiss', 'Snap!'], perch: ['flick', '*is a leaf*'], dangle: ['flick', 'Just hanging out'] }
+  vipex: { buzz: ['rustle', '*shakes tail*'], strike: ['snap', 'Snap!'], perch: ['flick', '*is a leaf*'], dangle: ['flick', 'Just hanging out'] }
 };
 const PR_MS = { hover: 150, gap: 500, watch: 200, say: 2400, outSay: 1500, pokes: 2500, poked: 2400, petted: 1300, mutMin: 900000, mutMax: 1200000, active: 120000, wake: 250, hello: 1200, owed: 10000 };
 const PR_UP = { hop: .09, swell: .09, rise: .28 };   /* how far each extra movement goes up, as a part of the pet's height, so it stays on screen and off its bubble */
@@ -489,6 +489,9 @@ const PET_NOISE = {
   growl: () => { for (let i = 0; i < 9; i++) prTone(i * .06, 105, 92, .06, 'sawtooth', .09, 500); },
   howl: () => { prTone(0, 260, 520, .45, 'triangle', .12); prTone(.42, 520, 390, .8, 'triangle', .12); },
   hiss: () => prAir(0, 1.1, 5200, .6, .12, 'highpass'),
+  spit: () => prAir(0, .4, 6200, .6, .11, 'highpass'),
+  snap: () => { prAir(0, .16, 6200, .6, .08, 'highpass'); prAir(.17, .04, 2200, 1, .2); },
+  rustle: () => [0, .13, .3, .42, .6, .8].forEach(t => prAir(t, .12, 3000, .5, .035)),
   flick: () => [0, .14].forEach(t => prAir(t, .06, 3800, 3, .1)),
   faint: () => { prTone(0, 900, 180, .6, 'triangle', .1); prTone(.62, 95, 55, .16, 'sine', .3); },
   dig: () => [0, .16, .32, .48].forEach(t => prAir(t, .12, 900, .7, .1)),

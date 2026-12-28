@@ -28,7 +28,7 @@ function world(o) {
     openModal: x => { W.modal = x; W.note = { value: (/<textarea[^>]*>([^]*?)<\/textarea>/.exec(x.body) || [])[1], focus() {} }; W.picks = [...x.body.matchAll(/data-docreason="([^"]+)"/g)].map(m => ({ dataset: { docreason: m[1] } })); return { el: 'modal' }; },
     $: () => W.note, $$: q => /docreason/.test(q) ? W.picks : W.btns,
     api: async (p, x) => { W.log.push('call ' + p + ' ' + JSON.stringify(x.body)); W.during = W.btns.map(b => b.disabled); if (W.fail) throw W.fail; return { json: async () => W.reply }; },
-    sel: async () => { if (W.probe) throw W.probe; return []; }
+    sel: async t => { if (W.probe) throw W.probe; return (W.db && W.db[t]) || []; }
   };
   vm.createContext(g);
   vm.runInContext([
@@ -154,6 +154,23 @@ await ok('not in the database yet: tick boxes, as before; a missing function goe
   W.probe = Object.assign(new Error('x'), { status: 404 }); assert.equal(await W.R('dsReady')(), false); W.probe = null; assert.equal(await W.R('dsReady')(), false, 'not asked again at once');
   W = world({ ready: false }); W.probe = Object.assign(new Error('x'), { status: 500 }); assert.equal(await W.R('dsReady')(), false); W.probe = null; assert.equal(await W.R('dsReady')(), true, 'another failure is asked again');
   W = world(); c = ctx([], [bad('c2')]); W.fail = Object.assign(new Error('x'), { status: 404 }); await W.press(c, 'c1', 'received'); assert.match(W.log[1], /^error "Passport" was not saved\. Marking problems is switched off/); assert.equal(W.R('DS.ready'), false); assert.equal(c.problems.length, 0); assert.equal(W.draws, 1);
+});
+await ok('All docs received: everything still missing in one save, after a question; problems and care work not asked about stay', async () => {
+  const W = world(), D = ctx([got('c2')]); W.db = { nex_enrolment_docs: [got('c2')], nex_doc_problems: [] }; W.R("REF.docTypes = REF.docTypes.concat({ id: 'c6', group_key: 'care', name: 'Resume' })");
+  assert.match(W.R('courseDocsBlock')(D, D.enr[0]).html, /data-a="docsAll" data-enr="e1" data-g="course"[^>]*>\[check\]All docs received/);
+  const save = () => { W.R('g => { api = g; }')(async (p, x) => { W.log.push('call ' + p + ' ' + JSON.stringify(x.body)); assert.match(x.headers.Prefer, /ignore-duplicates/); if (W.fail) throw W.fail; W.db.nex_enrolment_docs = W.db.nex_enrolment_docs.concat(x.body.map(b => got(b.doc_type_id))); }); }; save();
+  W.db.nex_doc_problems = [bad('c6')];   /* someone else noted this one after the page opened */
+  await W.R('pressDocsAll')({ enr: 'e1', g: 'course' }, D);
+  assert.match(W.log[0], /^ask Mark this document as received\? .*Passport\. The document with a problem stays as it is\./); assert.equal(W.log[1], 'call nex_enrolment_docs?on_conflict=enrolment_id,doc_type_id [{"enrolment_id":"e1","doc_type_id":"c1"}]'); assert.equal(W.log[2], 'toast Marked as received');
+  assert.equal(D.docs.length, 2); assert.equal(D.problems.length, 1); assert.doesNotMatch(W.R('courseDocsBlock')(D, D.enr[0]).html, /docsAll/, 'only the problem is left: no button');
+  W.log.length = 0; await W.R('pressDocsAll')({ enr: 'e1', g: 'placement' }, D); assert.match(W.log[0], /Police check <new>\. The 3-week placement wait starts today/); assert.match(W.log[1], /"p2"/); assert.equal(W.log.filter(x => /^call/.test(x)).length, 1);
+});
+await ok('All docs received: no, a view-only sign-in, a failed save and a failed read change nothing', async () => {
+  let W = world({ yes: false }), c = ctx(); W.db = {}; await W.R('pressDocsAll')({ enr: 'e1', g: 'course' }, c); assert.equal(W.log.length, 1); assert.match(W.log[0], /^ask Mark 2 documents/);
+  W = world({ viewOnly: true }); c = ctx(); await W.R('pressDocsAll')({ enr: 'e1', g: 'course' }, c); assert.deepEqual(W.log, ['error view only']); assert.match(W.R('courseDocsBlock')(c, c.enr[0]).html, /docsAll[^>]*data-lock/);
+  W = world(); W.db = {}; W.fail = new Error('No connection.'); await W.R('pressDocsAll')({ enr: 'e1', g: 'course' }, c = ctx()); assert.equal(W.log.at(-1), 'error The documents were not saved. No connection.'); assert.equal(c.docs.length, 0); assert.equal(W.R('DOC_ALL'), '');
+  W = world(); W.probe = new Error('x'); await W.R('pressDocsAll')({ enr: 'e1', g: 'course' }, ctx()); assert.match(W.log[0], /^error Nothing was changed/); assert.equal(W.log.length, 1);
+  const N = ctx([], [], { placement_status: 'no' }); assert.doesNotMatch(world().R('placementDocsSection')(N, N.enr[0], 'x'), /docsAll/);
 });
 await ok('Activity: marked, changed, cleared, and one line when a save did both', () => {
   const W = world(), at = '2026-12-05T01:00:00.123+00:00', f = (a, c) => W.R('feedItem')(Object.assign({ table_name: 'nex_doc_problems', changed_by: 'Jo Sample', changed_at: at }, a), c || ctx());
