@@ -1042,7 +1042,7 @@ route(/^\/students\/([0-9a-f-]{36})$/, async m => {
     sel('nex_enrolment_form_rows', 'select=log_id&student_id=eq.' + id + '&limit=1').catch(() => []),   /* has the enrolment form been recorded? Only people with FormCraft access can see this, and they are the only ones shown the button */   /* the course the student picked on the Google enrolment form (the column is made by scripts/sql/forms-slip-in-yatra.sql) */
     (typeof btMin === 'function' ? btMin() : Promise.resolve(500)).catch(() => 500),   /* the placement minimum: a follow-up is about payment only while the student has paid less than this */
     DS.ready && eids.length ? sel('nex_doc_problems', 'select=*&enrolment_id=in.' + inList(eids)).catch(e => { if (e && e.status === 404) { dsOff(); return []; } return null; }) : [],   /* documents with a problem. null: could not be read, which the list says */
-    sel('nex_email_log', 'select=*&kind=eq.lead_followup&student_id=eq.' + id + '&order=sent_at.desc&limit=50').catch(() => []),   /* follow-up emails: what was sent, and what Yatra wrote */
+    sel('nex_email_log', 'select=*&kind=in.(lead_followup,offer_ny2027)&student_id=eq.' + id + '&order=sent_at.desc&limit=50').catch(() => []),   /* follow-up emails: what was sent, and what Yatra wrote */
   ]);
   const main = enr[0] || {};
   const idx = PATH.indexOf(main.stage);
@@ -1140,6 +1140,40 @@ function fuStartable(c) {
   return fuOpenEnr(c).filter(e => (!fuStopped(c, e) || fuDocsDue(e) || fuChasePay(c, e)) && !lc.some(f => f.enrolment_id === e.id));
 }
 const fuCanStart = c => FE.ready && c.enr.length ? fuStartable(c).length > 0 : !c.isStudent && !fuLead(c).length;
+/* ---------- the New Year offer (28 Dec 2026) ----------
+   The Follow-ups card asks if staff want to send it, once 4 follow-ups are done on a lead. Never sent by itself. nex-send-offer checks all of this again. KEEP IN STEP with scripts/edge/nex-send-offer.ts (scripts/test-offer.mjs). */
+const NY_OFFER = { kind: 'offer_ny2027', ends: '2027-01-31', need: 4, off: ['not_interested', 'processed', 'placement', 'certificate_issued', 'blended', 'issue'], no: 'yl_offer_no' };
+const nyOfferSent = c => (c.fuMails || []).find(x => x.kind === NY_OFFER.kind) || null;
+const nyOfferOk = c => !c.isStudent && !!c.s.email && sydToday() <= NY_OFFER.ends && !nyOfferSent(c) && !c.enr.some(e => NY_OFFER.off.includes(e.stage || '')) && fuLead(c).filter(f => f.done_at && !/^Nex \(/.test(f.done_by || '')).length >= NY_OFFER.need;
+/* "Not now" folds the question to one small button, for this person on this computer */
+function nyOfferNo(id, add) { try { const l = JSON.parse(localStorage.getItem(NY_OFFER.no) || '[]'); if (add) localStorage.setItem(NY_OFFER.no, JSON.stringify([id].concat(l.filter(x => x !== id)).slice(0, 500))); return l.includes(id); } catch (e) { return false; } }
+function nyOfferBox(c) {
+  const x = nyOfferSent(c); if (x) return '<div class="nx-offer is-sent">' + ico('mail') + '<span>New Year offer sent ' + esc(fmtDate(x.sent_at)) + (x.sent_by ? ' by ' + esc(x.sent_by) : '') + '</span></div>';
+  if (!nyOfferOk(c)) return '';
+  const btn = (w, cls) => '<button type="button" class="nx-btn sm' + (cls || '') + '" data-a="nyOffer"' + lockIf(!ME.viewOnly, LOCK.vo) + '>' + w + '</button>';
+  if (nyOfferNo(c.s.id)) return '<div class="nx-offer is-sent">' + btn(ico('mail') + 'Send New Year offer') + '</div>';
+  return '<div class="nx-offer" role="group" aria-label="New Year offer"><b>Send the New Year offer email?</b><span>4 follow-ups are done and they are still a lead. You can read and change it first.</span><div class="nx-btnrow">' + btn('Yes, show me the email', ' primary') + '<button type="button" class="nx-btn sm" data-a="nyOfferNo">Not now</button></div></div>';
+}
+async function emailOffer(c) {
+  const s = c.s; let sending = false, pv;
+  const m = openModal({ title: 'New Year offer email', wide: true, noFocus: true,
+    body: '<div class="nx-md"><div class="nx-muted" data-ef="top">Preparing the email…</div><div><label class="nx-lbl" for="efSub">Subject</label><input class="nx-in" id="efSub" maxlength="200" disabled></div><div style="flex:1;display:flex;flex-direction:column"><label class="nx-lbl" for="efBody">Message</label><textarea class="nx-ta" id="efBody" style="flex:1;min-height:320px" disabled></textarea><div class="nx-help">You can edit this before it goes. Keep the unsubscribe line. If they reply "unsubscribe", set their status to Not interested so nobody is asked to send it again.</div></div><div class="nx-err" data-ef="err" role="alert" hidden></div></div>' });
+  const q = k => $('[data-ef="' + k + '"]', m.el), sub = $('#efSub', m.el), body = $('#efBody', m.el), foot = $('.modal-f', m.el), bad = t => { q('err').hidden = !t; q('err').textContent = t || ''; };
+  const cancel = document.createElement('button'); cancel.className = 'nx-btn'; cancel.textContent = 'Cancel'; cancel.onclick = () => m.close();
+  const go = document.createElement('button'); go.className = 'nx-btn primary'; go.textContent = 'Send email'; go.disabled = true; foot.appendChild(cancel); foot.appendChild(go);
+  try { pv = await fn('nex-send-offer', { student_id: s.id, preview: true }); }
+  catch (e) { if (!m.gone) { q('top').textContent = e.message; q('top').classList.add('nx-neg'); [sub, body].forEach(x => { x.parentNode.hidden = true; }); go.hidden = true; cancel.textContent = 'Close'; } return; }
+  if (m.gone) return;
+  q('top').textContent = 'To ' + pv.to; sub.value = pv.subject; body.value = pv.body; sub.disabled = body.disabled = go.disabled = false;
+  go.onclick = async () => {
+    if (sending) return; const subject = sub.value.trim(), text = body.value.trim(); bad('');
+    if (!subject || !text) return bad('The subject and message cannot be empty.');
+    if (!/unsubscribe/i.test(text)) return bad('Keep the line about replying "unsubscribe". Australian spam rules need it in an offer.');
+    sending = true; go.disabled = cancel.disabled = true; go.classList.add('busy'); go.textContent = 'Sending…';
+    try { const r = await fn('nex-send-offer', { student_id: s.id, subject, body: text, sig: pv.sig, orig_subject: pv.subject, orig_body: pv.body }); toast('New Year offer sent to ' + pv.to + (r && r.logged === false ? '. It could not be recorded, so do not send it again.' : ''), !!(r && r.logged === false), false); m.close(); render(); }
+    catch (e) { bad(e.message); sending = false; go.disabled = cancel.disabled = false; go.classList.remove('busy'); go.textContent = 'Send email'; }
+  };
+}
 function sideCards(c) {
   const bk = c.books.slice().sort((a, b) => String((b.nex_class_sessions || {}).class_date || '').localeCompare(String((a.nex_class_sessions || {}).class_date || '')));
   const open = c.followups.filter(f => !f.done_at);
@@ -1167,7 +1201,7 @@ function sideCards(c) {
     (c.plcs.length || c.reqs.length ? '<div class="nx-related">' + c.plcs.slice(0, 3).map(p => '<div><span><b>' + esc((p.nex_facilities || {}).name || p.facility_text || 'Placement') + '</b><small>' + (p.start_date ? 'Starts ' + esc(fmtDate(p.start_date)) : 'No start date') + '</small></span>' + pill('placement_stage', p.status) + '</div>').join('') +
       c.reqs.slice(0, 3).map(r => '<div><span><b>' + esc((r.nex_facilities || {}).name || r.facility_text || 'Request') + '</b><small>' + (r.self_placement ? 'Self placement' : 'Request') + (r.emailed_on ? ' · emailed ' + esc(fmtDate(r.emailed_on)) : '') + '</small></span>' + pill('placement', r.status) + '</div>').join('') + '</div>' : empty('No placement yet')) + '</div>' +
     '<div class="nx-card"><div class="nx-card-h"><h3>Follow-ups</h3><span class="nx-btnrow">' + (fuCanStart(c) ? '<button class="nx-btn sm" data-a="startCycle">Start follow-ups</button>' : '') + (!open.length && !fuNoneLeft(c) && (c.isStudent || c.followups.some(f => f.kind === 'lead_cycle')) ? '<button class="nx-btn sm" data-a="addFu">' + ico('plus') + (fuPayDue(c) || (fuOpenEnr(c).length && fuOpenEnr(c).every(e => fuOwes(c, e))) ? 'Add payment follow-up' : c.isStudent && c.enr.some(fuDocsDue) ? 'Add document follow-up' : 'Add follow-up') + '</button>' : '') + '</span></div>' +
-    (open.length ? '<div class="nx-related">' + open.slice().sort((a, b) => String(a.due_at || '9').localeCompare(String(b.due_at || '9'))).map(f => { const late = f.due_at && new Date(f.due_at).toLocaleDateString('sv-SE', { timeZone: TZ }) < sydToday(); return '<div><span><b>' + esc(f.note) + '</b><small' + (late ? ' class="nx-neg"' : '') + '>' + fuCourseTag(c, f) + (f.due_at ? 'Due ' + esc(fmtDate(f.due_at)) + (late ? ' (overdue)' : '') : 'No date') + '</small></span><span class="nx-btnrow">' + (f.kind === 'lead_cycle' && f.step ? '<button class="nx-btn sm" data-a="emailFu" data-id="' + f.id + '"' + fuBtnName('Send email', f) + '>' + ico('mail') + 'Send email</button>' : '') + '<button class="nx-btn sm" data-a="doneFu" data-id="' + f.id + '"' + fuBtnName('Done', f) + '>Done</button></span></div>'; }).join('') + '</div>' : (fuNoneLeft(c) ? '<div class="nx-fu-none"><b>No follow-up needed</b><span>Documents completed, class attended and paid in full.</span></div>' : doneFu.length ? '' : empty('Nothing to follow up'))) + fuHistory + '</div>' +
+    (open.length ? '<div class="nx-related">' + open.slice().sort((a, b) => String(a.due_at || '9').localeCompare(String(b.due_at || '9'))).map(f => { const late = f.due_at && new Date(f.due_at).toLocaleDateString('sv-SE', { timeZone: TZ }) < sydToday(); return '<div><span><b>' + esc(f.note) + '</b><small' + (late ? ' class="nx-neg"' : '') + '>' + fuCourseTag(c, f) + (f.due_at ? 'Due ' + esc(fmtDate(f.due_at)) + (late ? ' (overdue)' : '') : 'No date') + '</small></span><span class="nx-btnrow">' + (f.kind === 'lead_cycle' && f.step ? '<button class="nx-btn sm" data-a="emailFu" data-id="' + f.id + '"' + fuBtnName('Send email', f) + '>' + ico('mail') + 'Send email</button>' : '') + '<button class="nx-btn sm" data-a="doneFu" data-id="' + f.id + '"' + fuBtnName('Done', f) + '>Done</button></span></div>'; }).join('') + '</div>' : (fuNoneLeft(c) ? '<div class="nx-fu-none"><b>No follow-up needed</b><span>Documents completed, class attended and paid in full.</span></div>' : doneFu.length ? '' : empty('Nothing to follow up'))) + nyOfferBox(c) + fuHistory + '</div>' +
     '<div class="nx-card"><div class="nx-card-h"><h3>Tasks</h3><button class="nx-btn sm" data-a="addTask">Add</button></div>' +
     (c.tasks.length ? '<div class="nx-related">' + c.tasks.map(t => { const late = t.due_on && t.due_on < sydToday(); return '<div><span><b>' + esc(t.title) + '</b><small' + (late ? ' class="nx-neg"' : '') + '>' + (t.due_on ? 'Due ' + esc(fmtDate(t.due_on)) + (late ? ' (overdue)' : '') : 'No date') + ' · ' + esc(tkLabel(TK_PRI, t.priority)) + (t.assigned_to ? ' · ' + esc(t.assigned_to) : '') + '</small></span><button class="nx-btn sm" data-a="doneTask" data-id="' + t.id + '">Done</button></div>'; }).join('') + '</div>' : empty('No open tasks')) + '</div>';
 }
@@ -1870,6 +1904,8 @@ async function studentAction(a, ds, c) {
   if (a === 'startCycle') return startFollowups(c);
   if (a === 'addFu') return addFollowup(c);
   if (a === 'doneFu') return doneFollowup(ds.id);
+  if (a === 'nyOffer') return ME.viewOnly ? toast(VIEW_ONLY_MSG, true) : emailOffer(c);
+  if (a === 'nyOfferNo') { nyOfferNo(s.id, true); return render(); }
   if (a === 'emailFu') return emailFollowup(s, c.followups.find(f => f.id === ds.id));
   if (a === 'doneDetails') { await upd('nex_students', 'id=eq.' + s.id, { needs_details: false, flagged_to: null }); toast('Marked complete'); return render(); }
   if (a === 'bookFA') return bookClassModal(s, (c.enr.find(e => e.id === ds.id) || c.enr[0] || {}).id || null, () => render());

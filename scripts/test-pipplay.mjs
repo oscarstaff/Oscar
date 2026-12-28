@@ -263,7 +263,7 @@ await T('20. a broken drawing takes the pet away and Yatra carries on', async ()
   assert.equal(out(P), false); assert.equal(P.stage(), 'wait'); assert.equal(P.warns.length, 1);
 });
 await T('21. wired into the build: the version bump, the CI job, and the architecture notes', async () => {
-  assert.match(read('index.html'), /nex\.html\?v=361/); assert.match(read('.github/workflows/check.yml'), /test-pipplay\.mjs/); assert.match(read('docs/ARCHITECTURE.md'), /`pl-pipplay`/);
+  assert.match(read('index.html'), /nex\.html\?v=362/); assert.match(read('.github/workflows/check.yml'), /test-pipplay\.mjs/); assert.match(read('docs/ARCHITECTURE.md'), /`pl-pipplay`/);
   assert.doesNotMatch(read('pipeline/pl-pipplay.js'), /debug|PET_DEBUG|\?pets=/i, 'no debug switch shipped');
 });
 await T('22. Yognose, Nekky, Ibby and Vipex have Pip’s life on the button: eyes that look and blink, a reaction on hover, and a nap', async () => {
@@ -354,9 +354,9 @@ await T('31. the pointer coming close: a fright and away, never home; every pet 
   }
   const Q = page({ visits: true }); await busy(Q, 47000); Q.fire('keydown'); assert.equal(Q.r('playNow() - PLAY.typed < PLAY_MS.typing'), true);
 });
-await T('32. a visit makes way for a dialog, help, a lock, sign-out and a hidden tab; reduced motion and touch', async () => {
+await T('32. a visit carries on behind a dialog, and makes way for help, a lock, sign-out and a hidden tab; reduced motion and touch', async () => {
   const up = async () => { const P = page({ visits: true, view: true }); await busy(P, 47000); assert.ok(out(P)); return P; };
-  let P = await up(); P.ctx.modalStack.push({}); P.r('petHush()'); assert.equal(out(P), false); P = await up(); P.panel.hidden = false; await P.C.go(1000); assert.equal(out(P), false);
+  let P = await up(); P.ctx.modalStack.push({}); P.r('petHush()'); assert.ok(out(P), 'it stays, behind the dialog'); await busy(P, 3000); assert.ok(out(P)); P.ctx.modalStack.length = 0; await busy(P, 2000); assert.ok(out(P)); assert.ok(/#petLayer\{[^}]*z-index:8001/.test(read('nex.html')) && /\.modal-bg\{[^}]*z-index:9000/.test(read('nex.html')), 'dialogs are over the pet'); P = await up(); P.panel.hidden = false; await P.C.go(1000); assert.equal(out(P), false);
   P = await up(); P.ctx.locked = true; P.r('petStop()'); assert.equal(out(P), false); assert.equal(P.C.timers.size, 0); P = await up(); P.hide(true); assert.equal(out(P), false); P.hide(false); await busy(P, 7000); assert.equal(out(P), false, 'not the moment they come back');
   const D = page({ visits: true }); D.ctx.modalStack.push({}); await busy(D, 60000); assert.equal(out(D), false, 'waits behind a dialog'); D.ctx.modalStack.length = 0; await busy(D, 5000); assert.ok(out(D));
   const R = page({ visits: true, reduce: true }); await busy(R, 9 * MIN); assert.equal(out(R), false); const X = page({ visits: true }); X.fire('pointermove', { screenX: 1, clientX: 5, clientY: 5, pointerType: 'touch' }); assert.equal(X.r('playPtr()'), null);
