@@ -755,6 +755,7 @@ const cwVal = k => k === 'yes' ? true : k === 'no' ? false : null;
 /* Pure. Is document type t needed on enrolment e? 'need' = needed (counts as missing until ticked); 'maybe' = only if they have worked in care and nobody has asked yet
    (shown, never counted as missing); 'off' = not needed (they said No: not shown). A type with no only_if is always 'need'. */
 function docNeed(t, e) {
+  if (t && t.only_if === 'optional') return 'maybe';   /* only if they have it: shown, never missing, never holds up Documents completed */
   if (!t || t.only_if !== 'care_work' || !CW.ready) return 'need';
   const v = e ? e.care_work : null;
   return v === true ? 'need' : v === false ? 'off' : 'maybe';

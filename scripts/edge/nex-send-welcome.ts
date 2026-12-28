@@ -6,9 +6,10 @@
 // Sent through the same Nex mail relay as the follow-up emails (NEX_MAIL_URL / NEX_MAIL_KEY, the support mailbox). Set NEX_MAIL4_URL / NEX_MAIL4_KEY only to use a different sender. The relay (scripts/nex-mail-relay.gs) uses the html field when it is sent, otherwise it turns the text into simple HTML.
 // Deploy with verify_jwt OFF (the caller is the database; the secret above is the check). Needs the usual SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.
 // 24 Dec 2026: hub admins can edit the wording in Yatra > Admin > Emails (template.ts). POST { test: true, subject, body } with a hub admin's own sign-in sends them a test of it (etTest checks who they are).
+// 28 Dec 2026: the email follows the course. A care course (the 'care' document list), no course, or a course with no document list gets 'welcome'; any other course gets 'welcome_course' with its own documents.
 // Deployed as three files: index.ts (this file), email.ts (= scripts/edge/welcome-email.ts) and template.ts (= scripts/edge/email-template.ts).
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { welcomeText, welcomeHtml, WELCOME_SUBJECT } from "./email.ts";
+import { courseDocList, COURSE_BODY, welcomeText, welcomeHtml, WELCOME_SUBJECT } from "./email.ts";
 import { etFirst, etLoad, etMake, etTest } from "./template.ts";
 
 const SB = Deno.env.get("SUPABASE_URL")!;
@@ -36,14 +37,25 @@ async function rest(path: string, init: RequestInit = {}) {
   return data;
 }
 
+// The course of the newest enrolment when it has its own document list, or null for the standard (care) email. A read that fails throws: the email waits for the next try rather than asking for the wrong documents.
+async function ownCourse(studentId: string): Promise<{ name: string; list: string } | null> {
+  const e = (await rest(`nex_enrolments?student_id=eq.${studentId}&deleted_at=is.null&select=qualification_id&order=created_at.desc,id.desc&limit=1`))[0];
+  if (!e || !e.qualification_id) return null;
+  const q = (await rest(`nex_qualifications?id=eq.${e.qualification_id}&select=name,doc_group`))[0];
+  if (!q || !q.doc_group || q.doc_group === "care") return null;
+  const list = courseDocList(await rest(`nex_doc_types?group_key=eq.${encodeURIComponent(q.doc_group)}&active=is.true&select=name,note,only_if&order=position,name`));
+  return list ? { name: String(q.name).replace(/[\[\]*<>]/g, "").trim(), list } : null;
+}
+
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return json({ error: "Use POST." }, 405);
   try {
     const b = await req.json().catch(() => ({}));
     if (b && b.test) {
-      const [o, st] = await etTest({ SB, ANON, jwt: (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, ""), key: "welcome", subject: b.subject, body: b.body, mailUrl: MAIL_URL, mailKey: MAIL_KEY, fromName: FROM_NAME,
-        make: (t: any) => etMake(t, "welcome", { "First name": "Robin", "Staff name": "S. Staff" }) });
+      const key = b.key === "welcome_course" ? "welcome_course" : "welcome";
+      const [o, st] = await etTest({ SB, ANON, jwt: (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, ""), key, subject: b.subject, body: b.body, mailUrl: MAIL_URL, mailKey: MAIL_KEY, fromName: FROM_NAME,
+        make: (t: any) => etMake(t, key, { "First name": "Robin", "Staff name": "S. Staff", "Course": "Certificate III in Early Childhood Care", "Document list": "1. Passport\n2. Visa copy (Old visa as well as current)\n3. Most recent resume (Word file)\n\nPlease also send these if you have them:\n* Payslips" }) });
       return json(o, st);
     }
     const secret = req.headers.get("x-cron-secret") || "";
@@ -57,6 +69,7 @@ serve(async (req) => {
 
     const rows: any[] = await rest(`nex_welcome_mail?or=(status.eq.pending,and(status.eq.failed,attempts.lt.${MAX_TRIES}))&select=student_id,to_email,attempts,created_at,created_by&order=created_at&limit=20`);
     const tpl = rows.length ? await etLoad((q: string) => rest(q), "welcome") : null;   // the hub admins' own wording, if they saved one
+    const tplCourse = rows.length ? await etLoad((q: string) => rest(q), "welcome_course") : null;
     let sent = 0, failed = 0, skipped = 0;
     for (const row of rows) {
       // take the row: only one run can win this update
@@ -93,7 +106,10 @@ serve(async (req) => {
         } catch { /* keep the first name */ }
       }
       try {
-        const m = (tpl && etMake(tpl, "welcome", { "First name": etFirst(first) || "Student", "Staff name": sender })) || { subject: WELCOME_SUBJECT, body: welcomeText(first, sender), html: welcomeHtml(first, sender) };
+        const course = await ownCourse(row.student_id);
+        const vals = { "First name": etFirst(first) || "Student", "Staff name": sender, "Course": course ? course.name : "", "Document list": course ? course.list : "" };
+        const m = course ? (tplCourse && etMake(tplCourse, "welcome_course", vals)) || etMake({ subject: WELCOME_SUBJECT, body: COURSE_BODY }, "welcome_course", vals)
+          : (tpl && etMake(tpl, "welcome", vals)) || { subject: WELCOME_SUBJECT, body: welcomeText(first, sender), html: welcomeHtml(first, sender) };
         const mr = await fetch(MAIL_URL, {
           method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, redirect: "follow",
           body: JSON.stringify({ key: MAIL_KEY, to, subject: m.subject, text: m.body, html: m.html, fromName: FROM_NAME }),

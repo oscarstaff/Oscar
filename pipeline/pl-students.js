@@ -220,13 +220,17 @@ function courseGap(formText, ourName) {
 const reqCourse = r => ((String((r || {}).note || '').match(/^What Certificate are you enrolled in\?:[ \t]*(.+)$/im) || [])[1] || '').trim();
 /* the banner for a record where the course on the form is not one of the enrolments' courses, or the enrolment still says AIN; '' when it matches or there is nothing to compare.
    The enrolment form decides; the self-sought placement form is used when there is none. */
+const courseIds = c => Array.from(new Set((c.enr || []).map(e => e.qualification_id).filter(Boolean))).sort().join(',');   /* the same text nex_course_ok stores (scripts/sql/course-checked.sql) */
 function courseFlag(c) {
   const log = (c.formLog || []).find(x => x.qualification), rq = log ? null : (c.reqs || []).find(r => reqCourse(r)), said = log ? log.qualification : rq ? reqCourse(rq) : ''; if (!said) return '';
   const enr = (c.enr || []).filter(e => qualName(e.qualification_id)), gaps = enr.map(e => courseGap(said, qualName(e.qualification_id)));
   if (!enr.length || gaps.includes('')) return '';
+  const okd = c.courseOk, checked = okd && okd.said === said.trim() && okd.ours === courseIds(c);   /* somebody checked exactly this: the same course on the form and the same course in Yatra */
   const start = 'On the ' + (log ? 'enrolment form' : 'self-sought placement form') + ' (' + esc(fmtDate((log || rq).created_at)) + ') the student chose <b>' + esc(said) + '</b>, but we ', ain = enr[gaps.indexOf('ain')];
   if (ain) return bigFlag('warn', 'Set the course', start + 'still have <b>' + esc(qualName(ain.qualification_id)) + '</b>. Change the enrolment to the right course, and check the agreed fee.', '<button type="button" class="nx-btn sm" data-a="editEnr" data-id="' + esc(ain.id) + '">' + ico('edit') + 'Edit enrolment</button>');
-  return bigFlag('bad', 'Check the course', start + 'have <b>' + enr.map(e => esc(qualName(e.qualification_id))).join('</b> and <b>') + '</b>. Ask the student which one is right, then fix the enrolment or note it.');
+  if (checked) return '';
+  return bigFlag('bad', 'Check the course', start + 'have <b>' + enr.map(e => esc(qualName(e.qualification_id))).join('</b> and <b>') + '</b>. Ask the student which one is right. If the enrolment is wrong, change it. If it is right, press the button.',
+    c.courseOk === undefined ? '' : '<button type="button" class="nx-btn sm" data-a="courseOk" data-said="' + esc(said.trim()) + '"' + lockIf(!ME.viewOnly, LOCK.vo) + '>' + ico('check') + 'Checked, it’s correct</button>');
 }
 /* a warning at the top of a person's page that cannot be missed: red (bad) or amber (warn). words and btn are ready-made HTML, so escape what goes in */
 function bigFlag(tone, title, words, btn) {
@@ -1021,7 +1025,7 @@ route(/^\/students\/([0-9a-f-]{36})$/, async m => {
   /* the sensitive details come through a function that logs who looked (admins see this) and stops bulk opening */
   const limited = !!(det && det.limited), d = (det && det.details) || {};
   const eids = enr.map(e => e.id);
-  const [queue, refunds, reqs, plcs, hist, docs, welcome, notes, twins, plcMail, plcLog, confMail, formLog, pevents, pnewest, ppending, psInfo, formRows, minPaid, problems, fuMails] = await Promise.all([
+  const [queue, refunds, reqs, plcs, hist, docs, welcome, notes, twins, plcMail, plcLog, confMail, formLog, pevents, pnewest, ppending, psInfo, formRows, minPaid, problems, fuMails, courseOk] = await Promise.all([
     eids.length ? sel('nex_payment_queue', 'select=*&enrolment_id=in.' + inList(eids)) : [],
     eids.length ? sel('nex_refunds', 'select=*&enrolment_id=in.' + inList(eids) + '&order=refunded_on.desc') : [],
     eids.length ? sel('nex_placement_requests', 'select=*,nex_facilities(name)&enrolment_id=in.' + inList(eids) + '&order=created_at.desc') : [],
@@ -1043,6 +1047,7 @@ route(/^\/students\/([0-9a-f-]{36})$/, async m => {
     (typeof btMin === 'function' ? btMin() : Promise.resolve(500)).catch(() => 500),   /* the placement minimum: a follow-up is about payment only while the student has paid less than this */
     DS.ready && eids.length ? sel('nex_doc_problems', 'select=*&enrolment_id=in.' + inList(eids)).catch(e => { if (e && e.status === 404) { dsOff(); return []; } return null; }) : [],   /* documents with a problem. null: could not be read, which the list says */
     sel('nex_email_log', 'select=*&kind=in.(lead_followup,offer_ny2027)&student_id=eq.' + id + '&order=sent_at.desc&limit=50').catch(() => []),   /* follow-up emails: what was sent, and what Yatra wrote */
+    sel('nex_course_checks', 'select=said,ours,checked_by,checked_at&student_id=eq.' + id).then(r => r[0] || null, () => undefined),   /* "Checked, it's correct" on the course warning. undefined: could not be read, so no button */
   ]);
   const main = enr[0] || {};
   const idx = PATH.indexOf(main.stage);
@@ -1050,7 +1055,7 @@ route(/^\/students\/([0-9a-f-]{36})$/, async m => {
   const grossPaid = sumPaid(pays);
   const isStudent = grossPaid >= STUDENT_MIN;
   const totalPaid = grossPaid - refunds.reduce((t, r) => t + Number(r.amount), 0);
-  const ctx = { pp: ppRows[0] || null, facs, s, d, limited, formText: (det && det.form) || '', formAt: (det && det.form_at) || null, enr, pays, books, followups: followups.filter(f => f.kind !== 'moved_to_task'), tasks, queue, refunds, reqs, plcs, hist, docs, problems: problems || [], probsBad: !problems, readAt, pevents, fuMails, pnewest, isStudent, welcome: welcome[0] || null, notes, plcMail, plcLog, confMail, formLog, psInfo, hasForm: !!(formRows && formRows.length), paidNet: totalPaid, minPaid };
+  const ctx = { pp: ppRows[0] || null, facs, s, d, limited, formText: (det && det.form) || '', formAt: (det && det.form_at) || null, enr, pays, books, followups: followups.filter(f => f.kind !== 'moved_to_task'), tasks, queue, refunds, reqs, plcs, hist, docs, problems: problems || [], probsBad: !problems, readAt, pevents, fuMails, courseOk, pnewest, isStudent, welcome: welcome[0] || null, notes, plcMail, plcLog, confMail, formLog, psInfo, hasForm: !!(formRows && formRows.length), paidNet: totalPaid, minPaid };
 
   afterRender(() => { bindStudent(ctx); $('#srTab').addEventListener('click', e => { const b = e.target.closest('[data-fm]'); if (b) fmOpen((fuMails || []).find(x => x.id === b.dataset.fm), fullName(s)); }); setNav(isStudent ? '!/students' : '!/leads'); });
   const fact = (k, v) => '<div><dt>' + k + '</dt><dd>' + (v || '<span class="nx-muted">–</span>') + '</dd></div>';
@@ -1467,12 +1472,13 @@ let DOC_SETTLE = '';       /* the document just saved: its new state fades in on
 const DOC_ICO = { received: 'check', problem: 'warn' };   /* Received and Problem differ by icon, word and place, not only by colour */
 /* one document's name, one line about it, and three buttons. st: doc and prob (its rows), from = 'received' or 'problem' when that comes from the course list, maybe = only if worked in care.
    A document received in the course list is changed there; with a problem there, only Received can be pressed here. */
+const maybeWords = t => t.only_if === 'optional' ? 'Only if they have it' : 'Only if worked in care';
 function docStateRow(e, t, st) {
   const cur = st.doc ? 'received' : st.prob ? 'problem' : 'missing', key = e.id + '|' + t.id, busy = DOC_BUSY[key];
   const line = (parts, from) => { const x = parts.filter(Boolean).map(esc).concat(from ? ico('lock') + 'from the course list' : []).join(' · '); return x && '<small class="nx-docwho">' + x + '</small>'; };
   const info = st.doc ? line([t.note, fmtDate(st.doc.received_on), st.from ? '' : st.doc.created_by], st.from)
     : st.prob ? line([t.note]) + docProblemLine(st.prob.note, line([st.prob.updated_by || st.prob.created_by, fmtDate(st.prob.updated_at || st.prob.created_at)], st.from))
-    : line([t.note, st.maybe ? 'Only if worked in care' : '']);
+    : line([t.note, st.maybe ? maybeWords(t) : '']);
   return '<li class="nx-docrow"><div class="nx-docname"><b>' + esc(t.name) + '</b>' + info + '</div>' +
     '<div class="nx-seg nx-doc3' + (st.maybe && cur === 'missing' ? ' is-maybe' : '') + '" role="group" aria-label="' + esc(t.name) + '">' + DOC_STATES.map(o => {
       const on = o.key === cur, why = ME.viewOnly ? LOCK.vo : docFromCourse(st.from, o.key), label = on && cur === 'problem' && !st.from ? t.name + ': Problem. Press to change the note' : t.name + ': ' + o.label;
@@ -1673,6 +1679,7 @@ function activityItems(c, x) {
   (c.pays || []).forEach(p => { if (!robot(p.created_by)) put(p.created_at, 'info', 'cash', staff(p.created_by) + 'recorded the payment of ' + money(p.amount), p.paid_on ? 'Paid on ' + esc(fmtDate(p.paid_on)) : ''); });
   (c.formLog || []).forEach(f => put(f.created_at, 'ok', 'inbox', me + 'sent the enrolment form', f.qualification ? 'Course chosen: ' + esc(f.qualification) : '', true));
   (c.reqs || []).forEach(r => { const where = (r.nex_facilities || {}).name || r.facility_text, form = r.created_by === 'Google Form'; put(r.created_at, form ? 'ok' : 'info', 'flag', (form ? me + 'sent a placement request' : staff(r.created_by) + 'added a placement request') + (where ? ' for ' + esc(where) : ''), '', form); });
+  if (c.courseOk) put(c.courseOk.checked_at, 'ok', 'check', staff(c.courseOk.checked_by) + 'checked the course: ours is correct', 'The form said: ' + esc(c.courseOk.said));
   /* documents ticked in one go (one person, one enrolment, within 10 minutes of each other) read as one line */
   const packs = []; (c.docs || []).slice().sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)).forEach(d => { const p = packs[packs.length - 1]; if (p && p.by === d.created_by && p.enr === d.enrolment_id && near(p.last, d.created_at, 600000)) { p.docs.push(d); p.last = d.created_at; } else packs.push({ by: d.created_by, enr: d.enrolment_id, at: d.created_at, last: d.created_at, docs: [d] }); });
   packs.forEach(p => put(p.at, '', 'check', staff(p.by) + 'marked ' + (p.docs.length === 1 ? 'a document' : p.docs.length + ' documents') + ' as received', p.docs.map(d => esc(lookupDocName(d.doc_type_id))).join(', ')));
@@ -1782,7 +1789,7 @@ function courseDocsBlock(c, e) {
     '<ul class="nx-list nx-doclist">' + shown.map(t => { const g = got[t.id], maybe = docNeed(t, e) === 'maybe';
       if (DS.ready) return docStateRow(e, t, { doc: g, prob: bad[t.id], maybe });
       return '<li><label class="nx-check"><input type="checkbox" data-doc="' + t.id + '" data-enr="' + e.id + '"' + (g ? ' checked' : '') + '> <span><b>' + esc(t.name) + '</b>' + (t.note ? '<small>' + esc(t.note) + '</small>' : '') + '</span></label>' +
-        (g ? '<span class="nx-muted">' + esc(fmtDate(g.received_on)) + (g.created_by ? ' · ' + esc(g.created_by) : '') + '</span>' : maybe ? '<span class="nx-pill">Only if worked in care</span>' : '<span class="nx-pill warn">Missing</span>') + '</li>'; }).join('') + '</ul>', docsAllBtn(c, e, 'course')) };
+        (g ? '<span class="nx-muted">' + esc(fmtDate(g.received_on)) + (g.created_by ? ' · ' + esc(g.created_by) : '') + '</span>' : maybe ? '<span class="nx-pill">' + maybeWords(t) + '</span>' : '<span class="nx-pill warn">Missing</span>') + '</li>'; }).join('') + '</ul>', docsAllBtn(c, e, 'course')) };
 }
 /* The question above an aged care document list: has this student worked in aged care or disability care? Three buttons (Not asked yet, Yes, No), saved on the enrolment
    (nex_enrolments.care_work) as soon as one is pressed. Shown only when the list has care work documents (and so only after scripts/sql/care-work-docs.sql). */
@@ -1970,6 +1977,10 @@ async function studentAction(a, ds, c) {
         toast('Deleted permanently'); go(c.isStudent ? '#/students' : '#/leads');
       } }] });
     return;
+  }
+  if (a === 'courseOk') {
+    if (ME.viewOnly) throw new Error(VIEW_ONLY_MSG);
+    await api('rpc/nex_course_ok', { method: 'POST', body: { p_student: s.id, p_said: ds.said } }); toast('Marked as checked. The warning is gone.'); return render();
   }
   if (a === 'welcomeSend') {
     if (!canWelcomeMail()) return toast('Only the Enrolment team can send the enrolment email.', true);

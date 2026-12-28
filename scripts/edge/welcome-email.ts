@@ -95,3 +95,14 @@ ${sender ? `<p style="margin:0 0 2px"><b>${esc(sender)}</b></p>` : ""}
 </td></tr></table>
 </td></tr></table>`;
 }
+
+// ---- Every other course (28 Dec 2026): the same email with that course's own document list from Yatra (nex_doc_types). Editable in Admin > Emails as 'welcome_course'; this is the original wording. ----
+export const COURSE_BODY = "Dear [First name],\n\nThanks for your interest in [Course]. To start your enrolment:\n\n**Step 1:** Complete the RPL Enrolment Form\nhttps://forms.gle/i5GjLWhp2CzGeCEt8\n\n**Step 2:** Reply to this email with these documents:\n\n[Document list]\n\n**We can't process your enrolment until we receive the form and all documents.** If you have any questions, please do not hesitate to contact us at 0481487715.\n\nBest Regards,\n[Staff name]\n**Student Centre Team**\nPhone: 0481487715 / 0481487720\nLandline: 0295997373\nEmail: support@studentscenter.com.au\nSecondary email: studentcentres2020@gmail.com\nAddress: Suite 5/5 King St, Rockdale, NSW, 2216";
+type DocType = { name: string; note?: string | null; only_if?: string | null };
+// The numbered list for the email. The enrolment form is Step 1, so it is left out. only_if 'optional' goes under "if you have them"; care work documents belong to the care email.
+export function courseDocList(types: DocType[]): string {
+  const one = (t: DocType) => { const x = (s: unknown) => String(s || "").replace(/[\[\]*<>]/g, "").replace(/\s+/g, " ").trim(); return x(t.name) + (x(t.note) ? ` (${x(t.note)})` : ""); };
+  const list = types.filter((t) => !/^(completed )?enrolment form/i.test(String(t.name || "").trim()) && t.only_if !== "care_work");
+  const need = list.filter((t) => t.only_if !== "optional").map((t, i) => `${i + 1}. ${one(t)}`), extra = list.filter((t) => t.only_if === "optional").map((t) => `* ${one(t)}`);
+  return need.length ? need.join("\n") + (extra.length ? `\n\nPlease also send these if you have them:\n${extra.join("\n")}` : "") : "";
+}

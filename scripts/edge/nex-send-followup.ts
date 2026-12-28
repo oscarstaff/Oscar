@@ -193,6 +193,7 @@ export function followupHtml(body: string, sender = "", courses: string[] = []):
 // Is document type t needed on enrolment e? The same rule as docNeed in pipeline/pl-core.js: a care work document is needed when they said Yes,
 // left out when they said No, and only asked for "if you have worked in care" while nobody has asked. Any other document is always needed.
 export function docNeed(t: { only_if?: string | null }, e: { care_work?: boolean | null }): "need" | "maybe" | "off" {
+  if (t && t.only_if === "optional") return "off";   // 28 Dec 2026: nice to have; the enrolment email asks once, a follow-up never chases it
   if (!t || t.only_if !== "care_work") return "need";
   return e && e.care_work === true ? "need" : e && e.care_work === false ? "off" : "maybe";
 }
@@ -523,7 +524,7 @@ serve(async (req) => {
       const q = quals.find((x: any) => x.id === e.qualification_id);
       if (!q) continue;
       const have = new Set(got.filter((g: any) => g.enrolment_id === e.id).map((g: any) => g.doc_type_id));
-      const list = q.doc_group ? types.filter((t: any) => t.group_key === q.doc_group).map((t: any) => (cwOff ? { ...t, only_if: null } : t)) : [];
+      const list = q.doc_group ? types.filter((t: any) => t.group_key === q.doc_group).map((t: any) => (cwOff && t.only_if === "care_work" ? { ...t, only_if: null } : t)) : [];
       const again = (t: any) => probs.some((p) => p.enrolment_id === e.id && p.doc_type_id === t.id) && !isFormDoc(t.name) ? `${t.name} (there was a problem with the one we have, please send it again)` : t.name;
       const past = PAY_STAGES.includes(String(e.stage || ""));   // the status says the documents are done: nothing is asked for, ticked or not
       const miss = past ? [] : list.filter((t: any) => docNeed(t, e) === "need" && !have.has(t.id)).map(again);
