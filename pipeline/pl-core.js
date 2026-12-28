@@ -625,6 +625,12 @@ async function ins(table, row, noReturn) {
   const j = await r.json(); if (Array.isArray(j) && j.length && j.every(x => x && x.id)) j.forEach(x => undoNote({ t: 'ins', table, id: x.id })); else undoBad();
   return Array.isArray(j) ? j[0] : j;
 }
+/* several new rows in one request (all or none); answers every row */
+async function insAll(table, rows) {
+  const j = await (await api(table, { method: 'POST', body: rows, headers: { Prefer: 'return=representation' } })).json();
+  if (Array.isArray(j) && j.length && j.every(x => x && x.id)) j.forEach(x => undoNote({ t: 'ins', table, id: x.id })); else undoBad();
+  return j;
+}
 async function upd(table, match, patch) { return (await updAll(table, match, patch))[0]; }
 /* the same change, answering every row the database changed: RLS can let fewer through than were asked for (a bulk change counts them) */
 async function updAll(table, match, patch) {
