@@ -415,6 +415,13 @@ async function ufLead(r) {
   const w = String(r.name || '').trim().split(/\s+/), put = (k, v) => { const i = $('#f_' + k, m.el); if (i && v) { i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })); } };
   put('first_name', w.length > 1 ? w.slice(0, -1).join(' ') : w[0]); put('last_name', w.length > 1 ? w[w.length - 1] : ''); put('email', ctLow(r.email)); put('phone', ufPhone(r.phone));
 }
+/* Paid and fee on the Leads, Students and Search lists: green for what is verified, red for what is still waiting to be verified (it does not count as paid yet). A small amount still shows a sliver. */
+function payMeter(paid, wait, fee) {
+  if (!fee && !paid && !wait) return '<span class="nx-muted">–</span>';
+  const all = Math.max(fee, paid + wait, 1), red = wait > 0 ? Math.max(8, Math.min(100, Math.round(wait / all * 100))) : 0, green = paid > 0 ? Math.min(100 - red, Math.max(8, Math.round(paid / all * 100))) : 0, words = wait > 0 ? money(wait) + ' waiting to be verified' : '';
+  return '<div class="nx-meter"' + (words ? ' title="' + money(paid) + ' verified, ' + words + '"' : '') + '><div class="nx-meter-bar nx-paybar">' + (green ? '<i style="width:' + green + '%"></i>' : '') + (red ? '<i class="wait" style="width:' + red + '%"></i>' : '') + '</div><small>' + money(paid) + ' of ' + money(fee) + (words ? '<span class="nx-sr">, ' + words + '</span>' : '') + '</small></div>';
+}
+const payKey = () => '<div class="nx-paykey" id="slPayKey"><b>Paid and fee:</b><span><i></i>Verified</span><span><i class="wait"></i>Waiting to be verified</span></div>';
 const SL_ALONE = ['follow', 'forms'];   /* Leads tabs that are lists of their own: the search, filters and follow-up counts above are not theirs */
 /* The numbers above the list as last read. The page is drawn again whenever someone saves something (pl-live.js), and it starts from these, so nothing disappears and comes back; a number only changes when it is different. */
 const SL_KEEP = { chips: {}, slFuN: null, slUfN: null, slStuN: null };
@@ -437,7 +444,7 @@ route(/^\/(students|leads|search)(?:\?(.*))?$/, async m => {
     const syncView = () => {
       if (!FE.ready && (SL.view === 'new' || SL.view === 'back')) SL.view = 'all';
       $$('#slSeg button').forEach(b => { b.setAttribute('aria-pressed', String(b.dataset.v === SL.view)); if (b.dataset.v === 'new' || b.dataset.v === 'back') b.hidden = !FE.ready; });
-      $$('#slQ,#slSort,#slMore,#slChips,#slOn').forEach(x => { x.hidden = SL_ALONE.includes(SL.view); });
+      $$('#slQ,#slSort,#slMore,#slChips,#slOn,#slPayKey').forEach(x => { x.hidden = SL_ALONE.includes(SL.view); });
     };
     /* the follow-up status tags with a count each; pressing one filters the list to it */
     const drawChips = (n) => {
@@ -512,19 +519,18 @@ route(/^\/(students|leads|search)(?:\?(.*))?$/, async m => {
           sel('nex_enrolments', 'select=student_id,class_needed&deleted_at=is.null&student_id=in.' + inList(ids) + '&limit=1000').then(es => es.forEach(e => { (needBy[e.student_id] = needBy[e.student_id] || []).push(e.class_needed); })).catch(() => {}),
           sel('nex_name_twins', 'select=student_id&student_id=in.' + inList(ids)).then(tw => tw.forEach(t => { twinN[t.student_id] = (twinN[t.student_id] || 0) + 1; })).catch(() => {})
         ]) : [[]];
-        const paid = {}; pays.forEach(p => { if (payConfirmed(p)) paid[p.student_id] = (paid[p.student_id] || 0) + Number(p.amount); });
+        const paid = {}, waiting = {}; pays.forEach(p => { const to = payConfirmed(p) ? paid : p.verify_status === 'pending_verification' ? waiting : null; if (to) to[p.student_id] = (to[p.student_id] || 0) + Number(p.amount); });
         const filtered = SL.q || SL.stage || SL.qual || SL.year || SL.fu || (kind === 'lead' && (SL.from || SL.to || SL.unf || SL.out));
         body.innerHTML = rows.length ? '<div class="nx-tablewrap"><table class="nx-table' + (kind === 'lead' ? ' nx-leads' : '') + '"><thead><tr><th class="nx-c-date">Enrolled</th><th class="nx-c-name">' + (kind === 'lead' ? 'Lead' : kind === 'student' ? 'Student' : 'Name') + '</th>' + (kind === 'lead' ? '' : '<th class="nx-c-phone">Phone</th>') + '<th class="nx-c-qual">Qualification</th><th class="nx-c-stage">Status</th><th class="nx-c-class">Class</th><th class="nx-c-fee">Paid and fee</th>' + (fuCol ? '<th class="nx-c-fu">Follow-up</th>' : '') + (kind === 'lead' ? '' : '<th class="nx-c-agent">Agent</th>') + '</tr></thead><tbody>' +
           rows.map(s => {
             const en = (s.nex_enrolments || []).slice().sort((a, b) => String(b.enrolled_on || '').localeCompare(String(a.enrolled_on || '')))[0] || {};
             const fee = (s.nex_enrolments || []).reduce((t, e) => t + Number(e.fee || 0), 0), pd = paid[s.id] || 0;
-            const pct = fee ? Math.min(100, Math.round(pd / fee * 100)) : 0;
             const idx = PATH.indexOf(en.stage === 'incomplete_docs' ? 'checklist_sent' : en.stage), isStu = kindOf(s.nex_student_paid) === 'student';
             return '<tr class="nx-tr" data-id="' + s.id + '"><td class="nx-c-date">' + esc(fmtDate(en.enrolled_on) || '–') + '</td><td class="nx-c-name"><div class="nx-who"><span class="nx-avatar">' + esc(initials(fullName(s))) + '</span><div><b>' + esc(fullName(s)) + (twinN[s.id] ? ' <span class="nx-pill warn" title="' + twinN[s.id] + ' other ' + (twinN[s.id] === 1 ? 'person' : 'people') + ' in Yatra with the same or a similar name (same letters, any order). Open the profile to compare; it is not always the same person.">Same name' + (twinN[s.id] > 1 ? ' ×' + (twinN[s.id] + 1) : '') + '</span>' : '') + (s.needs_details ? ' <span class="nx-pill warn" title="Started from a call; details still needed. Flagged to ' + esc(s.flagged_to || 'the logger') + '">Unfinished' + (s.flagged_to ? ' · ' + esc(s.flagged_to) : '') + '</span>' : '') + (kind === 'lead' && isStu ? returnPill() : '') + (kind === 'lead' && s.outside_sydney ? outPill() : '') + (kind === 'all' ? ' <span class="nx-pill ' + (isStu ? 'accent' : 'info') + '">' + (isStu ? 'Student' : 'Lead') + '</span>' : '') + '</b><span>' + esc(kind === 'lead' ? [s.email || 'No email', fmtPhone(s.phone)].filter(Boolean).join(' · ') : (s.email || 'No email')) + (s.nex_enrolments && s.nex_enrolments.length > 1 ? ' · ' + s.nex_enrolments.length + ' enrolments' : '') + '</span></div></div></td>' +
               (kind === 'lead' ? '' : '<td class="nx-num nx-c-phone">' + esc(fmtPhone(s.phone)) + '</td>') + '<td class="nx-c-qual"><span class="nx-clamp">' + esc(qualShort(en.qualification_id) || '–') + '</span>' + (kind === 'lead' ? (t => t ? '<div class="nx-sub" title="' + esc(t) + '">' + esc(t) + '</div>' : '')([agentName(s.agent_id), s.referred_by ? 'Referred by ' + s.referred_by : ''].filter(Boolean).join(' · ')) : '') + '</td>' +
               '<td class="nx-c-stage">' + (en.stage ? '<div class="nx-stagecell">' + pill('enrolment', en.stage) + '<div class="nx-mini">' + PATH.map((p, i) => '<i class="' + (idx >= 0 && i <= idx ? 'on' : '') + '"></i>').join('') + '</div></div>' : '<span class="nx-muted">–</span>') + (kind === 'lead' ? ldLine(en) : '') + (byDone && ldDoneAt(s, doneAt) ? '<div class="nx-sub">Completed ' + esc(fmtDate(new Date(ldDoneAt(s, doneAt)).toLocaleDateString('sv-SE', { timeZone: TZ }))) + '</div>' : '') + '</td>' +
               '<td class="nx-c-class">' + bkListCell(bkBy[s.id], today, needBy[s.id]) + '</td>' +
-              '<td class="nx-c-fee">' + (fee || pd ? '<div class="nx-meter"><div class="nx-meter-bar"><i class="' + (pd < fee ? 'warn' : '') + '" style="width:' + pct + '%"></i></div><small>' + money(pd) + ' of ' + money(fee) + '</small></div>' : '<span class="nx-muted">–</span>') + '</td>' +
+              '<td class="nx-c-fee">' + payMeter(pd, waiting[s.id] || 0, fee) + '</td>' +
               (fuCol ? '<td class="nx-c-fu">' + fuCellHtml(s.nex_lead_followup, today) + '</td>' : '') +
               (kind === 'lead' ? '' : '<td class="nx-c-agent">' + esc(agentName(s.agent_id) || '–') + '</td>') + '</tr>';
           }).join('') + '</tbody></table></div>' :
@@ -564,7 +570,7 @@ route(/^\/(students|leads|search)(?:\?(.*))?$/, async m => {
     : pageHead('search', 'Leads and students', 'Search', '');
   return head +
     '<div class="nx-card"><div class="nx-toolbar" style="border-top:0">' + (kind === 'lead' ? '<div class="nx-seg" id="slSeg" role="group" aria-label="Show"><button type="button" data-v="all" aria-pressed="' + (SL.view === 'all') + '">All leads</button><button type="button" data-v="new" hidden aria-pressed="' + (SL.view === 'new') + '">New leads</button><button type="button" data-v="back" hidden aria-pressed="' + (SL.view === 'back') + '">Returning students</button><button type="button" data-v="follow" aria-pressed="' + (SL.view === 'follow') + '">No Show <span class="nx-count" id="slFuN" hidden></span></button><button type="button" data-v="forms" aria-pressed="' + (SL.view === 'forms') + '">Unsynced forms <span class="nx-count" id="slUfN" hidden></span></button></div>' : kind === 'student' ? '<div class="nx-seg" id="slSeg" role="group" aria-label="Show"><button type="button" data-v="all" aria-pressed="' + (SL.view !== 'fu') + '">All students</button><button type="button" data-v="fu" aria-pressed="' + (SL.view === 'fu') + '">Follow-ups <span class="nx-count" id="slStuN" title="Due now" hidden></span></button></div>' : '') + '<input class="nx-in sm" style="min-width:280px" id="slQ" placeholder="Search ' + (kind === 'all' ? 'name, email or phone' : noun + ' by name, email or phone') + '" value="' + esc(SL.q) + '">' + slFilterBar(kind) +
-    '<div id="slBody"></div><div class="nx-foot" id="slFoot"><span></span></div></div>';
+    payKey() + '<div id="slBody"></div><div class="nx-foot" id="slFoot"><span></span></div></div>';
 });
 
 function studentFields(s) {
