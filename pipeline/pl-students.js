@@ -1954,6 +1954,20 @@ function standardFee(m, qSel, feeSel, fillNow = true) {
   q.addEventListener('change', apply);
   if (fillNow && fe.value === '') apply();
 }
+/* Edit enrolment: another course brings its standard fee when the fee on it was only the old course's standard fee. A fee agreed with the student (any other amount), or one typed just now, is kept, and the line under it says so.
+   Going back to the first course puts the first fee back. Before 28 Dec 2026 the fee never moved, so a Certificate III kept the AIN course's $1500. */
+function courseFee(m, e) {
+  const q = $('#f_qualification_id', m.el), fe = $('#f_fee', m.el); if (!q || !fe) return;
+  const std = id => { const c = REF.quals.find(x => x.id === id); return c && c.default_fee != null ? String(Number(c.default_fee)) : ''; }, first = q.value, was = fe.value === '' ? '' : String(Number(fe.value));
+  let typed = false; const note = document.createElement('div'); note.className = 'nx-help'; note.setAttribute('role', 'status'); fe.parentElement.appendChild(note);
+  fe.addEventListener('input', () => { typed = true; note.textContent = ''; });
+  q.addEventListener('change', () => {
+    const to = std(q.value); note.textContent = '';
+    if (q.value === first) { if (!typed) fe.value = was; return; }
+    if (!typed && was === std(first) && to) { fe.value = to; if (to !== was) note.textContent = 'Changed from $' + was + ' to $' + to + ', the standard fee for this course.'; }
+    else { if (!typed) fe.value = was; if (to && fe.value !== '' && String(Number(fe.value)) !== to) note.textContent = 'Kept at $' + Number(fe.value) + '. The standard fee for this course is $' + to + '.'; }
+  });
+}
 /* the Class needed select: locked with its reason when this person's role (or a view-only sign-in) may not change it, otherwise with a line about existing bookings */
 function classNeedField(e) {
   const f = { k: 'class_needed', label: 'Class needed', type: 'select', options: CLASS_NEED, value: (e && e.class_needed) || 'full', required: true, blank: 'Choose', full: true };
@@ -2037,7 +2051,7 @@ function enrolmentForm(s, e, isStudent) {
     if (e.id) await upd('nex_enrolments', 'id=eq.' + e.id, v); else await ins('nex_enrolments', Object.assign({ student_id: s.id, created_by: ME.name }, v), true);
     toast('Saved'); render();
   });
-  if (!e.id || e.fee == null || e.fee === '') standardFee(em, 'f_qualification_id', 'f_fee', !e.id);   /* a new enrolment, or an existing one with no fee yet: picking the course fills the standard fee (a fee someone already typed is never replaced) */
+  if (!e.id || e.fee == null || e.fee === '') standardFee(em, 'f_qualification_id', 'f_fee', !e.id); else courseFee(em, e);   /* a new enrolment, or an existing one with no fee yet: picking the course fills the standard fee (a fee someone already typed is never replaced) */
   return em;
 }
 /* shared: payment form. opts {student, enrolment} or none (global add with picker) */

@@ -50,6 +50,7 @@ jobs:
       - run: node scripts/test-agedcare.mjs
       - run: node scripts/test-recur.mjs
       - run: node scripts/test-freshwords.mjs
+      - run: node scripts/test-coursefee.mjs
       - run: node scripts/test-pipplay.mjs
       - run: node scripts/test-facmap.mjs
       - run: node scripts/test-offer.mjs
