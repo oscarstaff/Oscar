@@ -76,7 +76,7 @@ t('the SQL: every change is checked against the live text, backed up, reversible
     .forEach(f => assert.match(q, new RegExp("array\\['public\\." + f + '\\(')));
 });
 t('index.html loads the new Yatra version, and the check workflow runs this file', () => {
-  assert.match(read('index.html'), /nex\.html\?v=356/); assert.match(read('.github/workflows/check.yml'), /test-adminparity\.mjs/);
+  assert.match(read('index.html'), /nex\.html\?v=357/); assert.match(read('.github/workflows/check.yml'), /test-adminparity\.mjs/);
 });
 console.log('test-adminparity: all ' + n + ' tests passed');
 /* Self-Requests: the row spacing has to beat the general .nx-table td rule, which had set it to 0 (28 Dec 2026) */
@@ -101,5 +101,5 @@ console.log('test-adminparity: all ' + n + ' tests passed');
   assert.match(p, /n = Object\.assign\(\{\}, SL_KEEP\.chips\[view\]\); drawChips\(n\)/); assert.match(p, /data-cm="' \+ esc\(s\.email\) \+ '">' \+ ico\('mail'\) \+ 'Copy email/); }
 /* Paid and fee: green for verified, red for waiting, and a legend (28 Dec 2026) */
 { const p = fs.readFileSync('pipeline/pl-students.js', 'utf8'), m = vm.runInNewContext(p.slice(p.indexOf('function payMeter('), p.indexOf('const payKey')) + ';payMeter', { money: n => '$' + n }), w = h => [...h.matchAll(/<i( class="wait")? style="width:(\d+)%"/g)].map(x => (x[1] ? 'red' : 'green') + x[2]).join();
-  assert.equal(w(m(0, 0, 1180)), ''); assert.match(m(0, 0, 1180), /\$0 of \$1180/); assert.equal(w(m(0, 590, 1180)), 'red50'); assert.match(m(0, 590, 1180), /\$590 waiting to be verified/); assert.equal(w(m(590, 0, 1180)), 'green50'); assert.equal(w(m(500, 250, 1000)), 'green50,red25'); assert.equal(w(m(1000, 0, 1000)), 'green100'); assert.equal(w(m(1000, 500, 1000)), 'green67,red33'); assert.equal(w(m(0, 10, 1500)), 'red8'); assert.equal(m(0, 0, 0).includes('nx-meter'), false); assert.equal(w(m(200, 0, 0)), 'green100');
+  assert.equal(w(m(0, 0, 1180)), ''); assert.match(m(0, 0, 1180), /\$0 of \$1180/); assert.equal(w(m(0, 590, 1180)), 'red50'); assert.match(m(0, 590, 1180), /title="\$0 verified, \$590 waiting to be verified"/); assert.match(m(0, 590, 1180), /class="nx-paywait">\$590 waiting</); assert.doesNotMatch(m(590, 0, 1180), /nx-paywait/); assert.equal(w(m(590, 0, 1180)), 'green50'); assert.equal(w(m(500, 250, 1000)), 'green50,red25'); assert.equal(w(m(1000, 0, 1000)), 'green100'); assert.equal(w(m(1000, 500, 1000)), 'green67,red33'); assert.equal(w(m(0, 10, 1500)), 'red8'); assert.equal(m(0, 0, 0).includes('nx-meter'), false); assert.equal(w(m(200, 0, 0)), 'green100');
   assert.match(p, /p\.verify_status === 'pending_verification' \? waiting : null/); assert.match(p, /payKey\(\) \+ '<div id="slBody">/); }
