@@ -1,7 +1,7 @@
 // YatraLine: the New Year offer email for one lead, sent by a staff member from the Follow-ups card (Sanny, 28 Dec 2026). Same mailbox and design as nex-send-followup.
 // POST { student_id, preview: true }  ->  { ok, to, subject, body, sig }      POST { student_id, subject, body, sig, orig_subject, orig_body }  ->  { ok, sent }
 // Never automatic and never to a list: one press, one person, once. Checked here again, whatever the page shows:
-// a lead (under $200 paid) with 4 follow-ups done by staff, not at a stage in OFF, not sent before, and only until ENDS (Sydney).
+// a lead (under $200 paid) not at a stage in OFF, not sent before, and only until ENDS (Sydney). It no longer waits for 4 follow-ups (Sanny, 28 Dec 2026): the page asks from the 4th, and offers a small button before that.
 // It is marketing, so Australia's spam rules apply: the unsubscribe line has to stay in. Someone who unsubscribes is set to Not interested, which is one of the stages in OFF.
 // The recipient is always the email on the record. Every read goes through the database's access rules with the caller's own token. Deploy with verify_jwt ON.
 // KEEP IN STEP with pipeline/pl-students.js (NY_OFFER, nyOfferOk): scripts/test-offer.mjs checks it.
@@ -13,7 +13,7 @@ const SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const MAIL_URL = Deno.env.get("NEX_MAIL_URL") || "";
 const MAIL_KEY = Deno.env.get("NEX_MAIL_KEY") || "";
 
-export const KIND = "offer_ny2027", ENDS = "2027-01-31", NEED = 4, PAID_MAX = 200;
+export const KIND = "offer_ny2027", ENDS = "2027-01-31", PAID_MAX = 200;
 export const OFF = ["not_interested", "processed", "placement", "certificate_issued", "blended", "issue"];
 export const SUBJECT = "Start your aged care course this January";
 export const offerBody = (first: string, sign: string) => `Dear ${first || "Student"},
@@ -158,12 +158,11 @@ export function offerHtml(body: string, sender = ""): string {
 }
 
 // why this person cannot be sent the offer, or ''
-export function offerStop(x: { today: string; paid: number; done: { done_by?: string | null }[]; stages: (string | null)[]; sent: boolean }): string {
+export function offerStop(x: { today: string; paid: number; stages: (string | null)[]; sent: boolean }): string {
   if (x.today > ENDS) return "The New Year offer has ended.";
   if (x.sent) return "This person has already been sent the New Year offer.";
   if (!(x.paid < PAID_MAX)) return "This person has already paid, so the offer is not for them.";
   if (x.stages.some((s) => OFF.includes(String(s || "")))) return "This person is not interested, or is past the lead stage, so nothing was sent.";
-  if (x.done.filter((f) => !/^Nex \(/.test(String(f.done_by || ""))).length < NEED) return "The offer is only for leads who have had 4 follow-ups.";
   return "";
 }
 
@@ -178,11 +177,10 @@ serve(async (req) => {
     if (!UUID_RE.test(id)) return json({ error: "Missing person." }, 400);
 
     // anything here that cannot be read stops the email
-    const [stuRows, staffRaw, enr, fus, paidRows, sentRows] = await Promise.all([
+    const [stuRows, staffRaw, enr, paidRows, sentRows] = await Promise.all([
       rest(`nex_students?id=eq.${id}&deleted_at=is.null&select=id,first_name,email`, jwt),
       rest("rpc/current_staff_name", jwt, { method: "POST", body: "{}" }),
       rest(`nex_enrolments?student_id=eq.${id}&deleted_at=is.null&select=stage`, jwt),
-      rest(`nex_followups?student_id=eq.${id}&kind=eq.lead_cycle&done_at=not.is.null&select=done_by`, jwt),
       rest(`nex_student_paid?student_id=eq.${id}&select=paid_total`, jwt),
       rest(`nex_email_log?student_id=eq.${id}&kind=eq.${KIND}&select=id&limit=1`, jwt),
     ]);
@@ -192,7 +190,7 @@ serve(async (req) => {
     const to = String(stu.email || "").trim();
     if (!EMAIL_RE.test(to)) return json({ error: "no_email", message: "This person has no valid email address on file." }, 422);
     const today = new Date().toLocaleDateString("en-CA", { timeZone: "Australia/Sydney" });
-    const stop = offerStop({ today, paid: Number((paidRows[0] || {}).paid_total || 0), done: fus, stages: enr.map((e: any) => e.stage), sent: sentRows.length > 0 });
+    const stop = offerStop({ today, paid: Number((paidRows[0] || {}).paid_total || 0), stages: enr.map((e: any) => e.stage), sent: sentRows.length > 0 });
     if (stop) return json({ error: "not_for_them", message: stop }, 409);
 
     const sender = await signNameOf(staff, jwt), draft = { subject: SUBJECT, body: offerBody(greetName(stu.first_name), signText(sender)) };

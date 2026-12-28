@@ -1141,17 +1141,18 @@ function fuStartable(c) {
 }
 const fuCanStart = c => FE.ready && c.enr.length ? fuStartable(c).length > 0 : !c.isStudent && !fuLead(c).length;
 /* ---------- the New Year offer (28 Dec 2026) ----------
-   The Follow-ups card asks if staff want to send it, once 4 follow-ups are done on a lead. Never sent by itself. nex-send-offer checks all of this again. KEEP IN STEP with scripts/edge/nex-send-offer.ts (scripts/test-offer.mjs). */
-const NY_OFFER = { kind: 'offer_ny2027', ends: '2027-01-31', need: 4, off: ['not_interested', 'processed', 'placement', 'certificate_issued', 'blended', 'issue'], no: 'yl_offer_no' };
+   Any lead can be sent it, from the Follow-ups card: a small button at first, and from the 4th follow-up done the card asks. Never sent by itself. nex-send-offer checks all of this again. KEEP IN STEP with scripts/edge/nex-send-offer.ts (scripts/test-offer.mjs). */
+const NY_OFFER = { kind: 'offer_ny2027', ends: '2027-01-31', ask: 4, off: ['not_interested', 'processed', 'placement', 'certificate_issued', 'blended', 'issue'], no: 'yl_offer_no' };
 const nyOfferSent = c => (c.fuMails || []).find(x => x.kind === NY_OFFER.kind) || null;
-const nyOfferOk = c => !c.isStudent && !!c.s.email && sydToday() <= NY_OFFER.ends && !nyOfferSent(c) && !c.enr.some(e => NY_OFFER.off.includes(e.stage || '')) && fuLead(c).filter(f => f.done_at && !/^Nex \(/.test(f.done_by || '')).length >= NY_OFFER.need;
+const nyOfferOk = c => !c.isStudent && !!c.s.email && sydToday() <= NY_OFFER.ends && !nyOfferSent(c) && !c.enr.some(e => NY_OFFER.off.includes(e.stage || ''));
+const nyOfferAsk = c => fuLead(c).filter(f => f.done_at && !/^Nex \(/.test(f.done_by || '')).length >= NY_OFFER.ask;
 /* "Not now" folds the question to one small button, for this person on this computer */
 function nyOfferNo(id, add) { try { const l = JSON.parse(localStorage.getItem(NY_OFFER.no) || '[]'); if (add) localStorage.setItem(NY_OFFER.no, JSON.stringify([id].concat(l.filter(x => x !== id)).slice(0, 500))); return l.includes(id); } catch (e) { return false; } }
 function nyOfferBox(c) {
   const x = nyOfferSent(c); if (x) return '<div class="nx-offer is-sent">' + ico('mail') + '<span>New Year offer sent ' + esc(fmtDate(x.sent_at)) + (x.sent_by ? ' by ' + esc(x.sent_by) : '') + '</span></div>';
   if (!nyOfferOk(c)) return '';
   const btn = (w, cls) => '<button type="button" class="nx-btn sm' + (cls || '') + '" data-a="nyOffer"' + lockIf(!ME.viewOnly, LOCK.vo) + '>' + w + '</button>';
-  if (nyOfferNo(c.s.id)) return '<div class="nx-offer is-sent">' + btn(ico('mail') + 'Send New Year offer') + '</div>';
+  if (!nyOfferAsk(c) || nyOfferNo(c.s.id)) return '<div class="nx-offer is-sent">' + btn(ico('mail') + 'Send New Year offer') + '</div>';
   return '<div class="nx-offer" role="group" aria-label="New Year offer"><b>Send the New Year offer email?</b><span>4 follow-ups are done and they are still a lead. You can read and change it first.</span><div class="nx-btnrow">' + btn('Yes, show me the email', ' primary') + '<button type="button" class="nx-btn sm" data-a="nyOfferNo">Not now</button></div></div>';
 }
 async function emailOffer(c) {
