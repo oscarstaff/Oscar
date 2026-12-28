@@ -66,3 +66,4 @@ jobs:
       - run: node scripts/test-offboard.mjs
       - run: node scripts/test-audit27.mjs
       - run: node scripts/test-nexrelay.mjs
+      - run: node scripts/test-splitpay.mjs

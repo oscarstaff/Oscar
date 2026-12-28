@@ -916,11 +916,11 @@ function globalAddPayment() {
     { k: 'paid_on', label: 'Payment date', type: 'date', value: sydToday(), required: true },
     { k: 'method', label: 'Method', type: 'select', options: payMethodOpts(), blank: 'Choose', required: true },
     { k: 'method_help', type: 'help', text: payMethodHelp() },
-    { k: 'reference', label: 'Reference', placeholder: 'Bank reference or receipt' }, { k: 'note', label: 'Note' }, ...payFoundFields(true),
+    { k: 'reference', label: 'Reference', placeholder: 'Bank reference or receipt' }, { k: 'note', label: 'Note' }, splitField, ...payFoundFields(true),
     { k: 'closed_ok', type: 'check', label: 'I understand and want to add it', full: true, help: ENR_CLOSED_WARN }];   /* shown only when the chosen enrolment is closed */
   let lk = null, enr = [];
-  const m = formModal('Record payment', f, async v0 => {
-    const st = lk ? lk.get() : null, { pay: v, found, extra: nf } = payFoundRead(v0);
+  const m = formModal('Record payment', f, async v1 => {
+    const { split_on, ...v0 } = v1, st = lk ? lk.get() : null, { pay: v, found, extra: nf } = payFoundRead(v0);
     if (st && found === 'student') throw fieldError('#f_found', 'You picked ' + fullName(st) + '. Press Not them first, or choose Yes.');
     if (!st && !v.payer_name) throw new Error('Enter the name of the person paying, or find them by phone or email.');
     if (st && enr.length > 1 && !v.enrolment_id) { const e = $('#f_enrolment_id', m.el); if (e) e.setAttribute('aria-invalid', 'true'); throw new Error('This student has more than one enrolment. Choose which one the payment is for.'); }
@@ -928,6 +928,11 @@ function globalAddPayment() {
     const { phone, email, enrolment_id, closed_ok, ...pay } = v;
     if (enrolmentId && enrClosed(enr.find(x => x.id === enrolmentId)) && !closed_ok) throw fieldError('#f_closed_ok', 'Tick the box to add a payment to a closed enrolment.');
     const row = Object.assign(pay, { payer_name: pay.payer_name || fullName(st), student_id: st ? st.id : null, enrolment_id: enrolmentId, created_by: ME.name }, nf);
+    if (split_on) {
+      if (found !== 'yes') throw fieldError('#f_found', 'A payment for more than one person can only be saved as found. Record each person on their own instead.');
+      if (await splitSave(m, row, splitRead(m, v.amount), true) === false) return false;
+      return render();
+    }
     if (found !== 'money' && !await pdAsk(m, row)) return false;
     const p = await ins('nex_payments', row);
     if (enrolmentId && found !== 'money') await queuePayment(enrolmentId, p.id);
@@ -935,12 +940,14 @@ function globalAddPayment() {
     toast(p && p.auto_verified && st ? payDoneMsg(v.method, p) : st ? payDoneMsg(v.method, p).replace(/^Payment recorded/, 'Payment recorded for ' + fullName(st)) : 'Payment recorded. It is under Unmatched until someone links it to a student.'); render();
   }, 'Save payment', idBoxHtml('Start with the student’s name (or their phone or email). If they are already in Yatra, pick them and their details and enrolment fill in. Otherwise the payment is saved unmatched and can be linked later.'));
   payFoundWire(m);
+  const pickedEnr = () => enr.find(e => e.id === ($('#f_enrolment_id', m.el).value || (enr.length === 1 ? enr[0].id : ''))) || null;
+  splitWire(m, () => { const s = lk && lk.get(); return { s: s || null, e: s ? pickedEnr() : null, name: s ? fullName(s) : '' }; });
   const wrap = $('#f_enrolment_id', m.el).parentElement; wrap.hidden = true;
   const ckWrap = $('#f_closed_ok', m.el).closest('.full'); ckWrap.hidden = true;
   const syncClosed = () => { const id = $('#f_enrolment_id', m.el).value || (enr.length === 1 ? enr[0].id : ''); ckWrap.hidden = !enrClosed(enr.find(x => x.id === id)); };
   $('#f_enrolment_id', m.el).addEventListener('change', syncClosed);
   lk = identityLookup(m, { ids: { phone: 'f_phone', email: 'f_email', name: 'f_payer_name' }, onChange: async st => {
-    enr = []; const sel0 = $('#f_enrolment_id', m.el);
+    m.split.draw(); enr = []; const sel0 = $('#f_enrolment_id', m.el);
     if (!st) { wrap.hidden = true; sel0.innerHTML = ''; syncClosed(); return; }
     try { enr = await sel('nex_enrolments', 'select=id,qualification_id,year,stage&student_id=eq.' + st.id + '&deleted_at=is.null&order=enrolled_on.desc.nullslast'); } catch (e) { enr = []; }
     if (lk.get() !== st) return;
@@ -1143,9 +1150,10 @@ function pdPoint(root) {
   PD.hi = ''; b.classList.add('nx-pdhi'); setTimeout(() => b.classList.remove('nx-pdhi'), 6000); try { b.scrollIntoView({ block: 'center' }); } catch (e) {}
 }
 /* the check inside a Record payment form. true = save it. false = the question is showing; its buttons decide. Changing the amount, date, student or course asks again. */
-async function pdAsk(m, p) {
+async function pdAsk(m, p, who) {
   const key = [p.student_id, p.enrolment_id, Number(p.amount), p.paid_on, pdName(p.reference), pdName(p.payer_name)].join('|');
-  if (m.pdOk === key) return true;
+  const said = m.pdOk || (m.pdOk = new Set());   /* every question already answered: a split payment can ask one for each person */
+  if (said.has(key)) return true;
   let hit = [], over = null, fail = false;
   try { [hit, over] = await Promise.all([pdFind(p), pdOver(p)]); } catch (e) { fail = true; }
   if (m.gone) return false;
@@ -1154,16 +1162,94 @@ async function pdAsk(m, p) {
   b = document.createElement('div'); b.className = 'nx-pdbox'; b.setAttribute('role', 'alert');
   b.innerHTML = hit.length ? '<h4>This payment looks like it is already here</h4>' + pdList(hit, true) + (over ? '<p>' + pdOverText(over) + '</p>' : '') + '<p>If it is the same money, do not add it again. ' + (hit.some(pdCanVerify) ? 'Verify the one that is there.' : 'Open the one that is there' + (hit.some(x => x.verify_status === 'pending_verification') ? ', so it can be verified' : '') + '.') + '</p>'
     : fail ? '<h4>Yatra could not check for a duplicate</h4><p>Look at the student’s payments first, or try again.</p>' : '<h4>Check the amount</h4><p>' + pdOverText(over) + ' Is the amount right, and is it not in Yatra already?</p>';
+  if (who) b.insertAdjacentHTML('afterbegin', '<p class="nx-splitwho"><b>' + esc(who) + '</b></p>');
   const row = document.createElement('div'); row.className = 'nx-btnrow'; b.appendChild(row);
   const main = $('.modal-f .primary', m.el), body = $('.modal-b', m.el), btn = (t, cls, fn) => { const x = document.createElement('button'); x.type = 'button'; x.className = 'nx-btn ' + cls; x.textContent = t; x.onclick = fn; row.appendChild(x); return x; };
   const clear = () => { b.remove(); if (main) main.hidden = false; body.removeEventListener('input', clear); body.removeEventListener('change', clear); };
   const first = hit.length ? btn('Open that payment', hit.some(pdCanVerify) ? '' : 'primary', () => { clear(); m.close(); pdOpen(hit[0]); }) : btn(fail ? 'Try again' : 'Go back and check', 'primary', () => { clear(); if (fail && main) main.click(); });
-  btn(hit.length ? 'It’s a different payment, add it' : fail ? 'Add it anyway' : 'It’s right, add it', '', () => { m.pdOk = key; clear(); if (main) { main.disabled = false; main.click(); } });
+  btn(hit.length ? 'It’s a different payment, add it' : fail ? 'Add it anyway' : 'It’s right, add it', '', () => { said.add(key); clear(); if (main) { main.disabled = false; main.click(); } });
   if (main) main.hidden = true;   /* one question at a time: the two buttons here are the way on */
   pdWire(b, hit, () => { toast('Payment verified. Nothing new was added.'); m.close(); render(); });
   body.prepend(b); body.scrollTop = 0; body.addEventListener('input', clear); body.addEventListener('change', clear);
   setTimeout(() => { try { first.focus({ preventScroll: true }); } catch (e) {} }, 60);
   return false;
+}
+/* ---------- one payment for more than one person (29 Dec 2026) ----------
+   One bank transfer of $1,000 for two students. The form's own student is the first person; the others are picked here. It is saved as one payment for each student (all of them or none), same date, method, reference
+   and payer, with a note on each that says who shared it, so Accounts can match them to one line on the statement. Each one is checked for a duplicate and verified on its own. No database change.
+   first() = { s: the form's student or null, e: their enrolment or null, name } */
+const SPLIT_MAX = 6;
+const splitField = { k: 'split_on', type: 'check', label: 'This payment covers more than one person', full: true };
+/* equal shares in cents; the odd cents go to the first people, so the shares always add up */
+function splitShares(total, n) { const c = Math.round((Number(total) || 0) * 100), b = Math.floor(c / n); return Array.from({ length: n }, (x, i) => (b + (i < c - b * n ? 1 : 0)) / 100); }
+function splitWire(m, first) {
+  const tick = $('#f_split_on', m.el), total = $('#f_amount', m.el), box = document.createElement('div'); box.className = 'full nx-splitbox'; box.hidden = true;
+  tick.closest('.full').insertAdjacentElement('afterend', box);
+  const X = m.split = { on: () => tick.checked, first, amts: ['', ''], others: [], mine: false };   /* mine: somebody typed a share, so it is never filled in again */
+  const n = () => X.others.length + 1, blank = v => v === '' || v == null;
+  const fill = () => { if (!X.mine) X.amts = blank(total.value) || !X.others.length ? Array(n()).fill('') : splitShares(total.value, n()).map(String); };
+  const sum = () => {
+    const el = $('.nx-splitsum', box); if (!el) return;
+    const got = payCents(X.amts.reduce((t, a) => t + (Number(a) || 0), 0)), left = payCents((Number(total.value) || 0) - got);
+    el.textContent = !X.others.length ? 'Add the other person.' : blank(total.value) ? 'Type the full amount above first.' : left === 0 ? 'Adds up to ' + money(total.value) + '.' : left > 0 ? money(left) + ' still to share out.' : money(-left) + ' too much.';
+    el.classList.toggle('bad', !!X.others.length && !blank(total.value) && left !== 0);
+  };
+  const course = (o, i) => o.enr.length > 1 ? '<select class="nx-sel" id="sp_c' + i + '" data-spc="' + i + '" aria-label="Course for ' + esc(fullName(o.s)) + '">' + selectOpts(o.enr.map(e => ({ id: e.id, label: (qualName(e.qualification_id) || 'Enrolment') + (e.year ? ' · ' + e.year : '') })), o.eid, 'Choose the course') + '</select>'
+    : '<small>' + esc(o.enr.length ? qualName(o.enr[0].qualification_id) || 'Enrolment with no course chosen yet' : 'No enrolment yet, so it is saved on the student only') + '</small>';
+  const line = (i, name, sub, x) => '<li><div class="nx-splitp"><b>' + esc(name) + '</b>' + sub + '</div><label class="nx-splita"><span aria-hidden="true">$</span><input class="nx-in" id="sp_a' + i + '" data-spa="' + i + '" type="number" inputmode="decimal" min="0" step="0.01" value="' + esc(X.amts[i]) + '" aria-label="Amount for ' + esc(name) + '"></label>' + x + '</li>';
+  const draw = X.draw = () => {
+    box.hidden = !tick.checked; if (box.hidden) return;
+    const f = first();
+    box.innerHTML = '<ul>' + line(0, f.name || 'The student above', f.s ? '' : '<small>Pick them at the top of this form</small>', '<span class="nx-splitx"></span>') + X.others.map((o, k) => { const i = k + 1, c = o.enr.find(e => e.id === o.eid);
+      return line(i, fullName(o.s), course(o, i) + (enrClosed(c) ? '<label class="nx-check"><input type="checkbox" data-spk="' + i + '"' + (o.ack ? ' checked' : '') + '> This course is closed. Add it anyway</label>' : ''), '<button type="button" class="nx-btn sm quiet nx-splitx" data-spx="' + i + '" aria-label="Remove ' + esc(fullName(o.s)) + '">Remove</button>'); }).join('') + '</ul>' +
+      '<div class="nx-btnrow"><button type="button" class="nx-btn sm" data-spadd' + (n() >= SPLIT_MAX ? ' disabled' : '') + '>' + ico('plus') + 'Add a person</button><span class="nx-splitsum" role="status"></span></div><div class="nx-help">Saved as one payment for each person, with a note on each saying who shared it.</div>';
+    $$('[data-spa]', box).forEach(a => a.oninput = () => {
+      X.mine = true; const i = Number(a.dataset.spa); X.amts[i] = a.value; clearErr(m);
+      const rest = payCents((Number(total.value) || 0) - (Number(a.value) || 0));
+      if (n() === 2 && !blank(a.value) && rest > 0) { X.amts[1 - i] = String(rest); const o = $('#sp_a' + (1 - i), box); if (o) o.value = rest; }   /* two people: the other one gets what is left */
+      sum(); });
+    $$('[data-spc]', box).forEach(c => c.onchange = () => { const o = X.others[c.dataset.spc - 1]; o.eid = c.value; o.ack = false; draw(); });
+    $$('[data-spk]', box).forEach(c => c.onchange = () => { X.others[c.dataset.spk - 1].ack = c.checked; });
+    $$('[data-spx]', box).forEach(b => b.onclick = () => { const i = Number(b.dataset.spx); X.others.splice(i - 1, 1); X.amts.splice(i, 1); if (!X.others.length) X.mine = false; fill(); draw(); });
+    $('[data-spadd]', box).onclick = () => pickStudent('Who else is it for?', async s => {
+      const f1 = first(); if ((f1.s && f1.s.id === s.id) || X.others.some(o => o.s.id === s.id)) return showError(new Error(fullName(s) + ' is already on this payment.'));
+      let enr; try { enr = await sel('nex_enrolments', 'select=id,qualification_id,year,stage&student_id=eq.' + s.id + '&deleted_at=is.null&order=enrolled_on.desc.nullslast'); } catch (e) { return showError(e); }
+      if (m.gone || X.others.some(o => o.s.id === s.id)) return;
+      X.others.push({ s, enr, eid: enr.length === 1 ? enr[0].id : '', ack: false }); X.amts[X.others.length] = ''; fill(); draw();
+      const a = $('#sp_a' + X.others.length, box); if (a) a.focus();
+    });
+    sum();
+  };
+  tick.addEventListener('change', () => { fill(); draw(); });
+  total.addEventListener('input', () => { if (!tick.checked) return; if (X.mine) return sum(); fill(); X.amts.forEach((a, i) => { const e = $('#sp_a' + i, box); if (e) e.value = a; }); sum(); });
+}
+/* the people and their shares, checked. null = not a split payment */
+function splitRead(m, total) {
+  const X = m.split; if (!X || !X.on()) return null;
+  const f = X.first();
+  if (!f.s) throw new Error('Pick the first person from Yatra at the top of this form. A shared payment needs every person to be in Yatra.');
+  if (!X.others.length) throw new Error('Add the other person this payment covers, or untick “covers more than one person”.');
+  if (X.others.some(o => o.s.id === f.s.id)) throw new Error(fullName(f.s) + ' is on this payment twice. Remove one.');
+  const parts = [{ s: f.s, e: f.e }].concat(X.others.map((o, k) => {
+    const e = o.enr.find(x => x.id === o.eid) || null;
+    if (o.enr.length > 1 && !e) throw fieldError('#sp_c' + (k + 1), 'Choose which course ' + fullName(o.s) + '’s share is for.');
+    if (enrClosed(e) && !o.ack) throw new Error(fullName(o.s) + '’s course is closed. Tick “Add it anyway” to put their share there.');
+    return { s: o.s, e };
+  }));
+  parts.forEach((p, i) => { p.amount = payCents(Number(X.amts[i])); if (!(p.amount > 0)) throw fieldError('#sp_a' + i, 'Type the amount for ' + fullName(p.s) + '.'); });
+  const got = payCents(parts.reduce((t, p) => t + p.amount, 0));
+  if (got !== payCents(Number(total))) throw new Error('The shares come to ' + money(got) + ' but the payment is ' + money(total) + '. They have to match.');
+  return parts;
+}
+/* one payment for each person, in one request, so either all are saved or none. false = a question is showing. Otherwise the payments, the first person's first */
+async function splitSave(m, base, parts, queue) {
+  const say = 'Part of one ' + money(base.amount) + ' payment: ' + parts.map(p => fullName(p.s) + ' ' + money(p.amount)).join(', ') + '.';
+  const rows = parts.map(p => Object.assign({}, base, { payer_name: base.payer_name || fullName(parts[0].s), student_id: p.s.id, enrolment_id: p.e ? p.e.id : null, amount: p.amount, note: say + (base.note ? ' ' + base.note : '') }));
+  for (let i = 0; i < rows.length; i++) if (!await pdAsk(m, rows[i], fullName(parts[i].s) + ', ' + money(parts[i].amount))) return false;
+  const saved = await insAll('nex_payments', rows), out = rows.map(r => saved.find(p => p.student_id === r.student_id));
+  if (queue) for (const p of out) if (p && p.enrolment_id) await queuePayment(p.enrolment_id, p.id);
+  toast('Saved for ' + parts.length + ' people: ' + parts.map(p => fullName(p.s) + ' ' + money(p.amount)).join(', ') + '. ' + payDoneMsg(base.method, out[0]).replace(/^Payment recorded\. /, ''));
+  return out;
 }
 async function pdSayDifferent(p, others) {
   try { await api('rpc/nex_payments_different', { method: 'POST', body: { p_payment: p.id, p_others: others.map(x => x.id) } }); }
