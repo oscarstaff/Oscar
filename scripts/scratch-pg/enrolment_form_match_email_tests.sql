@@ -36,6 +36,14 @@ select send('Kim', 'typo@example.com', 'signin@example.com', null); insert into 
 select ok('it links later by the sign-in email', last(), 'Sign email (later)');
 select ok('no email and no phone never matches', send('Sam Old', null, null, null), '- not_matched');
 select ok('staff cannot call the matcher', has_function_privilege('authenticated', 'public.nex_enrolment_form_who(text,text,text)', 'execute')::text, 'false');
+-- enrolment-form-course-refresh.sql
+create function again(q text) returns text language plpgsql as $$ begin perform nex_enrolment_form_intake('k', jsonb_build_object('name', 'C C', 'email', 'cc@example.com', 'qualification', q, 'row', E'Full Name: C C\nPlease choose the qualification you are proceeding with: ' || coalesce(q, '')), 'same-form'); return (select qualification from nex_enrolment_form_log where dedupe_key = 'same-form'); end $$;
+select ok('the first answer', again('CERT IV'), 'CERT IV'); select ok('before: the old course stayed', again('CERT III'), 'CERT IV');
+\i :course
+select ok('a form already in that state is put right', (select qualification from nex_enrolment_form_log where dedupe_key = 'same-form'), 'CERT III');
+\i :course
+select ok('sent again with another course', again('CERT IV'), 'CERT IV'); select ok('sent again with none: kept', again(null), 'CERT IV');
+select ok('other forms are not touched', (select count(*)::text from nex_enrolment_form_log where qualification is not null), '1');
 -- enrolment-form-link-by-hand.sql
 create function yatra_lock_ok() returns boolean language sql as $$ select true $$; create function nex_open() returns boolean language sql as $$ select true $$; create function nex_can_act() returns boolean language sql as $$ select coalesce(current_setting('t.act', true), 'yes') <> 'no' $$; create function current_staff_name() returns text language sql as $$ select current_setting('t.me', true) $$;
 \i :hand
