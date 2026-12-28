@@ -9,7 +9,7 @@ await T('the page and the senders share the same code, letter for letter', () =>
 await T('every email has a name, tags, a usable original and made-up details for each tag', () => {
   assert.deepEqual(Object.keys(X.EM).sort(), Object.keys(X.ET_TAGS).sort()); assert.deepEqual(Object.keys(X.EM_ORIG).sort(), Object.keys(X.ET_TAGS).sort());
   for (const k of Object.keys(X.EM_ORIG)) { const o = X.EM_ORIG[k]; assert.equal(X.etProblem(k, o.subject, o.body), '', k); X.ET_TAGS[k].forEach(t => assert.ok(X.EM_SAMPLE[t], t)); assert.ok(!/\[/.test(X.etFill(o.subject + '\n\n' + o.body, X.EM_SAMPLE)), k); assert.equal(X.emWarn(k, o.subject, o.body).length, 0, k); }
-  const sql = read('scripts/sql/email-templates.sql'); Object.keys(X.EM).forEach(k => assert.ok(sql.includes("'" + k + "'")));
+  const sql = read('scripts/sql/welcome-email-per-course.sql'); Object.keys(X.EM).forEach(k => assert.ok(sql.includes("'" + k + "'")));
 });
 await T('mistakes are refused: unknown and half tags, empty, long, two-line subject', () => {
   const b = 'Dear [First name], this is long enough.', p = (s, t) => X.etProblem('followup_1', s, t);
