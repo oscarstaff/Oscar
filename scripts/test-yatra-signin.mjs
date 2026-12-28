@@ -118,7 +118,10 @@ function makeServer() {
       if (fnName === 'nex_mfa_state') return S.stateBroken ? resp(500, {}) : resp(200, { allowed: true, required: S.mfaRequired });
       if (fnName === 'nex_second_step_ok') {   // the live rule: aal2, or a passkey sign-in in the last 16 hours with a verified app and no passkey older than the app
         const f = w.u.factor, pk = w.u.passkeys || [], fresh = (w.s.amr || []).some(a => a.method === 'passkey' && Date.now() / 1000 - a.timestamp < 57600);
-        return resp(200, w.s.aal === 'aal2' || (!S.dbRefusesPasskey && fresh && !!f && f.status === 'verified' && !pk.some(p => Date.parse(p.created_at) < Date.parse(f.created_at))));
+        return resp(200, w.s.aal === 'aal2' || !!w.s.own || (!S.dbRefusesPasskey && fresh && !!f && f.status === 'verified' && !pk.some(p => Date.parse(p.created_at) < Date.parse(f.created_at))));
+      }
+      if (fnName === 'nex_check_code' && S.own) {   // the database's own check (off = not there yet: the login service is used)
+        S.ownCalls = (S.ownCalls || 0) + 1; if (S.ownWhy) return resp(200, { ok: false, why: S.ownWhy }); if (body.p_code !== '123456') return resp(200, { ok: false, why: 'wrong' }); w.s.own = true; if (S.onCode) S.onCode(); return resp(200, { ok: true });
       }
       return resp(404, {});
     }
@@ -856,6 +859,25 @@ T('Nexus after a code: Nexus signed out meanwhile: it is not brought back, and t
 T('Nexus after a code: a failed or refused second password never stops Yatra; a wrong code or Cancel makes nothing', async () => {
   for (const k of ['rate', 'tokenDown']) { const w = withNexus(), { done } = await signInToCode(w.S, w.tab); w.S[k] = true; await typeCode(w.tab, '123456'); await done; assert.equal(w.tab.ss.getItem('ngate_nex'), '1', k); assert.equal(hubOf(w.B).refresh_token, 'hub-rt'); }
   const w = withNexus(); await signInToCode(w.S, w.tab); await typeCode(w.tab, '000000'); assert.equal(pwCalls(w.S), 1); assert.equal(hubOf(w.B).refresh_token, 'hub-rt'); });
+
+// ---------- the database checks the code itself: nobody is signed out ----------
+const lsv = c => /factors\/[^/]+\/(challenge|verify)$/.test(c.path);
+T('own check: the right code opens Yatra on the same session, and Nexus stays signed in on every device', async () => {
+  const w = withNexus(); w.S.own = true; w.S.sessions.phone = { uid: w.u.uid, aal: 'aal1', user: w.u, rt: 'phone-rt' }; const { done } = await signInToCode(w.S, w.tab); assert.equal(w.tab.ss.getItem('ngate_nex'), null); await typeCode(w.tab, '123456'); await done;
+  assert.equal(w.tab.ss.getItem('ngate_nex'), '1'); assert.equal(await w.tab.run('secStepOk')(), true); assert.ok(w.S.sessions.phone && w.S.sessions['nexus-1'], 'both Nexus sign-ins live on'); assert.equal(hubOf(w.B).refresh_token, 'hub-rt'); assert.equal(pwCalls(w.S), 1); assert.ok(!w.S.calls.some(lsv));
+  const sid = sidOf(w.tab.ss.getItem('nex_sb_at')); assert.equal(w.S.sessions[sid].rt, w.B.ls.getItem('nx_yt_rt'), 'the kept refresh token works'); });
+T('own check: wrong, used and too many codes are plain words, keep the card and never go to the login service; five wrong codes lock the card', async () => {
+  const w = withNexus(); w.S.own = true; const { done } = await signInToCode(w.S, w.tab), err = () => w.tab.card.querySelector('#ccErr').textContent;
+  await typeCode(w.tab, '000000'); assert.match(err(), /did not match/); w.S.ownWhy = 'used'; await typeCode(w.tab, '123456'); assert.match(err(), /already used/); w.S.ownWhy = 'rate'; await typeCode(w.tab, '123456'); assert.match(err(), /Wait 10 minutes/); w.S.ownWhy = '';
+  for (let i = 0; i < 4; i++) await typeCode(w.tab, '000000'); assert.match(err(), /Too many wrong codes\. Sign in again/); assert.ok(!w.S.calls.some(lsv)); assert.equal(w.tab.ss.getItem('ngate_nex'), null); w.tab.card.querySelector('#ccNo').onclick(); await done; });
+T('own check: when the database cannot check it, the login service is used as before; first set-up always is', async () => {
+  const w = withNexus(); w.S.own = true; w.S.ownWhy = 'none'; let r = await signInToCode(w.S, w.tab); await typeCode(w.tab, '123456'); await r.done; assert.ok(w.S.calls.some(lsv)); assert.equal(w.tab.ss.getItem('ngate_nex'), '1');
+  const S = serverWithUsers(); S.own = true; const tab = openTab(makeBrowser(), S).load(); r = await signInToCode(S, tab); await typeCode(tab, '123456'); await r.done; assert.equal(S.ownCalls, undefined); assert.equal(tab.ss.getItem('ngate_nex'), '1'); });
+T('own check: carrying on a visit, and "Stay signed in", keep the tokens they have', async () => {
+  const w = withNexus(); w.S.own = true; const { done } = await signInToCode(w.S, w.tab); await typeCode(w.tab, '123456'); await done; const at = w.tab.ss.getItem('nex_sb_at'), rt = w.B.ls.getItem('nx_yt_rt');
+  const p = w.tab.run('stepUpCode')({ high: true }), mc = w.tab.doc.querySelector('#mfaCard'); assert.ok(await waitFor(() => mc.innerHTML.includes('id="ccForm"'))); mc.querySelector('#ccCode').value = '123456'; await fire(mc.querySelector('#ccForm'), 'submit'); assert.equal(await p, true);
+  assert.equal(w.tab.ss.getItem('nex_sb_at'), at); assert.equal(w.B.ls.getItem('nx_yt_rt'), rt);
+  const sid = sidOf(at); w.S.sessions[sid].own = false; const t2 = openTab(w.B, w.S).load(); t2.run('siStart')(''); assert.ok(await waitFor(() => t2.card.innerHTML.includes('id="ccForm"')), 'a visit whose code ran out is asked again'); await typeCode(t2, '123456'); assert.ok(await waitFor(() => t2.ss.getItem('ngate_nex') === '1')); assert.equal(w.S.sessions[sid].rt, w.B.ls.getItem('nx_yt_rt')); });
 
 let failed = 0;
 for (const [name, fn] of tests) {
