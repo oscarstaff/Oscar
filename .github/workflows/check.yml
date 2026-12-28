@@ -52,6 +52,7 @@ jobs:
       - run: node scripts/test-pipask.mjs
       - run: node scripts/test-piplook.mjs
       - run: node scripts/test-pipplay.mjs
+      - run: node scripts/test-facmap.mjs
       - run: node scripts/test-leadaddress.mjs
       - run: node scripts/test-classconfirm.mjs
       - run: node scripts/test-emails.mjs
