@@ -1191,8 +1191,9 @@ async function pdAsk(m, p, who, only) {
   if (!hit.length && !over && !fail) return true;
   let b = $('.nx-pdbox', m.el); if (b) b.remove();
   b = document.createElement('div'); b.className = 'nx-pdbox'; b.setAttribute('role', 'alert');
-  const shWait = shared && !shParse(p) ? sh.filter(pdCanVerify) : [];
-  b.innerHTML = shared ? '<h4>' + (shParse(p) ? 'The full ' + money(shParse(p).total) + ' is already here' : 'This ' + money(p.amount) + ' may already be here, shared between ' + sh.length + ' people') + '</h4>' + (shParse(p) ? '' : '<p style="margin:0 0 8px">' + esc(shParse(sh[0]).key) + '</p>') + pdList(hit) + '<p>' + (shParse(p) ? 'If it is the same money, do not add it again. Open that payment and use Split on it.' : 'If it is the same money, do not add it again. ' + (shWait.length ? 'Verify the parts that are there.' : 'It is already covered by these.')) + '</p>'
+  const shPend = shared && !shParse(p) ? sh.filter(x => x.verify_status === 'pending_verification') : [], shWait = shPend.filter(pdCanVerify);
+  const shWhy = !shPend.length || shWait.length ? '' : canVerify() && !ME.viewOnly ? LOCK.ownVerify : ME.viewOnly ? LOCK.vo : LOCK.verify;   /* they wait, but not for this person: the button is shown locked, with the reason */
+  b.innerHTML = shared ? '<h4>' + (shParse(p) ? 'The full ' + money(shParse(p).total) + ' is already here' : 'This ' + money(p.amount) + ' may already be here, shared between ' + sh.length + ' people') + '</h4>' + (shParse(p) ? '' : '<p style="margin:0 0 8px">' + esc(shParse(sh[0]).key) + '</p>') + pdList(hit) + '<p>' + (shParse(p) ? 'If it is the same money, do not add it again. Open that payment and use Split on it.' : 'If it is the same money, do not add it again. ' + (shWait.length ? 'Verify the parts that are there.' : shWhy ? (canVerify() && !ME.viewOnly ? 'You added ' + (sh.length === 2 ? 'both' : 'these') + ', so someone else in Accounts or another admin has to verify them.' : 'Accounts will verify them.') : 'It is already covered by these.')) + '</p>'
     : hit.length ? '<h4>This payment looks like it is already here</h4>' + pdList(hit, true) + (over ? '<p>' + pdOverText(over) + '</p>' : '') + '<p>If it is the same money, do not add it again. ' + (hit.some(pdCanVerify) ? 'Verify the one that is there.' : 'Open the one that is there' + (hit.some(x => x.verify_status === 'pending_verification') ? ', so it can be verified' : '') + '.') + '</p>'
     : fail ? '<h4>Yatra could not check for a duplicate</h4><p>Look at the student’s payments first, or try again.</p>' : '<h4>Check the amount</h4><p>' + pdOverText(over) + ' Is the amount right, and is it not in Yatra already?</p>';
   if (who) b.insertAdjacentHTML('afterbegin', '<p class="nx-splitwho"><b>' + esc(who) + '</b></p>');
@@ -1203,6 +1204,7 @@ async function pdAsk(m, p, who, only) {
     if (row.dataset.busy) return; row.dataset.busy = '1';
     try { await shVerify(shWait); toast('Verified. Nothing new was added.'); m.close(); render(); } catch (e) { delete row.dataset.busy; showError(e); }
   }) : hit.length ? btn('Open that payment', hit.some(pdCanVerify) ? '' : 'primary', () => { clear(); m.close(); pdOpen(hit[0]); }) : btn(fail ? 'Try again' : 'Go back and check', 'primary', () => { clear(); if (fail && main) main.click(); });
+  if (shWhy) { const v = btn('Verify ' + (sh.length === 2 ? 'both' : 'all ' + sh.length), '', () => {}); row.prepend(v); lockEl(v, shWhy); }
   btn(hit.length ? 'It’s a different payment, add it' : fail ? 'Add it anyway' : 'It’s right, add it', '', () => { said.add(key); clear(); if (main) { main.disabled = false; main.click(); } });
   if (main) main.hidden = true;   /* one question at a time: the two buttons here are the way on */
   pdWire(b, hit, () => { toast('Payment verified. Nothing new was added.'); m.close(); render(); });
