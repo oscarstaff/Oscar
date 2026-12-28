@@ -97,7 +97,7 @@ function navBuild() {
   const nav = $('#nav'); if (!nav) return;
   miscClose();
   /* Labels sit in their own span so the folded sidebar (New look) can hide them and keep the icons. The sidebar's head (Yatra and the fold button)
-     and the More pages listed inline under their group names are built here too; outside the New look CSS hides them and More stays a popup. */
+     and the More pages listed inline under their group names are built here too. */
   const lbl = t => '<span class="nx-navlbl">' + esc(t) + '</span>', M = navMenu();
   const link = (x, cls) => '<a' + (cls ? ' class="' + cls + '"' : '') + ' href="#' + x.k + '" data-k="' + x.k + '" title="' + esc(x.label) + '">' + ico(x.ico) + lbl(x.label) + '</a>';
   const head = g => '<span class="nx-navgrp" role="presentation">' + esc(g.name) + '</span>';
@@ -154,7 +154,7 @@ async function navTransferDot() {
   } catch (e) { NAVT.at = 0; }
 }
 function navDotHtml() { return '<span class="nx-navdot"><span class="nx-sr">, ' + NAVT.n + (NAVT.n === 1 ? ' payment transfer waits' : ' payment transfers wait') + ' for you</span></span>'; }   /* the words a screen reader says after "Payments" */
-/* on Payments, and on the button Payments sits behind when it is a hidden page or (older looks) under More */
+/* on Payments, and on the button Payments sits behind when it is a hidden page under More */
 function navDotPaint() {
   const nav = $('#nav'); if (!nav) return;
   $$('.nx-navdot', nav).forEach(d => d.remove());
@@ -192,7 +192,7 @@ function navSideInit(nav) {
   }
 }
 /* Icons on the page tabs (record tabs and the segmented tab rows on Payments, Placement, the lists and Class). They carry class nx-tabico,
-   which only the New look shows, so the older look is unchanged. Runs after every paint; a tab that already has one is left alone. */
+   kept apart from the words. Runs after every paint; a tab that already has one is left alone. */
 const TAB_ICO = {
   details: 'lines', money: 'cash', placement: 'pin', activity: 'pulse',
   all: 'list', drafts: 'edit', processed: 'check', verify: 'shield', cash: 'receipt', unmatched: 'question', transfers: 'refresh', autoreview: 'eye',
@@ -207,7 +207,7 @@ function tabIcons(v) {
   });
 }
 /* Coloured initials: each avatar gets one of nine colours from its letters, so the same person always has the same colour.
-   Only the New look uses the colour (--av); other looks ignore it. Also catches tab rows drawn after the first paint. */
+   The colour is --av. Also catches tab rows drawn after the first paint. */
 const AV_C = ['indigo', 'blue', 'violet', 'green', 'red', 'amber', 'teal', 'pink', 'slate'];
 function avColour(root) {
   (root || document).querySelectorAll('.nx-avatar:not([data-av]),.nx-cava:not([data-av])').forEach(a => {
@@ -223,20 +223,20 @@ function avColour(root) {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
 /* ---------- New look tour (20 Dec 2026) ----------
-   A short spotlight walk through the New look, like the Nexus tour: the page dims, a ring lights one part, and a card says what it is.
-   Shown once per person in each browser when the New look is on (kept in localStorage, nothing is saved to the database), and again from
+   A short spotlight walk through Yatra, like the Nexus tour: the page dims, a ring lights one part, and a card says what it is.
+   Shown once per person in each browser (kept in localStorage, nothing is saved to the database), and again from
    "Take the tour" at the foot of the side menu. Steps whose part is not on screen (a phone, a hidden button) are skipped. Escape or Skip ends it. */
 const TOUR = [
-  { t: 'Yatra has a new look', b: 'Same Yatra, same data, a calmer screen. Here is a quick look around. It takes under a minute.' },
+  { t: 'Welcome to Yatra', b: 'Here is a quick look around. It takes under a minute.' },
   { s: '#nav', t: 'Your menu is on the left', b: 'Every page is here, each with its own colour. The highlight shows where you are.' },
   { s: '#navOpen', t: 'Your menu', b: 'Tap here to open the menu with every page. Tap a page, or outside the menu, to close it.' },
   { s: '#navFold', t: 'Make room', b: 'Shrink the menu to icons only, and open it again here. Yatra remembers your choice.' },
   { s: '#nav a[data-k="/leads"]', t: 'Leads', b: 'Everyone who has paid under $200. Follow-ups due show at the top of the list.' },
   { s: '#nav a[data-k="/students"]', t: 'Students', b: 'Everyone who has paid $200 or more. Open a name for their record, with details on the right.' },
-  { s: '#nav .nx-navgrp', w: () => navIsStd(), t: 'No more More button', b: 'Calls, Documents, Logbook receipts, the reports, Quizzes and Achievements are listed here now.' },
+  { s: '#nav .nx-navgrp', w: () => navIsStd(), t: 'More pages', b: 'Calls, Documents, Logbook receipts, the reports, Quizzes and Achievements are listed here.' },
   { s: '#gSearchIn', t: 'Search everyone', b: 'Type a name, email or phone number to find any lead or student.' },
   { s: '#rfBtn', t: 'Refresh', b: 'Fetches the latest for this page. Yatra also updates by itself when someone else makes a change.' },
-  { s: '.nx-theme', t: 'Appearance', b: 'Switch between light and dark here. The New look button switches back to the old look if you need it (on a phone it is inside My view).' },
+  { s: '.nx-theme', t: 'Appearance', b: 'Switch between light and dark here.' },
   { s: '#viewBtn', t: 'My view', b: 'Set your own page size, row spacing, menu order and the page Yatra opens on. It is saved for you on this device.' },
   { s: '#navTour', t: 'See this again', b: 'Take the tour again from here any time.' },
   { t: 'You are all set', b: 'Explore at your own pace. If something looks wrong, tell Sanny.', last: true }
@@ -245,7 +245,6 @@ const TOUR_ST = { i: 0, list: [], el: null, keys: null };
 function tourKey() { return 'yl_tour_done_' + (ME.name || 'me'); }
 function tourVisible(sel) { if (!sel) return true; const e = document.querySelector(sel); if (!e) return false; const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.right > 0 && r.left < innerWidth && r.bottom > 0 && r.top < innerHeight; }
 function tourMaybe() {
-  if (document.documentElement.getAttribute('data-look') !== 'quiet' || !/^pro/.test(document.documentElement.getAttribute('data-theme') || '')) return;
   try { if (localStorage.getItem(tourKey()) === '1') return; } catch (e) { return; }
   const blocked = () => (typeof modalStack !== 'undefined' && modalStack.length) || document.querySelector('.lockov:not([hidden]), #hrsLock:not([hidden])') || $('#app').hidden;
   if (blocked()) { setTimeout(tourMaybe, 4000); return; }
@@ -304,13 +303,13 @@ function tourEnd() {
   document.removeEventListener('keydown', TOUR_ST.keys, true); window.removeEventListener('resize', tourPlace); window.removeEventListener('scroll', tourPlace, true);
   el.classList.remove('on'); setTimeout(() => el.remove(), motionReduced() ? 0 : 220);
 }
-/* The screen's height in the page's own pixels (--q-vh). With the page zoom (My view > Size; 85% by itself in the New look), 100vh inside the page is smaller than the screen,
+/* The screen's height in the page's own pixels (--q-vh). With the page zoom (My view > Size; 85% by itself), 100vh inside the page is smaller than the screen,
    so boxes that should fill the screen (the New call form, dialogs, Nexi) use this instead. Kept up to date on resize. */
 (function () {
   const set = () => { try { document.documentElement.style.setProperty('--q-vh', Math.round(innerHeight / bodyZoom()) + 'px'); } catch (e) {} };
   window.addEventListener('resize', set);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', set); else set();
-  new MutationObserver(set).observe(document.documentElement, { attributes: true, attributeFilter: ['data-look', 'data-theme', 'data-size'] });
+  new MutationObserver(set).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-size'] });
 })();
 /* More menu (was Misc). It is fixed to the page (not inside the scrolling tab bar, which would clip it) and opens from the button it belongs to. */
 function miscClose(refocus) {
@@ -553,7 +552,7 @@ async function boot() {
   staffDir().then(d => { paintGlowWho(d); glowStart(); }).catch(() => {});   /* top-bar name shimmers once Glow is known; not worth holding the page for */
   navTry(() => viewStart());
   render();
-  setTimeout(() => tourMaybe(), 1400);   /* the New look's first-time tour, once the first page is up */
+  setTimeout(() => tourMaybe(), 1400);   /* the first-time tour, once the first page is up */
   try { liveStart(); } catch (e) { console.warn('[live] not started', e); }
 }
 

@@ -181,8 +181,7 @@ function viewPanel() {
   const m = openModal({
     title: 'My view', wide: true, noFocus: true,
     body: '<div class="vw"><p class="nx-muted vw-lead">Changes show straight away and are saved for you on this device only.</p><div class="nx-err" id="vwBlocked" role="alert" hidden></div>' +
-      sec('Appearance', '', '<div class="vw-line"><div class="nx-seg" role="group" aria-label="Light or dark"><button type="button" data-theme-tone="light">Light</button><button type="button" data-theme-tone="dark">Dark</button></div>' +
-        '<button type="button" class="nx-chip" data-look-toggle>New look</button></div>') +
+      sec('Appearance', '', '<div class="vw-line"><div class="nx-seg" role="group" aria-label="Light or dark"><button type="button" data-theme-tone="light">Light</button><button type="button" data-theme-tone="dark">Dark</button></div></div>') +
       (typeof PETS !== 'undefined' ? sec('Pet', 'Your helper in the corner. It comes out to roam around the screen. You can click straight through it, and it runs off if your mouse gets close.',
         '<div class="vw-pets" role="group" aria-label="Pet">' + PETS.filter(p => petHas(p.id)).map(p => '<button type="button" class="vw-pet" data-pet="' + p.id + '" aria-pressed="false">' + petFace('', p.id) + '<span><b>' + esc(p.name) + '</b><small>' + esc(p.animal) + '</small></span></button>').join('') + '</div>' +
         '<label class="nx-check vw-play"><input type="checkbox" id="vwPlay"> Let my pet come out and play</label>' +
@@ -191,7 +190,7 @@ function viewPanel() {
       sec('Size', '<span id="vwSizeH"></span>', seg('vwSize', 'Size', VW_SIZES)) +
       sec('Row spacing', 'How tall the rows are in tables and lists.', seg('vwRows', 'Row spacing', [['', 'Comfortable'], ['compact', 'Compact']])) +
       sec('Start page', 'The page you see first when you open Yatra.', '<select class="nx-sel" id="vwStart" aria-label="Start page"></select>') +
-      sec('Menu', 'Use the arrows to change the order, and the list beside a page to change its group. Untick Show to move a page into Hidden pages.<span id="vwOld"> The first group is the bar across the top. The rest are under More.</span>',
+      sec('Menu', 'Use the arrows to change the order, and the list beside a page to change its group. Untick Show to move a page into Hidden pages.',
         '<label class="nx-check" id="vwFoldL"><input type="checkbox" id="vwFold"> Collapse the menu to icons</label><div id="vwMenu"></div>') +
       '<div class="nx-sr" id="vwSay" role="status" aria-live="polite"></div></div>',
     onClose() {
@@ -201,7 +200,7 @@ function viewPanel() {
       const back = [opener, 'navOpen', 'viewBtn'].map(x => x && document.getElementById(x)).find(x => x && x.getBoundingClientRect().right > 0 && x.offsetWidth); if (back) back.focus({ preventScroll: true });
     },
     buttons: [{ label: 'Reset to default', cls: 'vw-reset', run: async () => {
-      if (await confirmBox('Reset to default?', 'Your size, row spacing, start page and menu go back to the standard ones, and groups you made are removed. Your pet goes back to Pip and comes out to play again, and pet noises are switched off. Light or Dark and your look stay as they are.', 'Reset')) { viewReset(); paint(); viewSay('Reset to default'); }
+      if (await confirmBox('Reset to default?', 'Your size, row spacing, start page and menu go back to the standard ones, and groups you made are removed. Your pet goes back to Pip and comes out to play again, and pet noises are switched off. Light or Dark stays as it is.', 'Reset')) { viewReset(); paint(); viewSay('Reset to default'); }
       setTimeout(() => { const b = $('.modal-f .nx-btn', m.el); if (b) b.focus(); }, 0);
       return false;
     } }, { label: 'Done', primary: true, run: () => !$('.nx-ferr', m.el) }]   /* a group name that cannot be used keeps the panel open, with the reason under it */
@@ -209,15 +208,14 @@ function viewPanel() {
   const el = m.el, q = s => $(s, el), at = Date.now();
   /* the second press of a double-click lands on the dialog that has just opened: it must not close it or change anything */
   ['mousedown', 'click'].forEach(n => el.addEventListener(n, e => { const t = Date.now() - at; if (e.detail && t < 700 && (e.detail > 1 || e.target === el || (e.pointerType === 'touch' && t < 300))) { e.stopPropagation(); e.stopImmediatePropagation(); e.preventDefault(); } }, true));
-  function press() {   /* the parts that follow the look and the size */
-    const th = root.getAttribute('data-theme') || 'pro', quiet = root.getAttribute('data-look') === 'quiet', on = (b, v) => { if (b.getAttribute('aria-pressed') !== String(v)) b.setAttribute('aria-pressed', String(v)); };
+  function press() {   /* the parts that follow Light or Dark and the size */
+    const th = root.getAttribute('data-theme') || 'pro', on = (b, v) => { if (b.getAttribute('aria-pressed') !== String(v)) b.setAttribute('aria-pressed', String(v)); };
     $$('[data-theme-tone]', el).forEach(b => on(b, (b.dataset.themeTone === 'dark') === /-dark$/.test(th)));
-    on(q('[data-look-toggle]'), quiet);
-    const size = VW.d.size || (quiet ? 'medium' : 'large'), phone = window.innerWidth <= 760;
+    const size = VW.d.size || 'medium', phone = window.innerWidth <= 760;
     $$('#vwSize button', el).forEach(b => { on(b, phone ? b.dataset.v === 'large' : b.dataset.v === size); b.disabled = phone; });
     $$('#vwRows button', el).forEach(b => on(b, b.dataset.v === (VW.d.rows || '')));
-    q('#vwSizeH').textContent = phone ? 'You can change this on a computer. Phones stay at 100%.' : 'How big everything looks on this computer.'; q('#vwOld').hidden = quiet;
-    q('#vwFoldL').hidden = !quiet || phone; q('#vwFold').checked = root.getAttribute('data-nav') === 'folded';
+    q('#vwSizeH').textContent = phone ? 'You can change this on a computer. Phones stay at 100%.' : 'How big everything looks on this computer.';
+    q('#vwFoldL').hidden = phone; q('#vwFold').checked = root.getAttribute('data-nav') === 'folded';
     if (typeof petPick === 'function') { const id = petPick().id; $$('[data-pet]', el).forEach(b => on(b, b.dataset.pet === id)); const pl = q('#vwPlay'); if (pl) pl.checked = petOn(); if (typeof petRoam === 'function') { $$('#vwRoam button', el).forEach(b => { on(b, b.dataset.v === petRoam()); b.disabled = !petOn(); }); } const nz = q('#vwNoise'); if (nz) nz.checked = petSoundOn(); }
   }
   const starts = () => { q('#vwStart').innerHTML = viewStarts().map(x => '<option value="' + x[0] + '"' + (x[0] === viewStartOf() ? ' selected' : '') + '>' + esc(x[1]) + '</option>').join(''); };
@@ -244,7 +242,7 @@ function viewPanel() {
   const outside = () => { press(); if (typing() || held) later = true; else redraw(); };
   VW.panel = { el, paint, outside };
   document.addEventListener('pointerdown', down, true); ['pointerup', 'pointercancel'].forEach(n => document.addEventListener(n, up, true)); el.addEventListener('focusout', settle);
-  mo = new MutationObserver(press); mo.observe(root, { attributes: true, attributeFilter: ['data-theme', 'data-look', 'data-nav'] });
+  mo = new MutationObserver(press); mo.observe(root, { attributes: true, attributeFilter: ['data-theme', 'data-nav'] });
   window.addEventListener('resize', press);
   q('.vw').addEventListener('click', e => {
     const b = e.target.closest('button'), row = e.target.closest('[data-p]'); if (!b || b.disabled) return;
