@@ -61,7 +61,8 @@ async function siPassword(name, pass) {
    signed out about an hour after each code. Here the password that was just typed, and proved by the code, makes a new Nexus sign-in in place of the ended one. The password is not kept.
    Only when Nexus is signed in on THIS browser as the SAME person (never a new Nexus sign-in where there was none, never over someone else's), and not while Nexus is halfway through its own sign-in
    (nx_pk_due). If Nexus signed out or renewed meanwhile, theirs stands and the new one is ended. Nexus reads the stored copy again by itself (nexus-core.js, _checkSessionAlive), as it does for
-   appsession.js. Best effort: whatever fails here, Yatra opens and Nexus asks for a sign-in later, as before. Other devices still have to sign in again. */
+   appsession.js. Best effort: whatever fails here, Yatra opens and Nexus asks for a sign-in later, as before.
+   Since Yatra 375 the database checks the code itself (ccOwn in pl-security.js) and nobody is signed out anywhere, so this only runs after a first set-up, or if the database could not check. */
 const HUB_KEY = 'oscars_auth';
 function siHub(at) {
   try { const s = JSON.parse(ytLs.get(HUB_KEY) || 'null'); return s && s.access_token && s.refresh_token && !ytLs.get('nx_pk_due') && ownSameStrict(s.access_token, at) ? s : null; } catch (e) { return null; }
@@ -164,7 +165,7 @@ async function siResume(card) {
   if (need === 'yes') {
     const c = await secondStep(card, { tok: at, icon: siIcon, pkText: 'Use your passkey to carry on. Your device will ask for your fingerprint, face or screen lock.', text: 'Enter the 6-digit code from your authenticator app to carry on.', cancelText: 'Cancel and sign out', lockedCancelText: 'Sign in again' });
     if (!c.ok) return back(c.why === 'other' ? c.msg : '');
-    s = c.s;
+    s = c.fresh || !c.same ? c.s : { access_token: ss.get('nex_sb_at') || at, refresh_token: ytLs.get(YT_RT) || s.refresh_token };   /* same = nothing changed; read again, another tab may have renewed it meanwhile */
     if (c.fresh && !(await ownSwap(s))) { await pkEnd(s.access_token); return back(''); }   /* a passkey session replaces the stored one; the old one is ended at the login service */
   }
   siKeep(s, info, t0);
@@ -189,9 +190,9 @@ async function siAttempt(card, typed, pass) {
       await siLogoutTok(at);   /* signed out of this browser only */
       return { msg: c.why === 'other' ? c.msg : c.why === 'tries' ? 'Too many wrong codes. Sign in again.' : c.why === 'error' ? "Couldn't check two-step login. Check your connection and try again." : 'You were signed out because the code was not entered. Sign in again to carry on.' };
     }
-    s = c.s;
+    if (!c.same) s = c.s;
     if (c.fresh) await siLogoutTok(at);   /* the passkey made a new session: the password's one ends here (this browser only), the new one is kept below */
-    else await Promise.race([siHubKeep(name, pass, at), ownSleep(4000)]);   /* a code ended the Nexus sign-in: put it back. Never holds Yatra up for more than 4 seconds */
+    else if (!c.same) await Promise.race([siHubKeep(name, pass, at), ownSleep(4000)]);   /* a code ended the Nexus sign-in: put it back. Never holds Yatra up for more than 4 seconds */
   }
   siKeep(s, info, Date.now());
   return { ok: true };

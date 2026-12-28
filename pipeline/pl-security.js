@@ -8,7 +8,7 @@
    and (2) shows the admin card: switch, who has set up, reset, passkeys.
    Yatra can use a passkey as the second step, with the code as a fallback. The passkey card shows only for people who have an authenticator app and a passkey that counts
    (pkEligible); everyone else sees the code card as before. Yatra has no sign-in library, so the passkey steps are plain requests to the login service (pkOptions, pkVerify).
-   The database enforces the rule (nex_open() needs aal2 or a passkey sign-in in the last 16 hours). For a passkey session this file asks the same
+   The database enforces the rule (nex_open() needs a code checked by the database or the login service, or a passkey sign-in, in the last 16 hours). For a passkey session this file asks the same
    database function (nex_second_step_ok) and believes its answer, so the screen and the database cannot disagree: any doubt (an error, no function yet) means the code is asked.
    ========================================================= */
 function aalNow() { const c = tokenPayload(ss.get('nex_sb_at')); return (c && c.aal) || 'aal1'; }
@@ -69,12 +69,14 @@ function mfaGate() {
 /* ---------- The code card (own mode only) ----------
    codeStep draws the 6-digit code card, or the set-up card when the person has no authenticator app yet, into host (a .gate-card element).
    It talks to the login service directly: GET user (the factor list), POST factors/{id}/challenge then /verify; the reply to /verify is the same session at aal2 (new access and refresh token).
-   Resolves {ok:true, s:{access_token, refresh_token}} or {ok:false, why:'cancel'|'tries'|'error'}. Every problem shows on the card, never in a toast. Nothing is logged: not the code, not a token.
+   Resolves {ok:true, same:true} (the database checked it: keep the tokens you have), {ok:true, s:{access_token, refresh_token}} (the login service did: take these) or {ok:false, why:'cancel'|'tries'|'error'}. Every problem shows on the card, never in a toast. Nothing is logged: not the code, not a token.
    o: tok (act as this token; default the page's own), icon (html kept at the top), note (a plain sentence above the code box; also hides the passkey hint), text, cancelText, lockedText, lockedCancelText, abort (an object that gets .cancel() to close the card from outside), enrol (false = never offer set-up). */
 const CC_TRIES = 5;
 const ccDigits = v => String(v || '').replace(/\D/g, '').slice(0, 6);
 function ccMsg(kind) {
-  return kind === 'rate' ? 'Too many tries. Wait a minute and try again.'
+  return kind === 'wait' ? 'Too many wrong codes. Wait 10 minutes and try again, or ask an admin.'
+    : kind === 'used' ? 'That code was already used. Wait for the next one, then type it.'
+    : kind === 'rate' ? 'Too many tries. Wait a minute and try again.'
     : kind === 'net' ? "Couldn't reach the sign-in service. Try again."
     : kind === 'wrong' ? "That code did not match. Check your phone's clock is set automatically."
     : 'Something went wrong. Try again.';
@@ -87,6 +89,17 @@ async function ccPost(path, tok, body) {
   if (r.status === 429) return { kind: 'rate' };
   if (!r.ok) return { kind: (r.status === 400 || r.status === 422) ? 'wrong' : 'other', status: r.status };
   return { ok: true, j: j };
+}
+/* 28 Dec 2026: the database checks the code itself (scripts/sql/own-code-check.sql) and marks this sign-in as done. The login service's own check ends every other sign-in of the person that has no code,
+   on every device, so staff were signed out of Nexus on their phone. Same app, same code. {ok, same:true} = the tokens did not change. 'none' = it cannot be checked there: the login service is used, as before. */
+async function ccOwn(tok, code) {
+  let r, j = null;
+  try { r = await fetch(SB + '/rest/v1/rpc/nex_check_code', { method: 'POST', headers: { apikey: KEY, Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_code: code }) }); }
+  catch (e) { return { kind: 'net' }; }
+  try { j = await r.json(); } catch (e) {}
+  if (!r.ok || !j) return { kind: 'none' };
+  if (j.ok === true) return { ok: true, same: true };
+  return { kind: j.why === 'wrong' || j.why === 'used' ? j.why : j.why === 'rate' ? 'wait' : 'none' };
 }
 /* challenge, then verify. kind: 'wrong' (counts as a wrong code), 'rate', 'net', 'other' (neither counts) */
 async function ccVerify(tok, factorId, code) {
@@ -159,9 +172,10 @@ function codeStep(host, o) {
       const code = ccDigits(inp.value);
       if (code.length !== 6) { say('Enter the 6 digits shown in your app.'); inp.focus(); return; }
       busy = true; go.disabled = true; no.disabled = true; go.textContent = 'Checking…'; say('');
-      const r = await ccVerify(tok, enrol ? enrol.id : factor.id, code);
+      let r = enrol || o.codeOnly ? { kind: 'none' } : await ccOwn(tok, code);   /* first set-up, and the one admin action that wants a login service code, go to the login service */
+      if (r.kind === 'none') r = await ccVerify(tok, enrol ? enrol.id : factor.id, code);
       busy = false; go.disabled = false; no.disabled = false; go.textContent = enrol ? 'Turn on' : 'Continue';
-      if (r.ok) { finish({ ok: true, s: r.s }); return; }
+      if (r.ok) { finish(r.same ? { ok: true, same: true } : { ok: true, s: r.s }); return; }
       if (r.kind === 'wrong') wrong++;
       if (wrong >= CC_TRIES) {   /* locked for this attempt: only the way out is left */
         shut = true; say(o.lockedText || 'Too many wrong codes. Sign in again.'); inp.value = ''; inp.disabled = true; go.hidden = true; no.textContent = o.lockedCancelText || 'Sign in again'; no.onclick = () => finish({ ok: false, why: 'tries' }); no.focus(); return;
@@ -336,7 +350,7 @@ async function secondStep(host, o) {
   if (p.agreed) return { ok: true, s: p.s, fresh: true };
   const c = await codeStep(host, Object.assign({}, o, { tok: p.s.access_token }));   /* the code check upgrades the passkey session */
   if (!c.ok) { await pkEnd(p.s.access_token); return c; }
-  return { ok: true, s: c.s, fresh: true };
+  return { ok: true, s: c.same ? p.s : c.s, fresh: true };
 }
 /* Ask for the second step (passkey or code) on the page's own session.
    Used to open Yatra after a switch-on, for "Stay signed in", and for the admin actions the database wants a code check for.
@@ -366,7 +380,7 @@ async function stepUpRun(o) {
     if (r.ok && r.fresh) {
       if (await ownSwap(r.s)) { secStepMemo = null; ok = true; } else { await pkEnd(r.s.access_token); if (o.must && !locked && typeof siSignOut === 'function') await siSignOut(); }   /* never a different person's session */
     }
-    else if (r.ok) { ownStore(r.s); secStepMemo = null; ok = true; }
+    else if (r.ok) { if (!r.same) ownStore(r.s); secStepMemo = null; ok = true; }
     else if (r.why === 'other') {   /* the passkey was somebody else's: say so on the card, then it closes (opening Yatra signs out) */
       await new Promise(done => { card.innerHTML = '<div class="gate-t mfa-t">Two-step login</div><p class="mfa-p" role="alert">' + esc(r.msg) + '</p><div class="mfa-f"><button type="button" class="mfa-btn" id="ccBack">' + (o.must ? 'Sign out' : 'Close') + '</button></div>'; const b = card.querySelector('#ccBack'); if (b) { b.onclick = () => done(); b.focus(); } else done(); });
       if (o.must && !locked && typeof siSignOut === 'function') { await siSignOut(); }
@@ -395,7 +409,7 @@ async function bindSec() {
   const box = $('#adSec'); if (!box) return;
   try {
     const st = await (await api('rpc/nex_mfa_state', { method: 'POST', body: {} })).json();
-    const mine = (await mfaList())[0] || null, strong = aalNow() === 'aal2' || await passkeyStrong();
+    const mine = (await mfaList())[0] || null, strong = aalNow() === 'aal2' || await passkeyStrong() || (!!mine && await secStepOk());
     let h = '<div class="nx-row-s"><div><b>Your account</b><div class="nx-muted">' + (mine ? 'Two-step login is set up for you.' : 'Not set up yet.') + '</div></div>' + (!mine ? '<div class="nx-btnrow"><button class="nx-btn primary sm" id="secSetup">Set up now</button></div>' : '') + '</div>';
     const pkBy = {};   /* staff name -> their passkeys, filled for admins below */
     let pkKnown = false;   /* false when the passkey list could not be read: the column then says so instead of claiming nobody has one */
