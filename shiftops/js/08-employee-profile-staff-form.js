@@ -463,7 +463,7 @@ function openEmpProfile(id,tab){
   if(_epStaff && _epStaff.id!==id && !_epAvGuard(function(){ openEmpProfile(id,tab); })) return;
   const pg=document.getElementById('empProfilePage'), was=!!(pg&&pg.style.display==='block'), sc=was?pg.scrollTop:0;
   _epAvDraft=null; _epAvBase='';
-  _epStaff=s; _epTab=(tab&&_epTabs().some(function(t){ return t[0]===tab; }))?tab:'overview';
+  _epStaff=s; _epTab=(tab&&_epTabs().some(function(t){ return t[0]===_epNav(tab); }))?tab:'overview';
   _epPage={clockins:0, calls:0, leave:0, punctuality:0};
   _epRenderHeader(); _epRenderStats(); _epRenderTabs();
   if(!was){ const b=document.getElementById('empProfBody'); try{ _epReturnForm(); }catch(e){} if(b) b.innerHTML=''; }   // never the last person's page
@@ -471,8 +471,8 @@ function openEmpProfile(id,tab){
   _epRenderBody(!was);
   if(pg) pg.scrollTop=was?Math.min(sc,_epAnchor()):0;
 }
-/* where the tab strip sits when it has reached the top */
-function _epAnchor(){ const b=document.getElementById('empProfBody'), t=document.getElementById('empProfTabs'); return b&&t?Math.max(0,b.offsetTop-t.offsetHeight-20):0; }
+/* on a phone, where the tab strip sits when it has reached the top. On a computer the tabs are at the side, so a new tab starts at the top */
+function _epAnchor(){ if(innerWidth>900) return 0; const b=document.querySelector('.ep-main'), t=document.getElementById('empProfTabs'); return b&&t?Math.max(0,b.offsetTop-t.offsetHeight-20):0; }
 /* the person before or after this one, by name, on the same tab */
 function _epStep(n){
   const L=staff.slice().sort(function(a,b){ return _hrFull(a).localeCompare(_hrFull(b)); }), i=L.findIndex(function(x){ return _epStaff&&x.id===_epStaff.id; });
@@ -492,29 +492,35 @@ function _epRenderHeader(){
   const role=s.isHubAdmin?'Admin':(s.isTeamLead?'Team Lead':'Team Member'), full=_cdEsc(s.first+' '+s.last);
   document.getElementById('empProfHeader').innerHTML=
     '<div class="avatar ep-av" style="background:'+s.color+'">'+initials(s)+'</div>'+
-    '<div class="ep-id"><h2>'+full+'</h2><div class="ep-meta"><span>'+_cdEsc(s.team||'No team')+'</span><span class="ep-role'+(s.isHubAdmin||s.isTeamLead?' on':'')+'">'+role+'</span>'+
-      (s.email?'<a href="mailto:'+_cdEsc(s.email)+'">'+_cdEsc(s.email)+'</a>':'')+ofbTag(s)+'</div></div>'+ofbBtn(s)+
-    '<div class="ep-now" id="epNow"><span>Today</span><b>&nbsp;</b></div>';
+    '<div class="ep-id"><h2>'+full+'</h2><div class="ep-meta">'+_cdEsc(s.team||'No team')+', '+role.toLowerCase()+ofbTag(s)+'</div><div class="ep-now" id="epNow">&nbsp;</div></div>';
+  document.getElementById('empProfEnd').innerHTML=ofbBtn(s);
   const st=document.getElementById('epStepper'); if(st) st.hidden=!_hrAdmin(); ofbReady();
 }
 
 /* the tabs this person may see */
 function _epTabs(){
-  return [['overview','Overview'],...(epYatraOn()?[['yatra','Yatra']]:[]),...(hrFileOn()?[['hrfile','HR file']]:[]),['availability','Availability'],['clockins','Clock-ins'],['punctuality','Punctuality'],['calls','Call Logs'],['leave','Leave'],['details','Employee information']];
+  return [['overview','Overview'],['punctuality','Attendance'],['leave','Leave'],['availability','Availability'],...(epYatraOn()?[['yatra','Yatra work']]:[]),['calls','Calls'],...(hrFileOn()?[['hrfile','HR file']]:[]),['details','Details and access']];
 }
+/* Attendance has two pages: day by day, and every clock-in. Both sit under the one tab */
+const _epNav=function(t){ return t==='clockins'?'punctuality':t; };
 function _epRenderTabs(){
   const el=document.getElementById('empProfTabs');
-  el.innerHTML=_epTabs().map(function(t){ const on=_epTab===t[0]; return '<button type="button" role="tab" id="ept_'+t[0]+'" aria-controls="empProfBody" aria-selected="'+on+'" tabindex="'+(on?0:-1)+'" data-eptab="'+t[0]+'" onclick="_epSwitch(\''+t[0]+'\')">'+t[1]+'</button>'; }).join('');
-  _epShowTab();
+  el.innerHTML=_epTabs().map(function(t){ const on=_epNav(_epTab)===t[0]; return '<button type="button" role="tab" id="ept_'+t[0]+'" aria-controls="empProfBody" aria-selected="'+on+'" tabindex="'+(on?0:-1)+'" data-eptab="'+t[0]+'" onclick="_epSwitch(\''+t[0]+'\')"><span>'+t[1]+'</span><i id="epn_'+t[0]+'"></i></button>'; }).join('');
+  _epCounts(); _epShowTab();
+}
+/* the name of the page, and its own switch when it has one */
+function _epRenderHead(){
+  const h=document.getElementById('empProfHead'), t=_epNav(_epTab), n=(_epTabs().find(function(x){ return x[0]===t; })||['',''])[1]; if(!h) return;
+  h.innerHTML='<h3>'+n+'</h3>'+(t==='punctuality'?'<div class="hr-seg" role="group" aria-label="Show">'+[['punctuality','Day by day'],['clockins','Every clock-in']].map(function(x){ return '<button type="button" aria-pressed="'+(_epTab===x[0])+'" onclick="_epSwitch(\''+x[0]+'\')">'+x[1]+'</button>'; }).join('')+'</div>':'');
 }
 /* bring the chosen tab into view sideways only */
 function _epShowTab(){
-  const el=document.getElementById('empProfTabs'), b=document.getElementById('ept_'+_epTab); if(!el||!b) return;
+  const el=document.getElementById('empProfTabs'), b=document.getElementById('ept_'+_epNav(_epTab)); if(!el||!b) return;
   if(b.offsetLeft<el.scrollLeft||b.offsetLeft+b.offsetWidth>el.scrollLeft+el.clientWidth) el.scrollLeft=b.offsetLeft-40;
 }
 function _epTabKey(e){
-  const k={ArrowRight:1,ArrowLeft:-1}[e.key]; if(!k) return; e.preventDefault();
-  const T=_epTabs(), i=T.findIndex(function(t){ return t[0]===_epTab; }), n=T[(i+k+T.length)%T.length][0];
+  const k={ArrowRight:1,ArrowLeft:-1,ArrowDown:1,ArrowUp:-1}[e.key]; if(!k) return; e.preventDefault();
+  const T=_epTabs(), i=T.findIndex(function(t){ return t[0]===_epNav(_epTab); }), n=T[(i+k+T.length)%T.length][0];
   _epSwitch(n); const b=document.getElementById('ept_'+n); if(b&&_epTab===n) b.focus({preventScroll:true});
 }
 function _epSwitch(tab){
@@ -522,7 +528,7 @@ function _epSwitch(tab){
   if(prev===tab) return;   // already on this tab — no rebuild, no jump
   if(prev==='availability' && !_epAvGuard(function(){ _epSwitch(tab); })) return;   // unsaved availability edits
   _epTab=tab;
-  document.querySelectorAll('#empProfTabs [data-eptab]').forEach(function(btn){ const on=btn.dataset.eptab===tab; btn.setAttribute('aria-selected',on); btn.tabIndex=on?0:-1; });
+  document.querySelectorAll('#empProfTabs [data-eptab]').forEach(function(btn){ const on=btn.dataset.eptab===_epNav(tab); btn.setAttribute('aria-selected',on); btn.tabIndex=on?0:-1; });
   _epShowTab();
   // The page stays where it is. Only when it is scrolled past the tabs does the new tab start right under them.
   const pg=document.getElementById('empProfilePage'), a=_epAnchor();
@@ -573,7 +579,7 @@ async function _epDetailsPayroll(){
   const box=document.getElementById('epDetailsPayroll'); if(!box) return;
   const s=_epStaff, n=_epSeq; if(!s) return;
   const full=(s.first+' '+s.last).trim();
-  const head='<div style="font-family:var(--mono);font-size:9px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;color:var(--muted);margin-bottom:10px;border-top:1px solid var(--border);padding-top:18px;">Payroll</div>';
+  const head='<h3 class="sf-h">Pay rate</h3>';
   if(!(typeof _canPayroll==='function' && _canPayroll())){
     box.innerHTML=head+'<div style="color:var(--text-dim);font-size:12.5px;">Visible to the Accounts team only.</div>';
     return;
@@ -594,7 +600,7 @@ async function _epDetailsPayroll(){
     const cap=_epPayState.pay_cap, isPreset=(cap===48||cap===76), isCustom=!isPreset;
     const isFlat=(_epPayState.structure!=='tiered');
     box.innerHTML=head+
-      (unset?'<div style="font-size:11px;color:var(--warn);font-weight:700;margin-bottom:10px;">No pay rate on file yet — set one below.</div>':'')+
+      (unset?'<div style="font-size:11px;color:var(--warn);font-weight:700;margin-bottom:10px;">No pay rate on file yet Set one below.</div>':'')+
       '<div class="ep-pay-card">'+
         '<div class="ep-pay-grid">'+
           '<div class="ep-pay-field">'+
@@ -620,7 +626,7 @@ async function _epDetailsPayroll(){
             '<input id="epPayStd" type="number" step="0.01" min="0" value="'+_epPayState.std_rate+'" oninput="_epPayRecalc()">'+
           '</div>'+
           '<div class="ep-pay-field" id="epPayPremWrap">'+
-            '<label>Premium $/h ▲</label>'+
+            '<label>Premium $/h</label>'+
             '<input id="epPayPrem" type="number" step="0.01" min="0" value="'+_epPayState.prem_rate+'" oninput="_epPayRecalc()">'+
           '</div>'+
         '</div>'+
@@ -665,9 +671,9 @@ function _epPayRecalc(){
   const m=v=>'$'+v.toFixed(2);
   const row=(k,v,cls)=>'<div class="row'+(cls?' '+cls:'')+'"><span style="color:var(--text-dim);">'+k+'</span><span'+(cls==='prem-line'?' class="prem"':'')+' style="font-weight:600;">'+v+'</span></div>';
   live.innerHTML=
-    '<div style="font-family:var(--mono);font-size:9px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:var(--muted);margin-bottom:6px;">This week (live)</div>'+
+    '<div class="ep-pay-now">This week at this rate</div>'+
     row('Standard', stdHrs.toFixed(1)+'h · '+m(stdPay))+
-    (structure!=='flat'?row('Premium (over '+cap+'h)', premHrs>0?(premHrs.toFixed(1)+'h · '+m(premPay)):'—', 'prem-line'):'')+
+    (structure!=='flat'?row('Premium (over '+cap+'h)', premHrs>0?(premHrs.toFixed(1)+'h · '+m(premPay)):'None', 'prem-line'):'')+
     '<div class="row total"><span>Total this week</span><span>'+m(stdPay+premPay)+'</span></div>';
 }
 async function _epPaySave(){
@@ -728,7 +734,7 @@ async function _epSaveDetails(){
 function _epRenderBody(blank){
   const b=document.getElementById('empProfBody'); if(!b) return;
   _epSeq++;
-  b.setAttribute('aria-labelledby','ept_'+_epTab);
+  b.setAttribute('aria-labelledby','ept_'+_epNav(_epTab)); _epRenderHead();
   // Before wiping the body, always rescue the shared edit form back into the
   // modal shell — otherwise setting innerHTML destroys it (that's the "click
   // Employee information twice and it collapses to just Save/Cancel" bug).
@@ -791,7 +797,7 @@ function _epHead(cells){ return '<div class="ep-row ep-rowh" style="grid-templat
 /* first page: swap the tab once. Next pages: add under it, and take the button away at the end. */
 function _epRows(kind,reset,head,rowsHtml,n,top){
   const more=n===_EP_PAGE;
-  if(reset){ _epPut((top||'')+'<div class="ep-list" id="_epRowsBox">'+_epHead(head)+rowsHtml+'</div>'+(more?_epMoreBtn(kind):'')); return; }
+  if(reset){ _epPut((top||'')+'<div class="ep-list" id="_epRowsBox" data-kind="'+kind+'">'+_epHead(head)+rowsHtml+'</div>'+(more?_epMoreBtn(kind):'')); return; }
   const c=document.getElementById('_epRowsBox'); if(c) c.insertAdjacentHTML('beforeend',rowsHtml);
   const w=document.querySelector('.ep-more'); if(w){ if(more) w.firstChild.disabled=false; else w.remove(); }
 }
@@ -808,8 +814,8 @@ async function _epLoadClockins(reset){
     const rows=await _epGet('clock_log?staff_name=eq.'+encodeURIComponent(full)+'&order=ts.desc&limit='+_EP_PAGE+'&offset='+off+'&select=action,ts,origin,edited_by');
     if(!_epAlive(n)) return;
     if(reset && (!rows||!rows.length)){ _epPut(_epEmpty('No clock-ins recorded.')); return; }
-    _epRows('clockins',reset,[['Date','1.4fr'],['Status'],['Time'],['Source']],(rows||[]).map(function(r){
-      const src = r.edited_by ? ('manual · '+_cdEsc(r.edited_by)) : _cdEsc(r.origin||'app');
+    _epRows('clockins',reset,[['Date','1.4fr'],['In or out'],['Time'],['How']],(rows||[]).map(function(r){
+      const src = r.edited_by ? ('added by '+_cdEsc(r.edited_by)) : _cdEsc(r.origin||'app');
       return _epRow([{v:_epDate(r.ts),w:'1.4fr'},{v:r.action==='in'?_epDot('ok','In'):_epDot('warn','Out')},{v:_epTime(r.ts)},{v:'<span class="hr-dim">'+src+'</span>'}]);
     }).join(''),(rows||[]).length);
   }catch(e){ if(_epAlive(n)) _epFail('clockins',reset,'Clock-ins'); }
@@ -821,7 +827,7 @@ async function _epLoadCalls(reset){
   try{
     const rows=await _epGet('call_log?logged_by=eq.'+encodeURIComponent(full)+'&deleted_at=is.null&order=created_at.desc&limit='+_EP_PAGE+'&offset='+off+'&select=caller_name,phone_e164,reason,note,created_at,resolved_at,for_team');
     if(!_epAlive(n)) return;
-    if(reset && (!rows||!rows.length)){ _epPut(_epEmpty('No calls logged by this employee.')); return; }
+    if(reset && (!rows||!rows.length)){ _epPut(_epEmpty('They have not logged any calls.')); return; }
     _epRows('calls',reset,[['Date','1.1fr'],['Caller and reason','1.4fr'],['Team'],['Status']],(rows||[]).map(function(r){
       return _epRow([{v:_epDate(r.created_at),w:'1.1fr'},{v:'<b>'+_cdEsc(r.caller_name||'—')+'</b><div class="hr-dim">'+_cdEsc(r.reason||'')+'</div>',w:'1.4fr'},{v:'<span class="hr-dim">'+_cdEsc(r.for_team||r.team||'')+'</span>'},{v:r.resolved_at?_epDot('ok','Handled'):_epDot('warn','Waiting')}]);
     }).join(''),(rows||[]).length);
@@ -845,7 +851,7 @@ function _epLeaveAudit(r,full){
       line+=' · '+(r.status==='approved'?'Approved':'Declined')+(_bad?' (approver not recorded)':' by '+_by)+(when(r.resolved_at)?' · '+when(r.resolved_at):'');
     }
   }
-  return '<div style="font-size:10.5px;color:var(--text-dim);opacity:.8;margin-top:2px;">'+_cdEsc(line)+'</div>';
+  return '<div class="ep-by">'+_cdEsc(line)+'</div>';
 }
 
 async function _epLoadLeave(reset){
@@ -864,42 +870,26 @@ async function _epLoadLeave(reset){
     // Note: even with no records we still render the add-leave form below.
     const badge=st=>_epDot({approved:'ok',pending:'warn',declined:'bad'}[st]||'',_cdEsc(st?st[0].toUpperCase()+st.slice(1):'—'));
     const rowsHtml=(rows||[]).map(function(r){
-      const range=r.from_date===r.to_date?_epDate(r.from_date):(_epDate(r.from_date)+' → '+_epDate(r.to_date));
-      return _epRow([{v:range,w:'1.6fr'},{v:_cdEsc(r.reason||r.reason_type||'')+_epLeaveAudit(r,full)},{v:badge(r.status)}]);
+      const range=r.from_date===r.to_date?_epDate(r.from_date):(_epDate(r.from_date)+' to '+_epDate(r.to_date));
+      return _epRow([{v:range,w:'1.4fr'},{v:_cdEsc(r.reason||r.reason_type||'')+_epLeaveAudit(r,full),w:'1.6fr'},{v:badge(r.status)}]);
     }).join('');
     let addForm='';
     if(reset){
       addForm=
-        '<div style="border:1px solid var(--border);border-radius:11px;padding:14px 16px;margin-bottom:14px;background:var(--panel,rgba(255,255,255,.02));">'+
-          '<div style="display:flex;align-items:center;justify-content:space-between;cursor:pointer;" onclick="_epToggleAddLeave()">'+
-            '<div style="font-size:12.5px;font-weight:700;color:var(--text,#e6e9ef);">Add leave for '+_cdEsc(full)+'</div>'+
-            '<button class="btn btn-primary" style="padding:6px 14px;font-size:12px;font-weight:700;" onclick="event.stopPropagation();_epToggleAddLeave()"><span id="_epAddLvCaret">+ Add leave</span></button>'+
-          '</div>'+
-          '<div id="_epAddLvBody" style="display:none;margin-top:14px;">'+
-            '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px;">'+
-              '<div style="flex:1;min-width:130px;"><label style="font-size:10px;text-transform:uppercase;letter-spacing:.5px;color:var(--text-dim);font-weight:700;">From</label>'+
-                '<input type="date" id="_epLvFrom" class="form-input" style="width:100%;"></div>'+
-              '<div style="flex:1;min-width:130px;"><label style="font-size:10px;text-transform:uppercase;letter-spacing:.5px;color:var(--text-dim);font-weight:700;">To</label>'+
-                '<input type="date" id="_epLvTo" class="form-input" style="width:100%;"></div>'+
-            '</div>'+
-            '<div style="margin-bottom:10px;"><label style="font-size:10px;text-transform:uppercase;letter-spacing:.5px;color:var(--text-dim);font-weight:700;">Reason</label>'+
-              '<select id="_epLvReason" class="form-input" style="width:100%;" onchange="_epLvReasonChange()">'+
+        '<div class="ep-add"><button class="btn btn-primary" type="button" id="_epAddLvBtn" onclick="_epToggleAddLeave()" aria-expanded="false" aria-controls="_epAddLvBody"><span id="_epAddLvCaret">Add leave</span></button>'+
+          '<div id="_epAddLvBody" class="ep-addf" style="display:none">'+
+            '<label class="hr-f"><span>First day</span><input type="date" id="_epLvFrom" class="form-input"></label>'+
+            '<label class="hr-f"><span>Last day</span><input type="date" id="_epLvTo" class="form-input"></label>'+
+            '<label class="hr-f"><span>Reason</span><select id="_epLvReason" class="form-input" onchange="_epLvReasonChange()">'+
                 '<option value="">Select a reason…</option>'+
                 '<option>Time off / away</option><option>Sick leave</option><option>Medical appointment</option>'+
                 '<option>Family / carer\'s</option><option>Study / exam</option><option>Travel</option>'+
-                '<option>Family loss / funeral</option><option>Other</option>'+
-              '</select></div>'+
-            '<div id="_epLvOtherWrap" style="display:none;margin-bottom:10px;"><label style="font-size:10px;text-transform:uppercase;letter-spacing:.5px;color:var(--text-dim);font-weight:700;">Please specify</label>'+
-              '<input type="text" id="_epLvOther" class="form-input" maxlength="200" placeholder="Briefly describe the reason" style="width:100%;"></div>'+
-            '<div id="_epLvMsg" style="font-size:12px;margin-bottom:8px;"></div>'+
-            '<div style="display:flex;justify-content:flex-end;gap:8px;">'+
-              '<button class="btn btn-ghost" style="padding:8px 16px;font-size:12px;" onclick="_epToggleAddLeave()">Cancel</button>'+
-              '<button class="btn btn-primary" id="_epLvSaveBtn" style="padding:8px 18px;font-size:12px;font-weight:700;" onclick="_epAddLeave()">Add as approved</button>'+
-            '</div>'+
-          '</div>'+
-        '</div>';
+                '<option>Family loss / funeral</option><option>Other</option></select></label>'+
+            '<label class="hr-f ep-wide" id="_epLvOtherWrap" style="display:none"><span>What is the reason?</span><input type="text" id="_epLvOther" class="form-input" maxlength="200"></label>'+
+            '<div class="ep-wide ep-addb"><button type="button" class="btn btn-primary" id="_epLvSaveBtn" onclick="_epAddLeave()">Add as approved</button><span id="_epLvMsg" role="status"></span></div>'+
+          '</div></div>';
     }
-    _epRows('leave',reset,[['Dates','1.6fr'],['Reason'],['Status']],rowsHtml||(reset?'<div class="ep-row hr-dim">No leave recorded.</div>':''),(rows||[]).length,addForm);
+    _epRows('leave',reset,[['Dates','1.4fr'],['Reason','1.6fr'],['Status']],rowsHtml||(reset?'<div class="ep-row hr-dim">No leave recorded.</div>':''),(rows||[]).length,addForm);
   }catch(e){ if(_epAlive(n)) _epFail('leave',reset,'Leave'); }
 }
 
@@ -909,8 +899,8 @@ function _epToggleAddLeave(){
   const caret=document.getElementById('_epAddLvCaret');
   if(!body) return;
   const open=body.style.display!=='none';
-  body.style.display=open?'none':'block';
-  if(caret) caret.textContent=open?'+ Add leave':'Close';
+  body.style.display=open?'none':'grid';
+  if(caret) caret.textContent=open?'Add leave':'Close'; const bt=document.getElementById('_epAddLvBtn'); if(bt) bt.setAttribute('aria-expanded',!open);
 }
 function _epLvReasonChange(){
   const sel=document.getElementById('_epLvReason');
@@ -943,7 +933,7 @@ async function _epAddLeave(){
   const sel=document.getElementById('_epLvReason').value;
   const otherTxt=(document.getElementById('_epLvOther').value||'').trim();
   const msg=document.getElementById('_epLvMsg');
-  const setMsg=(t,c)=>{ if(msg){ msg.textContent=t; msg.style.color=c||'#ef4444'; } };
+  const setMsg=(t,c)=>{ if(msg){ msg.textContent=t; msg.style.color=c||'var(--warn)'; } };
   if(!from||!to){ setMsg('Please choose both dates.'); return; }
   if(from>to){ setMsg('End date must be on or after start date.'); return; }
   if(!sel){ setMsg('Please choose a reason.'); return; }
@@ -965,7 +955,7 @@ async function _epAddLeave(){
       })
     });
     if(!(res.ok||res.status===201)) throw new Error('insert failed '+res.status);
-    setMsg('Leave added and approved.', '#10b981');
+    setMsg('Leave added and approved.', 'var(--success)');
     // Reset + refresh the list so the new row shows immediately.
     document.getElementById('_epLvFrom').value='';
     document.getElementById('_epLvTo').value='';
@@ -974,36 +964,35 @@ async function _epAddLeave(){
     _epPage.leave=0;
     const n=_epSeq; setTimeout(function(){ if(_epAlive(n)&&_epTab==='leave') _epLoadLeave(true); }, 500);
   }catch(e){
-    setMsg('Could not add leave — try again.');
+    setMsg('The leave was not added. Try again.');
     if(btn){ btn.disabled=false; btn.textContent='Add as approved'; }
   }
 }
 
-// Punctuality: pair each day's first clock-in against the rostered start isn't
-// trivially available here, so we show each clock-in day with its first punch
-// time and flag notably late mornings (after 9:30) as a light heuristic.
-/* Late here means the same as on the Attendance page and the timesheet: the first clock-in of the day, rounded the way the timesheet rounds it, is after the rostered start. */
+/* Attendance, day by day: the first clock-in and last clock-out of each day beside the rostered time.
+   Late here means the same as on the Attendance page and the timesheet: the first clock-in, rounded the way the timesheet rounds it, is after the rostered start. */
 async function _epLoadPunctuality(reset){
-  const s=_epStaff, full=(s.first+' '+s.last).trim(), n=_epSeq;
-  const off=_epPage.punctuality*_EP_PAGE;
+  const s=_epStaff, full=(s.first+' '+s.last).trim(), n=_epSeq, q=encodeURIComponent(full), off=_epPage.punctuality*_EP_PAGE;
   try{
-    // Pull 'in' punches, newest first
-    const rows=await _epGet('clock_log?staff_name=eq.'+encodeURIComponent(full)+'&action=eq.in&order=ts.desc&limit='+_EP_PAGE+'&offset='+off+'&select=ts');
+    // newest first, 20 clock-ins at a time; the clock-outs and shifts of just those days come with them
+    const rows=await _epGet('clock_log?staff_name=eq.'+q+'&action=eq.in&order=ts.desc&limit='+_EP_PAGE+'&offset='+off+'&select=ts');
     if(!_epAlive(n)) return;
-    if(reset && (!rows||!rows.length)){ _epPut(_epEmpty('No clock-ins to check.')); return; }
-    const dates=(rows||[]).map(function(r){ return _epYmd(r.ts); }), uniq=Array.from(new Set(dates)), start={};
+    if(reset && !rows.length){ _epPut(_epEmpty('No clock-ins yet.')); return; }
+    const dates=rows.map(function(r){ return _epYmd(r.ts); }), uniq=Array.from(new Set(dates)), sh={}, outs={};
     if(uniq.length){
-      const rs=await _epGet('roster_shifts?staff_name=eq.'+encodeURIComponent(full)+'&status=neq.open&shift_date=in.('+uniq.map(function(d){return '"'+d+'"';}).join(',')+')&select=shift_date,start_time');
-      (rs||[]).forEach(function(r){ if(r.shift_date && r.start_time && (!start[r.shift_date]||r.start_time<start[r.shift_date])) start[r.shift_date]=r.start_time; });
+      const R=await Promise.all([_epGet('roster_shifts?staff_name=eq.'+q+'&status=neq.open&shift_date=in.('+uniq.map(function(d){return '"'+d+'"';}).join(',')+')&select=shift_date,start_time,end_time'),
+        _epGet('clock_log?staff_name=eq.'+q+'&action=eq.out&ts=gte.'+encodeURIComponent(_tzIso(uniq[uniq.length-1],'00:00'))+'&ts=lt.'+encodeURIComponent(_tzIso(_hrAdd(uniq[0],1),'00:00'))+'&order=ts.asc&limit=1000&select=ts,notes')]);
+      R[0].forEach(function(r){ const o=sh[r.shift_date]=sh[r.shift_date]||{a:r.start_time,b:r.end_time}; if(r.start_time<o.a) o.a=r.start_time; if(r.end_time>o.b) o.b=r.end_time; });
+      R[1].forEach(function(r){ outs[_epYmd(r.ts)]=r; });
     }
     if(!_epAlive(n)) return;
-    const mins=function(t){ const p=t.split(':'); return (+p[0])*60+(+p[1]); };
-    _epRows('punctuality',reset,[['Date','1.4fr'],['Clock-in'],['Result']],(rows||[]).map(function(r,i){
-      const st=start[dates[i]], late=st?mins(_hhmmFlexSydney(r.ts))-mins(st):0;
-      const tag=dates[i+1]===dates[i]?'<span class="hr-dim">Clocked in again</span>':!st?'<span class="hr-dim">Not rostered</span>':late<=0?_epDot('ok','On time'):_epDot(late<=15?'warn':'bad',hrMin(late)+' late');
-      return _epRow([{v:_epDate(r.ts),w:'1.4fr'},{v:_epTime(r.ts)+(st?'<span class="hr-dim"> · rostered '+_epHm(st)+'</span>':'')},{v:tag}]);
-    }).join(''),(rows||[]).length,'<p class="hr-dim ep-note">The first clock-in of each day against the rostered start, rounded the same way as the timesheet: up to 7 minutes is on time.</p>');
-  }catch(e){ if(_epAlive(n)) _epFail('punctuality',reset,'Punctuality'); }
+    const mins=function(t){ const p=t.split(':'); return (+p[0])*60+(+p[1]); }, today=_todayIsoSydney();
+    _epRows('punctuality',reset,[['Day','1.3fr'],['Rostered','1.4fr'],['In'],['Out'],['Result','1.2fr']],rows.map(function(r,i){
+      const d=dates[i], x=sh[d], late=x?mins(_hhmmFlexSydney(r.ts))-mins(x.a):0, again=dates[i+1]===d, o=outs[d], last=dates[i-1]!==d, forgot=o&&/^\s*auto/i.test(o.notes||'');
+      const tag=again?'<span class="hr-dim">Clocked in again</span>':!x?'<span class="hr-dim">Not rostered</span>':late<=0?_epDot('ok','On time'):_epDot(late<=15?'warn':'bad',hrMin(late)+' late');
+      return _epRow([{v:d.slice(0,4)===today.slice(0,4)?_hrDay(d):_epDate(r.ts),w:'1.3fr'},{v:x&&!again?'<span class="hr-dim">'+_epHm(x.a)+' to '+_epHm(x.b)+'</span>':'',w:'1.4fr'},{v:_epTime(r.ts)},{v:!last?'':forgot?'<span class="ep-warn">Forgot</span>':o&&o.ts>r.ts?_epTime(o.ts):d===today?'<span class="hr-dim">Still in</span>':'<span class="ep-warn">Forgot</span>'},{v:tag,w:'1.2fr'}]);
+    }).join(''),rows.length,'<p class="hr-dim ep-note">Up to 7 minutes after the start is on time, the same as the timesheet.</p>');
+  }catch(e){ if(_epAlive(n)) _epFail('punctuality',reset,'Attendance'); }
 }
 
 function editStaff(id){

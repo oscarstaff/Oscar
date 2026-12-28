@@ -21,7 +21,7 @@ function _sydToday(){ return new Date().toLocaleDateString('sv-SE',{timeZone:'Au
 <link rel="stylesheet" href="shiftops/css/04-early.css?v=1">
 <link rel="stylesheet" href="shiftops/css/05-apple-layer.css?v=1">
 <link rel="stylesheet" href="shiftops/css/06-hr.css?v=1">
-<link rel="stylesheet" href="shiftops/css/07-profile.css?v=2">
+<link rel="stylesheet" href="shiftops/css/07-profile.css?v=3">
 <script src="oldsession.js?v=1"></script>
 <script src="idleguard.js?v=4"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -388,13 +388,19 @@ function _sydToday(){ return new Date().toLocaleDateString('sv-SE',{timeZone:'Au
 <div id="empProfilePage" class="ep" style="display:none">
   <div class="ep-in">
     <div class="ep-top">
-      <button type="button" onclick="closeEmpProfile()" class="btn btn-ghost">← Back to Employees</button>
+      <button type="button" onclick="closeEmpProfile()" class="btn btn-ghost">‹ All employees</button>
       <div class="ep-step" id="epStepper" hidden><button type="button" class="btn btn-ghost" onclick="_epStep(-1)" aria-label="Previous person">‹ Previous</button><button type="button" class="btn btn-ghost" onclick="_epStep(1)" aria-label="Next person">Next ›</button></div>
     </div>
-    <div id="empProfHeader" class="ep-hd"></div>
-    <div id="empProfStats" class="ep-stats"></div>
-    <div id="empProfTabs" class="ep-tabs" role="tablist" aria-label="Employee profile" onkeydown="_epTabKey(event)"></div>
-    <div id="empProfBody" role="tabpanel"></div>
+    <div class="ep-side">
+      <div id="empProfHeader" class="ep-hd"></div>
+      <div id="empProfTabs" class="ep-tabs" role="tablist" aria-label="Employee profile" onkeydown="_epTabKey(event)"></div>
+      <dl id="empProfFacts" class="ep-facts"></dl>
+      <div id="empProfEnd" class="ep-end"></div>
+    </div>
+    <div class="ep-main">
+      <div id="empProfHead" class="ep-bh"></div>
+      <div id="empProfBody" role="tabpanel"></div>
+    </div>
   </div>
 </div>
 </div>
@@ -502,8 +508,8 @@ function _sydToday(){ return new Date().toLocaleDateString('sv-SE',{timeZone:'Au
     <div id="empProfilePanel" style="display:none;margin-bottom:18px;"></div>
     <div id="staffFormMovable">
     <div class="form-row">
-      <div class="form-group"><label class="form-label">First Name</label><input type="text" class="form-input" id="staffFirstName" placeholder="Jane"></div>
-      <div class="form-group"><label class="form-label">Last Name</label><input type="text" class="form-input" id="staffLastName" placeholder="Smith"></div>
+      <div class="form-group"><label class="form-label">First name</label><input type="text" class="form-input" id="staffFirstName" placeholder="Jane"></div>
+      <div class="form-group"><label class="form-label">Last name</label><input type="text" class="form-input" id="staffLastName" placeholder="Smith"></div>
     </div>
     <div class="form-row">
       <div class="form-group"><label class="form-label">Team</label>
@@ -523,13 +529,13 @@ function _sydToday(){ return new Date().toLocaleDateString('sv-SE',{timeZone:'Au
       </div>
     </div>
     <div class="form-row">
-      <div class="form-group"><label class="form-label">Employment Type</label>
+      <div class="form-group"><label class="form-label">Employment type</label>
         <select class="form-input" id="staffType"><option value="full">Full-time</option><option value="part">Part-time</option><option value="casual">Casual</option></select>
       </div>
-      <div class="form-group"><label class="form-label">Max Hours / Week</label><input type="number" class="form-input" id="staffMaxHours" value="38" min="1" max="80"></div>
+      <div class="form-group"><label class="form-label">Most hours a week</label><input type="number" class="form-input" id="staffMaxHours" value="38" min="1" max="80"></div>
     </div>
     <div class="form-row">
-      <div class="form-group"><label class="form-label">Date of Birth</label><input type="date" class="form-input" id="staffBirthday"></div>
+      <div class="form-group"><label class="form-label">Date of birth</label><input type="date" class="form-input" id="staffBirthday"></div>
       <div class="form-group"><label class="form-label">Pronouns</label><input type="text" class="form-input" id="staffPronouns" placeholder="she/her, he/him, they/them"></div>
     </div>
     <div class="form-row">
@@ -538,8 +544,8 @@ function _sydToday(){ return new Date().toLocaleDateString('sv-SE',{timeZone:'Au
     </div>
     <div id="staffAdminSection" style="display:none;margin-top:18px;padding-top:18px;border-top:1px solid var(--border);">
 
-      <div style="font-family:var(--mono);font-size:9px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;color:var(--muted);margin-bottom:6px;">App Access</div>
-      <div style="font-size:11px;color:var(--text-dim);margin-bottom:10px;line-height:1.5;">Which Nexus apps this person can open.</div>
+      <h3 class="sf-h">App access</h3>
+      <div class="sf-p">Which Nexus apps this person can open.</div>
       <div id="staffAccessChecks" style="display:flex;flex-direction:column;gap:9px;margin-bottom:18px;">
         <label class="sa-acc-row"><input type="checkbox" id="saAccess_formcraft"><span class="sa-acc-label">FormCraft</span><span class="sa-acc-desc">PDF form filler</span></label>
         <label class="sa-acc-row"><input type="checkbox" id="saAccess_slip"><span class="sa-acc-label">Slip</span><span class="sa-acc-desc">Tax invoices</span></label>
@@ -547,14 +553,14 @@ function _sydToday(){ return new Date().toLocaleDateString('sv-SE',{timeZone:'Au
         <label class="sa-acc-row"><input type="checkbox" id="saAccess_borekade"><span class="sa-acc-label">Bore-KADE</span><span class="sa-acc-desc">Arcade</span></label>
       </div>
 
-      <div style="font-family:var(--mono);font-size:9px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;color:var(--muted);margin-bottom:6px;">Permissions</div>
-      <div style="font-size:11px;color:var(--text-dim);margin-bottom:10px;line-height:1.5;">What this person can do in Oprs EMS. <b>Admin</b> grants full manager rights (roster + timesheet) and includes Oprs EMS access automatically.</div>
+      <h3 class="sf-h">Permissions</h3>
+      <div class="sf-p">What this person can do in Oprs EMS. <b>Admin</b> grants full manager rights (roster + timesheet) and includes Oprs EMS access automatically.</div>
       <div id="staffPermChecks" style="display:flex;flex-direction:column;gap:9px;margin-bottom:14px;">
         <label class="sa-acc-row"><input type="checkbox" id="saAccess_shiftops"><span class="sa-acc-label">Team Lead</span><span class="sa-acc-desc">Read-only Oprs EMS, own team</span></label>
         <label class="sa-acc-row sa-acc-admin"><input type="checkbox" id="saAccess_admin" onchange="onStaffAdminToggle(this)"><span class="sa-acc-label">Admin</span><span class="sa-acc-desc">Full manager rights</span></label>
       </div>
 
-      <button type="button" id="modalSetPasswordBtn" onclick="modalSetPassword()" class="btn btn-ghost" style="padding:8px 14px;font-size:12.5px;font-weight:600;background:rgba(61,158,255,.12);color:#3d9eff;border:1px solid rgba(61,158,255,.35);">Set Password</button>
+      <button type="button" id="modalSetPasswordBtn" onclick="modalSetPassword()" class="btn btn-ghost" style="padding:8px 14px;font-size:12.5px;font-weight:600;background:rgba(61,158,255,.12);color:#3d9eff;border:1px solid rgba(61,158,255,.35);">Set password</button>
     </div>
     </div><!-- /staffFormMovable -->
     <div class="modal-actions" id="staffModalActions">
@@ -803,7 +809,7 @@ function _sydToday(){ return new Date().toLocaleDateString('sv-SE',{timeZone:'Au
 <script src="shiftops/js/05-class-days.js?v=2"></script>
 <script src="shiftops/js/06-availability-pdf-edit.js?v=1"></script>
 <script src="shiftops/js/07-staff-list-role-view-modals.js?v=5"></script>
-<script src="shiftops/js/08-employee-profile-staff-form.js?v=6"></script>
+<script src="shiftops/js/08-employee-profile-staff-form.js?v=7"></script>
 <script src="shiftops/js/09-auto-allocate-export.js?v=8"></script>
 <script src="shiftops/js/10-nav-wellbeing-health.js?v=3"></script>
 <script src="shiftops/js/11-team-lead-devices.js?v=2"></script>
@@ -812,8 +818,8 @@ function _sydToday(){ return new Date().toLocaleDateString('sv-SE',{timeZone:'Au
 <script src="shiftops/js/14-init-conflict-radar-morning-board.js?v=14"></script>
 <script src="payroll.js?v=11"></script>
 <script src="shiftops/js/15-hr.js?v=2"></script>
-<script src="shiftops/js/16-profile.js?v=1"></script>
-<script src="shiftops/js/17-offboard.js?v=2"></script>
+<script src="shiftops/js/16-profile.js?v=2"></script>
+<script src="shiftops/js/17-offboard.js?v=3"></script>
 <script id="so-early-js">
 /* ── EARLY CLOCK-INS ──────────────────────────────────────────────────────
    Nexus files a row in clock_early_notices when someone clocks in more than
