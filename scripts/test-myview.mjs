@@ -45,12 +45,12 @@ function page(o = {}) {   // o.noView: pl-view.js did not load; o.after: code ru
   const root = { getAttribute: k => (k in att ? att[k] : null), setAttribute: (k, v) => { att[k] = String(v); }, removeAttribute: k => { delete att[k]; }, hasAttribute: k => k in att, classList: { add() {}, remove() {} } };
   const document = { documentElement: root, body, get activeElement() { return doc.activeElement; }, createElement: t => new El(t), querySelector: s => doc.querySelector(s), querySelectorAll: s => doc.querySelectorAll(s), getElementById: i => doc.querySelector('#' + i), addEventListener: (t, f) => { (S.doc[t] = S.doc[t] || []).push(f); } }; S.doc = {}; S.win = win; S.att = att;
   const localStorage = { getItem: k => { if (o.dead) throw new Error('SecurityError'); return k in store ? store[k] : null; }, setItem: (k, v) => { if (o.dead || o.full) throw new Error('QuotaExceededError'); store[k] = String(v); }, removeItem: k => { if (o.dead) throw new Error('SecurityError'); delete store[k]; } };
-  const zoom = () => ({ small: 0.7, medium: 0.85, large: 1 })[att['data-size']] || (att['data-look'] === 'quiet' ? 0.85 : 1);
+  const zoom = () => ({ small: 0.7, medium: 0.85, large: 1 })[att['data-size']] || 0.85;
   const ctx = { console: { ...console, warn() {} }, document, localStorage, navigator: {}, Date, JSON, Math, setTimeout, location: { hash: o.hash || '' }, matchMedia: () => ({ matches: true }), innerWidth: 1366, innerHeight: 800, scrollY: 700, scrollTo: (x, y) => S.scrolled.push(y), dispatchEvent: e => { S.resized = (S.resized || 0) + 1; }, Event: class {},
     addEventListener: (t, f) => { (win[t] = win[t] || []).push(f); }, history: { state: o.state || null, replaceState: (s, t, u) => { S.went.push(u); ctx.location.hash = u; } },
     ME: { name: o.name || 'Test Staff', admin: !!o.admin, hub: o.hub !== false }, $: (s, r) => (r || document).querySelector(s), $$: (s, r) => [...(r || document).querySelectorAll(s)], esc: s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'), ico: n => '<svg class="nx-ico" data-i="' + n + '"></svg>',
     bodyZoom: zoom, plMapResize: () => { S.map = (S.map || 0) + 1; }, hidToggle: (l, on) => { l.hidden = !on; }, pageFade: f => f(), navDrawer() {}, navSideInit() {}, tourStart() {}, isRecord: () => false, canDecideTransfer: () => true, payTransferReady: async () => true, payTransferCount: async () => { S.asked++; return S.count; } };
-  ctx.window = ctx; ctx.globalThis = ctx; vm.createContext(ctx); if (o.old) store.yl_look = 'pro';
+  ctx.window = ctx; ctx.globalThis = ctx; vm.createContext(ctx);
   vm.runInContext(read('pipeline/theme.js'), ctx); vm.runInContext(CODE, ctx); if (!o.noView) vm.runInContext(VIEW, ctx); if (o.after) vm.runInContext(o.after, ctx);
   S.r = x => vm.runInContext(x, ctx); S.j = x => JSON.parse(S.r('JSON.stringify(' + x + ')')); S.nav = doc.querySelector('#nav'); S.q = s => doc.querySelector(s); S.qa = s => doc.querySelectorAll(s);
   S.links = () => S.qa('#nav a[data-k]').map(a => a.dataset.k); S.saved = () => JSON.parse(store['yl_view_' + ctx.ME.name] || 'null');
@@ -139,9 +139,9 @@ await T('9. the start page applies only to a fresh opening with no page in the a
   const p = page({ store: { 'yl_view_Test Staff': JSON.stringify({ start: '/gone' }) } }); p.r('viewStart()'); assert.deepEqual(p.went, []);
   assert.match(read('pipeline/pl-live.js'), /q\.toString\(\) \+ \(location\.hash \|\| '#\/'\)/, 'the version refresh keeps the Overview as a page');
 });
-await T('10. Reset puts back size, rows, menu and start page, and keeps Light or Dark and the look', () => {
-  const p = page({ store: { yl_theme: 'pro-dark', yl_look: 'pro' } }); p.r('viewSet("size", "small")'); p.r('viewSet("rows", "compact")'); p.r('viewSet("start", "/tasks")'); p.r('viewShow("/leads", false)'); assert.deepEqual(Object.keys(p.saved()).sort(), ['menu', 'rows', 'size', 'start', 'v']);
-  p.r('viewReset()'); assert.deepEqual(p.store, { yl_theme: 'pro-dark', yl_look: 'pro' }); assert.equal(p.att['data-size'], undefined); assert.equal(p.att['data-theme'], 'pro-dark'); assert.deepEqual(p.links(), ['/', ...STD]);
+await T('10. Reset puts back size, rows, menu and start page, and keeps Light or Dark', () => {
+  const p = page({ store: { yl_theme: 'pro-dark' } }); p.r('viewSet("size", "small")'); p.r('viewSet("rows", "compact")'); p.r('viewSet("start", "/tasks")'); p.r('viewShow("/leads", false)'); assert.deepEqual(Object.keys(p.saved()).sort(), ['menu', 'rows', 'size', 'start', 'v']);
+  p.r('viewReset()'); assert.deepEqual(p.store, { yl_theme: 'pro-dark' }); assert.equal(p.att['data-size'], undefined); assert.equal(p.att['data-theme'], 'pro-dark'); assert.deepEqual(p.links(), ['/', ...STD]);
 });
 await T('11. ten menu edits: one More menu, one set of page listeners, and the button still works', () => {
   const p = page(), count = () => JSON.stringify([Object.entries(p.doc).map(([k, v]) => k + v.length), Object.entries(p.win).map(([k, v]) => k + v.length)]), before = count();
@@ -159,7 +159,7 @@ await T('13. My view broken or missing: the standard menu, "not hidden", and not
     const own = /viewLoad|viewApply|viewBoot|viewLayout|viewMenu|viewPages|viewStd/.test(b.after || 'viewLayout'), p = page({ ...b, admin: true, store: { ...saved } }), why = b.after || 'no file';
     if (own) { assert.equal(p.nav.textContent, std.nav.textContent, why); assert.deepEqual(p.links(), std.links(), why); assert.equal(p.q('#navHid'), null); }
     p.count = 1; await p.r('navTransferDot()'); p.r('setNav("/calls")'); assert.equal(p.q('#nav a[aria-current="page"]').dataset.k, '/calls', why); p.q('#navMisc').fire('click'); assert.equal(p.q('#miscMenu').hidden, false, why); assert.ok(p.qa('#miscMenu a').length > 0, why);
-    assert.equal(typeof p.r('navTry(() => viewStart())'), 'boolean'); assert.equal(typeof p.r('TOUR.find(x => /No more More/.test(x.t)).w()'), 'boolean');
+    assert.equal(typeof p.r('navTry(() => viewStart())'), 'boolean'); assert.equal(typeof p.r('TOUR.find(x => /^More pages$/.test(x.t)).w()'), 'boolean');
   }
   assert.ok(!page({ noView: true }).att.hasOwnProperty('data-myview')); assert.ok(page().att.hasOwnProperty('data-myview'), 'the buttons show only once it works');
   const bt = router.slice(router.indexOf('async function boot()')); assert.match(bt, /\n  navViewBoot\(\);/); assert.equal(page({ after: boomIn('viewApply'), noBoot: true, store: { ...saved, yl_size: 'large' } }).r('navViewBoot(); document.documentElement.getAttribute("data-size")'), null); assert.match(bt, /\n  navTry\(\(\) => viewStart\(\)\);\n  render\(\);/);
@@ -186,7 +186,7 @@ await T('theme.js: first paint from the copies, and other tabs follow until the 
   p.r('viewBoot()'); say('yl_size', 'large'); assert.equal(p.att['data-size'], undefined, 'someone else\'s copy is ignored'); p.r('setNav("/")'); say('yl_view_Test Staff', '{"size":"medium","menu":' + JSON.stringify({ groups: [], hidden: [] }) + '}'); assert.equal(p.att['data-size'], 'medium');
 });
 await T('the tour: the More step only with the standard menu, and a My view step', () => {
-  const p = page(), more = () => p.r('TOUR.find(x => /No more More/.test(x.t)).w()'); assert.equal(more(), true); p.r('viewShow("/calls", false)'); assert.equal(more(), false); assert.ok(p.r('TOUR.some(x => x.s === "#viewBtn")')); assert.match(router, /\(!x\.w \|\| x\.w\(\)\) && tourVisible/);
+  const p = page(), more = () => p.r('TOUR.find(x => /^More pages$/.test(x.t)).w()'); assert.equal(more(), true); p.r('viewShow("/calls", false)'); assert.equal(more(), false); assert.ok(p.r('TOUR.some(x => x.s === "#viewBtn")')); assert.match(router, /\(!x\.w \|\| x\.w\(\)\) && tourVisible/);
 });
 await T('wiring: the page, the loader, the size rules (computers only)', () => {
   const h = read('nex.html'); assert.match(h, /id="viewBtn"[^>]*data-view-open/); assert.match(h, /'pl-view',/);
