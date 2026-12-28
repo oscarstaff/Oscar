@@ -7,10 +7,12 @@
 // Deploy with verify_jwt OFF (the caller is the database; the secret above is the check). Needs the usual SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.
 // 24 Dec 2026: hub admins can edit the wording in Yatra > Admin > Emails (template.ts). POST { test: true, subject, body } with a hub admin's own sign-in sends them a test of it (etTest checks who they are).
 // 28 Dec 2026: the email follows the course. A care course (the 'care' document list), no course, or a course with no document list gets 'welcome'; any other course gets 'welcome_course' with its own documents.
-// Deployed as three files: index.ts (this file), email.ts (= scripts/edge/welcome-email.ts) and template.ts (= scripts/edge/email-template.ts).
+// 28 Dec 2026: a course without the Google enrolment form gets its checklist attached as a Word file, once the mail script says it can attach files (its quota answer has files: true); until then the email lists the details instead.
+// Deployed as four files: index.ts (this file), email.ts (= scripts/edge/welcome-email.ts), template.ts (= scripts/edge/email-template.ts) and checklist.ts (= scripts/edge/checklist-file.ts).
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { courseDocList, courseFirstStep, COURSE_BODY, COURSE_DETAILS_STEP, welcomeText, welcomeHtml, WELCOME_SUBJECT } from "./email.ts";
+import { courseDocList, courseFirstStep, courseHasForm, COURSE_BODY, welcomeText, welcomeHtml, WELCOME_SUBJECT } from "./email.ts";
 import { etFirst, etLoad, etMake, etTest } from "./template.ts";
+import { checklistDocx, checklistName } from "./checklist.ts";
 
 const SB = Deno.env.get("SUPABASE_URL")!;
 const ANON = Deno.env.get("SUPABASE_ANON_KEY")!;
@@ -38,14 +40,28 @@ async function rest(path: string, init: RequestInit = {}) {
 }
 
 // The course of the newest enrolment when it has its own document list, or null for the standard (care) email. A read that fails throws: the email waits for the next try rather than asking for the wrong documents.
-async function ownCourse(studentId: string): Promise<{ name: string; list: string; step: string } | null> {
+async function ownCourse(studentId: string): Promise<{ name: string; list: string; types: any[] } | null> {
   const e = (await rest(`nex_enrolments?student_id=eq.${studentId}&deleted_at=is.null&select=qualification_id&order=created_at.desc,id.desc&limit=1`))[0];
   if (!e || !e.qualification_id) return null;
   const q = (await rest(`nex_qualifications?id=eq.${e.qualification_id}&select=name,doc_group`))[0];
   if (!q || !q.doc_group || q.doc_group === "care") return null;
   const types = await rest(`nex_doc_types?group_key=eq.${encodeURIComponent(q.doc_group)}&active=is.true&select=name,note,only_if&order=position,name`), list = courseDocList(types);
-  return list ? { name: String(q.name).replace(/[\[\]*<>]/g, "").trim(), list, step: courseFirstStep(types) } : null;
+  return list ? { name: String(q.name).replace(/[\[\]*<>]/g, "").trim(), list, types } : null;
 }
+
+// can the mail script attach files? An older script ignores them, so the email must not promise one.
+async function canAttach(): Promise<boolean> {
+  try {
+    const r = await fetch(MAIL_URL, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ key: MAIL_KEY, action: "quota" }), redirect: "follow", signal: AbortSignal.timeout(8000) });
+    return JSON.parse(await r.text()).files === true;
+  } catch { return false; }
+}
+function checklist(course: string, types: any[], have: Record<string, string>) {
+  let s = "";
+  for (const c of checklistDocx(course, types, have)) s += String.fromCharCode(c);
+  return [{ name: checklistName(course), type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", data: btoa(s) }];
+}
+const SAMPLE = [{ name: "Passport" }, { name: "Visa copy", note: "Old visa as well as current" }, { name: "Most recent resume", note: "Word file" }, { name: "Payslips", only_if: "optional" }];
 
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
@@ -54,8 +70,9 @@ serve(async (req) => {
     const b = await req.json().catch(() => ({}));
     if (b && b.test) {
       const key = b.key === "welcome_course" ? "welcome_course" : "welcome";
-      const [o, st] = await etTest({ SB, ANON, jwt: (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, ""), key, subject: b.subject, body: b.body, mailUrl: MAIL_URL, mailKey: MAIL_KEY, fromName: FROM_NAME,
-        make: (t: any) => etMake(t, key, { "First name": "Robin", "Staff name": "S. Staff", "Course": "Certificate III in Commercial Cookery", "First step": COURSE_DETAILS_STEP, "Document list": "1. Passport\n2. Visa copy (Old visa as well as current)\n3. Most recent resume (Word file)\n\nPlease also send these if you have them:\n* Payslips" }) });
+      const file = key === "welcome_course" && !!MAIL_URL && await canAttach(), name = "Certificate III in Commercial Cookery";
+      const [o, st] = await etTest({ files: file ? checklist(name, SAMPLE, { "Full name": "Robin Sample" }) : undefined, SB, ANON, jwt: (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, ""), key, subject: b.subject, body: b.body, mailUrl: MAIL_URL, mailKey: MAIL_KEY, fromName: FROM_NAME,
+        make: (t: any) => etMake(t, key, { "First name": "Robin", "Staff name": "S. Staff", "Course": name, "First step": courseFirstStep(SAMPLE, file), "Document list": courseDocList(SAMPLE) }) });
       return json(o, st);
     }
     const secret = req.headers.get("x-cron-secret") || "";
@@ -71,6 +88,7 @@ serve(async (req) => {
     const tpl = rows.length ? await etLoad((q: string) => rest(q), "welcome") : null;   // the hub admins' own wording, if they saved one
     const tplCourse = rows.length ? await etLoad((q: string) => rest(q), "welcome_course") : null;
     let sent = 0, failed = 0, skipped = 0;
+    let attach: boolean | null = null;   // asked once per run, only when a course needs it
     for (const row of rows) {
       // take the row: only one run can win this update
       const mine: any[] = await rest(`nex_welcome_mail?student_id=eq.${row.student_id}&or=(status.eq.pending,status.eq.failed)&attempts=lt.${MAX_TRIES}`, {
@@ -78,12 +96,13 @@ serve(async (req) => {
       });
       if (!mine.length) continue;
       let to = String(row.to_email || "").trim(), first = "";
+      const have: Record<string, string> = {};   // typed into the checklist for them
       try {
-        const st = await rest(`nex_students?id=eq.${row.student_id}&select=first_name,email,deleted_at`);
+        const st = await rest(`nex_students?id=eq.${row.student_id}&select=first_name,last_name,phone,email,deleted_at`);
         const rec = st && st[0];
         first = String((rec && rec.first_name) || "").trim().split(/\s+/)[0].replace(/[\u0000-\u001f<>]/g, "").slice(0, 40);
         const now = rec && !rec.deleted_at ? String(rec.email || "").trim().toLowerCase() : "";
-        if (now) to = now;
+        if (now) { to = now; have["Full name"] = [rec.first_name, rec.last_name].map((v: any) => String(v || "").trim()).filter(Boolean).join(" ").slice(0, 120); have["Mobile number"] = String(rec.phone || "").trim().slice(0, 40); have["Email"] = now; }
       } catch { /* send to the address on the row, without a name */ }
       const fail = async (msg: string, count = true) => rest(`nex_welcome_mail?student_id=eq.${row.student_id}`, {
         method: "PATCH", headers: { Prefer: "return=minimal" },
@@ -107,12 +126,17 @@ serve(async (req) => {
       }
       try {
         const course = await ownCourse(row.student_id);
-        const vals = { "First name": etFirst(first) || "Student", "Staff name": sender, "Course": course ? course.name : "", "First step": course ? course.step : "", "Document list": course ? course.list : "" };
+        let files: any[] | undefined;
+        if (course && !courseHasForm(course.types)) {
+          if (attach === null) attach = await canAttach();
+          if (attach) files = checklist(course.name, course.types, have);
+        }
+        const vals = { "First name": etFirst(first) || "Student", "Staff name": sender, "Course": course ? course.name : "", "First step": course ? courseFirstStep(course.types, !!files) : "", "Document list": course ? course.list : "" };
         const m = course ? (tplCourse && etMake(tplCourse, "welcome_course", vals)) || etMake({ subject: WELCOME_SUBJECT, body: COURSE_BODY }, "welcome_course", vals)
           : (tpl && etMake(tpl, "welcome", vals)) || { subject: WELCOME_SUBJECT, body: welcomeText(first, sender), html: welcomeHtml(first, sender) };
         const mr = await fetch(MAIL_URL, {
           method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, redirect: "follow",
-          body: JSON.stringify({ key: MAIL_KEY, to, subject: m.subject, text: m.body, html: m.html, fromName: FROM_NAME }),
+          body: JSON.stringify({ key: MAIL_KEY, to, subject: m.subject, text: m.body, html: m.html, fromName: FROM_NAME, attachments: files }),
         });
         const mt = await mr.text();
         let mj: any = null;
