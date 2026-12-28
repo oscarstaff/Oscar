@@ -1012,6 +1012,7 @@ function pyStatusCell(p) {
   if (wait && (rej || pend)) sub.push('<span class="w" title="An admin checks the cash handover">Cash: admin to check</span>');
   if (p.auto_verified) sub.push('<span title="' + esc(p.auto_review_at ? 'Added by ' + (p.auto_verified_by || 'a hub admin') + ' and checked by ' + (p.auto_review_by || 'Accounts') : 'Added by ' + (p.auto_verified_by || 'a hub admin') + '. Accounts check it later.') + '">Auto-verified</span>');
   if (p.auto_verified && p.handover_status === 'verified') sub.push('<span class="w" title="' + esc(p.handover_note || 'Added by a hub admin, so no second person checked the handover') + '">Cash handover not checked</span>');   /* a hub admin's cash skips the second-person check: never show it as checked */
+  if (!main && p.verify_status === 'confirmed' && p.verify_note === PAY_ACC) sub.push('<span title="Added by ' + esc(p.verified_by || 'Accounts') + ' of Accounts. Nobody else checked it.">Added by Accounts</span>');
   const dup = pdTag(p);
   if (!main && !sub.length && !dup) return '';
   return '<div class="nx-statcell">' + main + dup + (sub.length ? '<div class="nx-substat">' + sub.join(' · ') + '</div>' : '') + '</div>';

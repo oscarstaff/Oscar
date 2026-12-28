@@ -65,7 +65,7 @@ t('no screen still says only hub admins can void, delete, restore or decide a tr
   assert.ok(!/ME\.hub \? ' You are a hub admin/.test(s));
 });
 t('auto-verify and the hub-only cash wording stay as they were', () => {
-  const s = read('pipeline/pl-core.js'); assert.match(s, /Added by a hub admin, so no second person checked the handover/); assert.match(s, /const payMethodHelp = \(\) => ME\.hub && PAYX\.auto/);
+  const s = read('pipeline/pl-core.js'); assert.match(s, /Added by a hub admin, so no second person checked the handover/); assert.match(s, /: ME\.hub && PAYX\.auto \? 'Cash you record is verified at once/);
 });
 t('the SQL: every change is checked against the live text, backed up, reversible, and leaves admin choice and auto-verify alone', () => {
   const q = read('scripts/sql/yatra-admin-parity.sql');
@@ -76,7 +76,7 @@ t('the SQL: every change is checked against the live text, backed up, reversible
     .forEach(f => assert.match(q, new RegExp("array\\['public\\." + f + '\\(')));
 });
 t('index.html loads the new Yatra version, and the check workflow runs this file', () => {
-  assert.match(read('index.html'), /nex\.html\?v=363/); assert.match(read('.github/workflows/check.yml'), /test-adminparity\.mjs/);
+  assert.match(read('index.html'), /nex\.html\?v=364/); assert.match(read('.github/workflows/check.yml'), /test-adminparity\.mjs/);
 });
 console.log('test-adminparity: all ' + n + ' tests passed');
 /* Self-Requests: the row spacing has to beat the general .nx-table td rule, which had set it to 0 (28 Dec 2026) */
