@@ -30,10 +30,10 @@ const src = read('scripts/edge/nex-fresh-words.ts').replace(/^import .*$/m, '').
 let handler, calls, google, gate = 'ok', env = { SUPABASE_URL: 'https://x.test', SUPABASE_ANON_KEY: 'anon', PIP_GEMINI_KEY: 'k' }, logs = [];
 const ctx = vm.createContext({ serve: h => { handler = h; }, Deno: { env: { get: k => env[k] } }, Response, AbortSignal, DOMException, URL, Math, Date, console: { error: (...a) => logs.push(a.join(' ')) },
   fetch: async (u, o) => { calls.push([u, o]); if (/nex_pip_take/.test(u)) return gate === 'no' ? new Response('{"code":"42501"}', { status: 403 }) : new Response(JSON.stringify(gate)); return google(u, JSON.parse(o.body)); } });
-vm.runInContext(src + '\nthis.cleanOut = cleanOut; this.cleanIn = cleanIn;', ctx);
+vm.runInContext(src + '\nthis.cleanOut = cleanOut; this.cleanIn = cleanIn; this.HOUSE = HOUSE; this.houseVoice = houseVoice;', ctx);
 const ask = async (b, jwt = 'me') => { calls = []; logs = []; const r = await handler(new Request('https://x.test', { method: 'POST', headers: jwt ? { Authorization: 'Bearer ' + jwt } : {}, body: JSON.stringify(b) })); return [r.status, await r.json()]; };
 const says = o => async () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(o) }] } }] }));
-const W = freshTake(S, sub, mail).send, GOOD = { subject: 'Documents we still need for [Course]', opening: 'I am writing about your enrolment for [Course]. We are nearly there.', closing: 'Send them through when you can. If you get stuck, call us on [Phone].' };
+const W = freshTake(S, sub, mail).send, GOOD = { subject: 'Remaining Documents for Enrolment: [Course]', opening: 'We hope you are doing well. This is a follow up regarding your enrolment for [Course].', closing: 'Please send us the outstanding documents at your earliest convenience. If you require assistance, please do not hesitate to contact us at [Phone].' };
 
 await t('a good answer comes back; Google gets only those three parts and no key goes in the address', async () => {
   google = says(GOOD); const [s, r] = await ask(W); assert.equal(s, 200); assert.deepEqual(r, { ok: true, ...GOOD });
@@ -43,8 +43,13 @@ await t('a part that breaks a rule keeps the team\'s own words', async () => {
   for (const bad of ['Guaranteed jobs when you finish [Course] with our college.', 'You have 3 days left to finish your [Course] enrolment.', 'Go to evil.test/pay to finish [Course] today please.', 'Click below to finish [Course] with us, it is easy.', 'Dear friend, this is about your enrolment for [Course].', 'This is about your enrolment with our college, thanks.', 'Pay now for [Course], or your visa may be at risk.', 'About [Course], [Name], we have been waiting for you.']) {
     google = says({ ...GOOD, opening: bad }); const [s, r] = await ask(W); assert.equal(s, 200, bad); assert.equal(r.opening, W.opening, bad); assert.equal(r.closing, GOOD.closing);
   }
-  google = says({ subject: 'x', opening: 'no', closing: 'no' }); assert.equal((await ask(W))[0], 503); assert.equal(calls.length, 3, 'both models were tried'); assert.ok(!logs.join().includes('enrolment'), 'the words are never logged');
+  google = says({ subject: 'x', opening: 'no', closing: 'no' }); assert.equal((await ask(W))[0], 503); assert.equal(calls.length, 4, 'all three models were tried'); assert.ok(!logs.join().includes('enrolment'), 'the words are never logged');
   assert.equal(ctx.cleanOut('Please make the payment for [Course] \u2014 then we can go on.', 'A reminder to make the payment for [Course].', 5, 600), 'Please make the payment for [Course], then we can go on.');
+});
+await t('it has to sound like the team: their words only, no contractions, no new subject', async () => {
+  for (const bad of ['Just popping in to see how things are coming along with [Course], whenever suits.', 'I am writing about your enrolment for [Course]. We\'ll be happy to help.', 'Hope you are well. I wanted to check if you are still interested in pursuing [Course].', 'This is another reminder to make the payment for your [Course].']) { google = says({ ...GOOD, opening: bad }); assert.equal((await ask(W))[1].opening, W.opening, bad); }
+  const all = W.subject + W.opening + W.closing + ' interested payment hold'; for (const k of ['subject', 'opening', 'closing']) for (const x of ctx.HOUSE[k]) { assert.ok(ctx.cleanIn(x, 600), x); assert.ok(ctx.houseVoice(x, all), x); }
+  google = says(GOOD); await ask(W); const sys = JSON.parse(calls[1][1].body).systemInstruction.parts[0].text; assert.match(sys, /Kindly send us the required documents at your earliest convenience/); assert.match(sys, /please do not hesitate to contact us/); assert.match(sys, /lean on these/);
 });
 await t('details, the gate, the key and the sign-in', async () => {
   google = says(GOOD);
