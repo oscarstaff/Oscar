@@ -40,7 +40,7 @@ function payStatusHtml(p) {
   if (!p) return '';
   if (p.voided_at) return '<span class="nx-pill bad" title="' + esc(p.void_reason || '') + '">Voided</span>';   /* never "Confirmed", whatever verify_status says */
   let h = p.verify_status === 'pending_verification' ? '<span class="nx-pill warn">Pending verification</span>'
-    : p.verify_status === 'rejected' ? '<span class="nx-pill bad" title="' + esc(p.verify_note || '') + '">Not received</span>' : '<span class="nx-pill ok">Confirmed</span>';
+    : p.verify_status === 'rejected' ? '<span class="nx-pill bad" title="' + esc(p.verify_note || '') + '">Not received</span>' : '<span class="nx-pill ok"' + (p.verify_note === PAY_ACC ? ' title="Added by ' + esc(p.verified_by || 'Accounts') + ' of Accounts. Nobody else checked it."' : '') + '>' + (p.verify_note === PAY_ACC ? 'Verified: added by Accounts' : 'Confirmed') + '</span>';
   if (p.auto_verified) h += ' <span class="nx-pill info" title="' + esc(p.auto_review_at ? 'Added by ' + (p.auto_verified_by || 'a hub admin') + ' and checked by ' + (p.auto_review_by || 'Accounts') : 'Added by ' + (p.auto_verified_by || 'a hub admin') + '. Accounts check it later.') + '">Auto-verified</span>';
   /* a hub admin's cash skips the second-person handover check (the database writes handover_status verified with a note saying so): never show that as "checked" */
   if (p.auto_verified && p.handover_status === 'verified') h += ' <span class="nx-pill warn" title="' + esc(p.handover_note || 'Added by a hub admin, so no second person checked the handover') + '">Cash handover not checked</span>';
@@ -52,11 +52,14 @@ function payStatusHtml(p) {
 function payVoidNote(p) { return p && p.voided_at ? '<div class="nx-muted nx-voidnote">' + esc('Voided' + (p.voided_by ? ' by ' + p.voided_by : '') + ' on ' + fmtDate(p.voided_at) + (p.void_reason ? ': ' + p.void_reason : '')) + '</div>' : ''; }
 const PAY_METHODS = ['Bank transfer', 'Cash', 'Card', 'Agent', 'Other'];
 const payMethodOpts = () => PAY_METHODS;
-const payMethodHelp = () => ME.hub && PAYX.auto ? 'Cash you record is verified at once. Anything else waits as Pending verification until Accounts or a different admin check it.'   /* ME.hub is only a hint (and only once the columns exist): the database decides, and the message after saving says what happened */
+const PAY_ACC = 'Added by Accounts';   /* the note the database puts on a payment the Accounts team added: verified at once, checked by nobody else (scripts/sql/payment-accounts-verified.sql) */
+const payMethodHelp = () => teamIs('Accounts') ? 'You are on the Accounts team, so this is verified as soon as you save it.' + (ME.hub ? '' : ' Cash still goes to the admins to check the handover.')
+  : ME.hub && PAYX.auto ? 'Cash you record is verified at once. Anything else waits as Pending verification until Accounts or a different admin check it.'   /* ME.hub is only a hint (and only once the columns exist): the database decides, and the message after saving says what happened */
   : canPay() ? 'Bank transfer waits as Pending verification until Accounts check it against the bank statement. Cash is confirmed straight away and goes to the admins to check the handover.'
   : 'Cash is confirmed straight away and goes to the admins to check the handover. Anything else waits as Pending verification until Accounts check it.';
 /* what to tell the person after saving. p is the saved payment as the database returned it, so the words follow what really happened, not who the browser thinks the person is */
 function payDoneMsg(method, p) {
+  if (p && p.verify_status === 'confirmed' && p.verify_note === PAY_ACC) return 'Recorded and verified';
   if (p && p.auto_verified) return 'Recorded and verified. Accounts will check it later.';
   if (p && p.verify_status === 'pending_verification') return 'Payment recorded. It stays Pending verification until ' + (ME.admin ? 'Accounts or a different admin check it.' : 'Accounts check it.');
   const m = String(method || '').toLowerCase();
