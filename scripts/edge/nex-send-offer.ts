@@ -137,7 +137,7 @@ const linkify = (s: string) => escH(s).replace(/https?:\/\/[^\s<]+/g, (u) => `<a
 const frame = (inner: string) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f3f4f6;border-collapse:collapse">
 <tr><td align="center" style="padding:28px 12px">
 <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:600px;max-width:100%;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;border-collapse:separate">
-<tr><td style="padding:32px 36px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.6;color:#2b2b2b;text-align:left">
+<tr><td style="padding:32px 36px;font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:1.5;color:#2b2b2b;text-align:left">
 ${inner}
 </td></tr></table>
 </td></tr></table>`;
