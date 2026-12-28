@@ -14,7 +14,7 @@ const ET_TAGS = {
   followup_pay_2: ['First name', 'Course', 'Application note', 'Fee details', 'Placement note', 'Signature'],
   followup_pay_later: ['First name', 'Course', 'Application note', 'Fee details', 'Placement note', 'Signature'],
   welcome: ['First name', 'Staff name'],
-  welcome_course: ['First name', 'Course', 'Document list', 'Staff name']
+  welcome_course: ['First name', 'Course', 'First step', 'Document list', 'Staff name']
 };
 /* what stops an email being used: '' = fine, otherwise { field, msg }. The page refuses to save it; the sender ignores it and uses the original wording. */
 function etProblem(key, subject, body) {
