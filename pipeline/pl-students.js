@@ -580,21 +580,21 @@ function studentFields(s) {
     ...(PS.ready ? [{ k: 'course_type', label: 'Course type', type: 'select', options: PS_COURSE, value: s.course_type, blank: 'Not set', help: 'Class only means no placement, so Placement is never prompted for them.' }] : [])
   ];
 }
-/* Placement status on an enrolment (nex_enrolments.placement_status). The Placement team and admins change it (canPlc); whoever adds an enrolment gives the first answer. The database checks the same (nex_plc_status_guard).
+/* Placement status on an enrolment (nex_enrolments.placement_status). Any staff member can set Yes, No or Done (28 Dec 2026); only the Placement team and admins (canPlc) can put it back to Not decided. The database checks the same (nex_plc_status_guard).
    Only the four words (Not decided, Yes, No, Done), no empty choice. A blank status is shown as Not decided and STAYS blank unless someone picks something else:
    plcSame says that picking Not decided on a blank status is no change, so saving an unrelated form never turns a blank into Not decided (which switches documents off).
    A new record (fresh) starts on Yes. */
 const plcShown = e => (e && e.placement_status) || 'plc_nyc';
 const plcSame = (e, chosen) => (chosen || 'plc_nyc') === plcShown(e);
 function placementStatusOpts(e) {
-  const list = PLC_STATUS.slice(), cur = e && e.placement_status;
+  const cur = e && e.placement_status, list = PLC_STATUS.filter(o => o.key !== 'plc_nyc' || canPlc() || !e || !e.id || plcShown(e) === 'plc_nyc');   /* Not decided shows for others only while it is what is saved */
   if (cur && !list.some(o => o.key === cur)) list.push({ key: cur, label: statusLabel('placement_queue', cur) });   /* a value from before the four words is never lost from the list */
   return list;
 }
 function placementStatusField(e, fresh) {
   e = e || {};
   const f = { k: 'placement_status', label: 'Placement status', type: 'select', options: placementStatusOpts(e), value: fresh ? 'plc_interested' : plcShown(e), noBlank: true, full: true, help: 'Saving this sends no email. You can set it before they pay. The Evershine placement plan flag on a class booking also sets it when the person enters class, and wins.' };
-  if (ME.viewOnly) f.locked = LOCK.vo; else if (e.id && !canPlc()) f.locked = LOCK.placement;   /* a new enrolment: whoever adds it gives the first answer */
+  if (ME.viewOnly) f.locked = LOCK.vo;
   return f;
 }
 /* Choosing Not decided or No switches placement documents off. If the student already has a live placement, the first Save press warns and
@@ -1657,9 +1657,9 @@ function classPlacementBlock(c, e) {
     (PS.plc ? plcStatusItem(e) : '') +
     (mine === 'none' ? '<p class="nx-muted nx-cnhint">Send the placement documents email yourself, from the Placement email section on the Overview tab.</p>' : '') + '</div>';
 }
-/* the Placement status item of that block: the status as a pill (the word is in the pill) or Not decided (a blank status), and Change, for the Placement team and admins. */
+/* the Placement status item of that block: the status as a pill (the word is in the pill) or Not decided (a blank status), and Change, for everyone except view-only accounts. */
 function plcStatusItem(e) {
-  const ok = !ME.viewOnly && canPlc(), why = ME.viewOnly ? LOCK.vo : LOCK.placement, k = e.placement_status, fade = PC_SETTLE === e.id ? ' nx-cnsettle' : '';
+  const ok = !ME.viewOnly, why = LOCK.vo, k = e.placement_status, fade = PC_SETTLE === e.id ? ' nx-cnsettle' : '';
   const val = k ? '<span class="' + fade.trim() + '">' + pill('placement_queue', k) + '</span>' : '<span class="nx-muted' + fade + '">Not decided</span>';
   return '<div class="nx-cnitem"><div class="nx-lbl">Placement status</div><div class="nx-cnval">' + val +
     '<button type="button" class="nx-btn sm' + lockCls(ok) + '" data-a="plcst" data-id="' + e.id + '" data-w aria-label="' + lockLabel(ok, 'Change placement status', why) + '"' + lockIf(ok, why) + '>' + lockIco(ok, 'edit') + 'Change</button></div></div>';
@@ -1860,7 +1860,7 @@ function classNeededForm(e) {
     Promise.resolve(render()).catch(() => {}).then(() => setTimeout(() => { if (CN_SETTLE === e.id) CN_SETTLE = null; }, 120));
   }, 'Save', who);
 }
-/* the Change button on the enrolment card for Placement status: one select, saved on its own, by the Placement team and admins. Errors show inside the dialog. */
+/* the Change button on the enrolment card for Placement status: one select, saved on its own. Errors show inside the dialog. */
 function placementStatusForm(e) {
   if (!e) return;
   let warned = false;
@@ -1868,7 +1868,6 @@ function placementStatusForm(e) {
   const who = '<div class="nx-help" style="margin:0 0 12px">' + esc((qualName(e.qualification_id) || 'Enrolment') + (e.year ? ' \u00b7 ' + e.year : '')) + '</div>';
   return formModal('Placement status', [f], async (v, m) => {
     if (ME.viewOnly) throw new Error(VIEW_ONLY_MSG);
-    if (!canPlc()) throw new Error('Only the Placement team and admins can change the Placement status.');
     const now = v.placement_status || null;
     if (plcSame(e, now)) {   /* nothing changed. A blank status counts as Not decided: say so in the dialog instead of closing as if it had been saved; an unchanged real value just closes */
       if (!e.placement_status && now === 'plc_nyc') { plcNote(m, 'No change: this is already Not decided.'); return false; }
