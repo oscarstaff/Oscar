@@ -418,8 +418,8 @@ async function ufLead(r) {
 /* Paid and fee on the Leads, Students and Search lists: green for what is verified, red for what is still waiting to be verified (it does not count as paid yet). A small amount still shows a sliver. */
 function payMeter(paid, wait, fee) {
   if (!fee && !paid && !wait) return '<span class="nx-muted">–</span>';
-  const all = Math.max(fee, paid + wait, 1), red = wait > 0 ? Math.max(8, Math.min(100, Math.round(wait / all * 100))) : 0, green = paid > 0 ? Math.min(100 - red, Math.max(8, Math.round(paid / all * 100))) : 0, words = wait > 0 ? money(wait) + ' waiting to be verified' : '';
-  return '<div class="nx-meter"' + (words ? ' title="' + money(paid) + ' verified, ' + words + '"' : '') + '><div class="nx-meter-bar nx-paybar">' + (green ? '<i style="width:' + green + '%"></i>' : '') + (red ? '<i class="wait" style="width:' + red + '%"></i>' : '') + '</div><small>' + money(paid) + ' of ' + money(fee) + (words ? '<span class="nx-sr">, ' + words + '</span>' : '') + '</small></div>';
+  const all = Math.max(fee, paid + wait, 1), red = wait > 0 ? Math.max(8, Math.min(100, Math.round(wait / all * 100))) : 0, green = paid > 0 ? Math.min(100 - red, Math.max(8, Math.round(paid / all * 100))) : 0, words = wait > 0 ? money(wait) + ' waiting to be verified' : '';   /* the amount shows under the line; the hover says it in full */
+  return '<div class="nx-meter"' + (words ? ' title="' + money(paid) + ' verified, ' + words + '"' : '') + '><div class="nx-meter-bar nx-paybar">' + (green ? '<i style="width:' + green + '%"></i>' : '') + (red ? '<i class="wait" style="width:' + red + '%"></i>' : '') + '</div><small>' + money(paid) + ' of ' + money(fee) + '</small>' + (words ? '<span class="nx-paywait">' + money(wait) + ' waiting<span class="nx-sr"> to be verified</span></span>' : '') + '</div>';
 }
 const payKey = () => '<div class="nx-paykey" id="slPayKey"><b>Paid and fee:</b><span><i></i>Verified</span><span><i class="wait"></i>Waiting to be verified</span></div>';
 const SL_ALONE = ['follow', 'forms'];   /* Leads tabs that are lists of their own: the search, filters and follow-up counts above are not theirs */
