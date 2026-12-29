@@ -320,14 +320,14 @@
 @media (prefers-reduced-motion:reduce){.nx *{transition:none!important}}
 
 /* ---------- gate + lock ---------- */
-.lockov,#__gate{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:20px;background:radial-gradient(800px 500px at 80% -10%,rgba(90,169,255,.25),transparent 60%),linear-gradient(160deg,#0b1f4b,#0a1413);font-family:var(--nx-font)}
+.lockov,#__gate{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:20px;background:#0d0d0f;font-family:var(--nx-font)}
 .lockov[hidden]{display:none}
 #__gate{z-index:99999}.lockov{z-index:99998}
-.gate-card{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);border-radius:20px;padding:36px 32px;width:min(400px,92vw);text-align:center;box-shadow:0 30px 80px rgba(0,0,0,.45)}
-.gate-ic{display:grid;place-items:center;width:52px;height:52px;margin:0 auto 14px;border-radius:14px;background:#5aa9ff;color:#071a44;font-family:var(--nx-display);font-weight:700;font-size:26px}
+.gate-card{background:#17181b;border:1px solid #2e2f34;border-radius:20px;padding:36px 32px;width:min(400px,92vw);text-align:center;box-shadow:0 30px 80px rgba(0,0,0,.45)}
+.gate-ic{display:grid;place-items:center;width:52px;height:52px;margin:0 auto 14px;border-radius:14px;background:#f4f4f5;color:#121214;font-family:var(--nx-display);font-weight:700;font-size:26px}
 .gate-t{font-family:var(--nx-display);font-size:22px;font-weight:600;color:#fff;margin-bottom:8px}
-.gate-m{font-size:13.5px;color:#b9c8e6;line-height:1.55}
-.gate-go{display:inline-block;margin-top:18px;padding:10px 22px;border-radius:10px;background:#5aa9ff;color:#071a44;font-weight:700;font-size:14px;text-decoration:none}.gate-go:hover{background:#7bbcff}.gate-go:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.gate-m{font-size:13.5px;color:#c6c7cc;line-height:1.55}
+.gate-go{display:inline-block;margin-top:18px;padding:10px 22px;border-radius:10px;background:#f4f4f5;color:#121214;font-weight:700;font-size:14px;text-decoration:none}.gate-go:hover{background:#ffffff}.gate-go:focus-visible{outline:2px solid #fff;outline-offset:2px}
 [hidden]{display:none!important}
 
 /* ---------- forms ---------- */
@@ -774,43 +774,43 @@ button.nx-pdtag{border:0;font-family:inherit;cursor:pointer}button.nx-pdtag:hove
 .nx-who .nx-avatar{display:grid;flex:none;color:var(--nx-accent);font-size:12px;font-weight:600}
 .nx-who{align-items:center}
 
-.mfa-t{margin-bottom:6px}.mfa-p{font-size:13px;color:#b9c8e6;line-height:1.55;margin:0 0 12px}.mfa-small{font-size:12px;margin:14px 0 0;color:#8fa6a1}
+.mfa-t{margin-bottom:6px}.mfa-p{font-size:13px;color:#c6c7cc;line-height:1.55;margin:0 0 12px}.mfa-small{font-size:12px;margin:14px 0 0;color:#a9abb4}
 .mfa-qr{background:#fff;border-radius:12px;padding:10px;width:188px;margin:0 auto 10px}.mfa-qr img{display:block;width:168px;height:168px}
-.mfa-key{font-family:ui-monospace,Menlo,monospace;font-size:13px;letter-spacing:.06em;color:#e4edfc;background:rgba(255,255,255,.07);border-radius:8px;padding:8px 10px;margin-bottom:12px;word-break:break-all}
+.mfa-key{font-family:ui-monospace,Menlo,monospace;font-size:13px;letter-spacing:.06em;color:#f1f1f3;background:rgba(255,255,255,.07);border-radius:8px;padding:8px 10px;margin-bottom:12px;word-break:break-all}
 .mfa-f{display:flex;flex-direction:column;gap:10px}
-.mfa-in{width:100%;box-sizing:border-box;text-align:center;font-size:26px;letter-spacing:.35em;padding:10px 8px;border-radius:10px;border:1px solid #cdd8ee;background:#fff;color:#0b1f4b;font-family:ui-monospace,Menlo,monospace}
-.mfa-btn{border:0;border-radius:10px;padding:11px;font-size:14px;font-weight:600;background:#5aa9ff;color:#071a44;cursor:pointer}.mfa-btn:disabled{opacity:.6}
+.mfa-in{width:100%;box-sizing:border-box;text-align:center;font-size:26px;letter-spacing:.35em;padding:10px 8px;border-radius:10px;border:1px solid #c8c8c2;background:#fff;color:#121214;font-family:ui-monospace,Menlo,monospace}
+.mfa-btn{border:0;border-radius:10px;padding:11px;font-size:14px;font-weight:600;background:#f4f4f5;color:#121214;cursor:pointer}.mfa-btn:disabled{opacity:.6}
 .mfa-err{font-size:13px;color:#ffb4a8}.mfa-err[hidden]{display:none}
-.mfa-light .gate-t{color:var(--nx-ink,#0b1f4b)}.mfa-light .mfa-p{color:var(--nx-ink-2,#3b4863)}.mfa-light .mfa-key{background:#edf2fb;color:#0b1f4b}.mfa-light .mfa-err{color:#b3261e}.mfa-light{text-align:center}
+.mfa-light .gate-t{color:var(--nx-ink,#121214)}.mfa-light .mfa-p{color:var(--nx-ink-2,#3d434c)}.mfa-light .mfa-key{background:#eeeeeb;color:#121214}.mfa-light .mfa-err{color:#b3261e}.mfa-light{text-align:center}
 .nx-row-s{display:flex;align-items:center;justify-content:space-between;gap:14px}.nx-hr{border:0;border-top:1px solid var(--nx-line,#dfe7f5);margin:14px 0}
-.mfa-ol{text-align:left;font-size:13px;color:#b9c8e6;line-height:1.55;margin:0 0 12px;padding-left:20px}.mfa-light .mfa-ol{color:var(--nx-ink-2,#3b4863)}
+.mfa-ol{text-align:left;font-size:13px;color:#c6c7cc;line-height:1.55;margin:0 0 12px;padding-left:20px}.mfa-light .mfa-ol{color:var(--nx-ink-2,#3d434c)}
 /* Yatra's own sign-in (pipeline/pl-signin.js): the card is the gate card; these are its fields and links */
 .si-f{display:flex;flex-direction:column;gap:6px;text-align:left;margin-top:14px}
-.si-l{font-size:12.5px;font-weight:600;color:#b9c8e6}
-.si-in{width:100%;box-sizing:border-box;font:inherit;font-size:16px;padding:10px 12px;border-radius:10px;border:1px solid #cdd8ee;background:#fff;color:#0b1f4b;margin-bottom:6px}
-.si-in:focus-visible{outline:2px solid #5aa9ff;outline-offset:2px}
+.si-l{font-size:12.5px;font-weight:600;color:#c6c7cc}
+.si-in{width:100%;box-sizing:border-box;font:inherit;font-size:16px;padding:10px 12px;border-radius:10px;border:1px solid #c8c8c2;background:#fff;color:#121214;margin-bottom:6px}
+.si-in:focus-visible{outline:2px solid #f4f4f5;outline-offset:2px}
 .si-in[aria-invalid="true"]{border-color:#ffb4a8}
-.si-note{font-size:13px;line-height:1.5;color:#b9c8e6;background:rgba(255,255,255,.07);border-radius:10px;padding:8px 10px;margin-bottom:6px}.si-note[hidden]{display:none}
+.si-note{font-size:13px;line-height:1.5;color:#c6c7cc;background:rgba(255,255,255,.07);border-radius:10px;padding:8px 10px;margin-bottom:6px}.si-note[hidden]{display:none}
 .si-f .mfa-err{margin-bottom:6px;line-height:1.45}
 .si-f .mfa-btn,.mfa-f .mfa-btn{min-height:44px}
-.si-link{background:none;border:0;padding:10px 0;min-height:40px;font:inherit;font-size:13px;color:#8fc3ff;text-decoration:underline;cursor:pointer;text-align:center}.si-link:hover{color:#bcdcff}.si-link:focus-visible{outline:2px solid #5aa9ff;outline-offset:2px;border-radius:4px}.si-link:disabled{opacity:.6;cursor:default}
+.si-link{background:none;border:0;padding:10px 0;min-height:40px;font:inherit;font-size:13px;color:#e4e4e7;text-decoration:underline;cursor:pointer;text-align:center}.si-link:hover{color:#ffffff}.si-link:focus-visible{outline:2px solid #f4f4f5;outline-offset:2px;border-radius:4px}.si-link:disabled{opacity:.6;cursor:default}
 .mfa-small .si-link{display:inline-block;padding:10px 4px}
 /* passkey card: the two buttons are equal; while it waits the button stays focusable (aria-disabled) and is darker, not faded, so its words stay readable */
 .mfa-btn:focus-visible{outline:2px solid #fff;outline-offset:2px}
-.mfa-btn[aria-disabled="true"]{background:#2c6cbd;color:#fff;cursor:default}
+.mfa-btn[aria-disabled="true"]{background:#55575f;color:#fff;cursor:default}
 .mfa-f .si-link{min-height:44px}
 .mfa-small{text-wrap:balance}.mfa-p,.mfa-err{overflow-wrap:anywhere}
 .mfa-f .si-l{margin-top:2px}
 /* The sign-in card is always the dark gate card, in every theme. These fields are pinned: white, navy text, readable placeholder. */
-#__gate .si-in,#__gate .mfa-in,#mfa .mfa-in{background-color:#fff;color:#0b1f4b;border:1px solid #cdd8ee;box-shadow:none}
-#__gate .si-in::placeholder,#__gate .mfa-in::placeholder,#mfa .mfa-in::placeholder{color:#5b6b8c;opacity:1}
+#__gate .si-in,#__gate .mfa-in,#mfa .mfa-in{background-color:#fff;color:#121214;border:1px solid #c8c8c2;box-shadow:none}
+#__gate .si-in::placeholder,#__gate .mfa-in::placeholder,#mfa .mfa-in::placeholder{color:#5f6672;opacity:1}
 #__gate .si-in[aria-invalid="true"]{border-color:#b3261e}
-#__gate .si-link,#mfa .si-link{color:#8fc3ff}#__gate .si-link:hover,#mfa .si-link:hover{color:#bcdcff}
+#__gate .si-link,#mfa .si-link{color:#e4e4e7}#__gate .si-link:hover,#mfa .si-link:hover{color:#ffffff}
 .si-pw{position:relative;margin-bottom:6px}.si-pw .si-in{margin-bottom:0;padding-right:72px}
-.si-eye{position:absolute;top:0;right:0;bottom:0;min-width:64px;background:none;border:0;border-radius:0 10px 10px 0;font:inherit;font-size:13px;font-weight:600;color:#0b1f4b;cursor:pointer}.si-eye:focus-visible{outline:2px solid #5aa9ff;outline-offset:-2px}
+.si-eye{position:absolute;top:0;right:0;bottom:0;min-width:64px;background:none;border:0;border-radius:0 10px 10px 0;font:inherit;font-size:13px;font-weight:600;color:#121214;cursor:pointer}.si-eye:focus-visible{outline:2px solid #121214;outline-offset:-2px}
 .mfa-key{word-break:normal;overflow-wrap:anywhere;user-select:all;-webkit-user-select:all}
 /* the lock screen button: the page's link colour (blue) was winning over the dark text on the light button */
-#lock .gate-go{color:#071a44}#lock .gate-go:hover{color:#071a44}
+#lock .gate-go{color:#121214}#lock .gate-go:hover{color:#121214}
 /* tall cards (the set-up card) scroll inside the screen instead of being cut off top and bottom; the card centres when it fits */
 #__gate,#mfa,#lock{align-items:flex-start;overflow-y:auto;overscroll-behavior:contain}
 #__gate>.gate-card,#mfa>.gate-card,#lock>.gate-card{margin:auto}
@@ -835,7 +835,7 @@ button.nx-pdtag{border:0;font-family:inherit;cursor:pointer}button.nx-pdtag:hove
 
 /* top progress line while a page loads */
 body::before{content:"";position:fixed;left:0;top:0;height:2px;width:100%;z-index:99990;background:linear-gradient(90deg,transparent,var(--nx-accent),transparent);background-size:40% 100%;background-repeat:no-repeat;opacity:0;pointer-events:none;transition:opacity .2s}
-body.nx-busy::before{opacity:1;animation:nxbar 1s linear infinite}
+body.nx-busy:not(.nx-quiet)::before{opacity:1;animation:nxbar 1s linear infinite}
 @keyframes nxbar{from{background-position:-40% 0}to{background-position:140% 0}}
 
 /* page content fade (opacity only) */
@@ -1932,7 +1932,7 @@ sub,sup{line-height:0}
   .nx-check input{width:18px;height:18px}
 }
 /* Doherty threshold: the response starts at once, and the cursor says the app is working */
-body.nx-busy{cursor:progress}
+body.nx-busy:not(.nx-quiet){cursor:progress}   /* nx-quiet: a live update from someone else's save, which nobody here is waiting for */
 /* Call Log page (Calls): header bar with counts, New call on the left, calls as cards grouped by day on the right; one column on a phone */
 .nx-clbar{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;margin-bottom:14px}
 .nx-clstats{display:flex;gap:14px;margin-left:6px;font-size:13px;color:var(--nx-ink-3)}
@@ -1982,7 +1982,7 @@ body.nx-busy{cursor:progress}
 @media (max-width:480px){.nx-cl-form .nx-form{grid-template-columns:1fr}}
 .nx-cltools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:6px}
 .nx-cltools .nx-clsearch{width:200px}.nx-cltools .nx-cldate{width:150px}
-.nx-cltools #clToday[aria-pressed="true"]{background:var(--nx-accent);color:#fff;border-color:var(--nx-accent)}
+.nx-cltools #clToday[aria-pressed="true"]{background:var(--nx-accent);color:var(--nx-on-fill,#fff);border-color:var(--nx-accent)}
 .nx-cday{margin:16px 0 8px;display:flex;align-items:center;gap:12px;font-size:12px;font-weight:650;letter-spacing:.08em;text-transform:uppercase;color:var(--nx-ink-3)}
 .nx-cday::after{content:"";flex:1;height:1px;background:var(--nx-line)}
 .nx-cfeed .nx-cday:first-child{margin-top:6px}
@@ -2397,7 +2397,7 @@ html[data-theme="pro-dark"] #pipSay,html[data-theme="pro-dark"] #pipSay::after{b
 html[data-theme="pro-dark"] .nx-md-frame{background:var(--nx-sunken)}
 html[data-theme="pro-dark"] #plmEl{background:var(--nx-sunken)!important}   /* inline style on the map box */
 html[data-theme="pro-dark"] .nx-bcard[data-brand],html[data-theme="pro-dark"] .nx-achead[data-brand]{--tone-weak:color-mix(in srgb,var(--brand) 22%,var(--nx-surface))}
-html[data-theme="pro-dark"] .nx-bcard:not([data-brand]) .nx-ac-date{color:var(--nx-bg)}   /* the tones are light colours in dark, so the date tile takes dark text */
+html[data-theme="pro-dark"] :is(.nx-bcard,.nx-achead):not([data-brand]) .nx-ac-date{color:var(--nx-bg)}   /* the tones are light colours in dark, so the date tile takes dark text */
 }
 
 /* ---------- motion (Pro): fades, colour changes and short presses; nothing lifts, scales on hover or overshoots ---------- */
@@ -2457,16 +2457,17 @@ html[data-look="quiet"][data-theme^="pro"]{
   --nx-line:#ebebe8;--nx-line-strong:#dadad6;--nx-field-line:#8a909a;
   --nx-ink:#1f2328;--nx-ink-2:#3d434c;--nx-ink-3:#5f6672;
   --nx-shell:#ffffff;--nx-shell-ink:#1f2328;--nx-shell-dim:#5f6672;
-  --nx-accent:#4338ca;--nx-accent-hover:#3730a3;--nx-accent-weak:#eef0fe;--nx-accent-line:#c7cbf8;
-  --nx-accent-fill:#4f46e5;--nx-accent-fill-hover:#4338ca;--nx-accent-fill-down:#3730a3;
-  --nx-info:#4338ca;--nx-info-weak:#eef0fe;
+  --nx-accent:#1b1c20;--nx-accent-hover:#000000;--nx-accent-weak:#eeeeeb;--nx-accent-line:#c8c8c2;
+  --nx-accent-fill:#17181b;--nx-accent-fill-hover:#2d2e34;--nx-accent-fill-down:#000000;--nx-on-fill:#ffffff;   /* black and crimson, to match the logo (30 Dec 2026). Buttons are black, never red: red means late, wrong or delete */
+  --nx-info:#444a57;--nx-info-weak:#eceef1;
+  --y-red:#c4122c;--y-band:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%20420%2064%27%20preserveAspectRatio%3D%27xMaxYMid%20slice%27%3E%3Cpath%20d%3D%27M60%2064C130%2060%20170%2052%20210%2040S300%2010%20420%204V22C330%2026%20290%2034%20250%2046S180%2062%20150%2064Z%27%20fill%3D%27%23c4122c%27%20fill-opacity%3D%27.9%27%2F%3E%3C%2Fsvg%3E");   /* crimson: the logo, the page you are on, the open tab and the sweep on a person's page. Nothing else */
   --nx-mute-weak:#f0f0ee;--nx-surface-2:#f0f0ee;
   --nx-shadow:0 1px 2px rgba(31,35,40,.04);--nx-shadow-xs:0 1px 2px rgba(31,35,40,.04);
   --nx-r:7px;--nx-r-lg:10px;
-  --q-side:260px;--q-nav:#f7f7f5;--q-nav-on:#ffffff;--q-nav-on-line:#e4e4e0;--q-mark:#4f46e5;--q-mark-ink:#ffffff;
+  --q-side:260px;--q-nav:#f7f7f5;--q-nav-on:#ffffff;--q-nav-on-line:#e4e4e0;
   --q-lift:0 4px 14px rgba(31,35,40,.07),0 1px 3px rgba(31,35,40,.05);
   /* section colours (icon tiles, avatars) */
-  --q-indigo:#4f46e5;--q-blue:#2563eb;--q-violet:#7c3aed;--q-green:#15803d;--q-red:#dc2626;--q-amber:#c2620a;--q-teal:#0f766e;--q-pink:#db2777;--q-slate:#526070;
+  --q-indigo:#3f424a;--q-blue:#2563eb;--q-violet:#4a4d56;--q-green:#15803d;--q-red:#dc2626;--q-amber:#c2620a;--q-teal:#0f766e;--q-pink:#db2777;--q-slate:#526070;
   --q-tint:13%
 }
 @media screen{
@@ -2475,13 +2476,14 @@ html[data-look="quiet"][data-theme="pro-dark"]{
   --nx-line:#2a2b2f;--nx-line-strong:#3a3b40;--nx-field-line:#6b6f78;
   --nx-ink:#ececee;--nx-ink-2:#c3c5ca;--nx-ink-3:#9c9ea5;
   --nx-shell:#18191c;--nx-shell-ink:#ececee;--nx-shell-dim:#9c9ea5;
-  --nx-accent:#a5b4fc;--nx-accent-hover:#c7d2fe;--nx-accent-weak:#23254a;--nx-accent-line:#3b3f86;
-  --nx-accent-fill:#5b52e8;--nx-accent-fill-hover:#4f46e5;--nx-accent-fill-down:#4338ca;
-  --nx-info:#a5b4fc;--nx-info-weak:#23254a;
+  --nx-accent:#f1f1f3;--nx-accent-hover:#ffffff;--nx-accent-weak:#2a2b30;--nx-accent-line:#4a4b52;
+  --nx-accent-fill:#f1f1f3;--nx-accent-fill-hover:#ffffff;--nx-accent-fill-down:#d5d5d9;--nx-on-fill:#121214;
+  --nx-info:#c9ced8;--nx-info-weak:#2a2d33;
+  --y-red:#e0243f;--y-band:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%20420%2064%27%20preserveAspectRatio%3D%27xMaxYMid%20slice%27%3E%3Cpath%20d%3D%27M60%2064C130%2060%20170%2052%20210%2040S300%2010%20420%204V22C330%2026%20290%2034%20250%2046S180%2062%20150%2064Z%27%20fill%3D%27%23c4122c%27%20fill-opacity%3D%27.95%27%2F%3E%3C%2Fsvg%3E");
   --nx-mute-weak:#26272b;--nx-surface-2:#26272b;
   --nx-shadow:none;--nx-shadow-xs:none;
-  --q-nav:#0f1012;--q-nav-on:#222327;--q-nav-on-line:#2e2f34;--q-mark:#6366f1;--q-lift:0 6px 18px rgba(0,0,0,.45);
-  --q-indigo:#a5b4fc;--q-blue:#93c5fd;--q-violet:#c4b5fd;--q-green:#86efac;--q-red:#fca5a5;--q-amber:#fcd34d;--q-teal:#5eead4;--q-pink:#f9a8d4;--q-slate:#cbd5e1;
+  --q-nav:#0f1012;--q-nav-on:#222327;--q-nav-on-line:#2e2f34;--q-lift:0 6px 18px rgba(0,0,0,.45);
+  --q-indigo:#c9cbd1;--q-blue:#93c5fd;--q-violet:#b9bcc4;--q-green:#86efac;--q-red:#fca5a5;--q-amber:#fcd34d;--q-teal:#5eead4;--q-pink:#f9a8d4;--q-slate:#cbd5e1;
   --q-tint:18%
 }
 }
@@ -2513,24 +2515,10 @@ html[data-look="quiet"][data-theme^="pro"] #nav a[aria-current="page"]{color:var
 html[data-look="quiet"][data-theme^="pro"] #nav:not([data-ink]) a[aria-current="page"]{background:var(--q-nav-on)}
 html[data-look="quiet"][data-theme^="pro"] #nav a[aria-current="page"]::after{display:none}
 html[data-look="quiet"][data-theme^="pro"] #nav a.nx-navbrand,html[data-look="quiet"][data-theme^="pro"] #nav a.nx-navbrand:hover{height:36px;padding:0;background:none;font-weight:650;font-size:16.5px;color:var(--nx-ink)}
-/* each section has its own colour: a small tinted tile around its icon */
+/* every icon sits on a grey tile; only the page you are on is crimson */
 html[data-look="quiet"][data-theme^="pro"] #nav a .nx-ico{display:block;box-sizing:content-box;width:17px;height:17px;padding:4.5px;border-radius:8px;color:var(--q-c,var(--q-slate));background:color-mix(in srgb,var(--q-c,var(--q-slate)) var(--q-tint),transparent);transition:transform .18s var(--nx-move),background-color .14s}
 html[data-look="quiet"][data-theme^="pro"] #nav a:hover .nx-ico{transform:scale(1.06)}
-html[data-look="quiet"][data-theme^="pro"] #nav a[aria-current="page"] .nx-ico{color:#fff;background:var(--q-c,var(--q-slate))}
-html[data-look="quiet"][data-theme="pro-dark"] #nav a[aria-current="page"] .nx-ico{color:#111214}
-html[data-look="quiet"][data-theme^="pro"] #nav a[data-k="/"]{--q-c:var(--q-indigo)}
-html[data-look="quiet"][data-theme^="pro"] #nav a[data-k="/leads"]{--q-c:var(--q-blue)}
-html[data-look="quiet"][data-theme^="pro"] #nav a[data-k="/students"]{--q-c:var(--q-violet)}
-html[data-look="quiet"][data-theme^="pro"] #nav a[data-k="/payments"]{--q-c:var(--q-green)}
-html[data-look="quiet"][data-theme^="pro"] #nav a[data-k="/firstaid"]{--q-c:var(--q-red)}
-html[data-look="quiet"][data-theme^="pro"] #nav a[data-k="/placement"]{--q-c:var(--q-amber)}
-html[data-look="quiet"][data-theme^="pro"] #nav a[data-k="/tasks"]{--q-c:var(--q-teal)}
-html[data-look="quiet"][data-theme^="pro"] #nav a[data-k="/calls"]{--q-c:var(--q-pink)}
-html[data-look="quiet"][data-theme^="pro"] #nav a[data-k="/documents"],html[data-look="quiet"][data-theme^="pro"] #nav a[data-k="/logbooks"]{--q-c:var(--q-blue)}
-html[data-look="quiet"][data-theme^="pro"] #nav a[data-k="/teamreport"],html[data-look="quiet"][data-theme^="pro"] #nav a[data-k="/convreport"]{--q-c:var(--q-violet)}
-html[data-look="quiet"][data-theme^="pro"] #nav a[data-k="/quizzes"]{--q-c:var(--q-teal)}
-html[data-look="quiet"][data-theme^="pro"] #nav a[data-k="/achievements"]{--q-c:var(--q-amber)}
-html[data-look="quiet"][data-theme^="pro"] #nav a[data-k="/admin"]{--q-c:var(--q-slate)}
+html[data-look="quiet"][data-theme^="pro"] #nav a[aria-current="page"] .nx-ico{color:#fff;background:var(--y-red)}
 html[data-look="quiet"][data-theme^="pro"] #nav a:focus-visible,html[data-look="quiet"][data-theme^="pro"] #nav button:focus-visible{outline:2px solid var(--nx-accent);outline-offset:-2px}
 html[data-look="quiet"][data-theme^="pro"] #nav .nx-navbtn{display:none}
 html[data-look="quiet"][data-theme^="pro"] #nav .nx-navgrp{display:block;flex:none;padding:20px 11px 7px;font-size:12.5px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--nx-ink-3);white-space:nowrap;overflow:hidden;position:relative;z-index:1;transition:opacity .15s}
@@ -2570,7 +2558,7 @@ html[data-look="quiet"][data-theme^="pro"] .nx-crumbs{font-size:13px}
 html[data-look="quiet"][data-theme^="pro"] :where(.nx-btn){height:34px;padding:0 13px;border-radius:8px;border-color:var(--nx-line-strong);font-size:13px;box-shadow:0 1px 1px rgba(31,35,40,.03)}
 html[data-look="quiet"][data-theme^="pro"] .nx-btn.sm{height:28px;padding:0 10px;font-size:12.5px;border-radius:7px}
 html[data-look="quiet"][data-theme^="pro"] .nx-btn.icon{width:34px;padding:0}
-html[data-look="quiet"][data-theme^="pro"] .nx-btn.primary{background:var(--nx-accent-fill);border-color:var(--nx-accent-fill);color:#fff;font-weight:550;box-shadow:0 1px 2px rgba(79,70,229,.25),inset 0 1px 0 rgba(255,255,255,.12)}
+html[data-look="quiet"][data-theme^="pro"] .nx-btn.primary{background:var(--nx-accent-fill);border-color:var(--nx-accent-fill);color:var(--nx-on-fill);font-weight:550;box-shadow:none}
 html[data-look="quiet"][data-theme^="pro"] .nx-btn.primary:hover{background:var(--nx-accent-fill-hover);border-color:var(--nx-accent-fill-hover)}
 html[data-look="quiet"][data-theme^="pro"] .nx-btn .nx-ico{width:15px;height:15px}
 @media (pointer:coarse){html[data-look="quiet"][data-theme^="pro"] :where(.nx-btn){height:40px}html[data-look="quiet"][data-theme^="pro"] .nx-btn.sm{height:34px}}
@@ -2581,8 +2569,8 @@ html[data-look="quiet"][data-theme^="pro"] .nx-tabs{gap:22px;padding:0 18px}
 html[data-look="quiet"][data-theme^="pro"] .nx-tab{display:inline-flex;align-items:center;gap:7px;height:44px;padding:0;font-size:13.5px;color:var(--nx-ink-3);font-weight:500;transition:color .14s}
 html[data-look="quiet"][data-theme^="pro"] .nx-tab:hover,html[data-look="quiet"][data-theme^="pro"] .nx-tab:hover .nx-tabico{color:var(--nx-ink)}
 html[data-look="quiet"][data-theme^="pro"] .nx-tab[aria-selected="true"]{color:var(--nx-ink)}   /* never bolder when picked: a wider word pushes the tabs after it sideways */
-html[data-look="quiet"][data-theme^="pro"] .nx-tab[aria-selected="true"] .nx-tabico{color:var(--nx-accent)}
-html[data-look="quiet"][data-theme^="pro"] .nx-tabs[data-ink]::after{height:2px;background:var(--nx-accent-fill)}
+html[data-look="quiet"][data-theme^="pro"] .nx-tab[aria-selected="true"] .nx-tabico{color:var(--y-red)}
+html[data-look="quiet"][data-theme^="pro"] .nx-tabs[data-ink]::after{height:2px;background:var(--y-red)}
 html[data-look="quiet"][data-theme^="pro"] .nx-tabs[data-ink=on]::after,html[data-look="quiet"][data-theme^="pro"] .nx-seg[data-ink=on]::before{transition:transform .22s var(--nx-move),width .22s var(--nx-move),height .22s var(--nx-move)}
 html[data-look="quiet"][data-theme^="pro"] .nx-seg{gap:2px;padding:3px;background:var(--nx-mute-weak);border-radius:10px}
 html[data-look="quiet"][data-theme^="pro"] .nx-seg[data-ink]::before{border-radius:7px;background:var(--nx-surface);box-shadow:0 0 0 1px var(--nx-line) inset,0 1px 3px rgba(31,35,40,.08)}
@@ -2634,7 +2622,7 @@ html[data-look="quiet"][data-theme^="pro"] .nx-att{border-radius:12px;transition
 /* ---------- student and lead record ---------- */
 html[data-look="quiet"][data-theme^="pro"] .nx-hl{padding:22px 24px;gap:16px;position:relative}
 html[data-look="quiet"][data-theme^="pro"] .nx-card:has(>.nx-hl){overflow:hidden}
-html[data-look="quiet"][data-theme^="pro"] .nx-card:has(>.nx-hl)::before{content:"";position:absolute;left:0;right:0;top:0;height:64px;background:linear-gradient(90deg,color-mix(in srgb,var(--q-indigo) 10%,transparent),color-mix(in srgb,var(--q-violet) 8%,transparent) 60%,transparent);pointer-events:none}
+html[data-look="quiet"][data-theme^="pro"] .nx-card:has(>.nx-hl)::before{content:"";position:absolute;left:0;right:0;top:0;height:64px;background:var(--y-band) right center/auto 100% no-repeat,var(--nx-accent-weak);pointer-events:none}
 html[data-look="quiet"][data-theme^="pro"] .nx-card:has(>.nx-hl){position:relative}
 html[data-look="quiet"][data-theme^="pro"] .nx-hl>.nx-facts{display:none!important}
 html[data-look="quiet"][data-theme^="pro"] .nx-hl .nx-avatar{width:52px;height:52px;font-size:17px;border-radius:50%;box-shadow:0 0 0 3px var(--nx-surface),0 2px 8px rgba(31,35,40,.08)}
@@ -2679,15 +2667,15 @@ html[data-look="quiet"][data-theme^="pro"][data-nav="folded"] #nav .nx-navtour{j
 .nx-tour.on{opacity:1}
 .nx-tour-dim{position:absolute;inset:0;background:rgba(15,17,22,.55)}
 .nx-tour.lit .nx-tour-dim{background:transparent}
-.nx-tour-ring{position:absolute;left:0;top:0;width:0;height:0;border-radius:12px;opacity:0;pointer-events:none;box-shadow:0 0 0 2px #fff,0 0 0 6px rgba(99,102,241,.55),0 0 0 9999px rgba(15,17,22,.55);
+.nx-tour-ring{position:absolute;left:0;top:0;width:0;height:0;border-radius:12px;opacity:0;pointer-events:none;box-shadow:0 0 0 2px #fff,0 0 0 6px rgba(196,18,44,.5),0 0 0 9999px rgba(15,17,22,.55);
   transition:transform .32s var(--nx-move,ease-out),width .32s var(--nx-move,ease-out),height .32s var(--nx-move,ease-out),opacity .2s}
 .nx-tour.lit .nx-tour-ring{opacity:1;animation:nxTourPulse 1.8s ease-in-out infinite}
-@keyframes nxTourPulse{0%,100%{box-shadow:0 0 0 2px #fff,0 0 0 6px rgba(99,102,241,.55),0 0 0 9999px rgba(15,17,22,.55)}50%{box-shadow:0 0 0 2px #fff,0 0 0 11px rgba(99,102,241,.25),0 0 0 9999px rgba(15,17,22,.55)}}
+@keyframes nxTourPulse{0%,100%{box-shadow:0 0 0 2px #fff,0 0 0 6px rgba(196,18,44,.5),0 0 0 9999px rgba(15,17,22,.55)}50%{box-shadow:0 0 0 2px #fff,0 0 0 11px rgba(196,18,44,.22),0 0 0 9999px rgba(15,17,22,.55)}}
 .nx-tour-card{position:absolute;left:0;top:0;width:min(360px,calc(100vw - 24px));padding:18px 20px 16px;border-radius:14px;background:var(--nx-surface,#fff);color:var(--nx-ink,#1f2328);
   box-shadow:0 18px 48px rgba(15,17,22,.28),0 2px 8px rgba(15,17,22,.12);transition:left .32s var(--nx-move,ease-out),top .32s var(--nx-move,ease-out)}
 .nx-tour-card.nx-tour-in>*{animation:qrise .28s var(--nx-move,ease-out) both}
 .nx-tour-top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px}
-.nx-tour-k{font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--nx-accent,#4338ca)}
+.nx-tour-k{font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--nx-accent,#1b1c20)}
 .nx-tour-x{border:0;background:none;padding:4px 2px;font:inherit;font-size:12.5px;color:var(--nx-ink-3,#5f6672);cursor:pointer}
 .nx-tour-x:hover{color:var(--nx-ink,#1f2328);text-decoration:underline}
 .nx-tour-t{margin:0 0 6px;font-size:18px;font-weight:650;letter-spacing:-.01em;outline:0}
@@ -2695,7 +2683,7 @@ html[data-look="quiet"][data-theme^="pro"][data-nav="folded"] #nav .nx-navtour{j
 .nx-tour-foot{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .nx-tour-dots{display:flex;gap:5px}
 .nx-tour-dots i{width:6px;height:6px;border-radius:99px;background:var(--nx-line-strong,#dadad6);transition:width .2s var(--nx-move,ease-out),background-color .2s}
-.nx-tour-dots i.on{width:18px;background:var(--nx-accent-fill,#4f46e5)}
+.nx-tour-dots i.on{width:18px;background:var(--nx-accent-fill,#17181b)}
 .nx-tour-btns{display:flex;gap:8px}
 @media (prefers-reduced-motion:reduce){.nx-tour,.nx-tour-ring,.nx-tour-card,.nx-tour-dots i{transition:none}.nx-tour.lit .nx-tour-ring,.nx-tour-card.nx-tour-in>*{animation:none}}
 @media print{.nx-tour{display:none}}
@@ -2947,10 +2935,10 @@ html[data-theme$="-dark"] .vw-pet .pip{background:var(--nx-sunken)}
    Its motion is in pl-lock.js (Web Animations through pl-motion.js), so nothing here animates. */
 #hrsLock.lockov{align-items:flex-start;overflow-y:auto;overscroll-behavior:contain;animation:none;padding:max(20px,env(safe-area-inset-top)) max(20px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left))}
 @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
-  html #hrsLock.lockov{background:rgba(8,20,52,.7);-webkit-backdrop-filter:blur(22px) saturate(1.2);backdrop-filter:blur(22px) saturate(1.2)}
+  html #hrsLock.lockov{background:rgba(13,13,15,.72);-webkit-backdrop-filter:blur(22px) saturate(1.2);backdrop-filter:blur(22px) saturate(1.2)}
   }
 @media (prefers-reduced-transparency:reduce){
-  html #hrsLock.lockov{background:radial-gradient(800px 500px at 80% -10%,rgba(90,169,255,.25),transparent 60%),linear-gradient(160deg,#0b1f4b,#0a1413)!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+  html #hrsLock.lockov{background:#0d0d0f!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
   }
 .hrs-card{margin:auto;width:min(440px,100%);padding:28px 28px 22px;border:1px solid var(--nx-line);border-radius:16px;background:var(--nx-surface);color:var(--nx-ink);box-shadow:var(--nx-shadow-pop);text-align:left}
 .hrs-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
@@ -2979,7 +2967,7 @@ html .hrs-adm .hrs-lk.is-armed{background:var(--nx-warn-weak);border-color:var(-
 }
 @media (pointer:coarse){.hrs-adm .hrs-lk{min-height:44px}}
 @media (prefers-contrast:more){
-  #hrsLock.lockov{background:#07142f!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+  #hrsLock.lockov{background:#0b0b0d!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
   .hrs-card{border-color:var(--nx-line-strong);background-image:none!important}
   .hrs-m,.hrs-hours{color:var(--nx-ink)}
   .hrs-note,.hrs-adm-h{color:var(--nx-ink-2)}
@@ -3042,11 +3030,32 @@ html .hrs-adm .hrs-lk.is-armed{background:var(--nx-warn-weak);border-color:var(-
   .nx-pysub .nx-seg button{flex:1 1 0;justify-content:center;min-height:38px}
   .nx-autobar .nx-btn{width:100%;min-height:40px}
 }
+/* ---------- black and crimson (30 Dec 2026, preview approved by Sanny) ----------
+   The side menu is black in light mode too, so everything inside it reads its own light-on-black colours. */
+@media screen{html[data-look="quiet"][data-theme="pro"] #nav{--q-nav:#121214;--q-nav-on:#26272c;--q-nav-on-line:#34353b;--nx-ink:#ffffff;--nx-ink-2:#d6d7dc;--nx-ink-3:#a9abb4;--nx-accent:#ffffff;--q-slate:#c3c5cc;--q-tint:16%;--nx-line:#2a2b30;--nx-line-strong:#55575f;--nx-surface:#1c1d21;--nx-hover:#26272c;--nx-accent-weak:#34353b}
+html[data-look="quiet"][data-theme="pro"] #nav.nx-nav{border-right-color:#121214}}
+html[data-look="quiet"][data-theme^="pro"] :is(.nx-bulk,.nx-seat.here){color:var(--nx-on-fill)}
+html[data-look="quiet"][data-theme^="pro"] .nx-bulk .nx-btn:not(.primary){color:var(--nx-on-fill);background:color-mix(in srgb,var(--nx-on-fill) 14%,transparent);border-color:color-mix(in srgb,var(--nx-on-fill) 32%,transparent)}
+html[data-look="quiet"][data-theme^="pro"] .nx-bulk .nx-btn:not(.primary):hover{background:color-mix(in srgb,var(--nx-on-fill) 24%,transparent)}
+/* the main button of a delete is red in every state, never black */
+html[data-look="quiet"][data-theme^="pro"] .nx-btn.primary.nx-danger,html[data-look="quiet"][data-theme^="pro"] .nx-btn.primary.nx-danger:hover{background:var(--nx-bad);border-color:var(--nx-bad);color:#fff}
+@media screen{html[data-look="quiet"][data-theme="pro-dark"] .nx-btn.primary.nx-danger,html[data-look="quiet"][data-theme="pro-dark"] .nx-btn.primary.nx-danger:hover{color:var(--nx-surface)}}
+/* the spinner on a main button that is saving: the button is light in dark mode, so the spinner follows its text colour */
+html[data-look="quiet"][data-theme^="pro"] .nx-btn.primary.busy::after{border-color:color-mix(in srgb,var(--nx-on-fill) 35%,transparent);border-top-color:var(--nx-on-fill)}
+/* links are ink now, so the ones inside a sentence are underlined */
+html[data-look="quiet"][data-theme^="pro"] :is(p,.nx-help,.nx-muted,.nx-empty,.nx-note) a:not(.nx-btn){text-decoration:underline;text-underline-offset:2px}
+/* the sign-in scene: the logo's road and white dot as a landscape, flat colours only. It leans away from the mouse (pl-signin.js) */
+.gate-scene{position:fixed;left:-2%;top:-2%;width:104%;height:104%;pointer-events:none}
+#__gate .gate-card{position:relative;z-index:1;box-shadow:0 24px 60px rgba(0,0,0,.55)}
+.gate-scene g{translate:calc(var(--gx,0)*var(--d)*1px) calc(var(--gy,0)*var(--d)*.5px);transition:translate .6s cubic-bezier(.2,.8,.2,1)}
+@media (prefers-reduced-motion:no-preference){.gate-scene g{animation:gaterise 1s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--o)*90ms)}}
+@media (prefers-reduced-motion:reduce){.gate-scene g{translate:none;transition:none}}
+@keyframes gaterise{from{opacity:0;transform:translateY(46px)}to{opacity:1;transform:none}}
 </style>
 </head>
 <body class="nx">
 <!-- YATRA GATE: shows Yatra's own sign-in (pipeline/pl-signin.js: name, password, authenticator code) unless this tab already holds an own session -->
-<div id="__gate"><div class="gate-card"><div class="gate-ic"><svg viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" fill="#121214"/><path d="M424 956C379 922 323 892 265 853C210 815 155 767 119 707C82 644 69 569 83 506C98 443 135 395 174 366C212 337 249 325 277 316C305 308 325 303 339 297C354 290 363 284 368 277C374 270 376 262 375 254C374 247 369 239 362 233C355 226 345 220 334 213C323 206 311 197 302 186C293 175 289 160 289 147C290 135 296 124 303 117C310 110 318 106 324 104L336 128C332 131 328 134 327 137C325 140 325 144 327 147C328 150 330 153 335 156C340 159 346 162 356 165C366 168 380 171 396 179C412 187 430 200 443 221C456 244 461 275 453 305C446 336 425 364 401 385C378 405 352 419 330 433C307 448 288 463 276 480C265 497 261 515 265 532C269 549 279 565 298 580C317 595 345 609 388 623C432 637 493 651 570 681Z" fill="#d7142f"/><circle cx="346" cy="110" r="36" fill="#fff"/><rect x="2" y="2" width="508" height="508" rx="114" fill="none" stroke="#2b2b30" stroke-width="4"/></svg></div><div class="gate-t">Yatra</div><div id="__gateMsg" class="gate-m">Checking access…</div></div></div>
+<div id="__gate"><svg class="gate-scene" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><g style="--d:3;--o:4"><circle cx="1246" cy="262" r="250" fill="#fff" fill-opacity=".018"/><circle cx="1246" cy="262" r="165" fill="#fff" fill-opacity=".025"/><circle cx="1246" cy="262" r="96" fill="#fff" fill-opacity=".04"/><circle cx="1246" cy="262" r="44" fill="#fff"/></g><g style="--d:6;--o:0"><path d="M-40 510C160 430 260 350 400 372S660 470 800 420S1010 330 1110 372S1210 440 1246 440S1370 330 1450 340S1580 380 1640 410V1060H-40Z" fill="#222227"/></g><g style="--d:10;--o:1"><path d="M-40 570C300 480 500 520 760 490S1120 440 1243 438S1480 450 1640 474V1060H-40Z" fill="#18181c"/><path d="M-40 660C220 560 460 620 700 740S1040 860 1200 1060H-40Z" fill="#121215"/><path transform="translate(0 9)" d="M1246 438C1262 462 1412 466 1418 502C1424 540 1160 544 1158 580C1156 614 1482 622 1488 700C1496 812 860 850 600 1060H20C620 790 1374 764 1372 696C1370 640 1102 642 1104 580C1106 530 1392 524 1390 502C1388 480 1248 470 1240 438Z" fill="#6f0b1a"/><path d="M1246 438C1262 462 1412 466 1418 502C1424 540 1160 544 1158 580C1156 614 1482 622 1488 700C1496 812 860 850 600 1060H20C620 790 1374 764 1372 696C1370 640 1102 642 1104 580C1106 530 1392 524 1390 502C1388 480 1248 470 1240 438Z" fill="#d7142f"/></g><g style="--d:20;--o:2"><path d="M1640 790C1510 800 1400 860 1300 1060H1640Z" fill="#08080a"/><path d="M-40 880C110 860 260 920 390 1060H-40Z" fill="#08080a"/></g></svg><div class="gate-card"><div class="gate-ic"><svg viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" fill="#121214"/><path d="M424 956C379 922 323 892 265 853C210 815 155 767 119 707C82 644 69 569 83 506C98 443 135 395 174 366C212 337 249 325 277 316C305 308 325 303 339 297C354 290 363 284 368 277C374 270 376 262 375 254C374 247 369 239 362 233C355 226 345 220 334 213C323 206 311 197 302 186C293 175 289 160 289 147C290 135 296 124 303 117C310 110 318 106 324 104L336 128C332 131 328 134 327 137C325 140 325 144 327 147C328 150 330 153 335 156C340 159 346 162 356 165C366 168 380 171 396 179C412 187 430 200 443 221C456 244 461 275 453 305C446 336 425 364 401 385C378 405 352 419 330 433C307 448 288 463 276 480C265 497 261 515 265 532C269 549 279 565 298 580C317 595 345 609 388 623C432 637 493 651 570 681Z" fill="#d7142f"/><circle cx="346" cy="110" r="36" fill="#fff"/><rect x="2" y="2" width="508" height="508" rx="114" fill="none" stroke="#2b2b30" stroke-width="4"/></svg></div><div class="gate-t">Yatra</div><div id="__gateMsg" class="gate-m">Checking access…</div></div></div>
 <script>
 (function(){
   /* clickjacking guard (GitHub Pages cannot send frame-ancestors): never run inside someone else's frame */
@@ -3093,6 +3102,7 @@ html .hrs-adm .hrs-lk.is-armed{background:var(--nx-warn-weak);border-color:var(-
   <div class="gate-card"><div class="gate-ic"><svg viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" fill="#121214"/><path d="M424 956C379 922 323 892 265 853C210 815 155 767 119 707C82 644 69 569 83 506C98 443 135 395 174 366C212 337 249 325 277 316C305 308 325 303 339 297C354 290 363 284 368 277C374 270 376 262 375 254C374 247 369 239 362 233C355 226 345 220 334 213C323 206 311 197 302 186C293 175 289 160 289 147C290 135 296 124 303 117C310 110 318 106 324 104L336 128C332 131 328 134 327 137C325 140 325 144 327 147C328 150 330 153 335 156C340 159 346 162 356 165C366 168 380 171 396 179C412 187 430 200 443 221C456 244 461 275 453 305C446 336 425 364 401 385C378 405 352 419 330 433C307 448 288 463 276 480C265 497 261 515 265 532C269 549 279 565 298 580C317 595 345 609 388 623C432 637 493 651 570 681Z" fill="#d7142f"/><circle cx="346" cy="110" r="36" fill="#fff"/><rect x="2" y="2" width="508" height="508" rx="114" fill="none" stroke="#2b2b30" stroke-width="4"/></svg></div><div class="gate-t" id="lockHead">Your session ended</div>
   <div class="gate-m" id="lockMsg">Your sign-in has run out. Sign in again.</div><a class="gate-go" id="lockGo" href="./nex.html">Sign in</a></div>
 </div>
+<template id="gateScene"><svg class="gate-scene" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><g style="--d:3;--o:4"><circle cx="1246" cy="262" r="250" fill="#fff" fill-opacity=".018"/><circle cx="1246" cy="262" r="165" fill="#fff" fill-opacity=".025"/><circle cx="1246" cy="262" r="96" fill="#fff" fill-opacity=".04"/><circle cx="1246" cy="262" r="44" fill="#fff"/></g><g style="--d:6;--o:0"><path d="M-40 510C160 430 260 350 400 372S660 470 800 420S1010 330 1110 372S1210 440 1246 440S1370 330 1450 340S1580 380 1640 410V1060H-40Z" fill="#222227"/></g><g style="--d:10;--o:1"><path d="M-40 570C300 480 500 520 760 490S1120 440 1243 438S1480 450 1640 474V1060H-40Z" fill="#18181c"/><path d="M-40 660C220 560 460 620 700 740S1040 860 1200 1060H-40Z" fill="#121215"/><path transform="translate(0 9)" d="M1246 438C1262 462 1412 466 1418 502C1424 540 1160 544 1158 580C1156 614 1482 622 1488 700C1496 812 860 850 600 1060H20C620 790 1374 764 1372 696C1370 640 1102 642 1104 580C1106 530 1392 524 1390 502C1388 480 1248 470 1240 438Z" fill="#6f0b1a"/><path d="M1246 438C1262 462 1412 466 1418 502C1424 540 1160 544 1158 580C1156 614 1482 622 1488 700C1496 812 860 850 600 1060H20C620 790 1374 764 1372 696C1370 640 1102 642 1104 580C1106 530 1392 524 1390 502C1388 480 1248 470 1240 438Z" fill="#d7142f"/></g><g style="--d:20;--o:2"><path d="M1640 790C1510 800 1400 860 1300 1060H1640Z" fill="#08080a"/><path d="M-40 880C110 860 260 920 390 1060H-40Z" fill="#08080a"/></g></svg></template>   <!-- the sign-in drawing again, for a card made after a sign-out: the first one is gone by then -->
 <div id="modalRoot"></div>
 <div id="toasts" class="toasts" aria-live="polite"></div>
 <script>

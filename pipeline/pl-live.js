@@ -65,7 +65,7 @@ function lvTry() {
   if (document.hidden) return;                       /* refreshed when the tab is shown again */
   if (lvBusy()) { LV.due = setTimeout(lvTry, 1500); return; }
   LV.dirty = false; LV.quiet = Date.now();
-  try { if (location.hash === '#/calls' && typeof CL !== 'undefined' && CL.live) CL.live(); else render(); } catch (e) { console.warn('[live] refresh failed', e); }   /* the Call Log redraws its list in place */
+  try { if (location.hash === '#/calls' && typeof CL !== 'undefined' && CL.live) CL.live(); else { LV.bg = true; render(); } } catch (e) { console.warn('[live] refresh failed', e); } finally { LV.bg = false; }   /* the Call Log redraws its list in place */
 }
 function lvPing(rec) {
   if (!rec || !rec.tbl) return;
@@ -131,7 +131,7 @@ function lvBeat() {
    yatra-version.json holds the same number as nex.html?v=N in index.html (scripts/check.mjs keeps them equal), so every release says so by itself. An open Yatra asks for it every
    3 minutes and when its tab is shown again. When the number is higher than this code's own, the page loads itself again on the same screen, still signed in.
    It waits while someone is typing, has a dialog open or has unsaved text on the page: then a bar with a Refresh now button says so. */
-const VR = { mine: 386,   /* the version of this code: the same number again (check.mjs) */ next: 0, at: 0, t: null };
+const VR = { mine: 387,   /* the version of this code: the same number again (check.mjs) */ next: 0, at: 0, t: null };
 const VR_KEY = 'nx_ver_try';
 /* text typed into the page itself (a dialog is covered by lvBusy) that a reload would lose */
 function vrTyped() {
