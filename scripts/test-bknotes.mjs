@@ -11,5 +11,9 @@ let h = X.bknCell('b1'); assert.match(h, /Show 1 earlier/); assert.ok(!/NA, text
 X.BKN.all.add('b1'); h = X.bknCell('b1'); assert.match(h, /NA, texted &lt;b>/); assert.equal((h.match(/data-bkndel/g) || []).length, 3, 'only your own can be deleted'); ctx.ME.admin = true; assert.equal((X.bknCell('b1').match(/data-bkndel/g) || []).length, 4);
 assert.match(X.bknCell('b2'), /To follow up/); ctx.ME.viewOnly = true; assert.ok(!/data-bkn(add|del)/.test(X.bknCell('b1'))); ctx.ME.viewOnly = false;
 bad = Object.assign(new Error('x'), { status: 404 }); await X.bknLoad([{ id: 'b1' }]); assert.equal(X.BKN.on, false); assert.equal(toasts, 0, 'before the table exists: the list without notes'); assert.ok(!/data-bknadd/.test(X.bknCell('b1'))); bad = new Error('y'); await X.bknLoad([{ id: 'b1' }]); assert.equal(toasts, 1);
+assert.match(X.bknCell('b9', '2026-12-29T03:00:00Z'), /Taken off 2026-12-29/); assert.ok(!/To follow up/.test(X.bknCell('b9', true)));
+{ const c2 = {}; vm.createContext(c2); vm.runInContext(src.slice(src.indexOf('const BK_OFF_WHY'), src.indexOf('async function bkTakeOff')) + src.slice(src.indexOf('const BK_FU_Q'), src.indexOf('const bkFuLive')) + '\nthis.X = { bkOffText, BK_FU_Q, BK_OFF_Q };', c2);
+  assert.equal(c2.X.bkOffText('Lives too far away', 'lives in QLD'), 'Taken off the list: Lives too far away. lives in QLD'); assert.equal(c2.X.bkOffText('Other reason', 'moved back home'), 'Taken off the list: moved back home'); assert.equal(c2.X.bkOffText('Not interested', ''), 'Taken off the list: Not interested');
+  assert.match(c2.X.BK_FU_Q, /followup_done_at=is\.null/); assert.match(c2.X.BK_OFF_Q, /followup_done_at=not\.is\.null&rescheduled_to=is\.null/); }
 assert.ok(!/Mark handled|bkHandled|data-hd/.test(src)); assert.match(fs.readFileSync('.github/workflows/check.yml', 'utf8'), /test-bknotes\.mjs/);
 console.log('test-bknotes: all passed');
