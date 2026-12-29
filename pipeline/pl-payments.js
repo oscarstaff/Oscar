@@ -855,7 +855,7 @@ function linkPayment(p, queueRow) {
       const finish = async enrId => {
         const as = Object.assign({}, p, { student_id: st.id, enrolment_id: enrId, payer_name: p.payer_name || fullName(st) }), hit = await pdFind(as), over = hit.length ? null : await pdOver(as);
         if ((hit.length || over) && !await pdConfirmLink(st, hit, over)) return;
-        if (!await shOk(p, 'Yes, link it')) return;
+        if (!await shOk(as, 'Yes, link it')) return;
         await upd('nex_payments', 'id=eq.' + p.id, { student_id: st.id, enrolment_id: enrId });
         if (queueRow) await upd('nex_payment_queue', 'id=eq.' + queueRow.id, { enrolment_id: enrId, updated_by: ME.name });
         toast('Linked to ' + fullName(st)); render();
@@ -1103,18 +1103,24 @@ async function pdFind(p) {
 }
 /* ---------- shared payments (one transfer for several people, 29 Dec 2026) ----------
    Each part carries the note splitSave writes (and nex_split_payment in the database): "Part of one $1,000 payment: Ram $500, Sita $500." So $500 and $500 never look like the $1,000 on the bank statement,
-   and the same money could be recorded twice. shOther answers both ways round: for a whole payment, the shared parts that add up to it; for a part, the whole payment that is already here. At most 3 days apart. */
+   and the same money could be recorded twice. shOther answers both ways round: for a whole payment, the shared parts that add up to it; for a part, the whole payment that is already here. At most 3 days apart.
+   Only for the same people (29 Dec 2026): the student is one of them, or the payer's name is. The same amount from somebody else is a different payment. */
 const shParse = p => { const m = /^Part of one \$([\d,]+(?:\.\d+)?) payment: .*?\.(?= |$)/.exec(String((p && p.note) || '')); return m ? { total: Number(m[1].replace(/,/g, '')), key: m[0] } : null; };
 const SH_COLS = PD_COLS + ',note';
 const shNear = d => '&paid_on=gte.' + pdDay(d, -PD_DAYS) + '&paid_on=lte.' + pdDay(d, PD_DAYS) + '&voided_at=is.null&verify_status=neq.rejected&limit=200';
+const shNames = me => me.key.replace(/^.*? payment: /, '').replace(/\.$/, '').split(', ').map(x => x.replace(/ \$[\d,.]+$/, ''));
+const shSame = (a, b) => { const x = pdName(a).split(' ').filter(Boolean), y = pdName(b).split(' ').filter(Boolean), [s, l] = x.length <= y.length ? [x, y] : [y, x]; return s.length > 0 && s.every(w => l.includes(w)); };   /* 'Sita' and 'Sita Example' */
+/* whole: the full payment, part: one share of a shared one. A whole payment with no student and no payer name could be anybody's, so it counts. */
+const shMine = (whole, part, ids) => (!whole.student_id && !pdName(whole.payer_name)) || (!!whole.student_id && ids.includes(whole.student_id)) || shNames(shParse(part)).concat(part.payer_name || []).some(n => shSame(n, whole.payer_name));
 async function shOther(p) {
   if (!(Number(p.amount) > 0) || !p.paid_on) return [];
   const me = shParse(p);
-  if (me) {   /* a part: the whole amount on one of these people, on nobody yet, or on the same payer */
-    const note = pdName(p.note);
-    return (await sel('nex_payments', 'select=' + SH_COLS + '&amount=eq.' + me.total + shNear(p.paid_on))).filter(x => !shParse(x) && (!x.student_id || (p._ids || [p.student_id]).includes(x.student_id) || (!!pdName(x.payer_name) && (note.includes(pdName(x.payer_name)) || pdName(x.payer_name) === pdName(p.payer_name)))));
+  if (me) {   /* a part: the whole amount on one of these people, or in the name of one of them or of the same payer */
+    return (await sel('nex_payments', 'select=' + SH_COLS + '&amount=eq.' + me.total + shNear(p.paid_on))).filter(x => !shParse(x) && shMine(x, p, p._ids || [p.student_id]));
   }
-  return (await sel('nex_payments', 'select=' + SH_COLS + '&note=like.' + encodeURIComponent('Part of one ' + money(p.amount) + ' payment:*') + shNear(p.paid_on) + '&order=created_at')).filter(x => (shParse(x) || {}).total === Number(p.amount));
+  const l = (await sel('nex_payments', 'select=' + SH_COLS + '&note=like.' + encodeURIComponent('Part of one ' + money(p.amount) + ' payment:*') + shNear(p.paid_on) + '&order=created_at')).filter(x => (shParse(x) || {}).total === Number(p.amount));
+  const grp = x => shParse(x).key + '|' + x.paid_on, by = {}; l.forEach(x => { (by[grp(x)] = by[grp(x)] || []).push(x); });
+  return l.filter(x => by[grp(x)].some(y => shMine(p, y, [y.student_id])));   /* one of them matches: show every part of that payment */
 }
 /* the other parts of the same shared payment */
 async function shParts(p) {
