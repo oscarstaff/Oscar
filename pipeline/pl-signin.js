@@ -20,7 +20,7 @@ const SI_BAD = "Wrong name or password. Check your spelling and caps lock, or us
 const SI_NET = "Couldn't reach the sign-in service. Check your connection and try again.";
 let siWrong = 0, siUntil = 0, siBusy = false, siStarted = false, siReload = false, siTick = null, siIcon = '';
 (function () { const g = document.querySelector('#__gate .gate-ic') || document.querySelector('#lock .gate-ic'); siIcon = g ? g.outerHTML : ''; })();
-const siScene = (document.querySelector('#__gate .gate-scene') || {}).outerHTML || '';   /* the drawing behind the card, kept for a card that is made again after a sign-out */
+const siScene = (document.getElementById('gateScene') || {}).innerHTML || '';   /* the drawing behind the card, kept for a card that is made again after a sign-out */
 /* the drawing leans gently away from the mouse, nearer layers more; it stays still for anyone who asked for less motion */
 if (typeof matchMedia === 'function' && !matchMedia('(prefers-reduced-motion: reduce)').matches) document.addEventListener('pointermove', e => {
   const g = e.pointerType === 'mouse' && document.getElementById('__gate'); if (!g) return;

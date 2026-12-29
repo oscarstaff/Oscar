@@ -1982,7 +1982,7 @@ body.nx-busy:not(.nx-quiet){cursor:progress}   /* nx-quiet: a live update from s
 @media (max-width:480px){.nx-cl-form .nx-form{grid-template-columns:1fr}}
 .nx-cltools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:6px}
 .nx-cltools .nx-clsearch{width:200px}.nx-cltools .nx-cldate{width:150px}
-.nx-cltools #clToday[aria-pressed="true"]{background:var(--nx-accent);color:#fff;border-color:var(--nx-accent)}
+.nx-cltools #clToday[aria-pressed="true"]{background:var(--nx-accent);color:var(--nx-on-fill,#fff);border-color:var(--nx-accent)}
 .nx-cday{margin:16px 0 8px;display:flex;align-items:center;gap:12px;font-size:12px;font-weight:650;letter-spacing:.08em;text-transform:uppercase;color:var(--nx-ink-3)}
 .nx-cday::after{content:"";flex:1;height:1px;background:var(--nx-line)}
 .nx-cfeed .nx-cday:first-child{margin-top:6px}
@@ -2397,7 +2397,7 @@ html[data-theme="pro-dark"] #pipSay,html[data-theme="pro-dark"] #pipSay::after{b
 html[data-theme="pro-dark"] .nx-md-frame{background:var(--nx-sunken)}
 html[data-theme="pro-dark"] #plmEl{background:var(--nx-sunken)!important}   /* inline style on the map box */
 html[data-theme="pro-dark"] .nx-bcard[data-brand],html[data-theme="pro-dark"] .nx-achead[data-brand]{--tone-weak:color-mix(in srgb,var(--brand) 22%,var(--nx-surface))}
-html[data-theme="pro-dark"] .nx-bcard:not([data-brand]) .nx-ac-date{color:var(--nx-bg)}   /* the tones are light colours in dark, so the date tile takes dark text */
+html[data-theme="pro-dark"] :is(.nx-bcard,.nx-achead):not([data-brand]) .nx-ac-date{color:var(--nx-bg)}   /* the tones are light colours in dark, so the date tile takes dark text */
 }
 
 /* ---------- motion (Pro): fades, colour changes and short presses; nothing lifts, scales on hover or overshoots ---------- */
@@ -3034,7 +3034,14 @@ html .hrs-adm .hrs-lk.is-armed{background:var(--nx-warn-weak);border-color:var(-
    The side menu is black in light mode too, so everything inside it reads its own light-on-black colours. */
 @media screen{html[data-look="quiet"][data-theme="pro"] #nav{--q-nav:#121214;--q-nav-on:#26272c;--q-nav-on-line:#34353b;--nx-ink:#ffffff;--nx-ink-2:#d6d7dc;--nx-ink-3:#a9abb4;--nx-accent:#ffffff;--q-slate:#c3c5cc;--q-tint:16%;--nx-line:#2a2b30;--nx-line-strong:#55575f;--nx-surface:#1c1d21;--nx-hover:#26272c;--nx-accent-weak:#34353b}
 html[data-look="quiet"][data-theme="pro"] #nav.nx-nav{border-right-color:#121214}}
-html[data-look="quiet"][data-theme^="pro"] :is(.nx-bulk,.nx-objico[class*="fill"],.nx-seat.here){color:var(--nx-on-fill)}
+html[data-look="quiet"][data-theme^="pro"] :is(.nx-bulk,.nx-seat.here){color:var(--nx-on-fill)}
+html[data-look="quiet"][data-theme^="pro"] .nx-bulk .nx-btn:not(.primary){color:var(--nx-on-fill);background:color-mix(in srgb,var(--nx-on-fill) 14%,transparent);border-color:color-mix(in srgb,var(--nx-on-fill) 32%,transparent)}
+html[data-look="quiet"][data-theme^="pro"] .nx-bulk .nx-btn:not(.primary):hover{background:color-mix(in srgb,var(--nx-on-fill) 24%,transparent)}
+/* the main button of a delete is red in every state, never black */
+html[data-look="quiet"][data-theme^="pro"] .nx-btn.primary.nx-danger,html[data-look="quiet"][data-theme^="pro"] .nx-btn.primary.nx-danger:hover{background:var(--nx-bad);border-color:var(--nx-bad);color:#fff}
+@media screen{html[data-look="quiet"][data-theme="pro-dark"] .nx-btn.primary.nx-danger,html[data-look="quiet"][data-theme="pro-dark"] .nx-btn.primary.nx-danger:hover{color:var(--nx-surface)}}
+/* the spinner on a main button that is saving: the button is light in dark mode, so the spinner follows its text colour */
+html[data-look="quiet"][data-theme^="pro"] .nx-btn.primary.busy::after{border-color:color-mix(in srgb,var(--nx-on-fill) 35%,transparent);border-top-color:var(--nx-on-fill)}
 /* links are ink now, so the ones inside a sentence are underlined */
 html[data-look="quiet"][data-theme^="pro"] :is(p,.nx-help,.nx-muted,.nx-empty,.nx-note) a:not(.nx-btn){text-decoration:underline;text-underline-offset:2px}
 /* the sign-in scene: the logo's road and white dot as a landscape, flat colours only. It leans away from the mouse (pl-signin.js) */
@@ -3095,6 +3102,7 @@ html[data-look="quiet"][data-theme^="pro"] :is(p,.nx-help,.nx-muted,.nx-empty,.n
   <div class="gate-card"><div class="gate-ic"><svg viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" fill="#121214"/><path d="M424 956C379 922 323 892 265 853C210 815 155 767 119 707C82 644 69 569 83 506C98 443 135 395 174 366C212 337 249 325 277 316C305 308 325 303 339 297C354 290 363 284 368 277C374 270 376 262 375 254C374 247 369 239 362 233C355 226 345 220 334 213C323 206 311 197 302 186C293 175 289 160 289 147C290 135 296 124 303 117C310 110 318 106 324 104L336 128C332 131 328 134 327 137C325 140 325 144 327 147C328 150 330 153 335 156C340 159 346 162 356 165C366 168 380 171 396 179C412 187 430 200 443 221C456 244 461 275 453 305C446 336 425 364 401 385C378 405 352 419 330 433C307 448 288 463 276 480C265 497 261 515 265 532C269 549 279 565 298 580C317 595 345 609 388 623C432 637 493 651 570 681Z" fill="#d7142f"/><circle cx="346" cy="110" r="36" fill="#fff"/><rect x="2" y="2" width="508" height="508" rx="114" fill="none" stroke="#2b2b30" stroke-width="4"/></svg></div><div class="gate-t" id="lockHead">Your session ended</div>
   <div class="gate-m" id="lockMsg">Your sign-in has run out. Sign in again.</div><a class="gate-go" id="lockGo" href="./nex.html">Sign in</a></div>
 </div>
+<template id="gateScene"><svg class="gate-scene" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><g style="--d:3;--o:4"><circle cx="1246" cy="262" r="250" fill="#fff" fill-opacity=".018"/><circle cx="1246" cy="262" r="165" fill="#fff" fill-opacity=".025"/><circle cx="1246" cy="262" r="96" fill="#fff" fill-opacity=".04"/><circle cx="1246" cy="262" r="44" fill="#fff"/></g><g style="--d:6;--o:0"><path d="M-40 510C160 430 260 350 400 372S660 470 800 420S1010 330 1110 372S1210 440 1246 440S1370 330 1450 340S1580 380 1640 410V1060H-40Z" fill="#222227"/></g><g style="--d:10;--o:1"><path d="M-40 570C300 480 500 520 760 490S1120 440 1243 438S1480 450 1640 474V1060H-40Z" fill="#18181c"/><path d="M-40 660C220 560 460 620 700 740S1040 860 1200 1060H-40Z" fill="#121215"/><path transform="translate(0 9)" d="M1246 438C1262 462 1412 466 1418 502C1424 540 1160 544 1158 580C1156 614 1482 622 1488 700C1496 812 860 850 600 1060H20C620 790 1374 764 1372 696C1370 640 1102 642 1104 580C1106 530 1392 524 1390 502C1388 480 1248 470 1240 438Z" fill="#6f0b1a"/><path d="M1246 438C1262 462 1412 466 1418 502C1424 540 1160 544 1158 580C1156 614 1482 622 1488 700C1496 812 860 850 600 1060H20C620 790 1374 764 1372 696C1370 640 1102 642 1104 580C1106 530 1392 524 1390 502C1388 480 1248 470 1240 438Z" fill="#d7142f"/></g><g style="--d:20;--o:2"><path d="M1640 790C1510 800 1400 860 1300 1060H1640Z" fill="#08080a"/><path d="M-40 880C110 860 260 920 390 1060H-40Z" fill="#08080a"/></g></svg></template>   <!-- the sign-in drawing again, for a card made after a sign-out: the first one is gone by then -->
 <div id="modalRoot"></div>
 <div id="toasts" class="toasts" aria-live="polite"></div>
 <script>
