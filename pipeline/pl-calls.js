@@ -437,7 +437,7 @@ route(/^\/calls$/, async () => {
         toast(msg);
         resetForm();
         await reloadTable();
-      } catch (err) { const msg = err.message || 'Could not log the call.'; clErr(msg); showError(msg); }
+      } catch (err) { const msg = err.message || 'Could not log the call.'; showError(err && err.message ? err : msg); }
       finally { save.disabled = !(CL.gate && CL.gate.ok); save.classList.remove('busy'); }
     };
 

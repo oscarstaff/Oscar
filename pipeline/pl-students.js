@@ -1178,7 +1178,7 @@ async function emailOffer(c) {
   const s = c.s; let sending = false, pv;
   const m = openModal({ title: 'New Year offer email', wide: true, noFocus: true,
     body: '<div class="nx-md"><div class="nx-muted" data-ef="top">Preparing the email…</div><div><label class="nx-lbl" for="efSub">Subject</label><input class="nx-in" id="efSub" maxlength="200" disabled></div><div style="flex:1;display:flex;flex-direction:column"><label class="nx-lbl" for="efBody">Message</label><textarea class="nx-ta" id="efBody" style="flex:1;min-height:320px" disabled></textarea><div class="nx-help">You can edit this before it goes. Keep the unsubscribe line. If they reply "unsubscribe", set their status to Not interested so nobody is asked to send it again.</div></div><div class="nx-err" data-ef="err" role="alert" hidden></div></div>' });
-  const q = k => $('[data-ef="' + k + '"]', m.el), sub = $('#efSub', m.el), body = $('#efBody', m.el), foot = $('.modal-f', m.el), bad = t => { q('err').hidden = !t; q('err').textContent = t || ''; };
+  const q = k => $('[data-ef="' + k + '"]', m.el), sub = $('#efSub', m.el), body = $('#efBody', m.el), foot = $('.modal-f', m.el), bad = t => { if (t) errorModal(t, 'The email was not sent'); };
   const cancel = document.createElement('button'); cancel.className = 'nx-btn'; cancel.textContent = 'Cancel'; cancel.onclick = () => m.close();
   const go = document.createElement('button'); go.className = 'nx-btn primary'; go.textContent = 'Send email'; go.disabled = true; foot.appendChild(cancel); foot.appendChild(go);
   try { pv = await fn('nex-send-offer', { student_id: s.id, preview: true }); }
@@ -1350,7 +1350,7 @@ async function emailFollowup(s, f) {
     if (sending) return;
     const subject = $('#efSub', m.el).value.trim(), body = $('#efBody', m.el).value.trim();
     q('err').hidden = true;
-    if (!subject || !body) { q('err').hidden = false; q('err').textContent = 'The subject and message cannot be empty.'; return; }
+    if (!subject || !body) { errorModal('The subject and message cannot be empty.', 'The email was not sent'); return; }
     sending = true; go.disabled = true; cancel.disabled = true; go.classList.add('busy'); go.textContent = 'Sending…';
     try {
       const r = await fn('nex-send-followup', { student_id: s.id, step, followup_id: f.id, subject, body, force, sig: pv.sig, orig_subject: pv.subject, orig_body: pv.body });
@@ -1361,7 +1361,7 @@ async function emailFollowup(s, f) {
       }
     } catch (e) {
       if (e.code === 'recent' && !force) { force = true; q('note').innerHTML = '<div class="nx-pill warn" style="white-space:normal;height:auto;padding:6px 10px">' + esc(e.message) + ' Press Send again to send it anyway.</div>'; go.textContent = 'Send again'; }
-      else { q('err').hidden = false; q('err').textContent = e.message; go.textContent = force ? 'Send again' : 'Send email'; }
+      else { errorModal(e.message, 'The email was not sent'); go.textContent = force ? 'Send again' : 'Send email'; }
       sending = false; go.disabled = false; cancel.disabled = false; go.classList.remove('busy');
     }
   };

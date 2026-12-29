@@ -176,37 +176,40 @@ function openModal(opt) {
 }
 function showErr(m, e) {
   const msg = e && e.message ? e.message : (typeof e === 'string' && e ? e : 'Something went wrong.');
-  if (m.isError) { const p = $('.modal-b p', m.el); if (p) p.textContent = msg; return; }
+  if (m.isError) return errorModal(msg);
   clearErr(m);
   const fld = e && (e.fieldEl || (e.field && $(e.field.charAt(0) === '#' ? e.field : '#f_' + e.field, m.el)));
   if (fld) {
-    /* a problem with one field: say it right under that field and put the cursor there */
+    /* a problem with one field: the pop-up says it, and the field is marked with the same words, so it is still clear what to fix once the pop-up is closed */
     fld.setAttribute('aria-invalid', 'true');
-    const b = document.createElement('div'); b.className = 'nx-ferr'; b.setAttribute('role', 'alert'); b.textContent = msg;
+    const b = document.createElement('div'); b.className = 'nx-ferr'; b.textContent = msg;
     fld.insertAdjacentElement('afterend', b);
     fld.addEventListener('input', () => clearErr(m), { once: true });
-    try { fld.focus({ preventScroll: true }); } catch (x) {} try { b.scrollIntoView({ block: 'nearest' }); } catch (x) {}
-    return;
+    return errorModal(msg, 'Check this first', () => { if (m.gone || !fld.isConnected) return; try { fld.focus({ preventScroll: true }); } catch (x) {} try { b.scrollIntoView({ block: 'nearest' }); } catch (x) {} });
   }
-  const b = document.createElement('div'); b.className = 'nx-err'; b.setAttribute('role', 'alert'); b.textContent = msg; $('.modal-b', m.el).appendChild(b);
-  try { b.scrollIntoView({ block: 'nearest' }); } catch (x) {}
+  return errorModal(msg, errSystem(e) ? '' : 'Check this first');
 }
+/* true when Yatra or the connection failed, false when the person has something to fix or answer */
+const errSystem = e => !!(e && (e.status || e.code || e.offline || e instanceof TypeError || e instanceof ReferenceError));
 function clearErr(m) {
   $$('.nx-err,.nx-ferr', m.el).forEach(x => x.remove());
   $$('[aria-invalid]', m.el).forEach(x => x.removeAttribute('aria-invalid'));
 }
-/* An error that belongs to one field: showErr() shows it under that field. key = the field's k in a form, or '#id' for any other field. */
+/* An error that belongs to one field: showErr() marks that field as well. key = the field's k in a form, or '#id' for any other field. */
 function fieldError(key, msg) { const e = new Error(msg); e.field = key; return e; }
-/* The one way to show an error. Inside an open dialog it goes inline in that dialog; with no dialog open it opens an error dialog. */
+/* The one way to show an error: a pop-up, on top of the open dialog if there is one. */
 function showError(e, title) {
   const msg = e && e.message ? e.message : (typeof e === 'string' && e ? e : 'Something went wrong.');
   const top = modalStack[modalStack.length - 1];
   if (top && !top.gone) { showErr(top, e && e.message ? e : new Error(msg)); return top; }
-  return errorModal(msg, title);
+  return errorModal(msg, title || (e && typeof e === 'object' && e.field ? 'Check this first' : ''));
 }
-function errorModal(msg, title) {
-  const m = openModal({ title: title || 'Something went wrong', body: '<p style="margin:0" role="alert">' + esc(msg) + '</p>', noFocus: true, buttons: [{ label: 'OK', primary: true, close: true }] });
-  m.isError = true; setTimeout(() => { const ok = $('.modal-f .nx-btn', m.el); if (ok) ok.focus(); }, 30);
+/* Every error is a pop-up, on top of whatever is open (Sanny, 30 Dec 2026: a red line in a form was easy to miss). What was typed stays in the form underneath. after: runs once it is closed */
+function errorModal(msg, title, after) {
+  const top = modalStack[modalStack.length - 1];
+  if (top && top.isError && !top.gone) { const p = $('.nx-errmsg', top.el), h = $('.modal-h h3', top.el); if (p) p.textContent = msg; if (h) h.textContent = title || 'Something went wrong'; return top; }   /* never two on top of each other */
+  const m = openModal({ title: title || 'Something went wrong', body: '<div class="nx-errpop"><span class="nx-errico">' + ico('warn') + '</span><p class="nx-errmsg" role="alert">' + esc(msg) + '</p></div>', noFocus: true, onClose: after, buttons: [{ label: 'OK', primary: true, close: true }] });
+  m.el.classList.add('nx-errbg'); m.isError = true; setTimeout(() => { const ok = $('.modal-f .nx-btn', m.el); if (ok) ok.focus(); }, 30);
   return m;
 }
 document.addEventListener('keydown', e => {

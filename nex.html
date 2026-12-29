@@ -3057,6 +3057,13 @@ html[data-look="quiet"][data-theme^="pro"] :is(p,.nx-help,.nx-muted,.nx-empty,.n
 .cm-mail{min-height:330px;padding:16px 18px;border:1px solid var(--nx-line);border-radius:var(--nx-r);background:#fff;color:#222;font:14px/1.5 Arial,Helvetica,sans-serif;overflow-wrap:anywhere}
 .nx .cm-mail p{margin:0 0 12px;color:#222;hyphens:manual}.nx .cm-mail p:last-child{margin:0}
 #cmBody{min-height:330px}
+/* error pop-ups (pl-ui.js errorModal): on top of the open form, with a red edge and sign, so they cannot be missed */
+.nx .nx-errbg .modal{width:min(440px,100%)}
+html[data-theme] .nx-errbg .modal{border-top:5px solid var(--nx-bad)}
+html[data-theme] .nx-errbg .modal-h h3{color:var(--nx-bad)}
+.nx-errpop{display:flex;gap:14px;align-items:flex-start}
+.nx-errico{flex:none;display:grid;place-items:center;width:42px;height:42px;border-radius:50%;background:var(--nx-bad-weak);color:var(--nx-bad)}.nx-errico .nx-ico{width:22px;height:22px}
+.nx .nx-errmsg{margin:0;padding-top:9px;font-size:15px;line-height:1.5;overflow-wrap:anywhere}
 </style>
 </head>
 <body class="nx">

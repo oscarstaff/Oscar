@@ -238,7 +238,7 @@ route(/^\/sentemails$/, async () => {
 const CM = { tab: 'send' };
 const vEmail = s => /^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]{2,}$/.test(String(s || '').trim());   /* the same rule as the sender's */
 const CM_OPEN = 'status=in.(open,check,sending)', CM_LIVE = '&nex_payments.voided_at=is.null&nex_payments.student_id=not.is.null&nex_payments.verify_status=eq.confirmed&nex_payments.method=ilike.cash';
-const CM_SEL = 'select=*,nex_payments!inner(id,amount,paid_on,created_by,nex_students(id,first_name,last_name,email))';
+const CM_SEL = 'select=*,nex_payments!inner(id,amount,paid_on,created_by,nex_students!nex_payments_student_id_fkey(id,first_name,last_name,email))';   /* the link is named: payments and students also meet in other tables */
 /* null: not installed, or it could not be read. The Overview then leaves the line out, never "All clear" */
 const cashMailCount = () => count('nex_cash_mail', CM_OPEN + CM_LIVE, 'id,nex_payments!inner(id)').catch(() => null);
 const cashMailDue = n => n === 1 ? 'Cash receipt email to send' : 'Cash receipt emails to send';
@@ -258,22 +258,30 @@ function cashMailAsk(rows, fresh) {
   let at = 0, edit = false, busy = false, err = '';
   const m = openModal({ title: (fresh ? 'Payment saved. ' : '') + 'Send the cash receipt email?', body: '', noFocus: true, hold: true, onClose: () => {
     const left = st.filter(z => !z.sent).length;
-    if (fresh && left) toast(left > 1 ? left + ' emails are waiting on the Overview' : 'Not sent. It is waiting on the Overview', false, false);
+    if (left && (busy || unsure())) toast('Check the Cash receipt emails list on the Overview to see whether it went', false, false);
+    else if (fresh && left) toast(left > 1 ? left + ' emails are waiting on the Overview' : 'Not sent. It is waiting on the Overview', false, false);
     if (!fresh || st.some(z => z.sent)) render();
   } });
+  const unsure = () => st.some(z => z.maybe && !z.sent);   /* a press whose answer never came: it may have gone */
   const body = $('.modal-b', m.el), foot = $('.modal-f', m.el), left = () => st.filter(z => !z.sent), ready = () => left().every(z => z.text != null);
   const keep = () => { const z = st[at], q = k => $(k, body); if (q('#cmTo')) z.to = q('#cmTo').value.trim(); if (q('#cmSub')) z.sub = q('#cmSub').value; if (q('#cmBody')) z.text = q('#cmBody').value; };
-  const load = async z => { z.fail = ''; try { const r = await fn('nex-send-cash-ack', { payment_id: z.p.id, preview: true }); z.sub = r.subject; z.text = r.body; } catch (e) { z.fail = e.message || 'The email could not be prepared.'; } if (!m.gone) draw(); };
+  const load = async z => { z.fail = ''; try { const r = await fn('nex-send-cash-ack', { payment_id: z.p.id, preview: true }); keep(); z.sub = z.sub0 = r.subject; z.text = z.text0 = r.body; z.seen = r.seen; } catch (e) { z.fail = e.message || 'The email could not be prepared.'; } if (!m.gone) draw(); };
+  /* closing with changed wording asks first, however it is closed */
+  const leave = m.leave; let asking = false;
+  m.leave = async () => { if (busy || asking) return leave(); keep(); if (st.some(z => !z.sent && z.text != null && (z.text !== z.text0 || z.sub !== z.sub0))) { asking = true; const ok = await confirmBox('Close without sending?', 'Your changes to the wording will be lost. The email stays on the Overview, with the usual wording.', 'Close', true); asking = false; if (!ok) return; } leave(); };
   function draw() {
     if (m.gone) return;
+    const was = document.activeElement, back = was && body.contains(was) && was.id ? [was.id, was.selectionStart] : null;
+    paint(); const f = back && document.getElementById(back[0]); if (f) { f.focus({ preventScroll: true }); try { if (back[1] != null) f.setSelectionRange(back[1], back[1]); } catch (e) { /* an email box has no cursor position to set */ } }
+  }
+  function paint() {
     const z = st[at], bold = t => esc(t).replace(/^Student Centre Team$/m, '<b>Student Centre Team</b>');
     body.innerHTML = (st.length > 1 ? '<div class="nx-seg cm-who" role="group" aria-label="Whose email">' + st.map((y, i) => '<button type="button" data-cmi="' + i + '" aria-pressed="' + (i === at) + '">' + esc(y.name) + ' <span class="nx-count">' + (y.sent ? 'Sent' : money(y.p.amount)) + '</span></button>').join('') + '</div>' : '') +
       (z.again && !z.sent ? '<div class="nx-note warn nx-note-in">This email may already have gone. Look in the Sent folder of studentcentres2020@gmail.com before you send it again.</div>' : '') +
       '<dl class="cm-head"><dt>To</dt><dd>' + (z.bad && !z.sent ? '<input class="nx-in" id="cmTo" type="email" autocomplete="off" aria-label="Email address of ' + esc(z.name) + '" placeholder="Type their email" value="' + esc(z.to) + '"><div class="nx-help">' + esc(z.s.first_name || z.name) + ' has no working email in Yatra. This also saves it to their record.</div>' : '<b>' + esc(z.name) + '</b> <span class="nx-muted">' + esc(z.to) + '</span>') +
       '</dd><dt>From</dt><dd>Student Centre <span class="nx-muted">studentcentres2020@gmail.com</span></dd><dt>Subject</dt><dd>' + (z.text == null ? '<span class="nx-muted">Preparing…</span>' : edit ? '<input class="nx-in" id="cmSub" maxlength="200" aria-label="Subject" value="' + esc(z.sub) + '">' : esc(z.sub)) + '</dd></dl>' +
       (z.fail ? '<div class="nx-err" role="alert">' + esc(z.fail) + ' <button type="button" class="nx-btn sm" data-cma="retry">Try again</button></div>' : z.text == null ? '<div class="cm-mail" aria-busy="true"><div class="nx-skel" style="width:30%"></div><div class="nx-skel" style="width:90%;margin-top:14px"></div><div class="nx-skel" style="width:45%;margin-top:14px"></div></div>'
-        : edit ? '<textarea class="nx-ta" id="cmBody" aria-label="Message" maxlength="8000">' + esc(z.text) + '</textarea>' : '<div class="cm-mail" tabindex="0" role="group" aria-label="The email">' + z.text.trim().split(/\n{2,}/).map(p => '<p>' + bold(p).replace(/\n/g, '<br>') + '</p>').join('') + '</div>') +
-      (err ? '<div class="nx-err" role="alert">' + esc(err) + '</div>' : '');
+        : edit ? '<textarea class="nx-ta" id="cmBody" aria-label="Message" maxlength="8000">' + esc(z.text) + '</textarea>' : '<div class="cm-mail" tabindex="0" role="group" aria-label="The email">' + z.text.trim().split(/\n{2,}/).map(p => '<p>' + bold(p).replace(/\n/g, '<br>') + '</p>').join('') + '</div>');
     const n = left().length;
     foot.innerHTML = '<button type="button" class="nx-btn quiet" data-cma="edit" style="margin-right:auto">' + ico(edit ? 'check' : 'edit') + (edit ? 'Show preview' : 'Edit wording') + '</button><button type="button" class="nx-btn" data-cma="later">Not now</button><button type="button" class="nx-btn primary' + (busy ? ' busy' : '') + '" data-cma="send">' + (busy ? 'Sending…' : n > 1 ? 'Send ' + n + ' emails' : left().some(y => y.again) ? 'Send it again' : 'Send email') + '</button>';
     $$('button', foot).forEach(b => { b.disabled = busy || (b.dataset.cma !== 'later' && !ready()); });
@@ -282,23 +290,24 @@ function cashMailAsk(rows, fresh) {
   async function send() {
     if (busy) return; keep(); err = '';
     const wrong = left().find(z => (z.bad && !vEmail(z.to)) || !String(z.sub || '').trim() || !String(z.text || '').trim());
-    if (wrong) { at = st.indexOf(wrong); const mail = wrong.bad && !vEmail(wrong.to); err = mail ? 'Type a full email address first.' : 'The subject and message cannot be empty.'; if (!mail) edit = true; draw(); const f = $(mail ? '#cmTo' : '#cmBody', body); if (f) f.focus(); return; }
+    if (wrong) { at = st.indexOf(wrong); const mail = wrong.bad && !vEmail(wrong.to); err = mail ? 'Type a full email address first.' : 'The subject and message cannot be empty.'; if (!mail) edit = true; draw(); errorModal(err, 'Check this first', () => { const f = $(mail ? '#cmTo' : '#cmBody', body); if (f) f.focus(); }); return; }
     busy = true; m.saving = Date.now(); draw(); const went = [];
     for (const z of left()) {
       m.saving = Date.now();
       try {
         if (z.bad) { const to = z.to.toLowerCase(); try { UNDO.mute++; await upd('nex_students', 'id=eq.' + z.s.id, { email: to }); } finally { UNDO.mute--; } z.to = to; z.bad = false; }
-        await fn('nex-send-cash-ack', { payment_id: z.p.id, subject: z.sub.trim(), body: z.text.trim(), again: z.again });
+        await fn('nex-send-cash-ack', { payment_id: z.p.id, to: z.to, seen: z.seen, subject: z.sub.trim(), body: z.text.trim(), again: z.again });
         z.sent = true; went.push(z);
       } catch (e) {
         if (e && e.message === 'session') return;
         if (e && e.code === 'sent') { z.sent = true; went.push(z); continue; }   /* somebody else sent it a moment ago: it has gone, which is what was wanted */
+        if (e && (e.code === 'maybe' || e.offline || (!e.code && !e.status))) z.maybe = true;
         if (e && e.code === 'maybe') z.again = true;
         at = st.indexOf(z); err = (st.length > 1 ? z.name + ': ' : '') + (e.message || 'The email did not go.') + (went.length ? ' ' + went.length + ' of ' + st.length + ' sent.' : ''); break;
       }
     }
     busy = false; m.saving = 0;
-    if (left().length) return draw();
+    if (left().length) { draw(); if (err && !m.gone) errorModal(err, unsure() ? 'It may have gone already' : 'The email was not sent'); return; }
     m.close(); toast(went.length > 1 ? went.length + ' emails sent' : 'Email sent to ' + st[0].to, false, false);
   }
   m.el.addEventListener('click', e => {

@@ -1,7 +1,8 @@
 // Yatra: the cash receipt email (Sanny, 30 Dec 2026). After a cash payment is saved the page asks; a person presses Send. Never automatic.
-// POST { payment_id, preview: true }  ->  { ok, to, first, subject, body, status }      POST { payment_id, subject, body, again }  ->  { ok, sent, to, remaining }
+// POST { payment_id, preview: true }  ->  { ok, to, seen, subject, body, status }      POST { payment_id, to, seen, subject, body, again }  ->  { ok, sent, to, remaining }
 // It leaves from the studentcentres2020 mailbox and only from there: NEX_MAIL5_URL / NEX_MAIL5_KEY, with no other mailbox to fall back on.
 // The recipient is always the email on the student's record, the amount and date are the payment's. One payment, one email: the database (nex_cash_mail_claim) gives the turn to one press.
+// What staff read is what goes: Send hands back the student, amount, date and address the preview showed, and if any of them has changed since, nothing is sent.
 // An answer from the mailbox that cannot be read is "may have gone" (check), never a failure: telling staff it failed would send it twice. Deploy with verify_jwt ON.
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 
@@ -113,6 +114,7 @@ const SAY: Record<string, [number, string]> = {
   sent: [409, "This student has already been emailed for this payment."],
   done: [409, "Someone has already marked this one as done. Refresh to see it."],
   busy: [409, "Someone else is sending this one right now."],
+  changed: [409, "This payment or the student's email address was changed while this was open, so nothing was sent. Close this and open it again."],
   maybe: [409, "This email may already have gone. Look in the Sent folder of studentcentres2020@gmail.com first."],
 };
 
@@ -128,7 +130,7 @@ serve(async (req) => {
 
     // read with the caller's own access; anything that cannot be read stops the email
     const [rows, staffRaw] = await Promise.all([
-      rest(`nex_cash_mail?payment_id=eq.${id}&select=status,nex_payments!inner(amount,paid_on,created_by,student_id,nex_students(id,first_name,email,deleted_at))`, jwt),
+      rest(`nex_cash_mail?payment_id=eq.${id}&select=status,nex_payments!inner(amount,paid_on,created_by,student_id,nex_students!nex_payments_student_id_fkey(id,first_name,email,deleted_at))`, jwt),
       rest("rpc/current_staff_name", jwt, { method: "POST", body: "{}" }),
     ]);
     const row = rows[0], pay = row && row.nex_payments, stu = pay && pay.nex_students, staff = String(staffRaw || "");
@@ -136,7 +138,7 @@ serve(async (req) => {
     if (!staff) return json({ error: "no_staff", message: "Yatra could not tell who you are. Sign in again." }, 403);
     const to = String(stu.email || "").trim(), good = EMAIL_RE.test(to);
     const draft = { subject: SUBJECT, body: cashBody(greetName(stu.first_name), pay.amount, pay.paid_on, await signNameOf(String(pay.created_by || staff), jwt)) };
-    if (b.preview) return json({ ok: true, to: good ? to : "", ...draft, status: row.status });
+    if (b.preview) return json({ ok: true, to: good ? to : "", ...draft, seen: { student: stu.id, amount: String(pay.amount), paid_on: pay.paid_on }, status: row.status });
 
     const canAct = await rest("rpc/nex_can_act", jwt, { method: "POST", body: "{}" }).then((v) => v === true).catch(() => false);
     if (!canAct) return json({ error: "view_only", message: "Yatra is view-only right now. You can look around, but changes are switched off." }, 403);
@@ -145,8 +147,10 @@ serve(async (req) => {
     if (!subject || !body) return json({ error: "empty", message: "The subject and message cannot be empty." }, 422);
     if (!MAIL_URL || !MAIL_KEY) return json({ error: "not_configured", message: "The studentcentres2020 mailbox is not connected to Yatra yet, so nothing was sent." }, 503);
 
+    const seen = b.seen || {}, same = UUID_RE.test(String(seen.student || "")) && /^\d+(\.\d+)?$/.test(String(seen.amount ?? "")) && /^\d{4}-\d{2}-\d{2}$/.test(String(seen.paid_on || "")) && String(b.to || "").trim().toLowerCase() === to.toLowerCase();
+    if (!same) return json({ error: "changed", message: SAY.changed[1] }, 409);
     const rpc = (name: string, args: unknown) => rest("rpc/" + name, jwt, { method: "POST", body: JSON.stringify(args) }, true);
-    const turn = String(await rpc("nex_cash_mail_claim", { p_payment: id, p_to: to, p_staff: staff, p_again: b.again === true }));
+    const turn = String(await rpc("nex_cash_mail_claim", { p_payment: id, p_to: to, p_staff: staff, p_student: seen.student, p_amount: String(seen.amount), p_paid_on: seen.paid_on, p_again: b.again === true }));
     if (turn !== "ok") { const [st, message] = SAY[turn] || SAY.gone; return json({ error: turn, message }, st); }
     const finish = async (r: string, why: string | null = null) => { try { await rpc("nex_cash_mail_finish", { p_payment: id, p_result: r, p_error: why }); return true; } catch { try { await rpc("nex_cash_mail_finish", { p_payment: id, p_result: r, p_error: why }); return true; } catch { return false; } } };
 
@@ -155,7 +159,8 @@ serve(async (req) => {
       const mr = await fetch(MAIL_URL, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, redirect: "follow", body: JSON.stringify({ key: MAIL_KEY, to, subject, text: body, html: cashHtml(body), replyTo: "", fromName: "Student Centre" }) });
       mj = JSON.parse(await mr.text());
     } catch { /* no answer, or one that cannot be read */ }
-    if (mj && mj.ok === false) {
+    // only the answers the mailbox script gives before it sends mean "it did not go". Any other error can come from after the send
+    if (mj && mj.ok === false && /^(daily_limit$|Wrong key$|Invalid recipient$|NEX_MAIL_KEY is not set|Subject and text are required$)/.test(String(mj.error || ""))) {
       const full = mj.error === "daily_limit"; await finish("open", full ? "Daily sending limit reached" : "The mailbox did not accept it");
       return json({ error: full ? "daily_limit" : "mail_failed", message: full ? "The studentcentres2020 mailbox has reached its daily sending limit. The payment is saved, and this stays on the Overview for tomorrow." : "The email did not go. The payment is saved. Try again, or press Not now and it stays on the Overview." }, full ? 429 : 502);
     }

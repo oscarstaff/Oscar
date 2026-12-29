@@ -5,6 +5,7 @@
 -- It starts SWITCHED OFF. Switch on (after the mailbox is connected and tested):  update public.nex_cash_mail_config set start_at = now();
 -- Pause:  update public.nex_cash_mail_config set start_at = null;     Rollback:  drop trigger zz_cash_mail on public.nex_payments;  (keep the table: it says who was emailed)
 begin;
+set local lock_timeout = '5s';   -- never holds up staff who are saving payments: it gives up instead, and can be run again
 create table if not exists public.nex_cash_mail_config (id boolean primary key default true check (id), start_at timestamptz);
 insert into public.nex_cash_mail_config (id) values (true) on conflict do nothing;
 alter table public.nex_cash_mail_config enable row level security;
@@ -46,7 +47,8 @@ declare s timestamptz;
 begin
   begin
     select start_at into s from public.nex_cash_mail_config;
-    if s is not null and new.created_uid is not null and new.created_at >= s and public.nex_cash_mail_ok(new) then
+    if s is not null and coalesce(current_setting('nex.pay_move', true), '') <> txid_current()::text   -- not a move or split of money that was recorded before
+       and new.created_uid is not null and new.created_at >= s and public.nex_cash_mail_ok(new) then
       insert into public.nex_cash_mail (payment_id) values (new.id) on conflict (payment_id) do nothing;
     end if;
   exception when others then raise warning 'cash mail: %', sqlerrm;   -- never stops a payment from saving
@@ -58,18 +60,19 @@ create trigger zz_cash_mail after insert or update of student_id, method, verify
 
 -- the email function (service role only) takes the row before it sends, so two people pressing Send together send once.
 -- p_again: staff were told it may already have gone, looked, and want to send it. A row left on "sending" for 10 minutes counts as "may have gone".
-create or replace function public.nex_cash_mail_claim(p_payment uuid, p_to text, p_staff text, p_again boolean default false) returns text
+create or replace function public.nex_cash_mail_claim(p_payment uuid, p_to text, p_staff text, p_student uuid, p_amount numeric, p_paid_on date, p_again boolean default false) returns text
 language plpgsql security definer set search_path to 'public', 'pg_temp' as $f$
 declare m public.nex_cash_mail; p public.nex_payments;
 begin
+  select * into p from public.nex_payments where id = p_payment for share;   -- the payment first, then its row: the same order as an edit or a delete
+  if not found or not public.nex_cash_mail_ok(p) then return 'gone'; end if;
   select * into m from public.nex_cash_mail where payment_id = p_payment for update;
   if not found then return 'gone'; end if;
-  select * into p from public.nex_payments where id = p_payment;
-  if not public.nex_cash_mail_ok(p) then return 'gone'; end if;
   if m.status = 'sent' then return 'sent'; end if;
   if m.status in ('by_hand','not_needed') then return 'done'; end if;
   if m.status = 'sending' and m.updated_at > now() - interval '10 minutes' then return 'busy'; end if;
   if m.status in ('sending','check') and not coalesce(p_again, false) then return 'maybe'; end if;
+  if (p.student_id, p.amount, p.paid_on) is distinct from (p_student, p_amount, p_paid_on) then return 'changed'; end if;   -- what staff read is no longer true
   update public.nex_cash_mail set status = 'sending', last_error = null, to_email = p_to, sent_amount = p.amount, sent_paid_on = p.paid_on, handled_by = p_staff, handled_at = now() where id = m.id;
   return 'ok';
 end $f$;
@@ -96,8 +99,8 @@ begin
   update public.nex_cash_mail set status = p_to, last_error = null, handled_by = public.current_staff_name(), handled_at = now() where payment_id = p_payment;
 end $f$;
 
-revoke all on function public.nex_cash_mail_ok(public.nex_payments), public.nex_cash_mail_queue(), public.nex_cash_mail_claim(uuid, text, text, boolean), public.nex_cash_mail_finish(uuid, text, text), public.nex_cash_mail_mark(uuid, text) from public, anon, authenticated;
-grant execute on function public.nex_cash_mail_claim(uuid, text, text, boolean), public.nex_cash_mail_finish(uuid, text, text) to service_role;
+revoke all on function public.nex_cash_mail_ok(public.nex_payments), public.nex_cash_mail_queue(), public.nex_cash_mail_claim(uuid, text, text, uuid, numeric, date, boolean), public.nex_cash_mail_finish(uuid, text, text), public.nex_cash_mail_mark(uuid, text) from public, anon, authenticated;
+grant execute on function public.nex_cash_mail_claim(uuid, text, text, uuid, numeric, date, boolean), public.nex_cash_mail_finish(uuid, text, text) to service_role;
 grant execute on function public.nex_cash_mail_mark(uuid, text) to authenticated;
 commit;
 notify pgrst, 'reload schema';
