@@ -20,6 +20,12 @@ const SI_BAD = "Wrong name or password. Check your spelling and caps lock, or us
 const SI_NET = "Couldn't reach the sign-in service. Check your connection and try again.";
 let siWrong = 0, siUntil = 0, siBusy = false, siStarted = false, siReload = false, siTick = null, siIcon = '';
 (function () { const g = document.querySelector('#__gate .gate-ic') || document.querySelector('#lock .gate-ic'); siIcon = g ? g.outerHTML : ''; })();
+const siScene = (document.querySelector('#__gate .gate-scene') || {}).outerHTML || '';   /* the drawing behind the card, kept for a card that is made again after a sign-out */
+/* the drawing leans gently away from the mouse, nearer layers more; it stays still for anyone who asked for less motion */
+if (typeof matchMedia === 'function' && !matchMedia('(prefers-reduced-motion: reduce)').matches) document.addEventListener('pointermove', e => {
+  const g = e.pointerType === 'mouse' && document.getElementById('__gate'); if (!g) return;
+  g.style.setProperty('--gx', (0.5 - e.clientX / innerWidth).toFixed(3)); g.style.setProperty('--gy', (0.5 - e.clientY / innerHeight).toFixed(3));
+}, { passive: true });
 
 /* a copy of synthEmailFromName in nexus-core.js (keep in step): the sign-in email is made from the name */
 function siEmailFromName(name) {
@@ -29,7 +35,7 @@ function siEmailFromName(name) {
 /* The card to draw in: the gate's card, or a new one when the gate is gone (after a sign-out or a lock). */
 function siHost() {
   let g = document.getElementById('__gate');
-  if (!g) { g = document.createElement('div'); g.id = '__gate'; g.innerHTML = '<div class="gate-card"></div>'; document.body.insertBefore(g, document.body.firstChild); }
+  if (!g) { g = document.createElement('div'); g.id = '__gate'; g.innerHTML = siScene + '<div class="gate-card"></div>'; document.body.insertBefore(g, document.body.firstChild); }
   return g.querySelector('.gate-card');
 }
 const siPaint = (card, html, still) => { card.classList.toggle('si-still', !!still); card.innerHTML = siIcon + html; };   /* still = the same form again (a wrong password): it does not fade in a second time */

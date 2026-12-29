@@ -395,7 +395,7 @@ async function renderNow() {
   const m = h.match(r.re), same = lastRouteH === h, sk = $('#viewSkel');
   const nav = navMark(), back = nav.seen;   /* seen: this history entry has been drawn before, so it is a step back or forward */
   if (!same && lastRouteH) scrollRemember(lastRouteH, window.scrollY);   /* the old page is still the one on screen */
-  document.body.classList.add('nx-busy'); setNav(h);
+  document.body.classList.add('nx-busy'); document.body.classList.toggle('nx-quiet', same && LV.bg); setNav(h);   /* nx-quiet: a live update, so no loading cursor and no line at the top */
   /* the page you are on stays put for a moment; only a slow load swaps to the placeholder. A refresh of the same page never does. */
   let skShown = false, skAt = 0, fin = false;   /* fin: this render is over, so a placeholder that was still waiting its 110ms must not appear */
   const skT = same ? 0 : setTimeout(() => {
@@ -404,7 +404,7 @@ async function renderNow() {
     const show = () => { if (tok !== navToken || fin) { cur.forEach(el => el.classList.remove('nx-leaving')); return; } skShown = true; skAt = Date.now(); sk.innerHTML = skeleton(h); sk.hidden = false; cur.forEach(el => { el.hidden = true; el.classList.remove('nx-leaving'); }); window.scrollTo(0, 0); };
     if (cur.length && !firstPaint) { cur.forEach(el => el.classList.add('nx-leaving')); setTimeout(show, 150); } else show();
   }, firstPaint ? 0 : 350);
-  const done = () => { fin = true; clearTimeout(skT); sk.hidden = true; sk.innerHTML = ''; document.body.classList.remove('nx-busy'); firstPaint = false; };
+  const done = () => { fin = true; clearTimeout(skT); sk.hidden = true; sk.innerHTML = ''; document.body.classList.remove('nx-busy', 'nx-quiet'); firstPaint = false; };
   try {
     await loadRef();
     afters = []; viewWaits = [];
