@@ -69,3 +69,4 @@ jobs:
       - run: node scripts/test-splitpay.mjs
       - run: node scripts/test-bknotes.mjs
       - run: node scripts/test-usibox.mjs
+      - run: node scripts/test-coursetakes.mjs

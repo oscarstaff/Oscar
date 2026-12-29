@@ -30,7 +30,7 @@ const ctx = { console, setTimeout: f => X.done.push(f), Array, Set, Map, String,
   api: async (p, o) => { LOG.api.push([p, o]); return { json: async () => X.rpc, headers: { get: () => '0-0/7' } }; },
   bkFromTag: () => '', BK_WORD: {},
   formModal: (title, fields, save, label) => (LOG.modal = { title, fields, save, label }) };
-vm.createContext(ctx);
+vm.createContext(ctx); { const u_ = fs.readFileSync('pipeline/pl-ui.js', 'utf8'); vm.runInContext(u_.slice(u_.indexOf('const TAKES_GROUPS'), u_.indexOf('function classNeedLabel(')).replace(/^const (\w+) =/gm, 'var $1 =').replace(', TAKES_CLASS =', '; var TAKES_CLASS ='), ctx); }
 vm.runInContext([
   line(core, 'const STUDENT_MIN'), line(core, 'const payConfirmed'), line(core, 'const sumPaid'), line(core, 'const FE ='), lift(core, 'feReady'), line(core, 'const kindQ'), lift(core, 'kindOf'), lift(core, 'countKind'),
   line(src, 'const FU_NTH'), between(src, 'const FU_SORT = {', '/* the status tag for one lead').replace(/^const /gm, 'var '), lift(src, 'fuFilter'), line(src, 'const leadWho'), lift(src, 'leadFuCount'),
@@ -155,7 +155,7 @@ await T('H. before the SQL has run a new lead starts its follow-ups from the app
   LOG.ins.length = LOG.sel.length = 0; X.rows = [{ id: 'e7' }]; await saver({ id: 's9', first_name: 'Old', last_name: 'Lead' })(Object.assign({}, form0, { qualification_id: 'c3' }), {}); assert.equal(LOG.ins.length, 1, 'no nex_return_lead yet: the insert, and the database answers');
 });
 await T('B and M. Edit enrolment never dates an undated enrolment by itself; a new one starts on today with the help line', async () => {
-  const c = vm.createContext(Object.assign({}, ctx, { selectOpts() {}, stageOpts: () => [], classPlacementFields: () => [], plcSame: () => true, standardFee() {}, courseFee() {} })); vm.runInContext(lift(src, 'enrolmentForm'), c); ctx.REF.agents = []; ctx.REF.staff = [];
+  const c = vm.createContext(Object.assign({}, ctx, { $: () => null, selectOpts() {}, stageOpts: () => [], classPlacementFields: () => [], plcSame: () => true, standardFee() {}, courseFee() {} })); vm.runInContext(lift(src, 'enrolmentForm'), c); ctx.REF.agents = []; ctx.REF.staff = [];
   const field = () => LOG.modal.fields.find(f => f.k === 'enrolled_on'), S = { id: 's1' };
   c.enrolmentForm(S, { id: 'e1' }, false); assert.equal(field().value, ''); assert.equal(field().help, ''); await LOG.modal.save({ enrolled_on: null, notes: 'x' }, {}); assert.ok(!('enrolled_on' in LOG.upd[0][2]));
   await LOG.modal.save({ enrolled_on: TODAY }, {}); assert.equal(LOG.upd[1][2].enrolled_on, TODAY, 'picked by staff: saved');

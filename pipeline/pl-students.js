@@ -698,10 +698,10 @@ function checkEmail2(v, m, px) {
   if (bad) { const e = new Error(bad); e.fieldEl = $('#' + (px || 'f') + '_email2', m.el); throw e; }
 }
 /* The record's contact editor, opened with Edit on the person's own page: the one place contact details are changed. */
-function editContact(s) {
+function editContact(s, enr) {
   let warned = false;
   const px = modalStack.length ? 'ec' : 'f';   /* on top of another form the ids must not repeat */
-  const fields = studentFields(s);
+  const fields = studentFields(s).filter(f => f.k !== 'course_type' || personTakes(enr));
   fields.forEach(f => { if ((f.k === 'phone' || f.k === 'email') && f.value) f.required = true; });   /* one that is saved can be changed but not emptied; one that was never there does not stop a save */
   return openModal({ title: 'Edit contact', body: '<div class="nx-form">' + fields.map(f => fieldHtml(f, px)).join('') + '</div>',
     buttons: [{ label: 'Cancel', close: true }, { label: 'Save', primary: true, run: async m => {
@@ -820,6 +820,17 @@ function newLeadModal(f, save) {
   if (dy) { dy.addEventListener('change', dayPaint); if (cn) cn.addEventListener('change', dayPaint); dayPaint(); }
   /* m.days: undefined while they load, then the upcoming class days, or null when they could not be loaded. The list stays reachable while loading (so focus is never lost), with nothing to pick in it.
      Only this list and its help line change when they arrive: nothing typed is touched. */
+  /* Class day, Class needed, Course type and Placement status show only for a course that has them (courseTakes). Hidden, the class day is emptied, so nobody is booked by accident. */
+  const tq = $('#f_qualification_id', m.el), pl = $('#f_placement_status', m.el), bookBox = $('.nx-nl-book', m.el); let plMine = false;
+  if (pl) pl.addEventListener('change', () => { plMine = true; });
+  const takesPaint = () => {
+    const t = courseTakes(tq && tq.value);
+    [bookBox, cn && cn.parentElement, ct && ct.parentElement].forEach(b => { if (b) b.hidden = t === 'none'; });
+    const h3 = $('#nlH3', m.el); if (h3) h3.textContent = t === 'both' ? 'Placement and documents' : 'Other';
+    if (t === 'none' && dy && dy.value) { dy.value = ''; dy.dispatchEvent(new Event('change')); }
+    if (pl) { pl.parentElement.hidden = t !== 'both'; if (!plMine && !pl.disabled) pl.value = plcStart(tq && tq.value); }
+  };
+  if (tq) { tq.addEventListener('change', takesPaint); takesPaint(); }
   m.nlDays = v => {
     if (m.gone || !dy) return;
     m.days = v; dy.removeAttribute('aria-busy');
@@ -911,8 +922,9 @@ function newStudentForm(loading) {
     const stage = 'checklist_sent';   /* every new lead starts here (the form used to ask; Class needed took that place) */
     /* Placement status belongs to the enrolment. Outside Sydney and Course type (Full course / Class only) stay on the person, so they are in stu.
        Saving any of them sends and queues no email: the placement email is only ever offered later, once the student has paid (see psPlacementState in pl-placement.js). */
-    const psx = {}; if (placement_status !== undefined) psx.placement_status = placement_status || 'plc_interested';   /* nothing chosen = Yes */
-    if (class_needed && class_needed !== 'full') psx.class_needed = class_needed;   /* 'full' is the database default */
+    const takes = courseTakes(qualification_id); if (takes === 'none') delete stu.course_type;
+    const psx = {}; if (takes !== 'both') { if (PS.plc) psx.placement_status = 'confirmed_no_plc'; } else if (placement_status !== undefined) psx.placement_status = placement_status || 'plc_interested';   /* nothing chosen = Yes */
+    if (takes === 'none') psx.class_needed = 'none'; else if (class_needed && class_needed !== 'full') psx.class_needed = class_needed;   /* 'full' is the database default */
     if (cwAns != null) psx.care_work = cwAns;   /* only Yes or No is sent: Not asked yet is the database default (null) */
     const psAny = !!((psx.placement_status && psx.placement_status !== 'plc_interested') || psx.class_needed || psx.care_work != null);
     if (stu.course_type == null) delete stu.course_type;
@@ -1611,7 +1623,7 @@ function mailBlock(title, inner) { return '<div class="nx-subblock"><h4 class="n
    contact is on the card, and the personal answers are in the enrolment form. Someone with no enrolment form in Yatra still has their personal details here, closed, or nobody could see them. */
 function tabDetails(c) {
   const s = c.s, d = c.d;
-  const info = '<dl class="nx-fields">' + (CT.ready ? field('Second email', esc(s.email2)) : '') + field('Second phone', esc(fmtPhone(s.phone2))) + field('Outside Sydney', s.outside_sydney ? 'Yes' : 'No') + (PS.ready ? field('Course type', esc((PS_COURSE.find(x => x.id === s.course_type) || {}).label || '')) : '') + field('Added by', esc(s.created_by)) + (s.source_note ? field('Source note', esc(s.source_note)) : '') +
+  const info = '<dl class="nx-fields">' + (CT.ready ? field('Second email', esc(s.email2)) : '') + field('Second phone', esc(fmtPhone(s.phone2))) + field('Outside Sydney', s.outside_sydney ? 'Yes' : 'No') + (PS.ready && personTakes(c.enr) ? field('Course type', esc((PS_COURSE.find(x => x.id === s.course_type) || {}).label || '')) : '') + field('Added by', esc(s.created_by)) + (s.source_note ? field('Source note', esc(s.source_note)) : '') +
     '</dl><div class="nx-btnrow" style="padding:0 16px 16px"><button class="nx-btn sm" data-a="editStu">' + ico('edit') + 'Edit contact</button>' + (c.limited ? '' : '<button class="nx-btn sm" data-a="editDet">' + ico('edit') + 'Edit personal details</button>') + '</div>';
   const pers = [['Date of birth', d.dob ? fmtDate(d.dob) : ''], ['USI', d.usi], ['Address', [d.address, d.suburb, d.state, d.postcode].filter(Boolean).join(', ')], ['Emergency contact', [d.emergency_name, d.emergency_relation && '(' + d.emergency_relation + ')', fmtPhone(d.emergency_phone)].filter(Boolean).join(' ')], ['Disability', d.disability], ['Indigenous status', d.indigenous_status]].filter(x => x[1]);
   const note = '<div class="nx-note">' + ico('lock') + ' ';
@@ -1807,7 +1819,7 @@ function careWorkQuestion(e, types) {
 /* the documents needed before placement (doc group 'placement'). A course document of the same name also counts when it is received there,
    the same way the database rule counts them. A problem never counts (r.on stays empty); r.from says when the course list is where the row's state comes from. */
 function placementDocState(c, e) {
-  if (plcOff(e.placement_status)) return { rows: [], miss: 0, last: null, off: true };
+  if (plcOff(e.placement_status) || courseTakes(e.qualification_id) !== 'both') return { rows: [], miss: 0, last: null, off: true };
   const types = (REF.docTypes || []).filter(t => t.group_key === 'placement');
   const nameOf = id => { const t = (REF.docTypes || []).find(x => x.id === id); return t ? t.name.trim().toLowerCase() : ''; };
   const mine = c.docs.filter(d => d.enrolment_id === e.id), bad = (c.problems || []).filter(p => p.enrolment_id === e.id);
@@ -1833,6 +1845,7 @@ function placementMirror(c, e, rows) {
         (d ? '<span class="nx-pill ok">Received</span>' : p ? '<span class="nx-pill bad">Problem</span>' : '<span class="nx-pill">Missing</span>') + '</li>'; }).join('') + '</ul>';
 }
 function placementDocsSection(c, e, title) {
+  if (courseTakes(e.qualification_id) !== 'both') return '';
   const st = placementDocState(c, e);
   if (st.off) { const why = statusLabel('placement_queue', e.placement_status);
     return section('Placement documents' + (c.enr.length > 1 ? ' (' + title + ')' : '') + ' · not needed', '<div class="nx-muted" style="padding:16px">Not needed while the Placement status is <b>' + esc(why) + '</b>. If it changes to Yes, the documents come back and the student goes into the placement email box on the Overview.</div>'); }
@@ -1852,12 +1865,13 @@ function placementDocsSection(c, e, title) {
 let CN_SETTLE = null;   /* the enrolment whose value was just saved: its value fades in once (CSS .nx-cnsettle) */
 let PC_SETTLE = null;   /* the same for Placement status */
 function classPlacementBlock(c, e) {
+  const takes = courseTakes(e.qualification_id); if (takes === 'none') return '';   /* this course has no class and no placement */
   const ok = canClassNeeded(), mine = e.class_needed || 'full', word = esc(classNeedLabel(mine)), fade = CN_SETTLE === e.id ? ' nx-cnsettle' : '';
   const val = mine === 'full' ? '<span' + (fade ? ' class="nx-cnsettle"' : '') + '>' + word + '</span>' : '<span class="nx-pill info nx-cnpill' + fade + '">' + word + '</span>';
   return '<div class="nx-cnblock"><div class="nx-cnitem"><div class="nx-lbl">Class needed</div><div class="nx-cnval">' + val +
     '<button type="button" class="nx-btn sm' + lockCls(ok) + '" data-a="cneed" data-id="' + e.id + '" data-w aria-label="' + lockLabel(ok, 'Change class needed', LOCK.classNeed) + '"' + lockIf(ok, LOCK.classNeed) + '>' + lockIco(ok, 'edit') + 'Change</button></div></div>' +
-    (PS.plc ? plcStatusItem(e) : '') +
-    (mine === 'none' ? '<p class="nx-muted nx-cnhint">Send the placement documents email yourself, from the Placement email section on the Overview tab.</p>' : '') + '</div>';
+    (PS.plc && takes === 'both' ? plcStatusItem(e) : '') +
+    (mine === 'none' && takes === 'both' ? '<p class="nx-muted nx-cnhint">Send the placement documents email yourself, from the Placement email section on the Overview tab.</p>' : '') + '</div>';
 }
 /* the Placement status item of that block: the status as a pill (the word is in the pill) or Not decided (a blank status), and Change, for everyone except view-only accounts. */
 function plcStatusItem(e) {
@@ -1948,7 +1962,7 @@ async function studentAction(a, ds, c) {
     toast(v === true ? 'Saved. The care work documents are now needed.' : v === false ? 'Saved. The care work documents are no longer asked for.' : 'Saved as not asked yet.'); return render();
   }
   if (a === 'copyInfo') return copyInfo(c);
-  if (a === 'editStu') return editContact(s);
+  if (a === 'editStu') return editContact(s, c.enr);
   if (a === 'editDet') {
     const d = c.d;
     const f = [{ k: 'dob', label: 'Date of birth', type: 'date', value: d.dob }, { k: 'usi', label: 'USI', value: d.usi, help: 'Unique Student Identifier, 10 characters' },
@@ -2133,17 +2147,30 @@ function enrolmentForm(s, e, isStudent) {
     { k: 'other_college', label: 'Doing the course at a different college (no form needed)', type: 'check', value: !!e.other_college, full: true },
     ...classPlacementFields(e),
     { k: 'notes', label: 'Notes', type: 'textarea', value: e.notes, full: true }];
-  let warned = false;
+  let warned = false, takes = courseTakes(e.qualification_id);
   const em = formModal(e.id ? 'Edit enrolment' : 'New enrolment', f, async (v, m) => {
     if (e.id && (v.enrolled_on || '') === (e.enrolled_on || '')) delete v.enrolled_on;   /* only sent when staff changed it */
     if (e.id && (v.stage || '') === (e.stage || '')) delete v.stage;   /* same: a form left open must not put an old status over the one Payments set meanwhile */
     if (!!v.other_college === !!e.other_college) delete v.other_college;   /* only sent when it changed */
+    if (takes === 'none') delete v.class_needed; if (takes !== 'both') delete v.placement_status;   /* not shown for this course: the database sets them (nex_course_takes) */
     if ('class_needed' in v && (v.class_needed || 'full') === (e.class_needed || 'full')) delete v.class_needed;   /* same: only sent when it changed (a locked field is never in v) */
     if ('placement_status' in v && plcSame(e, v.placement_status)) delete v.placement_status;   /* same: only sent when it changed, so a stale form never undoes a newer value (a locked field is never in v) */
     if (e.id && v.placement_status !== undefined && !warned) { const w = await plcWarnLookup(e, v.placement_status); if (w) { warned = true; plcWarnBox(m, w, () => { warned = false; }); return false; } }
     if (e.id) await upd('nex_enrolments', 'id=eq.' + e.id, v); else await ins('nex_enrolments', Object.assign({ student_id: s.id, created_by: ME.name }, v), true);
     toast('Saved'); render();
   });
+  /* Class needed and Placement status show only for a course that has them. Picking such a course after one that has not puts them back to where a new enrolment starts. */
+  const eq = $('#f_qualification_id', em.el), ecn = $('#f_class_needed', em.el), epl = $('#f_placement_status', em.el), hd = $('.nx-fhead', em.el); let mineSet = false;
+  if (epl) epl.addEventListener('change', () => { mineSet = true; });
+  const pick = (el, v) => { if (el && [...el.options].some(o => o.value === v)) el.value = v; };
+  const takesPaint = first => {
+    const was = takes; takes = courseTakes(eq.value);
+    if (hd) hd.parentElement.hidden = takes === 'none'; if (ecn) ecn.parentElement.hidden = takes === 'none'; if (epl) epl.parentElement.hidden = takes !== 'both';
+    if (first) return;
+    if (was === 'none' && takes !== 'none' && ecn && !ecn.disabled) pick(ecn, 'full');
+    if (epl && !epl.disabled && takes === 'both' && (was !== 'both' || (!e.id && !mineSet))) pick(epl, plcStart(eq.value));
+  };
+  if (eq) { eq.addEventListener('change', () => takesPaint(false)); takesPaint(true); }
   if (!e.id || e.fee == null || e.fee === '') standardFee(em, 'f_qualification_id', 'f_fee', !e.id); else courseFee(em, e);   /* a new enrolment, or an existing one with no fee yet: picking the course fills the standard fee (a fee someone already typed is never replaced) */
   return em;
 }

@@ -349,7 +349,8 @@ export function paymentTags(p: PayInfo): Record<string, string> {
   else if (open && (!fee || fee === Number(p.defaultFee))) lines = ["Amount: $1300 for Certificate III or $1500 for Certificate IV"];   // the certificate is not chosen yet
   else if (!fee) lines = ["Amount: please contact us to confirm"];
   else lines = [`Amount: ${dollars(fee)}`, ...(!paid || paid >= fee ? [] : [`Total amount paid so far: ${dollars(paid)}`, `Outstanding Balance: ${dollars(fee - paid)}`])];
-  const min = Number(p.min) > 0 ? Number(p.min) : 0, none = p.plc === "confirmed_no_plc" && !p.agent, owes = !fee || (paid || 0) < fee;
+  const min = Number(p.min) > 0 ? Number(p.min) : 0, none = p.plc === "confirmed_no_plc" && !p.agent && p.placement !== false, owes = !fee || (paid || 0) < fee;
+  // A course with no placement at all (placement: false, for example cookery) says nothing about placement, whatever its status (29 Dec 2026).
   // Placement status No: the full fee, no $500 and no paying in parts (Sanny, 25 Dec 2026). Not decided: both are said, as the answer is not known. Done: nothing about looking for one.
   const note = p.agent ? "" : none ? (owes ? "Please note that you cannot complete the placement component after your certificate has been processed." : "")
     : !p.placement || !min || (paid || 0) >= min || p.plc === "plc_done" ? ""
