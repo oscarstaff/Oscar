@@ -295,21 +295,36 @@ function bknBind(td, b) {
 /* ---------- Take off list ----------
    For somebody who is not going to be rebooked (lives interstate, not interested). followup_done_at takes the booking off the list and closes its follow-up reminder (nex_class_followup_sync); the reason is kept as a note. Put back clears it. */
 const BK_OFF_WHY = ['Lives too far away', 'Not interested', 'Doing the class somewhere else', 'Does not need the class', 'Other reason'];
+/* Not interested also closes the course: which enrolments it offers, and which are ticked to begin with. PURE.
+   Never one that is already closed (certificate issued, lost). Ticked: the course this booking is for, or their only one. Not ticked: a renewal (it is not about the course), or a course already Processed or on Placement. */
+function bkNiList(b, enr) {
+  const l = (enr || []).filter(e => !enrClosed(e)), renewal = ((b.nex_class_sessions || {}).kind) === 'renewal', own = l.find(e => e.id === b.enrolment_id);
+  return l.map(e => ({ e, on: !renewal && !['processed', 'placement'].includes(e.stage) && (own ? e === own : l.length === 1) }));
+}
 const bkOffText = (why, more) => 'Taken off the list: ' + (why === 'Other reason' ? more : why + (more ? '. ' + more : ''));
 async function bkTakeOff(b, after) {
+  let ni = [], niErr = false;
+  if (b.student_id) { try { ni = bkNiList(b, await sel('nex_enrolments', 'select=id,stage,qualification_id&student_id=eq.' + b.student_id + '&deleted_at=is.null&order=enrolled_on.desc.nullslast')); } catch (e) { niErr = true; } }
+  const qn = id => ((REF.quals || []).find(q => q.id === id) || {}).name || 'Course not set';
   const body = '<div class="nx-radios" role="radiogroup" aria-label="Why">' + BK_OFF_WHY.map((w, i) => '<label><input type="radio" name="bkWhy" value="' + i + '"><span><b>' + w + '</b></span></label>').join('') + '</div>' +
+    '<div id="bkNi" hidden style="margin-top:12px">' + (ni.length ? '<div class="nx-lbl">Set their status to Not interested</div>' + ni.map(x => '<label class="nx-check"><input type="checkbox" data-ni="' + x.e.id + '"' + (x.on ? ' checked' : '') + '><span>' + esc(qn(x.e.qualification_id)) + ' <small class="nx-muted">now ' + esc(x.e.stage ? statusLabel('enrolment', x.e.stage) : 'Not set') + '</small></span></label>').join('') + '<div class="nx-help">A ticked course is no longer followed up.</div>'
+      : '<div class="nx-help">' + (niErr ? 'Their courses could not be loaded, so their status will not change. Close this and try again.' : b.student_id ? 'They have no open course, so there is no status to change.' : 'They have no profile in Yatra, so there is no status to change.') + '</div>') + '</div>' +
     '<div style="margin-top:12px"><label class="nx-lbl" for="bkMore">Note</label><input class="nx-in" id="bkMore" maxlength="800" autocomplete="off" placeholder="For example: lives in QLD"></div>' +
-    '<div class="nx-help" style="margin-top:10px">They leave this list and their class reminder is closed. Their profile, course and payments stay as they are. You can put them back from Taken off.</div>';
-  return openModal({ title: 'Take ' + (b.name || 'this person') + ' off the list', body, buttons: [{ label: 'Cancel', close: true }, { label: 'Take off list', primary: true, run: async m => {
+    '<div class="nx-help" style="margin-top:10px">They leave this list and their class reminder is closed. <span id="bkKeep">Their profile, course and payments stay as they are.</span> You can put them back from Taken off.</div>';
+  const mo = openModal({ title: 'Take ' + (b.name || 'this person') + ' off the list', body, buttons: [{ label: 'Cancel', close: true }, { label: 'Take off list', primary: true, run: async m => {
     const c = $('input[name=bkWhy]:checked', m.el), more = $('#bkMore', m.el).value.trim(); if (!c) throw new Error('Choose a reason.');
     const why = BK_OFF_WHY[+c.value]; if (why === 'Other reason' && !more) throw fieldError('#bkMore', 'Write the reason.');
+    const ids = why === 'Not interested' ? $$('[data-ni]:checked', m.el).map(x => x.dataset.ni) : [];
+    if (ids.length) { const got = await updAll('nex_enrolments', 'id=in.' + inList(ids), { stage: 'not_interested' }); if (got.length !== ids.length) throw new Error('Their status could not be changed. Refresh and try again.'); }   /* first: if this is refused, nothing else changes */
     await upd('nex_class_bookings', 'id=eq.' + b.id, { followup_done_at: new Date().toISOString(), followup_done_by: ME.name });
-    try { await ins('nex_booking_notes', { booking_id: b.id, body: bkOffText(why, more), created_by: ME.name }); toast('Taken off the list'); } catch (e) { toast('Taken off the list, but the reason was not saved: ' + e.message, true); }
+    try { await ins('nex_booking_notes', { booking_id: b.id, body: bkOffText(why, more), created_by: ME.name }); toast('Taken off the list' + (ids.length ? ' and set to Not interested' : '')); } catch (e) { toast('Taken off the list, but the reason was not saved: ' + e.message, true); }
     if (after) after(); else render();
   } }] });
+  $$('input[name=bkWhy]', mo.el).forEach(r => r.onchange = () => { const on = BK_OFF_WHY[+r.value] === 'Not interested'; $('#bkNi', mo.el).hidden = !on; $('#bkKeep', mo.el).textContent = on && ni.length ? 'Their profile and payments stay as they are.' : 'Their profile, course and payments stay as they are.'; });
+  return mo;
 }
 async function bkPutBack(b, after) {
-  try { await upd('nex_class_bookings', 'id=eq.' + b.id, { followup_done_at: null, followup_done_by: null }); toast('Back on the list'); if (after) after(); else render(); } catch (e) { toast(e.message, true); }
+  try { await upd('nex_class_bookings', 'id=eq.' + b.id, { followup_done_at: null, followup_done_by: null }); toast('Back on the list' + ((BKN.by.get(b.id) || []).some(n => /^Taken off the list: Not interested/.test(n.body)) ? '. If they changed their mind, update their status on their profile too.' : '')); if (after) after(); else render(); } catch (e) { toast(e.message, true); }
 }
 
 /* the follow-up rows: a booking card line used on the First Aid section and the Leads tab */
