@@ -9,13 +9,14 @@ The agents are in `.claude/agents/`. Use only the ones the job needs, in this or
 | Job | Agents |
 |---|---|
 | Small fix | `yatra-builder`, `yatra-tester` |
-| New screen or feature | `yatra-planner`, `yatra-builder`, `yatra-ui-manager`, `yatra-tester`, `yatra-reviewer` |
+| New screen, popup or feature | `yatra-planner`, `yatra-preview` (then wait for Sanny's yes), `yatra-builder`, `yatra-ui-manager`, `yatra-tester`, `yatra-reviewer` |
 | Payments, logins or access | `yatra-planner`, `yatra-database`, `yatra-builder`, `yatra-tester`, `yatra-reviewer` |
 | Import or data fix | `yatra-database`, `yatra-reviewer` |
-| Student email | `yatra-builder`, `yatra-tester`, `yatra-reviewer` |
+| Student email | `yatra-preview` (then wait for Sanny's yes), `yatra-builder`, `yatra-tester`, `yatra-reviewer` |
 
 - If a job fits two rows, use the agents from both. Anything that reads or writes a new table or column also needs `yatra-database`.
 - `yatra-reviewer` covers code and security. It is never skipped for payments, logins, access, uploads, emails, SQL or imports.
+- **Preview first, then build** (Sanny, 30 Dec 2026): anything new that staff or students will see is shown to him as a clickable preview before any app code is written. A small fix to something that already exists does not need one.
 - A one-line wording change needs no agents.
 - Fix what the tester and reviewer find. If the fix is more than a line or two, run that agent again.
 - Every PR ends with an **Agents** line: who ran, what they found, and who was skipped and why. If usage limits stopped one, say "not run".
