@@ -1,4 +1,4 @@
--- NOT RUN on the live project yet. Additive only. Safe to run again.
+-- APPLIED to the live project on 30 Dec 2026 (switched off: start_at is empty). Additive only. Safe to run again.
 -- The cash receipt email (Sanny, 30 Dec 2026): after a cash payment is saved Yatra asks whether to email the student. Nothing here sends anything by itself.
 -- New table nex_cash_mail: one row for each cash payment that somebody recorded after the switch-on time, so nothing is forgotten and nobody is emailed twice for one payment.
 -- Rows are made only by the database (a trigger on nex_payments) and changed only by the functions below. Staff can read it. Imports, bulk SQL and older payments never get a row (created_uid is empty, or too old).
