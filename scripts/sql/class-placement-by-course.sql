@@ -1,4 +1,4 @@
--- NOT APPLIED - needs Sanny's go-ahead. Safe to run again.
+-- APPLIED to the live project on 29 Dec 2026 (212 enrolments changed, copy in zz_course_takes_bak). Safe to run again.
 -- WHAT IT DOES (Sanny, 29 Dec 2026): the First Aid and CPR class, placement and logbook belong to Cert III and Cert IV in ageing and disability (with the AIN course) and childcare, where staff choose. Nobody else.
 --   1. nex_course_takes(course): 'both' for the document groups care and childcare, 'class' for a First Aid or CPR course, 'none' for every other course. No course yet = 'both'. The same rule as courseTakes in pipeline/pl-ui.js: keep them in step.
 --   2. A trigger on nex_enrolments: a new enrolment, or one whose course changes, on a 'none' course gets No class needed and placement No; on a 'class' course placement No. Moving to a 'both' course takes those two back to Full class and Not decided. Done is never overwritten.
