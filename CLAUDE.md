@@ -2,21 +2,28 @@
 
 Apps in this repo: Nexus hub (`index.html`, `nexus-*.js`), YatraLine (`nex.html`, `pipeline/pl-*.js`), Oprs EMS, formerly ShiftOps (`shiftops.html`, `shiftops/js/*.js`). Data is Supabase with RLS. GitHub Pages deploys `main`.
 
-## New features go through the feature team
+## Agents: use the set that fits the job
 
-For any new feature or rule change, use the agents in `.claude/agents/` in this order:
+The agents are in `.claude/agents/`. Use only the ones the job needs, in this order.
 
-1. `yatra-planner` reads the code and schema and returns a plan, with open questions for Sanny.
-2. `yatra-builder` builds it on a `claude/<feature>` branch.
-3. `yatra-ui-manager` owns the look and feel: fits the design system, clear states and wording, accessibility, phone layout, the glass theme, and the transitions. It can run alongside the builder when the plan separates the work.
-4. `yatra-tester` checks every rule in the plan against the real files, with all network calls stubbed.
-5. `yatra-reviewer` reviews the diff fresh, without the builder's notes.
-6. `yatra-security` (cybersecurity analyst) checks access, RLS, injection and data exposure. It runs alongside the tester and reviewer, and is required for anything that touches data, logins, roles, uploads, emails or relays.
-7. `yatra-dispatcher` writes what Sanny tells the staff: who to tell, a paste-ready announcement, how-to steps and likely questions.
+| Job | Agents |
+|---|---|
+| Small fix | `yatra-builder`, `yatra-tester` |
+| New screen or feature | `yatra-planner`, `yatra-builder`, `yatra-ui-manager`, `yatra-tester`, `yatra-reviewer` |
+| Payments, logins or access | `yatra-planner`, `yatra-database`, `yatra-builder`, `yatra-tester`, `yatra-reviewer` |
+| Import or data fix | `yatra-database`, `yatra-reviewer` |
+| Student email | `yatra-builder`, `yatra-tester`, `yatra-reviewer` |
 
-Fix what the tester, reviewer and security analyst find, then open a PR with `gh api repos/oscarstaff/Oscar/pulls` (GraphQL is blocked). Small fixes and one-line changes can skip the team.
+- If a job fits two rows, use the agents from both. Anything that reads or writes a new table or column also needs `yatra-database`.
+- `yatra-reviewer` covers code and security. It is never skipped for payments, logins, access, uploads, emails, SQL or imports.
+- A one-line wording change needs no agents.
+- Fix what the tester and reviewer find. If the fix is more than a line or two, run that agent again.
+- Every PR ends with an **Agents** line: who ran, what they found, and who was skipped and why. If usage limits stopped one, say "not run".
+- Staff announcements are written only when Sanny asks.
+
+Open PRs with `gh api repos/oscarstaff/Oscar/pulls` (GraphQL is blocked).
 
 ## Always
 - Never commit to `main`. Never run SQL on the live project without Sanny's go-ahead.
-- Bump `nex.html?v=N` in `index.html` for any Yatra change; bump the script's `?v=` in `shiftops.html` for an Oprs EMS change.
+- For any Yatra change, put the same new number in `index.html` (`nex.html?v=N`), `yatra-version.json` and `VR.mine` in `pipeline/pl-live.js`; bump the script's `?v=` in `shiftops.html` for an Oprs EMS change.
 - `node scripts/check.mjs` must pass before a PR.
