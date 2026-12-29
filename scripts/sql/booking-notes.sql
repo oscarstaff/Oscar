@@ -1,4 +1,4 @@
--- NOT APPLIED - needs Sanny's go-ahead. Additive only. Safe to run again.
+-- APPLIED to the live project on 29 Dec 2026. Additive only. Safe to run again.
 -- Follow-up notes on the Leads > No Show tab (Sanny, 29 Dec 2026), the way the team wrote them on the booking sheet: "NA, texted (PS 20 Sep) / Texted (BL 9 Dec)".
 -- New table nex_booking_notes: one row for each note, on a class booking, so a walk-in with no student record can have them too. Who and when are set by the database.
 -- Read and add: anyone who can open Yatra. Delete: the person who wrote it, or a Yatra admin. No editing. Nothing else in the database changes.
