@@ -1583,6 +1583,16 @@ body{font-variant-numeric:tabular-nums;text-rendering:optimizeLegibility}
 /* v31: class attendance */
 .nx-att-cell{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .nx-att-by{font-size:12px;color:var(--nx-ink-3)}
+/* follow-up notes on the No Show tab */
+.nx-table td.nx-bkntd{width:32%;min-width:280px;padding-top:10px;padding-bottom:10px;height:auto}
+.nx-bkntd>.nx-pill{margin-right:8px}
+.nx-bkntd>.nx-linkbtn{font-size:12px;margin-bottom:4px}
+.nx-bkn{list-style:none;margin:0 0 8px;padding:0;display:grid;gap:4px;font-size:13px;line-height:1.4}
+.nx-bkn span{overflow-wrap:anywhere}
+.nx-bkn small{font-size:12px;color:var(--nx-ink-3)}
+.nx-bkn small .nx-linkbtn{font-size:12px;color:var(--nx-ink-3);margin-left:4px}
+.nx-bknf{display:flex;gap:6px;align-items:center}
+.nx-bknf .nx-in{flex:1;min-width:120px}
 /* First Aid bookings table: one line per person so a whole class fits on a small laptop screen */
 #faBook .nx-table{min-width:0}
 #faBook .nx-table td{height:auto;padding:6px 8px;vertical-align:middle}
