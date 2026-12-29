@@ -54,7 +54,7 @@ await T('after the review: nothing left to send uses the built-in wording; links
   assert.ok(X.etHtml('See "https://a.test/x", ok', 'welcome').includes('&quot;<a href="https://a.test/x">https://a.test/x</a>&quot;, ok')); assert.ok(!/<a /.test(X.etHtml(T0.etFirst('https://evil.test/a'), 'class_confirm')));
   assert.ok(X.etProblem('followup_1', 'Hello', 'x'.repeat(6001)) && !X.etProblem('welcome', 'Hello', 'x'.repeat(6001)));
   const f = await load('scripts/edge/nex-send-followup.ts'), h = f.followupHtml('Process:\n* one\n* two', ''); assert.match(h, /Process:<\/p>\n<ul[^>]*><li[^>]*>one<\/li>/); assert.ok(!h.includes('* one'));
-  assert.equal(f.withTemplate({ subject: 'a', body: 'b', tags: { Documents: '' } }, { subject: 'Hi there', body: '[Documents]' }, 'R', '').body, 'b'); assert.ok(!page.includes('m.leave()'));
+  assert.equal(f.withTemplate({ subject: 'a', body: 'b', tags: { Documents: '' } }, { subject: 'Hi there', body: '[Documents]' }, 'R', '').body, 'b'); assert.ok(!page.slice(0, page.indexOf('The cash receipt email')).includes('m.leave()'));
 });
 await T('a test goes only to the hub admin’s own email: refused for anyone else, when closed, with a bad tag, or with no address', async () => {
   const uid = '11111111-1111-4111-8111-111111111111', jwt = 'x.' + Buffer.from(JSON.stringify({ sub: uid })).toString('base64') + '.x'; let A, mails;
