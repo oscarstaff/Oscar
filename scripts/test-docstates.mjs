@@ -30,7 +30,7 @@ function world(o) {
     api: async (p, x) => { W.log.push('call ' + p + ' ' + JSON.stringify(x.body)); W.during = W.btns.map(b => b.disabled); if (W.fail) throw W.fail; return { json: async () => W.reply }; },
     sel: async t => { if (W.probe) throw W.probe; return (W.db && W.db[t]) || []; }
   };
-  vm.createContext(g);
+  vm.createContext(g); { const u_ = fs.readFileSync('pipeline/pl-ui.js', 'utf8'); vm.runInContext(u_.slice(u_.indexOf('const TAKES_GROUPS'), u_.indexOf('function classNeedLabel(')).replace(/^const (\w+) =/gm, 'var $1 =').replace(', TAKES_CLASS =', '; var TAKES_CLASS ='), g); }
   vm.runInContext([
     between(core, 'const DS = {', '/* the record embed for a query'), lift(core, 'docNeed'), 'let SR_REDRAW = null, SR_NOW = null;', line(stu, 'const UUID_RE'), between(stu, 'const docSame =', 'function feedItem'), lift(stu, 'feedItem'),
     between(stu, 'const lookupDocName =', 'function field(k, v)'), line(stu, 'const PLC_MIRROR'), lift(stu, 'placementMirror'), lift(stu, 'docTypesFor'), lift(stu, 'docsBadge'), lift(stu, 'courseDocsBlock'), 'function careWorkQuestion() { return ""; }',

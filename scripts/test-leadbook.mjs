@@ -31,7 +31,7 @@ const ctx = { console, Array, Set, Map, String, Number, Object, Promise, Error, 
   ins: async (t, r, none) => { W.push(['ins', t, r]); fail(t); return none ? null : { id: { nex_students: 'new1', nex_enrolments: 'enr1' }[t] }; },
   upd: async (t, q, p) => { W.push(['upd', t, p, q]); fail('upd'); },
   api: async (p, o) => { W.push(['rpc', p, o.body]); fail(p); return { json: async () => X.rpc }; } };
-vm.createContext(ctx);
+vm.createContext(ctx); { const u_ = fs.readFileSync('pipeline/pl-ui.js', 'utf8'); vm.runInContext(u_.slice(u_.indexOf('const TAKES_GROUPS'), u_.indexOf('function classNeedLabel(')).replace(/^const (\w+) =/gm, 'var $1 =').replace(', TAKES_CLASS =', '; var TAKES_CLASS ='), ctx); }
 vm.runInContext([line(cls, 'const BK_OFF'), line(cls, 'const bkOff'), line(cls, 'const bkDayShort'), ...['bkDayLabel', 'bkOnDay', 'bkFullOk', 'bkInsert', 'psCourseOf', 'psSaveCourse'].map(f => lift(cls, f)),
   line(src, 'const nlBtnText'), line(src, 'const nlWhy'), line(src, 'const NL_BOOK_AGAIN'), lift(src, 'queueWelcomeNote'), lift(src, 'nlBook'), lift(src, 'nlOpen'),
   between(src, 'const save = async (v, m) => {', '  /* first name is checked in save()').replace('const save = ', 'SAVE = ')].join('\n'), ctx);

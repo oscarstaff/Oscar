@@ -80,6 +80,14 @@ const TONE = {
 };
 /* Class needed: the setting on each enrolment (nex_enrolments.class_needed). A missing value is Full class. */
 const CLASS_NEED = [{ key: 'full', label: 'Full class' }, { key: 'fcpr_mh', label: 'First Aid, CPR and Manual Handling only' }, { key: 'none', label: 'No class needed' }];
+/* Which courses have the class, a placement and a logbook (Sanny, 29 Dec 2026): Cert III and Cert IV in ageing and disability with the AIN course (document group care), and childcare, where staff choose. A First Aid or CPR course is a class with no placement.
+   Every other course has neither, so Class needed, Placement status, Course type and the placement documents are not shown for it. 'both', 'class' or 'none'. No course yet counts as both: a new lead gets the AIN course.
+   KEEP IN STEP with nex_course_takes (scripts/sql/class-placement-by-course.sql), which sets No class needed and placement No on the other courses. */
+const TAKES_GROUPS = ['care', 'childcare'], TAKES_CLASS = ['FACPR', 'CPR-RENEW', 'FACPR-MH-RENEW'];
+function courseTakes(qid) { const q = qid ? (REF.quals || []).find(x => x.id === qid) : null; return !q || TAKES_GROUPS.includes(q.doc_group) ? 'both' : TAKES_CLASS.includes(q.code) ? 'class' : 'none'; }
+const plcStart = qid => (((REF.quals || []).find(x => x.id === qid) || {}).doc_group === 'childcare' ? 'plc_nyc' : 'plc_interested');   /* what a new enrolment starts on: childcare is Not decided, the rest Yes */
+/* does this person have a course with a class? With no enrolment at all, yes: nothing has ruled it out */
+const personTakes = enr => !(enr || []).length || enr.some(e => courseTakes(e.qualification_id) !== 'none');
 function classNeedLabel(k) { const o = CLASS_NEED.find(x => x.key === (k || 'full')); return o ? o.label : 'Full class'; }
 function pill(ctx, key) {
   if (!key) return '<span class="nx-muted">–</span>';

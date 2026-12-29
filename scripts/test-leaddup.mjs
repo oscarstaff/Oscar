@@ -71,7 +71,7 @@ await T('a lead with no qualification gets the AIN course and its standard fee; 
   assert.ok(/if \(!qid\) setTimeout\(\(\) => qualPrompt/.test(src), 'the which-qualification prompt only when there is still none');
 });
 await T('Edit contact: a new email or phone that matches someone else on both is refused with the red box, before saving', () => {
-  const ed = src.slice(src.indexOf('function editContact(s)'), src.indexOf('async function newStudent()'));
+  const ed = src.slice(src.indexOf('function editContact(s, enr)'), src.indexOf('async function newStudent()'));
   assert.ok(/const s0 = tidyStudent\(\{ email: s\.email, email2: s\.email2, phone: s\.phone, phone2: s\.phone2 \}\);/.test(ed), 'the stored values are tidied like the form values');
   const chk = ed.indexOf("['phone', 'phone2', 'email', 'email2'].some(k => (v[k] || '') !== (s0[k] || ''))"), save = ed.indexOf("await upd('nex_students'");
   assert.ok(chk > 0 && chk < save, 'checked only when a contact field changed, and before the save');
