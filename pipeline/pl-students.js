@@ -1956,11 +1956,12 @@ async function studentAction(a, ds, c) {
       { k: 'emergency_name', label: 'Emergency contact', value: d.emergency_name }, { k: 'emergency_phone', label: 'Emergency phone', type: 'tel', value: d.emergency_phone }, { k: 'emergency_relation', label: 'Relationship', value: d.emergency_relation },
       { k: 'disability', label: 'Disability', value: d.disability }, { k: 'indigenous_status', label: 'Indigenous status', value: d.indigenous_status }];
     const m = formModal('Edit personal details', f, async ({ outside_sydney, ...v }) => {
-      if (v.usi) v.usi = v.usi.replace(/\s/g, '').toUpperCase();
+      if (v.usi) { const u = usiSay(v.usi); if (u.ok === false && u.v !== usiSay(d.usi).v) throw fieldError('#f_usi', u.say); v.usi = u.v; }   /* a wrong one that was already there does not stop them saving something else */
       await api('rpc/nex_save_details', { method: 'POST', body: { p_student: s.id, p: v } });
       if (outside_sydney !== !!s.outside_sydney || sb.hand()) await upd('nex_students', 'id=eq.' + s.id, { outside_sydney });   /* after the details, so a tick changed by hand beats the one worked out from the postcode */
       toast('Saved'); render();
     }), sb = sbBind(m.el);
+    usiBind($('#f_usi', m.el));
     return m;
   }
   if (a === 'archive') { if (!ME.admin) return toast('Only admins can archive records.', true); if (await confirmBox(c.isStudent ? 'Archive student' : 'Archive lead', fullName(s) + ' will be hidden from lists. Their records are kept.', 'Archive', true)) { await upd('nex_students', 'id=eq.' + s.id, { deleted_at: new Date().toISOString() }); toast('Archived'); go(c.isStudent ? '#/students' : '#/leads'); } return; }

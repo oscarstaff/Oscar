@@ -435,6 +435,28 @@ function formModal(title, fields, onSave, saveLabel, extraTop, look) {
   });
 }
 
+/* ---------- USI box ----------
+   A USI has 10 characters: 2 to 9 and A to Z, never 0, 1, I or O. The last one is worked out from the other nine (Luhn mod 32, the same sum as nex_usi_ok in scripts/sql/usi-check.sql), so one wrong character shows.
+   usiSay returns { v: the tidy USI, ok, say }. ok is null when the box is empty. It cannot tell whose USI it is: only usi.gov.au can. */
+const USI_ABC = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+function usiSay(raw) {
+  const v = String(raw || '').replace(/[\s-]/g, '').toUpperCase(), no = say => ({ v, ok: false, say });
+  if (!v) return { v, ok: null, say: 'Unique Student Identifier, 10 characters' };
+  if (/^(N\/?A|NO|NONE|NIL)$/.test(v)) return no('Leave this empty if they do not have a USI yet.');
+  const odd = [...new Set(v.replace(/[0-9A-Z]/g, ''))]; if (odd.length) return no('Letters and numbers only. Take out ' + odd.join(' ') + '.');
+  const bad = [...new Set(v.replace(/[2-9A-HJ-NP-Z]/g, ''))]; if (bad.length) return no('A USI never has 0, 1, I or O. Check the ' + bad.join(' and ') + '.');
+  if (v.length !== 10) return no(v.length + ' of 10 characters.' + (v.length > 10 ? ' That is too many.' : ''));
+  let t = 0; for (let i = 0; i < 9; i++) { const x = USI_ABC.indexOf(v[i]) * (i % 2 ? 1 : 2); t += (x >> 5) + x % 32; }
+  return USI_ABC.indexOf(v[9]) === (32 - t % 32) % 32 ? { v, ok: true, say: 'Looks like a real USI.' } : no('This is not a real USI. One of the characters is wrong or swapped. Ask the student to check it.');
+}
+/* says how it is going under the box while they type; it turns red only once they have left the box, or typed all 10 */
+function usiBind(el) {
+  const h = el && $('.nx-help', el.parentElement); if (!h) return;
+  h.id = 'usiHelp'; h.setAttribute('role', 'status'); el.setAttribute('aria-describedby', 'usiHelp'); el.autocomplete = 'off'; el.spellcheck = false;
+  const show = left => { const r = usiSay(el.value), red = r.ok === false && (left || r.v.length >= 10); h.textContent = r.say; h.classList.toggle('nx-usibad', red); h.classList.toggle('nx-usiok', r.ok === true); if (red) el.setAttribute('aria-invalid', 'true'); else el.removeAttribute('aria-invalid'); };
+  el.addEventListener('input', () => show(false)); el.addEventListener('blur', () => { if (usiSay(el.value).ok) el.value = usiSay(el.value).v; show(true); }); show(true);
+}
+
 /* ---------- student picker (search the database) ---------- */
 function pickStudent(title, onPick, initial) {
   const m = openModal({
