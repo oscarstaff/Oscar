@@ -92,10 +92,6 @@ async function bkUndo(b, after) {
   if (!bkCanChange(b)) return toast('Marked by ' + b.attendance_by + '. Only they or an admin can undo it.', true);
   try { const wasOff = bkOff(b.status); await bkMark(b, 'booked'); const seat = wasOff ? await bkSeatBack(b) : null; toast('Back to booked' + (seat ? ' · seat ' + seat : '')); if (after) after(); else render(); } catch (e) { toast(e.message, true); }
 }
-async function bkHandled(b, after) {
-  try { await upd('nex_class_bookings', 'id=eq.' + b.id, { followup_done_at: new Date().toISOString(), followup_done_by: ME.name }); toast('Marked handled'); if (after) after(); else render(); } catch (e) { toast(e.message, true); }
-}
-
 /* ---------- Full course or Class only ----------
    A fact about the person (nex_students.course_type, needs scripts/sql/placement-status-enrolment.sql), set on Edit contact or the New lead form, and asked when a
    person is booked into a class, but only if their record does not have it yet. A person whose record already has it is shown it read-only and never asked again.
@@ -189,7 +185,7 @@ async function bookClassModal(p, enrolmentId, after) {
   if (courseErr) { const bk = $('.modal-f .nx-btn.primary', bm.el); if (bk) bk.disabled = true; }
   return bm;
 }
-/* off-status booking: book a fresh class day, the old one is closed off as handled */
+/* off-status booking: book a fresh class day, the old one drops off the No Show list */
 async function rebookModal(b, after) {
   const kind = await bkKindOf(b);
   let days = []; try { days = await bkUpcoming(null, kind); } catch (e) { days = []; }
@@ -254,16 +250,57 @@ function classPersonFor(needs, books) {
   return n.some(x => x !== 'none' && !classDoneFor(x, books)) ? 'without' : 'done';
 }
 
+/* ---------- follow-up notes on the No Show tab (nex_booking_notes, scripts/sql/booking-notes.sql) ----------
+   A running list on each booking, oldest first, like the booking sheet: "NA, texted  Asha S, 9 Dec 2026". Somebody who missed a second class keeps the notes of the first one.
+   BKN.on is false until the table exists: the list then shows without notes. */
+const BKN = { on: false, by: new Map(), all: new Set() }, BKN_SHOW = 3;
+async function bknLoad(rows) {
+  BKN.by = new Map(); const own = new Map(); rows.forEach(b => { own.set(b.id, b.id); if (b.rescheduled_from) own.set(b.rescheduled_from, b.id); });
+  const ids = [...own.keys()], got = [];
+  try { for (let i = 0; i < ids.length; i += 100) got.push(...await selAll('nex_booking_notes', 'select=*&booking_id=in.' + inList(ids.slice(i, i + 100)) + '&order=created_at,id')); BKN.on = true; }
+  catch (e) { BKN.on = false; if (e.status !== 404) toast('The follow-up notes did not load. Refresh to try again.', true); return; }
+  got.forEach(n => { const k = own.get(n.booking_id); if (!BKN.by.has(k)) BKN.by.set(k, []); BKN.by.get(k).push(n); });
+  BKN.by.forEach(l => l.sort((a, b) => String(a.created_at).localeCompare(String(b.created_at))));
+}
+const bknWho = n => { const w = String(n || 'Staff').trim().split(/\s+/); return w[0] + (w.length > 1 ? ' ' + w[w.length - 1][0] : ''); };
+function bknCell(id) {
+  const l = BKN.by.get(id) || [], hide = BKN.all.has(id) ? 0 : Math.max(0, l.length - BKN_SHOW);
+  return (l.length ? '' : '<span class="nx-pill warn">To follow up</span>') +
+    (hide ? '<button type="button" class="nx-linkbtn" data-bknall="' + id + '">Show ' + hide + ' earlier</button>' : '') +
+    (l.length ? '<ul class="nx-bkn">' + l.slice(hide).map(n => '<li><span>' + esc(n.body) + '</span> <small title="' + esc((n.created_by || 'Staff') + ', ' + fmtDT(n.created_at)) + '">' + esc(bknWho(n.created_by)) + ', ' + esc(fmtDate(n.created_at)) + (!ME.viewOnly && (ME.admin || n.created_by === ME.name) ? ' <button type="button" class="nx-linkbtn" data-bkndel="' + n.id + '" aria-label="Delete the note: ' + esc(n.body.slice(0, 60)) + '">Delete</button>' : '') + '</small></li>').join('') + '</ul>' : '') +
+    (BKN.on && !ME.viewOnly ? '<button type="button" class="nx-btn sm" data-bknadd="' + id + '">' + ico('plus') + 'Add note</button>' : '');
+}
+function bknBind(td, b) {
+  const id = b.id, paint = focus => { td.innerHTML = bknCell(id); bknBind(td, b); const a = focus && $('[data-bknadd]', td); if (a) a.focus({ preventScroll: true }); };
+  td.onclick = e => { if (e.target.closest('button,input,form')) e.stopPropagation(); };   /* the rest of the row opens the student */
+  const all = $('[data-bknall]', td); if (all) all.onclick = () => { BKN.all.add(id); paint(true); };
+  $$('[data-bkndel]', td).forEach(x => x.onclick = async () => {
+    if (!await confirmBox('Delete this note', 'It disappears for everyone.', 'Delete')) return;
+    try { await del('nex_booking_notes', 'id=eq.' + x.dataset.bkndel); BKN.by.set(id, (BKN.by.get(id) || []).filter(n => n.id !== x.dataset.bkndel)); toast('Note deleted'); paint(true); } catch (e) { toast(e.message, true); }
+  });
+  const add = $('[data-bknadd]', td); if (!add) return;
+  add.onclick = () => {
+    add.outerHTML = '<form class="nx-bknf"><input class="nx-in" maxlength="1000" autocomplete="off" aria-label="Follow-up note for ' + esc(b.name || 'this person') + '" placeholder="For example: NA, texted"><button class="nx-btn sm primary">Save</button><button type="button" class="nx-btn sm" data-x>Cancel</button></form>';
+    const f = $('form', td), i = $('input', f), go_ = $('.primary', f); i.focus({ preventScroll: true });
+    $('[data-x]', f).onclick = () => paint(true); i.onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); paint(true); } };
+    f.onsubmit = async e => {
+      e.preventDefault(); const body = i.value.trim(); if (!body) { i.setAttribute('aria-invalid', 'true'); i.focus(); return; }
+      if (go_.disabled) return; go_.disabled = true;
+      try { const n = await ins('nex_booking_notes', { booking_id: id, body, created_by: ME.name }); BKN.by.set(id, (BKN.by.get(id) || []).concat(n)); toast('Note saved'); paint(true); }
+      catch (err) { go_.disabled = false; toast(err.message, true); }
+    };
+  };
+}
+
 /* the follow-up rows: a booking card line used on the First Aid section and the Leads tab */
 function bkFollowRow(b, opt) {
   opt = opt || {}; const ss_ = b.nex_class_sessions || {}; const st = b.nex_students || {};
   const moved = b.rescheduled_to ? (opt.movedTo && opt.movedTo[b.rescheduled_to]) : null;
-  const handled = !!b.followup_done_at;
   return '<tr class="nx-tr" data-bk="' + b.id + '"><td><b>' + (b.student_id ? '<a href="#/students/' + b.student_id + '">' + esc(b.name) + '</a>' : esc(b.name)) + '</b><div class="nx-muted" style="font-size:12px">' + esc(fmtPhone(b.phone) || b.email || '') + '</div><div class="nx-muted" style="font-size:12px">' + esc(bkBookedBy(b)) + '</div></td>' +
     '<td>' + pill('booking', b.status) + '</td><td>' + (ss_.class_date ? esc(fmtDate(ss_.class_date)) : '') + '<div class="nx-muted" style="font-size:12px">' + (ss_.kind === 'renewal' ? '<span class="nx-tag walk" title="A renewal booking. It is rebooked onto a renewal day.">Renewal only</span>' : 'Full class') + (Array.isArray(b.sections) && b.sections.length ? ' <span class="nx-tag part" title="Was attending only these sections. Kept when rebooked.">' + esc(bkSecText(b)) + ' only</span>' : '') + '</div></td>' +
     '<td><span class="nx-att-by">' + esc(b.attendance_by || '') + (b.attendance_at ? ' · ' + esc(fmtDT(b.attendance_at)) : '') + '</span></td>' +
-    '<td>' + (moved ? '<span class="nx-pill ok">Moved to ' + esc(fmtDate(moved)) + '</span>' : handled ? '<span class="nx-pill ok">Handled' + (b.followup_done_by ? ' · ' + esc(b.followup_done_by) : '') + '</span>' : '<span class="nx-pill warn">To follow up</span>') + '</td>' +
-    '<td><div class="nx-btnrow">' + (handled || moved ? '' : '<button class="nx-btn sm primary" data-rb="' + b.id + '">Rebook</button><button class="nx-btn sm" data-hd="' + b.id + '">Mark handled</button>') + '' + bkUndoBtn(b, 'quiet') + '</div></td></tr>';
+    '<td class="nx-bkntd" data-bkn="' + b.id + '">' + (moved ? '<span class="nx-pill ok">Moved to ' + esc(fmtDate(moved)) + '</span>' : '') + bknCell(b.id) + '</td>' +
+    '<td><div class="nx-btnrow">' + (moved ? '' : '<button class="nx-btn sm primary" data-rb="' + b.id + '">Rebook</button>') + bkUndoBtn(b, 'quiet') + '</div></td></tr>';
 }
 async function bkMovedMap(rows) {
   const ids = rows.map(b => b.rescheduled_to).filter(Boolean); const out = {};
@@ -273,12 +310,12 @@ async function bkMovedMap(rows) {
   return out;
 }
 function bkFollowTable(rows, moved) {
-  return '<div class="nx-tablewrap"><table class="nx-table tight"><thead><tr><th>Name</th><th>Status</th><th>Class day</th><th>Marked by</th><th>Follow-up</th><th></th></tr></thead><tbody>' + rows.map(b => bkFollowRow(b, { movedTo: moved })).join('') + '</tbody></table></div>';
+  return '<div class="nx-tablewrap"><table class="nx-table tight"><thead><tr><th>Name</th><th>Status</th><th>Class day</th><th>Marked by</th><th>Follow-up notes</th><th></th></tr></thead><tbody>' + rows.map(b => bkFollowRow(b, { movedTo: moved })).join('') + '</tbody></table></div>';
 }
 function bkBindFollow(root, rows, after) {
   const by = id => rows.find(x => x.id === id);
   $$('[data-rb]', root).forEach(b => b.onclick = e => { e.stopPropagation(); rebookModal(by(b.dataset.rb), after); });
-  $$('[data-hd]', root).forEach(b => b.onclick = e => { e.stopPropagation(); bkHandled(by(b.dataset.hd), after); });
+  $$('[data-bkn]', root).forEach(td => bknBind(td, by(td.dataset.bkn)));
   $$('[data-ud]', root).forEach(b => b.onclick = e => { e.stopPropagation(); bkUndo(by(b.dataset.ud), after); });
 }
 
@@ -297,6 +334,7 @@ async function leadsFollowupLoad(body, foot, after) {
   const rows = BKF_DAY ? all.filter(r => dayOf(r) === BKF_DAY) : all;
   const bar = '<div class="nx-toolbar" style="border-top:0"><label class="nx-fld" style="flex-direction:row;align-items:center;gap:8px"><span>Class day</span><select class="nx-sel sm" id="bkfDay" aria-label="Class day">' +
     '<option value="">All class days (' + all.length + ')</option>' + days.map(d => { const f = fmtDay(d); return '<option value="' + d + '"' + (d === BKF_DAY ? ' selected' : '') + '>' + esc(f.wd + ' ' + f.dm + ' (' + cnt[d] + ')') + '</option>'; }).join('') + '</select></label></div>';
+  await bknLoad(rows);
   body.innerHTML = bar + bkFollowTable(rows, {}); foot.innerHTML = '<span>' + rows.length + (rows.length === 1 ? ' person' : ' people') + ' to follow up' + (BKF_DAY ? ' from ' + esc(fmtDate(BKF_DAY)) : '') + '</span>';
   const sel_ = $('#bkfDay', body); if (sel_) sel_.onchange = () => { BKF_DAY = sel_.value; if (after) after(); };
   bkBindFollow(body, rows, after); $$('.nx-tr', body).forEach(tr => tr.onclick = e => { const b = rows.find(x => x.id === tr.dataset.bk); if (b && b.student_id) go('#/students/' + b.student_id); });
