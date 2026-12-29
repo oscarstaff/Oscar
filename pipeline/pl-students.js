@@ -11,7 +11,7 @@ route(/^\/$/, async () => {
   const today = sydToday();
   const vq = payVoidQ(await payVoidReady().catch(() => false));   /* voided payments never count in the lists below once the column exists */
   const tOn = !!(canDecideTransfer() && await payTransferReady().catch(() => false));   /* admins see the transfers waiting for a check, once payment-transfer-*.sql is in */
-  const [nStu, nLead, nOpenEnr, nQueue, nUnm, nDue, sessions, pmRows, psRows, nVer, nCash, nFu, nReady, nAuto, nTr] = await Promise.all([
+  const [nStu, nLead, nOpenEnr, nQueue, nUnm, nDue, sessions, pmRows, psRows, nVer, nCash, nFu, nReady, nAuto, nCm, nTr] = await Promise.all([
     countKind('student'),
     countKind('lead'),
     count('nex_enrolments', 'deleted_at=is.null&stage=not.in.(certificate_issued,not_interested)'),
@@ -26,6 +26,7 @@ route(/^\/$/, async () => {
     leadFuCount('due').catch(() => 0),
     count('nex_placement_queue', 'has_placement=eq.false&hold=eq.false&placement_docs_missing=eq.0&stage=not.in.(' + PP_ENDED + ')', 'enrolment_id').catch(() => 0),
     canVerify() ? payReady().then(ok => ok ? count('nex_payments', PAY_AUTO_Q + vq) : 0).catch(() => 0) : 0,   /* payments a hub admin added, waiting for Accounts (0 until payments-routing-1-schema.sql has been run) */
+    cashMailCount(),   /* cash receipt emails nobody has sent yet; null when the list is not there */
     tOn ? payTransferCount().catch(() => 0) : 0   /* moves of a payment to another student that wait for me, an admin (not my own requests) */
   ]);
   let counts = {};
@@ -52,6 +53,7 @@ route(/^\/$/, async () => {
     (canVerify() ? att('#/payments?view=verify', nVer, 'Bank payments to verify', 'waiting for Accounts', 'warn') : '') +
     (canVerify() && PAYX.auto ? att('#/payments?view=autoreview', nAuto, 'Payments added by non-Accounts to review', 'verified for a hub admin, waiting for you', 'warn') : '') +
     (ME.admin ? att('#/payments?view=cash', nCash, 'Cash receipts to check', 'handover waiting for an admin', 'warn') : '') +
+    (nCm == null ? '' : att('#/cashemails', nCm, cashMailDue(nCm), 'the student has not been emailed yet', 'warn')) +
     (tOn ? att('#/payments?view=transfers', nTr, 'Payment transfers to check', 'moving a payment to another student, waiting for you', 'warn') : '') +
     (forTeams('Placement') ? att('#/placement', nReady, 'Ready to place', 'placement documents all received', 'accent').replace('<a class="nx-att', '<a id="attReady" class="nx-att') : '') +
     (forTeams('Enrolment', 'Processing', 'Accounts') ? att('#/students', nOpenEnr, 'Open enrolments', 'not yet issued or closed', 'accent') : '') + '</div></div></div>' +
@@ -1058,7 +1060,7 @@ route(/^\/students\/([0-9a-f-]{36})$/, async m => {
     sel('nex_enrolment_form_rows', 'select=log_id&student_id=eq.' + id + '&limit=1').catch(() => []),   /* has the enrolment form been recorded? Only people with FormCraft access can see this, and they are the only ones shown the button */   /* the course the student picked on the Google enrolment form (the column is made by scripts/sql/forms-slip-in-yatra.sql) */
     (typeof btMin === 'function' ? btMin() : Promise.resolve(500)).catch(() => 500),   /* the placement minimum: a follow-up is about payment only while the student has paid less than this */
     DS.ready && eids.length ? sel('nex_doc_problems', 'select=*&enrolment_id=in.' + inList(eids)).catch(e => { if (e && e.status === 404) { dsOff(); return []; } return null; }) : [],   /* documents with a problem. null: could not be read, which the list says */
-    sel('nex_email_log', 'select=*&kind=in.(lead_followup,offer_ny2027)&student_id=eq.' + id + '&order=sent_at.desc&limit=50').catch(() => []),   /* follow-up emails: what was sent, and what Yatra wrote */
+    sel('nex_email_log', 'select=*&kind=in.(lead_followup,offer_ny2027,cash_receipt)&student_id=eq.' + id + '&order=sent_at.desc&limit=50').catch(() => []),   /* follow-up emails: what was sent, and what Yatra wrote */
     sel('nex_course_checks', 'select=said,ours,checked_by,checked_at&student_id=eq.' + id).then(r => r[0] || null, () => undefined),   /* "Checked, it's correct" on the course warning. undefined: could not be read, so no button */
   ]);
   const main = enr[0] || {};
@@ -1176,7 +1178,7 @@ async function emailOffer(c) {
   const s = c.s; let sending = false, pv;
   const m = openModal({ title: 'New Year offer email', wide: true, noFocus: true,
     body: '<div class="nx-md"><div class="nx-muted" data-ef="top">Preparing the email…</div><div><label class="nx-lbl" for="efSub">Subject</label><input class="nx-in" id="efSub" maxlength="200" disabled></div><div style="flex:1;display:flex;flex-direction:column"><label class="nx-lbl" for="efBody">Message</label><textarea class="nx-ta" id="efBody" style="flex:1;min-height:320px" disabled></textarea><div class="nx-help">You can edit this before it goes. Keep the unsubscribe line. If they reply "unsubscribe", set their status to Not interested so nobody is asked to send it again.</div></div><div class="nx-err" data-ef="err" role="alert" hidden></div></div>' });
-  const q = k => $('[data-ef="' + k + '"]', m.el), sub = $('#efSub', m.el), body = $('#efBody', m.el), foot = $('.modal-f', m.el), bad = t => { q('err').hidden = !t; q('err').textContent = t || ''; };
+  const q = k => $('[data-ef="' + k + '"]', m.el), sub = $('#efSub', m.el), body = $('#efBody', m.el), foot = $('.modal-f', m.el), bad = t => { if (t) errorModal(t, 'The email was not sent'); };
   const cancel = document.createElement('button'); cancel.className = 'nx-btn'; cancel.textContent = 'Cancel'; cancel.onclick = () => m.close();
   const go = document.createElement('button'); go.className = 'nx-btn primary'; go.textContent = 'Send email'; go.disabled = true; foot.appendChild(cancel); foot.appendChild(go);
   try { pv = await fn('nex-send-offer', { student_id: s.id, preview: true }); }
@@ -1348,7 +1350,7 @@ async function emailFollowup(s, f) {
     if (sending) return;
     const subject = $('#efSub', m.el).value.trim(), body = $('#efBody', m.el).value.trim();
     q('err').hidden = true;
-    if (!subject || !body) { q('err').hidden = false; q('err').textContent = 'The subject and message cannot be empty.'; return; }
+    if (!subject || !body) { errorModal('The subject and message cannot be empty.', 'The email was not sent'); return; }
     sending = true; go.disabled = true; cancel.disabled = true; go.classList.add('busy'); go.textContent = 'Sending…';
     try {
       const r = await fn('nex-send-followup', { student_id: s.id, step, followup_id: f.id, subject, body, force, sig: pv.sig, orig_subject: pv.subject, orig_body: pv.body });
@@ -1359,7 +1361,7 @@ async function emailFollowup(s, f) {
       }
     } catch (e) {
       if (e.code === 'recent' && !force) { force = true; q('note').innerHTML = '<div class="nx-pill warn" style="white-space:normal;height:auto;padding:6px 10px">' + esc(e.message) + ' Press Send again to send it anyway.</div>'; go.textContent = 'Send again'; }
-      else { q('err').hidden = false; q('err').textContent = e.message; go.textContent = force ? 'Send again' : 'Send email'; }
+      else { errorModal(e.message, 'The email was not sent'); go.textContent = force ? 'Send again' : 'Send email'; }
       sending = false; go.disabled = false; cancel.disabled = false; go.classList.remove('busy');
     }
   };
@@ -1643,6 +1645,7 @@ function timelineItems(c) {
   add(c.s.created_at, '', 'users', '<b>Added to Yatra</b>', c.s.created_by);
   (c.pays || []).forEach(p => { const off = !!p.voided_at, wait = !off && p.verify_status === 'pending_verification', no = !off && p.verify_status && !['confirmed', 'pending_verification'].includes(p.verify_status);
     stu(p.paid_on || p.created_at, off || no ? 'warn' : 'ok', 'cash', '<b>' + (no ? 'Payment not received: ' : 'Paid ') + money(p.amount) + '</b>' + (p.method ? ' · ' + esc(p.method) : '') + (off ? ' <span class="nx-pill bad">Voided</span>' : wait ? ' <span class="nx-pill warn">Not verified yet</span>' : ''), p.created_by); });
+  (c.fuMails || []).filter(x => x.kind === 'cash_receipt').forEach(x => add(x.sent_at, 'ok', 'mail', '<b>Cash receipt emailed</b>', x.sent_by, esc(x.to_email)));
   (c.refunds || []).forEach(r => add(r.refunded_on || r.created_at, 'warn', 'cash', '<b>Refunded ' + money(r.amount) + '</b>', r.created_by, esc(r.reason)));
   (c.plcs || []).forEach(p => add(p.created_at, 'ok', 'flag', '<b>Placement allotted</b>' + ((p.nex_facilities || {}).name || p.facility_text ? ' at ' + esc((p.nex_facilities || {}).name || p.facility_text) : '') + (p.status ? ' ' + pill('placement_stage', p.status) : ''), p.created_by, p.start_date ? 'Starts ' + esc(fmtDate(p.start_date)) : ''));
   (c.books || []).forEach(b => { const cd = (b.nex_class_sessions || {}).class_date, on = cd ? ' for ' + esc(fmtDate(cd)) : '', word = BK_WORD[b.status], tone = b.status === 'attended' ? 'ok' : 'warn', did = ['attended', 'no_show'].includes(b.status) ? stu : add;
@@ -1702,7 +1705,7 @@ function activityItems(c, x) {
   if (c.welcome && c.welcome.status === 'sent') mail(c.welcome.sent_at, c.welcome.created_by, 'enrolment', c.welcome.to_email);
   (c.plcMail || []).concat(c.plcLog || []).forEach(m => mail(m.updated_at, m.updated_by || m.created_by, 'placement', m.to_email));
   (c.confMail || []).forEach(m => mail(m.updated_at, m.updated_by || m.created_by, 'class details'));
-  (c.fuMails || []).forEach(m => mail(m.sent_at, m.sent_by, m.kind === 'offer_ny2027' ? 'New Year offer' : FU_NTH(m.step) + ' follow-up', m.to_email));
+  (c.fuMails || []).forEach(m => mail(m.sent_at, m.sent_by, m.kind === 'cash_receipt' ? 'cash receipt' : m.kind === 'offer_ny2027' ? 'New Year offer' : FU_NTH(m.step) + ' follow-up', m.to_email));
   (c.followups || []).forEach(f => { const step = f.kind === 'lead_cycle' && f.step ? FU_NTH(f.step) + ' follow-up' : 'follow-up', note = f.note ? esc(f.note) : '';
     if (f.kind !== 'lead_cycle' && !robot(f.created_by)) put(f.created_at, 'info', 'bell', staff(f.created_by) + 'set a follow-up for ' + esc(fmtDate(f.due_at)), note);
     if (f.done_at) put(f.done_at, '', 'check', FU_AUTO[f.done_by] ? 'The ' + step + ' was ' + esc(FU_AUTO[f.done_by].replace(/^replaced:/, 'replaced,').replace(/^closed:/, 'closed,')) : staff(f.done_by) + 'did the ' + step, f.kind === 'lead_cycle' ? '' : note); });
@@ -2216,6 +2219,7 @@ function paymentForm(o) {
     if (split_on) {
       if (found !== 'yes') throw fieldError('#f_found', 'A payment for more than one person can only be saved as found. Record each person on their own instead.');
       const all = await splitSave(m, row, splitRead(m, v.amount), o.addToQueue !== false); if (all === false) return false;
+      cashMailAfter(all);
       if (o.after) o.after(all[0]); else render();
       return;
     }
@@ -2223,6 +2227,7 @@ function paymentForm(o) {
     const p = await ins('nex_payments', row);
     if (found !== 'money' && o.enrolment && o.addToQueue !== false) await queuePayment(o.enrolment.id, p.id);
     if (!payFoundSaved(found, p)) toast(payDoneMsg(v.method, p));
+    cashMailAfter([p]);
     if (o.after) o.after(p); else render();
   }, 'Save payment', extra);
   payFoundWire(pm);

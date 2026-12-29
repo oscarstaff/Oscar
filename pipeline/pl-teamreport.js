@@ -68,7 +68,7 @@ route(/^\/teamreport$/, async () => {
         try {
           await api('processing_reports?on_conflict=staff_name,report_date', { method: 'POST', body: { staff_name: ME.name, report_date: TR.date, metrics: vals, tasks: tasksEl.value.trim(), updated_at: new Date().toISOString() }, headers: { Prefer: 'resolution=merge-duplicates,return=minimal' } });
           toast('Saved for ' + trDay(TR.date)); TR.week = trMonday(TR.date); await Promise.all([loadDay(), myWeek()]);
-        } catch (e) { msg.textContent = 'Not saved. ' + e.message; }
+        } catch (e) { errorModal(e.message, 'Not saved'); }
         saveBtn.classList.remove('busy'); saveBtn.disabled = false;
       };
       $('#trPrev').onclick = () => { TR.week = trAdd(TR.week, -7); myWeek(); };
@@ -98,7 +98,7 @@ route(/^\/teamreport$/, async () => {
         if (!isLead) return;
         plHarvest(); const btn = e.currentTarget; btn.classList.add('busy'); btn.disabled = true;
         try { await api('placement_weekly?on_conflict=team,week_start', { method: 'POST', body: { team, week_start: trMonday($('#trRepWeek').value || today), students: TR.pl.students || {}, cancellations: TR.pl.cancellations || [], facility_issues: TR.pl.facility_issues || [], student_issues: TR.pl.student_issues || [], updated_by: ME.name, updated_at: new Date().toISOString() }, headers: { Prefer: 'resolution=merge-duplicates,return=minimal' } }); toast('Weekly sections saved'); }
-        catch (err) { $('#plMsg', plHost).textContent = 'Not saved. ' + err.message; }
+        catch (err) { errorModal(err.message, 'Not saved'); }
         btn.classList.remove('busy'); btn.disabled = false;
       };
     };

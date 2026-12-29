@@ -70,4 +70,5 @@ jobs:
       - run: node scripts/test-bknotes.mjs
       - run: node scripts/test-usibox.mjs
       - run: node scripts/test-livequiet.mjs
+      - run: node scripts/test-cashmail.mjs
       - run: node scripts/test-coursetakes.mjs

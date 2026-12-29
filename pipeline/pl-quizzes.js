@@ -278,7 +278,7 @@ function takeQuiz(t) {
     const q = t.questions[st.i], answered = Object.keys(st.ans).length, last = st.i === total - 1;
     host.innerHTML = '<div class="nx-qztop"><span>Question ' + (st.i + 1) + ' of ' + total + '</span><div class="nx-meter-bar"><i style="width:' + Math.round(answered / total * 100) + '%"></i></div></div>' +
       '<h4 class="nx-qzq" id="qzQ">' + esc(q.q) + '</h4><div class="nx-qzopts" role="radiogroup" aria-labelledby="qzQ">' + (q.options || []).map((o, k) => '<button type="button" class="nx-pick nx-qzopt" role="radio" aria-checked="' + (st.ans[st.i] === k) + '" data-k="' + k + '"><i></i><span>' + esc(o) + '</span></button>').join('') + '</div>' +
-      '<div class="nx-err" id="qzErr" role="alert" hidden></div><div class="nx-btnrow" style="justify-content:space-between;margin-top:18px"><button class="nx-btn quiet" id="qzBack"' + (st.i ? '' : ' disabled') + '>Back</button><button class="nx-btn primary" id="qzNext"' + (st.ans[st.i] == null ? ' disabled' : '') + '>' + (last ? 'Submit answers' : 'Next') + '</button></div>';
+      '<div class="nx-btnrow" style="justify-content:space-between;margin-top:18px"><button class="nx-btn quiet" id="qzBack"' + (st.i ? '' : ' disabled') + '>Back</button><button class="nx-btn primary" id="qzNext"' + (st.ans[st.i] == null ? ' disabled' : '') + '>' + (last ? 'Submit answers' : 'Next') + '</button></div>';
     $$('.nx-qzopt', host).forEach(b => b.onclick = () => { st.ans[st.i] = Number(b.dataset.k); $$('.nx-qzopt', host).forEach(x => x.setAttribute('aria-checked', String(x === b))); $('#qzNext', host).disabled = false; });
     $('#qzBack', host).onclick = () => { if (st.i) { st.i--; paint(); } };
     $('#qzNext', host).onclick = async e => {
@@ -293,7 +293,7 @@ function takeQuiz(t) {
         if (t.kind === 'standard') await ins('training_quiz_results', { staff_name: ME.name, quiz_id: t.id, score, total, passed, answers: st.ans }, true);
         else await ins('custom_quiz_results', { quiz_id: t.id, staff_name: ME.name, score, total, passed, answers: st.ans }, true);
         st.result = { score, passed }; paint();
-      } catch (err) { st.saving = false; btn.classList.remove('busy'); btn.disabled = false; const eb = $('#qzErr', host); eb.hidden = false; eb.textContent = 'Your answers were not saved. ' + err.message; }
+      } catch (err) { st.saving = false; btn.classList.remove('busy'); btn.disabled = false; errorModal(err.message, 'Your answers were not saved'); }
     };
   };
   paint();

@@ -121,11 +121,11 @@ route(/^\/profile$/, async () => {
     const dirty = () => { save.disabled = snap() === base; msg.textContent = ''; };
     ['nickname', 'pronouns', 'birthday', 'bio', 'show_bio'].forEach(k => { f(k).addEventListener('input', dirty); f(k).addEventListener('change', dirty); });
     save.onclick = async () => {
-      if (nickBanned(f('nickname').value)) { msg.textContent = 'That nickname isn’t allowed. Please choose another.'; f('nickname').focus(); return; }
+      if (nickBanned(f('nickname').value)) { errorModal('That nickname isn’t allowed. Please choose another.', 'Not saved', () => f('nickname').focus()); return; }
       const patch = { nickname: f('nickname').value.trim().slice(0, 40) || null, pronouns: f('pronouns').value.trim().slice(0, 30) || null, birthday: f('birthday').value || null, bio: f('bio').value.trim().slice(0, 280) || null, show_bio: f('show_bio').checked };
       save.classList.add('busy'); save.disabled = true;
       try { await upd('staff_credentials', 'staff_name=eq.' + encodeURIComponent(ME.name) + '&select=staff_name', patch); Object.assign(STAFF, { nickname: patch.nickname || '', pronouns: patch.pronouns || '', birthday: patch.birthday || '', bio: patch.bio || '', show_bio: patch.show_bio }); base = snap(); PV_CACHE = null; toast('Profile saved'); }
-      catch (e) { msg.textContent = 'Not saved. ' + e.message; save.disabled = false; }
+      catch (e) { errorModal(e.message, 'Not saved'); save.disabled = false; }
       save.classList.remove('busy');
     };
     const pick = $('#pfPhoto'), file = $('#pfFile');
@@ -151,7 +151,7 @@ route(/^\/profile$/, async () => {
       paintGlowWho(dir); glowSoon();
       try { await upd('staff_credentials', 'staff_name=eq.' + encodeURIComponent(ME.name) + '&select=staff_name', { name_skin: skin }); }
       catch (err) {
-        mine.skin = was; smsg.textContent = 'Not saved. ' + err.message; paintGlowWho(dir); glowSoon();
+        mine.skin = was; errorModal(err.message, 'Not saved'); paintGlowWho(dir); glowSoon();
         skinBox.querySelectorAll('button').forEach(x => x.classList.toggle('on', x.getAttribute('data-skin') === glowSkin(mine)));
       }
     });
@@ -202,7 +202,7 @@ function bindSignCard(sg) {
     if (busy) return;
     const was = Object.assign({}, cur); Object.assign(cur, next); paint(); msg.textContent = ''; busy = true;
     try { await upd('staff_credentials', 'staff_name=eq.' + encodeURIComponent(ME.name) + '&select=staff_name', { sign_style: cur.style, sign_last_words: cur.lw }); toast('Your emails will be signed ' + signName(ME.name, cur.style, cur.lw)); }
-    catch (e) { Object.assign(cur, was); paint(); msg.textContent = 'Not saved. ' + e.message; }
+    catch (e) { Object.assign(cur, was); paint(); errorModal(e.message, 'Not saved'); }
     busy = false;
   };
   box.addEventListener('click', e => { const b = e.target.closest('button[data-sign]'); if (b && b.dataset.sign !== cur.style) save({ style: b.dataset.sign }); });

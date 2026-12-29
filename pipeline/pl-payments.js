@@ -856,7 +856,8 @@ function linkPayment(p, queueRow) {
         const as = Object.assign({}, p, { student_id: st.id, enrolment_id: enrId, payer_name: p.payer_name || fullName(st) }), hit = await pdFind(as), over = hit.length ? null : await pdOver(as);
         if ((hit.length || over) && !await pdConfirmLink(st, hit, over)) return;
         if (!await shOk(as, 'Yes, link it')) return;
-        await upd('nex_payments', 'id=eq.' + p.id, { student_id: st.id, enrolment_id: enrId });
+        const lp = await upd('nex_payments', 'id=eq.' + p.id, { student_id: st.id, enrolment_id: enrId });
+        cashMailAfter([lp]);
         if (queueRow) await upd('nex_payment_queue', 'id=eq.' + queueRow.id, { enrolment_id: enrId, updated_by: ME.name });
         toast('Linked to ' + fullName(st)); render();
       };
@@ -931,12 +932,14 @@ function globalAddPayment() {
     const row = Object.assign(pay, { payer_name: pay.payer_name || fullName(st), student_id: st ? st.id : null, enrolment_id: enrolmentId, created_by: ME.name }, nf);
     if (split_on) {
       if (found !== 'yes') throw fieldError('#f_found', 'A payment for more than one person can only be saved as found. Record each person on their own instead.');
-      if (await splitSave(m, row, splitRead(m, v.amount), true) === false) return false;
+      const all = await splitSave(m, row, splitRead(m, v.amount), true); if (all === false) return false;
+      cashMailAfter(all);
       return render();
     }
     if (found !== 'money' && !await pdAsk(m, row)) return false;
     const p = await ins('nex_payments', row);
     if (enrolmentId && found !== 'money') await queuePayment(enrolmentId, p.id);
+    cashMailAfter([p]);
     if (payFoundSaved(found, p)) return render();
     toast(p && p.auto_verified && st ? payDoneMsg(v.method, p) : st ? payDoneMsg(v.method, p).replace(/^Payment recorded/, 'Payment recorded for ' + fullName(st)) : 'Payment recorded. It is under Unmatched until someone links it to a student.'); render();
   }, 'Save payment', idBoxHtml('Start with the student’s name (or their phone or email). If they are already in Yatra, pick them and their details and enrolment fill in. Otherwise the payment is saved unmatched and can be linked later.'));

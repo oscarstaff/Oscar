@@ -176,7 +176,7 @@ route(/^\/logbooks$/, async () => {
         toast('Logbook receipt saved' + (st ? ' and added to ' + fullName(st) + '’s activity' : '') + (it && it.q !== qv ? '. This is not the logbook that was given.' : ''));
         $('#lbName').value = ''; $('#lbEmail').value = ''; $('#lbCom').value = ''; lk.clear(); qReset(); $('#lbName').focus();
         await reload();
-      } catch (err) { const msg = err.message || 'Could not save the receipt.'; lbErr(msg); showError(msg); }
+      } catch (err) { const msg = err.message || 'Could not save the receipt.'; showError(err && err.message ? err : msg); }
       finally { save.disabled = false; save.classList.remove('busy'); }
     };
     $('#lbSearch').oninput = e => { LB.q = e.target.value; paint(); };

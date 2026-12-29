@@ -194,7 +194,7 @@ function fmDiff(a, b) {
   return out;
 }
 /* which email it was */
-const fmName = x => x.kind === 'offer_ny2027' ? 'New Year offer' : FU_NTH(x.step) + ' follow-up';
+const fmName = x => x.kind === 'cash_receipt' ? 'Cash receipt' : x.kind === 'offer_ny2027' ? 'New Year offer' : FU_NTH(x.step) + ' follow-up';
 function fmOpen(x, who) {
   if (!x) return;
   const k = fmState(x), row = d => d[0] === ' ' ? '<div>' + esc(d[1]) + '</div>'
@@ -207,8 +207,11 @@ function fmOpen(x, who) {
       '<div class="nx-lbl">Subject</div>' + sub + '<div class="nx-lbl" style="margin-top:10px">Message</div><div style="display:grid;gap:6px">' + body + '</div>' });
 }
 function fuMailSection(c) {
-  const l = c.fuMails || []; if (!l.length) return '';
-  return mailBlock('Follow-up emails', '<ul class="nx-list">' + l.map(x => '<li><span><b>' + esc(fmName(x)) + '</b> ' + fmPill(x) + '<small class="nx-muted" style="display:block">Sent ' + esc(fmtDT(x.sent_at)) + ' by ' + esc(x.sent_by || 'staff') + '</small></span><button type="button" class="nx-btn sm" data-fm="' + esc(x.id) + '" aria-label="' + esc('View the ' + fmName(x) + ' email') + '">View</button></li>').join('') + '</ul>');
+  const l = (c.fuMails || []).filter(x => x.kind !== 'cash_receipt'), r = (c.fuMails || []).filter(x => x.kind === 'cash_receipt'); if (!l.length && !r.length) return '';
+  return (l.length ? fuMailList('Follow-up emails', l) : '') + (r.length ? fuMailList('Cash receipt emails', r) : '');
+}
+function fuMailList(title, l) {
+  return mailBlock(title, '<ul class="nx-list">' + l.map(x => '<li><span><b>' + esc(fmName(x)) + '</b> ' + fmPill(x) + '<small class="nx-muted" style="display:block">Sent ' + esc(fmtDT(x.sent_at)) + ' by ' + esc(x.sent_by || 'staff') + '</small></span><button type="button" class="nx-btn sm" data-fm="' + esc(x.id) + '" aria-label="' + esc('View the ' + fmName(x) + ' email') + '">View</button></li>').join('') + '</ul>');
 }
 /* More > Follow-up emails, hub admins only: who sent what, and which ones were edited */
 const FM = { only: false };
@@ -226,4 +229,124 @@ route(/^\/sentemails$/, async () => {
     (rows.length ? '<div class="nx-tablewrap"><table class="nx-table tight nx-trtable"><thead><tr><th>Sent</th><th>Student</th><th>Email</th><th>Sent by</th><th>Wording</th><th><span class="nx-sr">View</span></th></tr></thead><tbody>' + rows.map(x => { const s = x.nex_students;
       return '<tr><td data-l="Sent">' + esc(fmtDT(x.sent_at)) + '</td><td data-l="Student">' + (s ? '<a href="#/students/' + s.id + '"><b>' + esc(fullName(s)) + '</b></a>' : '–') + '</td><td data-l="Email">' + esc(fmName(x)) + '</td><td data-l="Sent by">' + esc(x.sent_by || '–') + '</td><td data-l="Wording">' + fmPill(x) + '</td><td><button type="button" class="nx-btn sm" data-fm="' + esc(x.id) + '">View</button></td></tr>'; }).join('') + '</tbody></table></div>'
       : empty(FM.only ? 'No edited emails yet' : 'No follow-up emails yet')) + '</div></div>';
+});
+
+/* ---------- The cash receipt email (30 Dec 2026) ----------
+   After a cash payment is saved Yatra asks whether to email the student: read it, change it, send it, or leave it for later. Nothing goes by itself.
+   The database keeps one row for each cash payment (nex_cash_mail, scripts/sql/cash-mail.sql) and hands the turn to one press, so nobody is emailed twice for one payment.
+   scripts/edge/nex-send-cash-ack.ts writes the wording and sends from the studentcentres2020 mailbox. Until the SQL has run, or while it is switched off, there are no rows and nothing here shows. */
+const CM = { tab: 'send' };
+const vEmail = s => /^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]{2,}$/.test(String(s || '').trim());   /* the same rule as the sender's */
+const CM_OPEN = 'status=in.(open,check,sending)', CM_LIVE = '&nex_payments.voided_at=is.null&nex_payments.student_id=not.is.null&nex_payments.verify_status=eq.confirmed&nex_payments.method=ilike.cash';
+const CM_SEL = 'select=*,nex_payments!inner(id,amount,paid_on,created_by,nex_students!nex_payments_student_id_fkey(id,first_name,last_name,email))';   /* the link is named: payments and students also meet in other tables */
+/* null: not installed, or it could not be read. The Overview then leaves the line out, never "All clear" */
+const cashMailCount = () => count('nex_cash_mail', CM_OPEN + CM_LIVE, 'id,nex_payments!inner(id)').catch(() => null);
+const cashMailDue = n => n === 1 ? 'Cash receipt email to send' : 'Cash receipt emails to send';
+const cmStuck = x => x.status === 'check' || (x.status === 'sending' && Date.now() - Date.parse(x.updated_at) > 600000);   /* it may have gone: nobody knows until they look in the Sent folder */
+/* called with the payment (or payments, when one was split) that was just saved or linked. It never gets in the way: if anything goes wrong the payment is still saved and the Overview still has the email */
+async function cashMailAfter(pays) {
+  try {
+    const ids = (pays || []).filter(p => p && p.id && p.student_id && /^\s*cash\s*$/i.test(p.method || '')).map(p => p.id); if (!ids.length) return;
+    const rows = await sel('nex_cash_mail', CM_SEL + '&status=eq.open&payment_id=in.' + inList(ids) + CM_LIVE); if (!rows.length) return;
+    rows.sort((a, b) => ids.indexOf(a.payment_id) - ids.indexOf(b.payment_id));
+    for (let i = 0; i < 60 && modalStack.length; i++) await new Promise(r => setTimeout(r, 100));   /* the payment form closes first */
+    if (!modalStack.length && !HRS.locked) cashMailAsk(rows, true);
+  } catch (e) { console.warn('[cash email]', e); }
+}
+function cashMailAsk(rows, fresh) {
+  const st = rows.map(x => { const p = x.nex_payments, s = p.nex_students || {}; return { x, p, s, name: fullName(s), to: s.email || '', bad: !vEmail(s.email), again: cmStuck(x), sent: false }; });
+  let at = 0, edit = false, busy = false, err = '';
+  const m = openModal({ title: (fresh ? 'Payment saved. ' : '') + 'Send the cash receipt email?', body: '', noFocus: true, hold: true, onClose: () => {
+    const left = st.filter(z => !z.sent).length;
+    if (left && (busy || unsure())) toast('Check the Cash receipt emails list on the Overview to see whether it went', false, false);
+    else if (fresh && left) toast(left > 1 ? left + ' emails are waiting on the Overview' : 'Not sent. It is waiting on the Overview', false, false);
+    if (!fresh || st.some(z => z.sent)) render();
+  } });
+  const unsure = () => st.some(z => z.maybe && !z.sent);   /* a press whose answer never came: it may have gone */
+  const body = $('.modal-b', m.el), foot = $('.modal-f', m.el), left = () => st.filter(z => !z.sent), ready = () => left().every(z => z.text != null);
+  const keep = () => { const z = st[at], q = k => $(k, body); if (q('#cmTo')) z.to = q('#cmTo').value.trim(); if (q('#cmSub')) z.sub = q('#cmSub').value; if (q('#cmBody')) z.text = q('#cmBody').value; };
+  const load = async z => { z.fail = ''; try { const r = await fn('nex-send-cash-ack', { payment_id: z.p.id, preview: true }); keep(); z.sub = z.sub0 = r.subject; z.text = z.text0 = r.body; z.seen = r.seen; } catch (e) { z.fail = e.message || 'The email could not be prepared.'; } if (!m.gone) draw(); };
+  /* closing with changed wording asks first, however it is closed */
+  const leave = m.leave; let asking = false;
+  m.leave = async () => { if (busy || asking) return leave(); keep(); if (st.some(z => !z.sent && z.text != null && (z.text !== z.text0 || z.sub !== z.sub0))) { asking = true; const ok = await confirmBox('Close without sending?', 'Your changes to the wording will be lost. The email stays on the Overview, with the usual wording.', 'Close', true); asking = false; if (!ok) return; } leave(); };
+  function draw() {
+    if (m.gone) return;
+    const was = document.activeElement, back = was && body.contains(was) && was.id ? [was.id, was.selectionStart] : null;
+    paint(); const f = back && document.getElementById(back[0]); if (f) { f.focus({ preventScroll: true }); try { if (back[1] != null) f.setSelectionRange(back[1], back[1]); } catch (e) { /* an email box has no cursor position to set */ } }
+  }
+  function paint() {
+    const z = st[at], bold = t => esc(t).replace(/^Student Centre Team$/m, '<b>Student Centre Team</b>');
+    body.innerHTML = (st.length > 1 ? '<div class="nx-seg cm-who" role="group" aria-label="Whose email">' + st.map((y, i) => '<button type="button" data-cmi="' + i + '" aria-pressed="' + (i === at) + '">' + esc(y.name) + ' <span class="nx-count">' + (y.sent ? 'Sent' : money(y.p.amount)) + '</span></button>').join('') + '</div>' : '') +
+      (z.again && !z.sent ? '<div class="nx-note warn nx-note-in">This email may already have gone. Look in the Sent folder of studentcentres2020@gmail.com before you send it again.</div>' : '') +
+      '<dl class="cm-head"><dt>To</dt><dd>' + (z.bad && !z.sent ? '<input class="nx-in" id="cmTo" type="email" autocomplete="off" aria-label="Email address of ' + esc(z.name) + '" placeholder="Type their email" value="' + esc(z.to) + '"><div class="nx-help">' + esc(z.s.first_name || z.name) + ' has no working email in Yatra. This also saves it to their record.</div>' : '<b>' + esc(z.name) + '</b> <span class="nx-muted">' + esc(z.to) + '</span>') +
+      '</dd><dt>From</dt><dd>Student Centre <span class="nx-muted">studentcentres2020@gmail.com</span></dd><dt>Subject</dt><dd>' + (z.text == null ? '<span class="nx-muted">Preparing…</span>' : edit ? '<input class="nx-in" id="cmSub" maxlength="200" aria-label="Subject" value="' + esc(z.sub) + '">' : esc(z.sub)) + '</dd></dl>' +
+      (z.fail ? '<div class="nx-err" role="alert">' + esc(z.fail) + ' <button type="button" class="nx-btn sm" data-cma="retry">Try again</button></div>' : z.text == null ? '<div class="cm-mail" aria-busy="true"><div class="nx-skel" style="width:30%"></div><div class="nx-skel" style="width:90%;margin-top:14px"></div><div class="nx-skel" style="width:45%;margin-top:14px"></div></div>'
+        : edit ? '<textarea class="nx-ta" id="cmBody" aria-label="Message" maxlength="8000">' + esc(z.text) + '</textarea>' : '<div class="cm-mail" tabindex="0" role="group" aria-label="The email">' + z.text.trim().split(/\n{2,}/).map(p => '<p>' + bold(p).replace(/\n/g, '<br>') + '</p>').join('') + '</div>');
+    const n = left().length;
+    foot.innerHTML = '<button type="button" class="nx-btn quiet" data-cma="edit" style="margin-right:auto">' + ico(edit ? 'check' : 'edit') + (edit ? 'Show preview' : 'Edit wording') + '</button><button type="button" class="nx-btn" data-cma="later">Not now</button><button type="button" class="nx-btn primary' + (busy ? ' busy' : '') + '" data-cma="send">' + (busy ? 'Sending…' : n > 1 ? 'Send ' + n + ' emails' : left().some(y => y.again) ? 'Send it again' : 'Send email') + '</button>';
+    $$('button', foot).forEach(b => { b.disabled = busy || (b.dataset.cma !== 'later' && !ready()); });
+    $$('input,textarea,[data-cmi]', body).forEach(e => { e.disabled = busy; });
+  }
+  async function send() {
+    if (busy) return; keep(); err = '';
+    const wrong = left().find(z => (z.bad && !vEmail(z.to)) || !String(z.sub || '').trim() || !String(z.text || '').trim());
+    if (wrong) { at = st.indexOf(wrong); const mail = wrong.bad && !vEmail(wrong.to); err = mail ? 'Type a full email address first.' : 'The subject and message cannot be empty.'; if (!mail) edit = true; draw(); errorModal(err, 'Check this first', () => { const f = $(mail ? '#cmTo' : '#cmBody', body); if (f) f.focus(); }); return; }
+    busy = true; m.saving = Date.now(); draw(); const went = [];
+    for (const z of left()) {
+      m.saving = Date.now();
+      try {
+        z.asked = false;
+        if (z.bad) { const to = z.to.toLowerCase(); try { UNDO.mute++; await upd('nex_students', 'id=eq.' + z.s.id, { email: to }); } finally { UNDO.mute--; } z.to = to; z.bad = false; }
+        z.asked = true;   /* from here on, no clear answer means it may have gone */
+        await fn('nex-send-cash-ack', { payment_id: z.p.id, to: z.to, seen: z.seen, subject: z.sub.trim(), body: z.text.trim(), again: z.again });
+        z.sent = true; went.push(z);
+      } catch (e) {
+        if (e && e.message === 'session') return;
+        if (e && e.code === 'sent') { z.sent = true; went.push(z); continue; }   /* somebody else sent it a moment ago: it has gone, which is what was wanted */
+        z.maybe = z.asked && !!e && (e.code === 'maybe' || (!e.code && (!e.status || e.status >= 500)));
+        if (e && e.code === 'maybe') z.again = true;
+        at = st.indexOf(z); err = (st.length > 1 ? z.name + ': ' : '') + (e.message || 'The email did not go.') + (went.length ? ' ' + went.length + ' of ' + st.length + ' sent.' : ''); break;
+      }
+    }
+    busy = false; m.saving = 0;
+    if (left().length) { draw(); if (err && !m.gone) errorModal(err, unsure() ? 'It may have gone already' : 'The email was not sent'); return; }
+    m.close(); toast(went.length > 1 ? went.length + ' emails sent' : 'Email sent to ' + st[0].to, false, false);
+  }
+  m.el.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b || b.disabled) return;
+    if (b.dataset.cmi) { keep(); at = Number(b.dataset.cmi); err = ''; return draw(); }
+    const a = b.dataset.cma;
+    if (a === 'edit') { keep(); edit = !edit; err = ''; draw(); const f = $('#cmBody', body); if (f) f.focus(); }
+    else if (a === 'later') m.leave(); else if (a === 'send') send(); else if (a === 'retry') { st[at].fail = ''; draw(); load(st[at]); }
+  });
+  draw(); st.forEach(load); setTimeout(() => { const b = !m.gone && $('[data-cma="later"]', foot); if (b && !m.el.contains(document.activeElement)) b.focus(); }, 40);
+  return m;
+}
+/* the list behind the Overview line: what has not gone, and the latest 200 that are done */
+route(/^\/cashemails$/, async () => {
+  const [open, done] = await Promise.all([
+    selAll('nex_cash_mail', CM_SEL + '&' + CM_OPEN + CM_LIVE + '&order=created_at.desc'),
+    sel('nex_cash_mail', CM_SEL + '&status=in.(sent,by_hand,not_needed)&order=updated_at.desc&limit=200')]);
+  const go_ = CM.tab !== 'done', rows = go_ ? open : done, find = id => rows.find(x => x.payment_id === id);
+  const why = x => cmStuck(x) ? ['warn', 'May have gone. Check the Sent folder'] : x.status === 'sending' ? ['', 'Sending now'] : !vEmail((x.nex_payments.nex_students || {}).email) ? ['warn', 'No email address'] : x.last_error ? ['warn', x.last_error] : ['', 'Not sent yet'];
+  const word = { sent: ['ok', 'Sent'], by_hand: ['', 'Already sent by hand'], not_needed: ['', 'Not needed'] };
+  afterRender(() => {
+    $$('#cmSeg button').forEach(b => b.onclick = () => { CM.tab = b.dataset.v; render(); });
+    $$('#cmList [data-cmdo]').forEach(b => b.onclick = async () => {
+      const x = find(b.dataset.id), a = b.dataset.cmdo; if (!x) return;
+      if (a === 'ask') return cashMailAsk([x], false);
+      $$('button', b.parentNode).forEach(k => { k.disabled = true; });
+      try { await api('rpc/nex_cash_mail_mark', { method: 'POST', body: { p_payment: x.payment_id, p_to: a } }); toast(a === 'by_hand' ? 'Marked as already sent' : a === 'open' ? 'Put back' : 'Marked as not needed', false, false); }
+      catch (e) { showError(e); }
+      render();
+    });
+  });
+  const btn = (a, l, x, cls) => '<button type="button" class="nx-btn sm' + (cls || '') + '" data-cmdo="' + a + '" data-id="' + esc(x.payment_id) + '" aria-label="' + esc(l + ': ' + fullName(x.nex_payments.nex_students || {})) + '">' + l + '</button>';
+  return pageHead('mail', 'Payments', 'Cash receipt emails', '') +
+    '<div class="nx-card"><div class="nx-toolbar" style="border-top:0"><div class="nx-seg" id="cmSeg"><button type="button" data-v="send" aria-pressed="' + go_ + '">To send <span class="nx-count">' + open.length + '</span></button><button type="button" data-v="done" aria-pressed="' + !go_ + '">Done <span class="nx-count">' + done.length + '</span></button></div></div><div id="cmList">' +
+    (rows.length ? '<div class="nx-tablewrap"><table class="nx-table tight nx-trtable"><thead><tr><th>Student</th><th>Amount</th><th>Paid on</th><th>Recorded by</th><th>' + (go_ ? 'Why it has not gone' : 'What happened') + '</th><th><span class="nx-sr">Actions</span></th></tr></thead><tbody>' + rows.map(x => {
+      const p = x.nex_payments, s = p.nex_students || {}, w = go_ ? why(x) : word[x.status], moving = x.status === 'sending' && !cmStuck(x);
+      return '<tr><td data-l="Student"><a href="#/students/' + esc(s.id) + '"><b>' + esc(fullName(s)) + '</b></a><small class="nx-muted" style="display:block">' + esc((!go_ && x.to_email) || s.email || 'No email address') + '</small></td><td data-l="Amount" class="nx-money">' + money(p.amount) + '</td><td data-l="Paid on">' + esc(fmtDate(p.paid_on)) + '</td><td data-l="Recorded by">' + esc(p.created_by || '–') + '</td><td data-l="Status"><span class="nx-pill ' + w[0] + '">' + esc(w[1]) + '</span>' + (go_ ? '' : '<small class="nx-muted" style="display:block">' + esc([x.handled_by, fmtDT(x.sent_at || x.handled_at || x.updated_at)].filter(Boolean).join(', ')) + '</small>') + '</td><td class="nx-acts"><div class="nx-btnrow">' +
+        (moving || x.status === 'sent' ? '' : go_ ? btn('ask', 'Preview and send', x, ' primary') + btn('by_hand', 'Already sent', x) + btn('not_needed', 'Not needed', x) : btn('open', 'Put back', x)) + '</div></td></tr>'; }).join('') + '</tbody></table></div>'
+      : empty(go_ ? 'No cash emails waiting' : 'Nothing here yet')) + '</div></div>';
 });
