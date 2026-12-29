@@ -144,7 +144,7 @@ function emailEdit(key, row) {
   } });
   buttons.push({ label: 'Send me a test', run: async m => {
     clearErr(m); const v = check(m), r = await fn(EM[key].fnName, { test: true, key, subject: v.subject, body: v.body });
-    const s = $('#emSent', m.el); s.hidden = false; s.textContent = 'Test sent to ' + r.to + '. It uses made-up details, and any attachments are left out.'; return false;
+    const s = $('#emSent', m.el); s.hidden = false; s.textContent = 'Test sent to ' + r.to + '. It uses made-up details.'; return false;
   } }, { label: 'Save', primary: true, run: async m => {
     clearErr(m); const v = check(m);
     if (v.subject === orig.subject && v.body === orig.body) { if (row) await del('nex_email_templates', 'id=eq.' + key); }
