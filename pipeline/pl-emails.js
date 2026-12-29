@@ -295,13 +295,15 @@ function cashMailAsk(rows, fresh) {
     for (const z of left()) {
       m.saving = Date.now();
       try {
+        z.asked = false;
         if (z.bad) { const to = z.to.toLowerCase(); try { UNDO.mute++; await upd('nex_students', 'id=eq.' + z.s.id, { email: to }); } finally { UNDO.mute--; } z.to = to; z.bad = false; }
+        z.asked = true;   /* from here on, no clear answer means it may have gone */
         await fn('nex-send-cash-ack', { payment_id: z.p.id, to: z.to, seen: z.seen, subject: z.sub.trim(), body: z.text.trim(), again: z.again });
         z.sent = true; went.push(z);
       } catch (e) {
         if (e && e.message === 'session') return;
         if (e && e.code === 'sent') { z.sent = true; went.push(z); continue; }   /* somebody else sent it a moment ago: it has gone, which is what was wanted */
-        if (e && (e.code === 'maybe' || e.offline || (!e.code && !e.status))) z.maybe = true;
+        z.maybe = z.asked && !!e && (e.code === 'maybe' || (!e.code && (!e.status || e.status >= 500)));
         if (e && e.code === 'maybe') z.again = true;
         at = st.indexOf(z); err = (st.length > 1 ? z.name + ': ' : '') + (e.message || 'The email did not go.') + (went.length ? ' ' + went.length + ' of ' + st.length + ' sent.' : ''); break;
       }

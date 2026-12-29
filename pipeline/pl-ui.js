@@ -207,9 +207,9 @@ function showError(e, title) {
 /* Every error is a pop-up, on top of whatever is open (Sanny, 30 Dec 2026: a red line in a form was easy to miss). What was typed stays in the form underneath. after: runs once it is closed */
 function errorModal(msg, title, after) {
   const top = modalStack[modalStack.length - 1];
-  if (top && top.isError && !top.gone) { const p = $('.nx-errmsg', top.el), h = $('.modal-h h3', top.el); if (p) p.textContent = msg; if (h) h.textContent = title || 'Something went wrong'; return top; }   /* never two on top of each other */
-  const m = openModal({ title: title || 'Something went wrong', body: '<div class="nx-errpop"><span class="nx-errico">' + ico('warn') + '</span><p class="nx-errmsg" role="alert">' + esc(msg) + '</p></div>', noFocus: true, onClose: after, buttons: [{ label: 'OK', primary: true, close: true }] });
-  m.el.classList.add('nx-errbg'); m.isError = true; setTimeout(() => { const ok = $('.modal-f .nx-btn', m.el); if (ok) ok.focus(); }, 30);
+  if (top && top.isError && !top.gone) { const p = $('.nx-errmsg', top.el), h = $('.modal-h h3', top.el); if (p) p.textContent = msg; if (h) h.textContent = title || 'Something went wrong'; top.after = after; return top; }   /* never two on top of each other */
+  const m = openModal({ title: title || 'Something went wrong', body: '<div class="nx-errpop"><span class="nx-errico">' + ico('warn') + '</span><p class="nx-errmsg" role="alert">' + esc(msg) + '</p></div>', noFocus: true, onClose: () => { if (m.after) m.after(); }, buttons: [{ label: 'OK', primary: true, close: true }] });
+  m.after = after; m.el.classList.add('nx-errbg'); m.isError = true; setTimeout(() => { const ok = $('.modal-f .nx-btn', m.el); if (ok) ok.focus(); }, 30);
   return m;
 }
 document.addEventListener('keydown', e => {
