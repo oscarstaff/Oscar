@@ -406,9 +406,11 @@ await t('the page source: plan rules that live in the route and the bind', () =>
   assert.match(js, /ME\.admin && \(cCash \|\| PY\.view === 'cash'\) \? \[\['cash', 'Cash receipts', cCash\]\]/, 'Cash receipts hidden while empty');
   assert.match(js, /history\.replaceState\(history\.state, '', h\)/); assert.match(js, /if \(raw !== PY\.hq\) pyHashRead\(raw\)/);
   assert.ok(js.includes("'&order=nex_payments(' + (drafts ? 'created_at).desc.nullslast' : 'paid_on).desc.nullslast')"), 'Drafts: added last is first. Processed: newest paid first');
+  const cols = /function pyQueueSelect[\s\S]*?nex_payments' \+ \(payIn \? '!inner' : ''\) \+ '\(([a-z_,]+)\)/.exec(js)[1].split(',');
+  ['created_at', 'paid_on'].forEach(c => assert.ok(cols.includes(c), 'the list is sorted by the payment\'s ' + c + ', so it has to be read too: without it the database refuses the list'));
   assert.match(js, /e\.target\.closest\('select,input,label,a,button'\)\) return; openQueueDrawer/, 'a list or tick box in a row does not open the drawer');
   assert.ok(!/Agreed fee/.test(js)); assert.match(js, /id="pdNote"/); assert.match(js, /Link to student/);
-  assert.match(html, /nex\.html\?v=393/);
+  assert.match(html, /nex\.html\?v=394/);
   ['.nx-fpop{', '.nx-fpop:not(.is-on){display:none}', '.nx-pybulk{', '.nx-pymail{', '.nx-pymeth{', '.nx-table.nx-pytable td[data-l]::before'].forEach(k => assert.ok(css.includes(k), k));
   assert.equal(NET.length, 0, 'no network call was made');
 });

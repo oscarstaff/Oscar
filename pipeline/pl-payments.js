@@ -199,10 +199,10 @@ function pyTableSelect(fq) {
     (PY.noE ? '' : ',nex_enrolments' + (pyHas(fq, 'nex_enrolments.') ? '!inner' : '') + '(id,stage' + (PS.plc ? ',placement_status' : '') + ')') +
     (PY.noQ ? '' : ',nex_payment_queue(id,queue_status,processing_step,updated_at,updated_by)') + (qf ? ',qf:nex_payment_queue!inner(id)' : '');
 }
-/* Drafts and Processed: the queue row, its payment, and the enrolment's student */
+/* Drafts and Processed: the queue row, its payment, and the enrolment's student. The list is sorted by the payment's created_at or paid_on: a column it is sorted by has to be in this list, or the database refuses the whole read (31 Dec 2026) */
 function pyQueueSelect(fq, drafts, noVoid, plcCol) {
   const payIn = drafts || noVoid || pyHas(fq, 'nex_payments.'), enrIn = pyHas(fq, 'nex_enrolments.'), bel = pyHas(fq, 'nex_enrolments.nex_students.nex_student_paid.');
-  return 'select=*,nex_payments' + (payIn ? '!inner' : '') + '(id,amount,paid_on,payer_name,reference,method,student_id,verify_status),nex_enrolments' + (enrIn ? '!inner' : '') + '(id,student_id,qualification_id,stage,fee' + plcCol + ',nex_students' + (bel ? '!inner' : '') + '(id,first_name,last_name,email' + (bel ? ',nex_student_paid!inner(paid_total)' : '') + '))';
+  return 'select=*,nex_payments' + (payIn ? '!inner' : '') + '(id,amount,paid_on,created_at,payer_name,reference,method,student_id,verify_status),nex_enrolments' + (enrIn ? '!inner' : '') + '(id,student_id,qualification_id,stage,fee' + plcCol + ',nex_students' + (bel ? '!inner' : '') + '(id,first_name,last_name,email' + (bel ? ',nex_student_paid!inner(paid_total)' : '') + '))';
 }
 /* the filters that are on, as removable chips: [keys it clears, words] */
 function pyChips(view) {
