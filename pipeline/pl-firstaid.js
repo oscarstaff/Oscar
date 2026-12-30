@@ -689,7 +689,7 @@ function bookingForm(cur, b, books) {
         const cs = $('#f_course_type', m.el);
         if (needCourse && ctype && studentId && !(cs && cs.disabled)) await psSaveCourse(studentId, ctype);
         if (need && who0 && v.booking_type !== 'agent_group') { const t = vsTyped && vsTyped.id === studentId ? vsTyped : {}; await vsAddContact(studentId, { phone: t.phone || ($('#f_phone', m.el) || {}).value, email: t.email || ($('#f_email', m.el) || {}).value }); }
-        if (need && needCourse && !madeId && (ctype || (await psCourseOf(studentId)).type) === 'full') { const r = await (await api('rpc/nex_visitor_lead', { method: 'POST', body: { p_student: studentId } })).json(); nowLead = !!(r && r.ok && !r.already); }   /* a visitor doing the full course is a lead; anyone else is left as they are */
+        if (need && needCourse && (ctype || (await psCourseOf(studentId)).type) === 'full') { const r = await (await api('rpc/nex_visitor_lead', { method: 'POST', body: { p_student: studentId } })).json(); nowLead = !!(r && r.ok && !r.already); }   /* a visitor doing the full course is a lead; anyone else is left as they are */
         await ins('nex_class_bookings', Object.assign({ session_id: cur.id, student_id: studentId, created_by: ME.name }, v), true);
       }
     } catch (e) { if (madeId) { studentId = madeId; const nw = (await sel('nex_students', 'select=id,first_name,last_name,email,phone,phone2' + (CT.ready ? ',email2' : '') + (VS.ready ? ',class_visitor,course_type' : '') + '&id=eq.' + madeId).catch(() => []))[0]; if (nw && lk) lk.use(nw); } throw e; }   /* they are in Yatra now: pressing Save again uses them, never a second record */
