@@ -27,6 +27,8 @@ function qualShort(id) {
   const n = qualName(id); if (!n) return '';
   return n.replace(/^Certificate /, 'Cert ').replace(/ in /, ': ').replace(/\(Ageing\/Disability\)/, '').replace(/ with Medication/, ' + Med').trim();
 }
+/* who sent them, shown wherever a person is picked or listed, before their page is opened */
+const agentTag = id => { const n = agentName(id); return id ? ' <span class="nx-tag agent" title="Came through an agent">Agent' + (n ? ': ' + esc(n) : '') + '</span>' : ''; };
 function agentName(id) { const a = REF.agents.find(x => x.id === id); return a ? a.name : ''; }
 
 /* ---------- the Filters box ----------
@@ -486,8 +488,8 @@ function pickStudent(title, onPick, initial) {
         const two = await ctReady();
         const digits = cleanPhone(q);
         const parts = personSearchParts(q, digits);
-        const rows = await sel('nex_students', 'select=id,first_name,last_name,email,phone' + (two ? ',email2' : '') + '&deleted_at=is.null&or=(' + parts.join(',') + ')&order=first_name&limit=20');
-        box.innerHTML = rows.length ? rows.map(s => '<button type="button" class="nx-pick" data-id="' + s.id + '"><span><b>' + esc(fullName(s)) + '</b><small>' + esc([s.email, s.email2, fmtPhone(s.phone)].filter(Boolean).join(' · ') || 'No contact details') + '</small></span><span class="nx-tag">Choose</span></button>').join('') : '<div class="nx-help">No student found.</div>';
+        const rows = await sel('nex_students', 'select=id,first_name,last_name,email,phone,agent_id' + (two ? ',email2' : '') + '&deleted_at=is.null&or=(' + parts.join(',') + ')&order=first_name&limit=20');
+        box.innerHTML = rows.length ? rows.map(s => '<button type="button" class="nx-pick" data-id="' + s.id + '"><span><b>' + esc(fullName(s)) + '</b>' + agentTag(s.agent_id) + '<small>' + esc([s.email, s.email2, fmtPhone(s.phone)].filter(Boolean).join(' · ') || 'No contact details') + '</small></span><span class="nx-tag">Choose</span></button>').join('') : '<div class="nx-help">No student found.</div>';
         $$('.nx-pick', box).forEach(b => b.onclick = () => { const s = rows.find(x => x.id === b.dataset.id); m.close(); onPick(s); });
       } catch (err) { box.innerHTML = '<div class="nx-err">' + esc(err.message) + '</div>'; }
     }, 250);
@@ -518,11 +520,12 @@ function identityLookup(m, cfg) {
       const e = el(k); if (!e) return;
       const id = e.id + '_lk', note = $('#' + id, root); if (note) note.remove();
       /* a detail the record does not have is emptied and locked too: it is added on their profile, never only on this entry. Not them brings back what was typed. */
-      if (s && !ctTxt(v[k])) { if (e.value) { e.dataset.typed = e.value; e.value = ''; } }
+      const fill = !!(cfg.fill && s && !ctTxt(v[k]));   /* nothing on their record: it can be typed here, and the form saves it on them */
+      if (s && !ctTxt(v[k]) && !fill) { if (e.value) { e.dataset.typed = e.value; e.value = ''; } }
       else if (!s && e.dataset.typed != null) { if (!e.value) e.value = e.dataset.typed; delete e.dataset.typed; }
-      e.readOnly = !!s;
+      e.readOnly = !!s && !fill;
       /* read-only has to be seen, not only enforced: greyed (see .nx-in[readonly]) with the same link-icon note the Edit booking dialog uses */
-      if (s) { e.insertAdjacentHTML('afterend', '<div class="nx-help nx-lockhelp" id="' + id + '">' + ico('link') + (ctTxt(v[k]) ? 'From their record' : 'Not on their record. Add it on their profile.') + '</div>'); e.setAttribute('aria-describedby', id); }
+      if (s) { e.insertAdjacentHTML('afterend', '<div class="nx-help nx-lockhelp" id="' + id + '">' + ico('link') + (ctTxt(v[k]) ? 'From their record' : fill ? 'Not on their record yet. Type it here and it is saved on them.' : 'Not on their record. Add it on their profile.') + '</div>'); e.setAttribute('aria-describedby', id); }
       else e.removeAttribute('aria-describedby');
     });
   };
@@ -539,14 +542,14 @@ function identityLookup(m, cfg) {
     use2 = second && !!cfg.second;
     put('first', s.first_name); put('last', s.last_name); put('name', fullName(s)); put('phone', s.phone); put('email', second && (cfg.second || !cfg.lock) ? s.email2 : s.email);
     lockSet(s);
-    show('<div class="nx-idfound">' + ico('check') + '<span>' + (auto ? 'Already in Yatra: ' : 'Using ') + '<b>' + esc(fullName(s)) + '</b>' + (s.phone || s.email ? ' · ' + esc([fmtPhone(s.phone), s.email].filter(Boolean).join(' · ')) : '') + (cfg.lock ? '. To change these, open their record.' : '. Their details are filled in.') + '</span><span class="nx-grow"></span>' + '<a href="#/students/' + s.id + '" target="_blank" rel="opener">Open record</a><button type="button" class="nx-btn sm" data-notthem>Not them</button>' +
+    show('<div class="nx-idfound">' + ico('check') + '<span>' + (auto ? 'Already in Yatra: ' : 'Using ') + '<b>' + esc(fullName(s)) + '</b>' + (vsIs(s) ? ' <span class="nx-pill">Class visitor</span>' : '') + agentTag(s.agent_id) + (s.phone || s.email ? ' · ' + esc([fmtPhone(s.phone), s.email].filter(Boolean).join(' · ')) : '') + (cfg.lock ? '. To change these, open their record.' : '. Their details are filled in.') + '</span><span class="nx-grow"></span>' + '<a href="#/students/' + s.id + '" target="_blank" rel="opener">Open record</a><button type="button" class="nx-btn sm" data-notthem>Not them</button>' +
       (cfg.second && s.email2 ? '<label class="nx-check" style="flex-basis:100%"><input type="checkbox" data-use2' + (use2 ? ' checked' : '') + '> Use their second email: ' + esc(s.email2) + '</label>' : '') + '</div>');
     $('[data-notthem]', box).onclick = () => { refused.add(keyOf(s)); chosen = null; use2 = false; lockSet(null); show(''); cfg.onChange && cfg.onChange(null); };
     const two = $('[data-use2]', box);
     if (two) two.onchange = () => { use2 = two.checked; const e = el('email'); if (e) e.value = (use2 ? s.email2 : s.email) || ''; lockSet(s); };
     cfg.onChange && cfg.onChange(s);
   };
-  const F = () => 'select=id,first_name,last_name,email,phone,phone2' + (CT.ready ? ',email2' : '') + '&deleted_at=is.null';
+  const F = () => 'select=id,first_name,last_name,email,phone,phone2,agent_id' + (CT.ready ? ',email2' : '') + (VS.ready ? ',class_visitor,course_type' : '') + '&deleted_at=is.null';
   /* name, phone and email are all checked together; every match says why it matched */
   const run = async () => {
     const my = ++token;
@@ -557,7 +560,7 @@ function identityLookup(m, cfg) {
     const goodPhone = phone.length >= 8, goodEmail = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email);
     if (chosen && ((goodPhone && (chosen.phone === phone || chosen.phone2 === phone)) || (goodEmail && (ctLow(chosen.email) === email || ctLow(chosen.email2) === email)))) return;
     if (chosen) { chosen = null; show(''); cfg.onChange && cfg.onChange(null); }
-    await ctReady();
+    await Promise.all([ctReady(), vsReady()]);
     if (my !== token) return;
     const toks = safeQ(nameTxt).split(/\s+/).filter(t => t.length >= 2).slice(0, 2);
     const goodName = nameTxt.length >= 3 && toks.length > 0;
@@ -581,7 +584,7 @@ function identityLookup(m, cfg) {
         if (sig === dismissed) { show(''); return; }
         /* a slim one-line notice that takes almost no room; the people are in a small pop-over that opens only when asked, so the form never jumps and the next field is never covered */
         const n = list.length, tell = (hasStrong ? 'Already in Yatra' : 'Similar name in Yatra') + ' · ' + n + (n === 1 ? ' match' : ' matches');
-        show('<div class="nx-idchip"><button type="button" class="nx-idchip-b" data-open aria-expanded="false"><span class="nx-idchip-t">' + tell + '</span><span class="nx-idchip-v">Review</span></button><button type="button" class="nx-idpick-x" data-dismiss>Dismiss</button><div class="nx-idpop" hidden><div class="nx-idpop-h">' + (hasStrong ? 'Tap the right person to use their details, or carry on if this is someone new.' : 'Tap to use their details, or carry on if this is someone new.') + '</div>' + list.map(x => '<button type="button" class="nx-pick" data-id="' + x.r.id + '"><span><b>' + esc(fullName(x.r)) + '</b><small>' + esc([fmtPhone(x.r.phone), x.r.email].filter(Boolean).join(' · ') || 'No contact details') + ' · ' + esc(x.why.join(', ')) + '</small></span><span class="nx-tag">Use</span></button>').join('') + '</div></div>');
+        show('<div class="nx-idchip"><button type="button" class="nx-idchip-b" data-open aria-expanded="false"><span class="nx-idchip-t">' + tell + '</span><span class="nx-idchip-v">Review</span></button><button type="button" class="nx-idpick-x" data-dismiss>Dismiss</button><div class="nx-idpop" hidden><div class="nx-idpop-h">' + (hasStrong ? 'Tap the right person to use their details, or carry on if this is someone new.' : 'Tap to use their details, or carry on if this is someone new.') + '</div>' + list.map(x => '<button type="button" class="nx-pick" data-id="' + x.r.id + '"><span><b>' + esc(fullName(x.r)) + '</b>' + (vsIs(x.r) ? ' <span class="nx-pill">Class visitor</span>' : '') + agentTag(x.r.agent_id) + '<small>' + esc([fmtPhone(x.r.phone), x.r.email].filter(Boolean).join(' · ') || 'No contact details') + ' · ' + esc(x.why.join(', ')) + '</small></span><span class="nx-tag">Use</span></button>').join('') + '</div></div>');
         const pop = $('.nx-idpop', box), opener = $('[data-open]', box);
         opener.onclick = () => { pop.hidden = !pop.hidden; opener.setAttribute('aria-expanded', String(!pop.hidden)); };
         $('[data-dismiss]', box).onclick = () => { dismissed = sig; show(''); };
@@ -595,7 +598,7 @@ function identityLookup(m, cfg) {
   const kick = () => { clearTimeout(timer); timer = setTimeout(run, 350); };
   ['first', 'last', 'name', 'phone', 'email'].forEach(k => { const e = el(k); if (e) { e.addEventListener('input', kick); e.addEventListener('change', kick); } });
   if (box.dataset.hint) show('<div class="nx-idnew">' + esc(box.dataset.hint) + '</div>');
-  return { get: () => chosen, use2: () => !!(chosen && use2), clear: () => { token++; clearTimeout(timer); chosen = null; use2 = false; ['name', 'phone', 'email'].forEach(k => { const e = el(k); if (e) delete e.dataset.typed; }); lockSet(null); show(''); } };   /* a cleared form never gets the last person's typing back */
+  return { get: () => chosen, use: s => choose(s, false), use2: () => !!(chosen && use2), clear: () => { token++; clearTimeout(timer); chosen = null; use2 = false; ['name', 'phone', 'email'].forEach(k => { const e = el(k); if (e) delete e.dataset.typed; }); lockSet(null); show(''); } };   /* a cleared form never gets the last person's typing back */
 }
 
 /* ---------- a saved entry that is linked to a record ----------

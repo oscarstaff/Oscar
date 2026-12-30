@@ -407,7 +407,7 @@ async function payFor(fu: any, enrolments: number, jwt: string): Promise<{ n: nu
   const q = e.nex_qualifications || {};
   const [rows, pays, refs, min] = await Promise.all([
     rest(`nex_followups?enrolment_id=eq.${e.id}&kind=eq.lead_cycle&select=cycle,step,note`, jwt).catch(() => null),
-    rest(`nex_payments?student_id=eq.${fu.student_id}&voided_at=is.null&select=amount,enrolment_id,verify_status`, jwt).catch(() => null),
+    rest(`nex_payments?student_id=eq.${fu.student_id}&voided_at=is.null&pay_for=is.null&select=amount,enrolment_id,verify_status`, jwt).catch(() => null),
     rest(`nex_refunds?enrolment_id=eq.${e.id}&select=amount`, jwt).catch(() => null),
     rest("rpc/nex_placement_min_paid", jwt, { method: "POST", body: "{}" }).catch(() => null),
   ]);
@@ -500,7 +500,7 @@ serve(async (req) => {
       (step >= 3)   // the 3rd email and the personal ones mention their First Aid and CPR class; unreadable = as if none was booked
         ? rest(`nex_class_bookings?student_id=eq.${studentId}&status=neq.rescheduled&select=status,created_at,nex_class_sessions!inner(class_date,kind)&order=created_at.desc&limit=20`, jwt).catch(() => null)
         : Promise.resolve(null),
-      (step >= 3) ? rest(`nex_payments?student_id=eq.${studentId}&voided_at=is.null&select=amount,enrolment_id,verify_status`, jwt).catch(() => null) : Promise.resolve(null),
+      (step >= 3) ? rest(`nex_payments?student_id=eq.${studentId}&voided_at=is.null&pay_for=is.null&select=amount,enrolment_id,verify_status`, jwt).catch(() => null) : Promise.resolve(null),
     ]);
     const stu = stuRows[0];
     if (!stu) return json({ error: "Person not found.", }, 404);

@@ -15,7 +15,7 @@ async function bkKindOf(b) {
 }
 async function bkUpcoming(excludeSession, kind) {
   const today = sydToday();
-  const ss = await sel('nex_class_sessions', 'select=id,class_date,kind,seats&kind=' + (kind === 'renewal' ? 'eq.renewal' : 'neq.renewal') + '&class_date=gte.' + today + '&order=class_date.asc,kind.asc&limit=40');
+  const ss = await sel('nex_class_sessions', 'select=id,class_date,kind,seats,trainer,schedule&kind=' + (kind === 'renewal' ? 'eq.renewal' : 'neq.renewal') + '&class_date=gte.' + today + '&order=class_date.asc,kind.asc&limit=40');
   if (!ss.length) return [];
   const rows = await selAll('nex_class_bookings', 'select=session_id,status&session_id=in.' + inList(ss.map(s => s.id)));
   const n = {}; rows.forEach(b => { if (!bkOff(b.status)) n[b.session_id] = (n[b.session_id] || 0) + 1; });
@@ -166,37 +166,44 @@ async function bookClassModal(p, enrolmentId, after) {
   if (await psReady()) { try { course = await psCourseOf(p.id); } catch (e) { courseErr = true; } }   /* if we cannot tell, nobody is booked blind: the dialog says so and Book stays off */
   const body = '<div class="nx-help" style="margin-bottom:10px">' + esc(fullName(p)) + (p.phone ? ' · ' + esc(fmtPhone(p.phone)) : '') + '</div>' +
     (noneNote ? '<div class="nx-note nx-note-in">' + ico('info') + '<span>' + (enrolmentId ? 'This enrolment' : 'Every enrolment they have') + ' is set to No class needed. You can still book them.</span></div>' : '') +
-    '<div class="nx-lbl" id="bkKindL">What is it?</div><div class="nx-seg" id="bkKind" role="group" aria-labelledby="bkKindL" style="margin-bottom:12px">' + [['full', 'Full class', days], ['renewal', 'Renewal / signature', rdays]].map(([k, l, d]) => '<button type="button" data-v="' + k + '" aria-pressed="false"' + (d.length ? '' : ' disabled title="No upcoming days yet"') + '>' + l + '</button>').join('') + '</div>' +
+    '<div class="nx-lbl" id="bkKindL">What is it?</div><div class="nx-seg" id="bkKind" role="group" aria-labelledby="bkKindL" style="margin-bottom:12px">' + [['full', 'Full class', days], ['renewal', 'Renewal', rdays]].map(([k, l, d]) => '<button type="button" data-v="' + k + '" aria-pressed="false"' + (d.length ? '' : ' disabled title="No upcoming days yet"') + '>' + l + '</button>').join('') + '</div>' +
     '<label class="nx-lbl" for="bkDay">Class day</label><select class="nx-sel" id="bkDay"></select>' +
     (second ? '<div style="margin-top:12px"><label class="nx-lbl" for="bkMail">Email</label><select class="nx-sel" id="bkMail">' + selectOpts([{ id: '2', label: second + ' (second)' }], ctTxt(p.email) ? '' : '2', p.email ? p.email + ' (main)' : 'No main email') + '</select></div>' : '') +
     '<div id="bkRen" style="margin-top:12px" hidden>' + renTicksHtml(null) + '</div><div id="bkFull">' +
     (courseErr ? '<div class="nx-err" role="alert" style="margin-top:12px">Could not check Course type. Try again.</div>' : '') +
     (course ? (course.type ? '<div style="margin-top:12px"><div class="nx-lbl">Course type</div><div><b>' + esc((PS_COURSE.find(x => x.id === course.type) || {}).label || course.type) + '</b></div><div class="nx-help nx-lockhelp">' + ico('link') + 'From their record. Change it with Edit on their contact details.</div></div>'
-      : '<div style="margin-top:12px"><label class="nx-lbl" for="bkCourse">Course type *</label><select class="nx-sel" id="bkCourse" aria-required="true">' + selectOpts(PS_COURSE, '', 'Choose') + '</select><div class="nx-help">Needed once. It is saved on their record, so they are not asked again.</div></div>') : '') + '</div>' +
+      : '<div style="margin-top:12px"><label class="nx-lbl" for="bkCourse">Course type *</label><select class="nx-sel" id="bkCourse" aria-required="true">' + selectOpts(PS_COURSE, '', 'Choose') + '</select><div class="nx-help">Needed once. It is saved on their record, so they are not asked again.</div></div>') : '') + '<div id="bkPart" style="margin-top:12px"></div></div>' +
     '<div style="margin-top:12px"><label class="nx-lbl" for="bkNote">Note</label><input class="nx-in" id="bkNote" autocomplete="off" placeholder="Optional"></div>' +
-    '<div class="nx-help" style="margin-top:10px">After the class, mark them Attended, No show, Cancelled or Rescheduled. Paying $200 or more makes them a student automatically.</div>';
+    '<div class="nx-help" style="margin-top:10px">After the class, mark them Attended, No show, Cancelled or Rescheduled. Paying $200 or more towards a course makes them a student automatically.</div>';
   let kind = '';
   const bm = openModal({ title: 'Book class', body, buttons: [{ label: 'Cancel', close: true }, { label: 'Book', primary: true, run: async mm => {
     const ren = kind === 'renewal';
     if (courseErr && !ren) throw new Error('Could not check Course type. Try again.');
     const sid = $('#bkDay', mm.el).value; if (!sid) throw fieldError('#bkDay', 'Choose a class day.');
-    const ctype = !ren && course && !course.type ? $('#bkCourse', mm.el).value : '', why = ren ? renTicksRead(mm.el) : null;
-    if (ren && !why.length) throw fieldError('[data-ren]', renNeedMsg);
+    const ctype = !ren && course && !course.type ? $('#bkCourse', mm.el).value : '', why = ren ? renTicksRead($('#bkRen', mm.el)) : partTicksRead($('#bkPart', mm.el), days.find(s => s.id === sid));
+    if (ren && !why.length) throw fieldError('#bkRen [data-ren]', renNeedMsg);
+    if (!ren && why && !why.length) throw fieldError('#bkPart [data-ren]', 'Tick at least one part they are doing.');
     if (!ren && course && !course.type && !ctype) throw fieldError('#bkCourse', 'Choose Full course or Class only.');
+    if (VS.ready && p.phone !== undefined && p.email !== undefined && (!ctTxt(p.phone) || !(ctTxt(p.email) || second))) throw new Error('Their record has no ' + [ctTxt(p.phone) ? '' : 'phone number', ctTxt(p.email) || second ? '' : 'email'].filter(Boolean).join(' or ') + '. Press Edit on their page to add it, then book them.');
     if (await bkOnDay(p.id, sid)) throw fieldError('#bkDay', fullName(p) + ' is already booked on that day.');
     if (!(await bkFullOk((ren ? rdays : days).find(s => s.id === sid)))) return false;
     if (ctype) await psSaveCourse(p.id, ctype);   /* on the person, only when their record has none; no enrolment is made or changed */
+    /* a visitor doing the full course is a lead. Before the booking, so a failure leaves nothing half done */
+    const nowLead = vsIs(p) && !ren && (ctype || (course && course.type)) === 'full'; if (nowLead) await api('rpc/nex_visitor_lead', { method: 'POST', body: { p_student: p.id } });
     await bkInsert(p, sid, { enrolmentId: ren ? null : enrolmentId, sections: why, note: $('#bkNote', mm.el).value.trim(), second: second && $('#bkMail', mm.el).value === '2' ? second : '' });
-    toast(ren ? 'Booked for renewal' : 'Booked into class'); if (after) after(); else render();
+    if (nowLead) toast('Booked into class. ' + fullName(p) + ' is now a lead, because they are doing the full course.', false, false);
+    else toast(ren ? 'Booked for renewal' : 'Booked into class');
+    if (after) after(); else render();
   } }] });
   /* Full class or Renewal: the day list and the questions follow */
+  const parts = () => { const x = $('#bkPart', bm.el); if (kind === 'renewal') return; x.innerHTML = partTicksHtml(days.find(s => s.id === $('#bkDay', bm.el).value)); renTicksBind(x); };   /* what runs can differ from day to day */
   const pick = k => {
     kind = k; const l = k === 'renewal' ? rdays : days, bk = $('.modal-f .nx-btn.primary', bm.el);
     $$('#bkKind button', bm.el).forEach(x => x.setAttribute('aria-pressed', String(x.dataset.v === k)));
     $('#bkDay', bm.el).innerHTML = selectOpts(l.map(s => ({ id: s.id, label: bkDayLabel(s) })), (l.find(s => s.seats > s.taken) || l[0]).id);
-    $('#bkRen', bm.el).hidden = k !== 'renewal'; $('#bkFull', bm.el).hidden = k === 'renewal'; if (bk) bk.disabled = courseErr && k !== 'renewal';
+    $('#bkRen', bm.el).hidden = k !== 'renewal'; $('#bkFull', bm.el).hidden = k === 'renewal'; if (bk) bk.disabled = courseErr && k !== 'renewal'; parts();
   };
-  $$('#bkKind button', bm.el).forEach(x => x.onclick = () => pick(x.dataset.v)); renTicksBind(bm.el); pick(days.length ? 'full' : 'renewal');
+  $$('#bkKind button', bm.el).forEach(x => x.onclick = () => pick(x.dataset.v)); renTicksBind($('#bkRen', bm.el)); $('#bkDay', bm.el).addEventListener('change', parts); pick(days.length ? 'full' : 'renewal');
   return bm;
 }
 /* off-status booking: book a fresh class day, the old one drops off the No Show list */

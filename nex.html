@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#ffffff">
 <meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-kuUDs3udYXfaO4Ajtg+/halg93Gsg4l7XiHVtr5UbXA=' 'sha256-Cafr/M359fidFz6oq8497tqrCm5B2lTjlNZNPp8R35c='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data: https://kokvtrlhdbxwtbcppzuo.supabase.co https://oscarstaff.github.io https://tile.openstreetmap.org; frame-src https://oscarstaff.github.io; connect-src 'self' https://kokvtrlhdbxwtbcppzuo.supabase.co wss://kokvtrlhdbxwtbcppzuo.supabase.co https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-kuUDs3udYXfaO4Ajtg+/halg93Gsg4l7XiHVtr5UbXA=' 'sha256-zr3/8QbCL3KdDIVMQQSgHqelaLCYaFlKhD5uUwzbMMM='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data: https://kokvtrlhdbxwtbcppzuo.supabase.co https://oscarstaff.github.io https://tile.openstreetmap.org; frame-src https://oscarstaff.github.io; connect-src 'self' https://kokvtrlhdbxwtbcppzuo.supabase.co wss://kokvtrlhdbxwtbcppzuo.supabase.co https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>Yatra · Student management</title>
 <script src="pipeline/theme.js?v=10"></script>
 <script src="oldsession.js?v=1"></script>
@@ -1621,7 +1621,10 @@ body{font-variant-numeric:tabular-nums;text-rendering:optimizeLegibility}
 #faBook .nx-att-top{display:flex;align-items:center;gap:6px}
 #faBook .nx-att-by{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.2;font-size:11px}
 /* payment cell: one line, same size whether nothing, some or a pending payment is shown */
-#faBook .nx-paycell{box-sizing:border-box;width:190px;min-height:38px;display:flex;align-items:center}
+#faBook .nx-paycell{box-sizing:border-box;width:214px;min-height:38px;display:flex;flex-wrap:wrap;align-items:center;align-content:center}
+#faBook .nx-paycell>.nx-sub{flex-basis:100%;margin:2px 0 0;white-space:normal;overflow:visible}
+.nx-vsask .nx-vsrow{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:8px 0;padding:8px 10px;border-radius:8px;background:var(--nx-card);color:var(--nx-ink);font-weight:400}
+.nx-vsask .nx-vsrow .nx-btn{flex:none}
 #faBook .nx-paytop{display:flex;align-items:center;flex-wrap:wrap;gap:3px 4px;min-width:0}
 #faBook .nx-paytop .nx-pill,#faBook .nx-paytop .nx-muted{white-space:nowrap;font-size:12px}
 #faBook .nx-paytop .nx-btn{flex:none}
@@ -1633,6 +1636,7 @@ body{font-variant-numeric:tabular-nums;text-rendering:optimizeLegibility}
 html[data-theme$="-dark"] #faBook tr.nx-conf .nx-flag{box-shadow:0 0 0 1.5px rgba(255,255,255,.8)}   /* on the green confirmed row the dark themes lose contrast between flag and row: a thin light ring keeps each flag clear */
 #faBook .nx-flaglegend>span{display:inline-flex;align-items:center;gap:4px}
 #faBook .nx-tag.agent{background:var(--nx-ok-weak);color:var(--nx-ok);max-width:160px;min-width:0}
+.nx-tag.agent{background:var(--nx-ok-weak);color:var(--nx-ok)}
 #faBook .nx-tag.agent .ag-n{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #faBook .nx-nameline.wrap{flex-wrap:wrap;row-gap:4px}   /* a row with the red Duplicate pill has more on the line than fits: let the tags drop down instead of squeezing the name away */
 #faBook .nx-nameline.wrap b{max-width:100%}
@@ -3129,7 +3133,7 @@ html[data-theme] .nx-errbg .modal-h h3{color:var(--nx-bad)}
    The cache-busting number is this page's own ?v= (the Nexus Nodes card opens nex.html?v=N), so bumping that one number in index.html
    refreshes every file. */
 (function(){
-  var PL_FILES=['pl-core','pl-ui','pl-router','pl-suburb','pl-students','pl-payments','pl-firstaid','pl-placement','pl-map','pl-batches','pl-readyq','pl-tasks','pl-admin','pl-emails','pl-staff','pl-quizzes','pl-profile','pl-teamreport','pl-convreport','pl-calls','pl-logbooks','pl-classes','pl-pip','pl-pipplay','pl-motion','pl-security','pl-signin','pl-lock','pl-view','pl-live','pl-teamact','pl-start'];
+  var PL_FILES=['pl-core','pl-ui','pl-router','pl-suburb','pl-students','pl-payments','pl-firstaid','pl-visitors','pl-placement','pl-map','pl-batches','pl-readyq','pl-tasks','pl-admin','pl-emails','pl-staff','pl-quizzes','pl-profile','pl-teamreport','pl-convreport','pl-calls','pl-logbooks','pl-classes','pl-pip','pl-pipplay','pl-motion','pl-security','pl-signin','pl-lock','pl-view','pl-live','pl-teamact','pl-start'];
   var m=(location.search||'').match(/[?&]v=([^&]*)/), v=m?m[1]:'0';
   function broke(n){
     try{console.error('Yatra: could not load pipeline/'+n+'.js');}catch(e){}

@@ -35,13 +35,18 @@ const payVoided = p => !!(p && p.voided_at);   /* a voided payment is kept on re
 const payConfirmed = p => !p || (!p.voided_at && (!p.verify_status || p.verify_status === 'confirmed'));
 const payCents = n => Math.round(n * 100) / 100;   /* money added in the browser is rounded to the cent, so 109.22 + 70.80 + 19.98 is 200 and not 199.99999999999997 (the $200 Lead or Student line) */
 const sumPaid = list => payCents((list || []).reduce((t, p) => t + (payConfirmed(p) ? Number(p.amount || 0) : 0), 0));
+/* money for a class or a renewal (pay_for 'class', scripts/sql/class-visitor.sql) is never course money: sumCourse leaves it out. VS.ready: the database has the column */
+const VS = { ready: false, p: null, at: 0 };
+const payClass = p => !!p && p.pay_for === 'class';
+const sumCourse = list => sumPaid((list || []).filter(p => !payClass(p)));
 const sumPending = list => (list || []).reduce((t, p) => t + (p && !p.voided_at && p.verify_status === 'pending_verification' ? Number(p.amount || 0) : 0), 0);
 const payGoHref = p => '#/payments?view=verify&pay=' + encodeURIComponent(p.id);   /* To verify, with this payment pointed at */
 function payStatusHtml(p, link) {
   if (!p) return '';
   if (p.voided_at) return '<span class="nx-pill bad" title="' + esc(p.void_reason || '') + '">Voided</span>';   /* never "Confirmed", whatever verify_status says */
-  let h = p.verify_status === 'pending_verification' ? (link ? '<a class="nx-pill warn" href="' + payGoHref(p) + '" title="Open this payment in Payments, To verify">Pending verification</a>' : '<span class="nx-pill warn">Pending verification</span>')
-    : p.verify_status === 'rejected' ? '<span class="nx-pill bad" title="' + esc(p.verify_note || '') + '">Not received</span>' : '<span class="nx-pill ok"' + (p.verify_note === PAY_ACC ? ' title="Added by ' + esc(p.verified_by || 'Accounts') + ' of Accounts. Nobody else checked it."' : '') + '>' + (p.verify_note === PAY_ACC ? 'Verified: added by Accounts' : 'Confirmed') + '</span>';
+  const cls = payClass(p) ? '<span class="nx-tag part" title="For a class or renewal. It does not count towards a course.">Class or renewal</span> ' : '';
+  let h = cls + (p.verify_status === 'pending_verification' ? (link ? '<a class="nx-pill warn" href="' + payGoHref(p) + '" title="Open this payment in Payments, To verify">Pending verification</a>' : '<span class="nx-pill warn">Pending verification</span>')
+    : p.verify_status === 'rejected' ? '<span class="nx-pill bad" title="' + esc(p.verify_note || '') + '">Not received</span>' : '<span class="nx-pill ok"' + (p.verify_note === PAY_ACC ? ' title="Added by ' + esc(p.verified_by || 'Accounts') + ' of Accounts. Nobody else checked it."' : '') + '>' + (p.verify_note === PAY_ACC ? 'Verified: added by Accounts' : 'Confirmed') + '</span>');
   if (p.auto_verified) h += ' <span class="nx-pill info" title="' + esc(p.auto_review_at ? 'Added by ' + (p.auto_verified_by || 'a hub admin') + ' and checked by ' + (p.auto_review_by || 'Accounts') : 'Added by ' + (p.auto_verified_by || 'a hub admin') + '. Accounts check it later.') + '">Auto-verified</span>';
   /* a hub admin's cash skips the second-person handover check (the database writes handover_status verified with a note saying so): never show that as "checked" */
   if (p.auto_verified && p.handover_status === 'verified') h += ' <span class="nx-pill warn" title="' + esc(p.handover_note || 'Added by a hub admin, so no second person checked the handover') + '">Admin Entry</span>';
@@ -600,7 +605,17 @@ function kindOf(sp) { if (Array.isArray(sp)) sp = sp[0]; return sp && Number(sp.
    After it, Leads is nex_student_paid.on_leads: under $200, or back for another course with a follow-up still open (a "Returning" lead, who is on Students too).
    Same probe pattern as ctReady() below: a "not there" answer is asked again after 5 minutes; other failures straight away. */
 const FE = { ready: false, p: null, at: 0 };
-function feReady() {
+/* class visitors and pay_for: the same probe pattern as feReady */
+function vsReady() {
+  if (VS.ready) return Promise.resolve(true);
+  if (VS.p && Date.now() - VS.at < 5 * 60000) return VS.p;
+  VS.at = Date.now();
+  return (VS.p = Promise.all([sel('nex_students', 'select=class_visitor,visitor_until&limit=1'), sel('nex_payments', 'select=pay_for,booking_id&limit=1')])
+    .then(() => (VS.ready = true), e => { if (!e || e.status !== 400) VS.p = null; return false; }));
+}
+/* everything that needs to know who is a lead asks this one, so it answers after both */
+function feReady() { return Promise.all([feProbe(), vsReady()]).then(r => r[0]); }
+function feProbe() {
   if (FE.ready) return Promise.resolve(true);
   if (FE.p && Date.now() - FE.at < 5 * 60000) return FE.p;
   FE.at = Date.now();
@@ -608,7 +623,7 @@ function feReady() {
     .then(() => (FE.ready = true), e => { if (!e || e.status !== 400) FE.p = null; return false; }));
 }
 /* the filter for the Leads or the Students list, on a nex_students query that embeds nex_student_paid!inner (callers await feReady() first) */
-const kindQ = kind => '&nex_student_paid.' + (kind === 'lead' ? (FE.ready ? 'on_leads=is.true' : 'paid_total=lt.' + STUDENT_MIN) : 'paid_total=gte.' + STUDENT_MIN);
+const kindQ = kind => '&nex_student_paid.' + (kind === 'lead' ? (FE.ready ? 'on_leads=is.true' : 'paid_total=lt.' + STUDENT_MIN) + (VS.ready ? '&class_visitor=is.false' : '') : 'paid_total=gte.' + STUDENT_MIN);
 async function countKind(kind) {
   if (kind === 'lead') await feReady();
   const r = await api('nex_students?select=id,nex_student_paid!inner(paid_total)&deleted_at=is.null' + kindQ(kind), { method: 'HEAD', headers: { Prefer: 'count=exact', Range: '0-0', 'Range-Unit': 'items' } });

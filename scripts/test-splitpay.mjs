@@ -22,5 +22,5 @@ await T('refused in plain words: shares that do not match, an empty share, nobod
 await T('a person with two courses must have one chosen; a closed course needs a tick; no course saves on the student only', () => {
   const two = [one, { id: 'e3', stage: 'closed' }]; assert.throws(() => ctx.splitRead(form(['500', '500'], [person(B, two, '')]), 1000), e => e.field === '#sp_c1'); assert.throws(() => ctx.splitRead(form(['500', '500'], [person(B, two, 'e3')]), 1000), /closed/);
   assert.equal(ctx.splitRead(form(['500', '500'], [person(B, two, 'e3', true)]), 1000)[1].e.id, 'e3'); assert.equal(ctx.splitRead(form(['300.10', '349.95', '349.95'], [person(B, []), person(C, [one])]), 1000)[1].e, null); });
-await T('both payment forms offer it, only as found, and never send the tick to the database', () => { for (const s of [py, st]) { assert.equal((s.match(/if \(found !== 'yes'\) throw fieldError\('#f_found'/g) || []).length, 1); assert.ok(/split_on, \.\.\.v[01] \}/.test(s)); } });
+await T('both payment forms offer it, only as found, and never send the tick to the database', () => { for (const s of [py, st]) { assert.equal((s.match(/if \(found !== 'yes'\) throw fieldError\('#f_found'/g) || []).length, 1); assert.ok(/split_on, (pay_what, )?\.\.\.v[01] \}/.test(s)); } });
 console.log('\ntest-splitpay: all ' + n + ' tests passed');
