@@ -1,9 +1,10 @@
+-- WAITING (30 Dec 2026): the Processed part of nex_doc_taken_away below, and the nex_enrol_docs_processed change in shared-status-1-logic.sql, are NOT on the live project yet. Run the two together.
 -- APPLIED to the live project 26 Dec 2026. Asked by Sanny 26 Dec 2026: Docs completed and Incomplete docs set themselves. Run it after nex-send-followup is redeployed.
 -- 1. The last document the course needs is marked received: Checklist sent or Incomplete docs becomes Docs completed. Paid or not. What follows is what a press on Docs completed always did:
 --    not paid = payment follow-ups, paid = the follow-ups close, and an application already Processed moves the enrolment to Processed (nex_enrol_docs_processed).
 -- 2. A needed document is unticked or marked as a problem: Docs completed becomes Incomplete docs. Only when a staff member does it: the USI check (nex_usi_sync) also does this by itself.
 --    30 Dec 2026 (Sanny): Processed goes back to Incomplete docs too, when the document taken away was the only one missing, so all of them were in a moment ago. The last tick can move someone to Docs completed and
---    straight on to Processed, and a tick taken back then left them at Processed. A Processed person who already had others missing stays (thousands of older records). When it comes back in, they go to Processed again by themselves.
+--    straight on to Processed, and a tick taken back then left them at Processed. A Processed person who already had others missing stays (thousands of older records). When it comes back in they are at Docs completed, and go on to Processed as before if a confirmed payment of theirs is already processed and they have paid $200.
 -- 3. Worked in care: Yes with a payslip or reference letter missing = Incomplete docs; No (or not asked) with everything else in = Docs completed. Not asked yet does not hold it back.
 -- Never touched: an empty status, Hold, Processed (except as in 2) and everything after it, and placement documents. Staff can still pick a status by hand, and it stays until the next document is changed.
 -- Nobody is moved when this file runs: that is doc-status-automatic-once.sql.
