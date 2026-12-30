@@ -1,4 +1,4 @@
--- NOT APPLIED YET. Safe to run again. One transaction. Run it before Yatra 389 goes live (without it the page only leaves the button out).
+-- APPLIED to the live project on 30 Dec 2026 (practice run first). Safe to run again. One transaction. Without it the page only leaves the button out.
 -- WHAT IT DOES (Sanny, 30 Dec 2026): the name warning on a person's page ("Part of the name is missing", "The name does not match the enrolment form") gets a "Checked ID, name is right" button, for when the FORM is wrong.
 --   One row per person: the name on the form, the name in Yatra, who checked and when. The page hides the warning only while BOTH are still the same, so it comes back when either changes.
 -- SECURITY: staff read it (nex_open and the opening-hours lock, like the rest of Yatra). Nobody writes it directly: nex_name_ok() writes who and when itself, and refuses when the name on screen is not the name in Yatra now.
