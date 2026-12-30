@@ -1,4 +1,4 @@
--- WAITING (30 Dec 2026): the Processed part of nex_doc_taken_away below, and the nex_enrol_docs_processed change in shared-status-1-logic.sql, are NOT on the live project yet. Run the two together.
+-- 30 Dec 2026: the Processed part of nex_doc_taken_away below is on the live project too, with the nex_enrol_docs_processed change in shared-status-1-logic.sql.
 -- APPLIED to the live project 26 Dec 2026. Asked by Sanny 26 Dec 2026: Docs completed and Incomplete docs set themselves. Run it after nex-send-followup is redeployed.
 -- 1. The last document the course needs is marked received: Checklist sent or Incomplete docs becomes Docs completed. Paid or not. What follows is what a press on Docs completed always did:
 --    not paid = payment follow-ups, paid = the follow-ups close, and an application already Processed moves the enrolment to Processed (nex_enrol_docs_processed).
