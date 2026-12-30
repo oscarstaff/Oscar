@@ -654,6 +654,7 @@ html[data-theme^="pro"] .rd-legend,html[data-theme^="pro"] .rd-sum{padding-left:
    what is in them and the list scrolls sideways. The student always keeps room for a name: a fixed layout once squeezed it to one letter a line. */
 @media screen and (min-width:761px){
   .nx-pytable th.c-stu{min-width:230px}
+  .nx-pytable th.c-by{width:150px;min-width:128px}
   .nx-pytable th.c-date{width:120px}.nx-pytable th.c-amt{width:212px}.nx-pytable th.c-q{width:230px}.nx-pytable th.c-step{width:200px}
   .nx-pytable th.c-stat{width:180px}.nx-pytable th.c-act{width:250px}.nx-pytable th.nx-chk{width:44px}
   .nx-pytable td[data-l="Student"]{min-width:230px;overflow-wrap:break-word}
@@ -1274,6 +1275,16 @@ body.nx-busy:not(.nx-quiet)::before{opacity:1;animation:nxbar 1s linear infinite
 /* opens in the flow of the form, not over it: an overlay hid the Name and Phone fields being typed in */
 .nx-idpop{position:static;flex:0 0 100%;box-sizing:border-box;margin:0 0 8px;display:flex;flex-direction:column;gap:6px;max-height:min(260px,45vh);overflow-y:auto;overscroll-behavior:contain;padding:8px;border:1px solid var(--nx-line-strong);background:var(--nx-sunken);border-radius:var(--nx-r)}
 .nx-idpop[hidden]{display:none}
+.nx-idopen{max-height:300px;margin-bottom:12px}
+.nx-stuwhen{flex:none;max-width:46%;text-align:right}.nx-stuwhen b{display:block;font-size:12.5px;font-weight:600}.nx-stuwhen small{display:block;font-size:12px;color:var(--nx-ink-3)}
+.nx-pyby b{display:block;font-weight:500}.nx-pyby small{display:block;font-size:12px;line-height:1.35;color:var(--nx-ink-3)}
+/* Record payment: Same date or Free date */
+.nx-paytwo{display:grid;grid-template-columns:1fr 1fr;gap:12px}.nx-paytwo button{padding:16px;border:1.5px solid var(--nx-line-strong);border-radius:12px;background:var(--nx-surface);color:var(--nx-ink);font:inherit;text-align:left;cursor:pointer}
+.nx-paytwo button:hover{background:var(--nx-hover)}.nx-paytwo button[aria-checked="true"]{border-color:var(--nx-accent);box-shadow:inset 0 0 0 1px var(--nx-accent);background:var(--nx-accent-weak)}.nx-paytwo button:focus-visible{outline:2px solid var(--nx-accent);outline-offset:2px}
+.nx-paytwo b{display:block;font-size:16px;font-weight:600}.nx-paytwo small{display:block;margin-top:5px;font-size:13px;line-height:1.45;color:var(--nx-ink-2)}.nx-paysame{margin-top:16px}
+.nx-paybar1{display:flex;align-items:center;gap:12px;margin:0 0 14px;padding:10px 12px;border:1px solid var(--nx-accent-line);border-radius:var(--nx-r);background:var(--nx-accent-weak);font-size:13px}.nx-paybar1 span{flex:1;color:var(--nx-ink-2)}.nx-paybar1 b{color:var(--nx-ink)}
+.nx-paysaid{margin:0 0 14px;padding:10px 12px;border-radius:var(--nx-r);background:var(--nx-ok-weak);color:var(--nx-ok);font-weight:600;font-size:13px}
+@media (max-width:480px){.nx-paytwo{grid-template-columns:1fr}}
 .nx-idpop-h{font-size:12px;color:var(--nx-ink-2);line-height:1.35}
 .nx-idpop .nx-pick{flex:none;padding:6px 10px}
 .nx-idnew{color:var(--nx-ink-3);font-size:12px}

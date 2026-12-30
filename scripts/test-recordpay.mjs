@@ -1,0 +1,30 @@
+// Record payment: Same date or Free date, people with one name, and Added by (pl-payments.js, pl-ui.js). Run: node scripts/test-recordpay.mjs
+import assert from 'node:assert/strict'; import fs from 'node:fs'; import vm from 'node:vm';
+const read = f => fs.readFileSync(new URL('../' + f, import.meta.url), 'utf8'), pay = read('pipeline/pl-payments.js'), ui = read('pipeline/pl-ui.js');
+let n = 0; const t = (name, fn) => { fn(); n++; console.log('ok   ' + name); };
+const cut = (s, a, b) => { const i = s.indexOf(a); assert.ok(i >= 0, a); return s.slice(i, s.indexOf(b, i)); };
+const ctx = vm.createContext({ TZ: 'Australia/Sydney', esc: s => String(s), fmtDate: d => 'D' + d, fmtDT: d => 'T' + d, qualName: q => ({ is: 'Individual Support' })[q] || '' });
+vm.runInContext(cut(ui, 'const STU_READ', 'function pickStudent') + cut(pay, 'const pyByText', 'function pyTableRow') + ';this.T={stuNewest,stuLast,stuWhen,pyByText,pyByCell}', ctx); const T = ctx.T;
+const S = (id, ...e) => ({ id, nex_enrolments: e.map(d => ({ enrolled_on: d, created_at: '2020-01-01T00:00:00Z', qualification_id: 'is' })) });
+t('the newest enrolment is first; no enrolment is last; ties keep their order', () => {
+  assert.deepEqual(Array.from(T.stuNewest([S('none'), S('old', '2024-08-19'), S('two', '2023-01-01', '2026-12-20'), S('mid', '2025-03-04'), S('none2')]), x => x.id), ['two', 'mid', 'old', 'none', 'none2']);
+});
+t('each person says when they enrolled, and on what', () => {
+  assert.match(T.stuWhen(S('a', '2026-12-20')), /Enrolled D2026-12-20.*Individual Support/); assert.match(T.stuWhen(S('b')), /Not enrolled yet.*No course/); assert.match(T.stuWhen({}), /Not enrolled yet/);
+  assert.equal(T.stuLast({ nex_enrolments: [{ enrolled_on: null, created_at: '2026-05-01T00:00:00Z' }] }).d, '2026-05-01');
+});
+t('Added by: a person and the time, or the payment sheet and its import date', () => {
+  assert.deepEqual([...T.pyByText({ created_by: 'Asha Sample', created_at: '2026-12-30T05:12:00Z' })], ['Asha Sample', '30 Dec, 4:12 pm']);
+  assert.deepEqual([...T.pyByText({ created_by: 'Import 23 Nov 2026 (Jan-Sep) (not found)', created_at: '2026-11-23T05:12:00Z' })], ['Payment sheet', 'Imported 23 Nov 2026']);
+  assert.equal(T.pyByText({})[0], 'Not recorded');
+});
+t('the search reads many people, not five by first name', () => {
+  assert.ok(!/order=first_name&limit=(5|20)/.test(ui)); assert.equal((ui.match(/then\(stuNewest\)/g) || []).length, 2); assert.match(ui, /STU_ENRQ = '&nex_enrolments\.deleted_at=is\.null&order=lead_on\.desc/);
+});
+t('Same date: the date and method are locked, stay for the next payment, and the button asks first', () => {
+  assert.match(pay, /\$\('#pyAdd'\)\.onclick = \(\) => payWhich\(\)/); const f = cut(pay, 'function globalAddPayment(same, said)', '/* The buttons on a payment row');
+  assert.match(f, /d\.value = PAYR\.date; w\.value = PAYR\.method; lockd\(true\)/); assert.match(f, /PAYR\.date = pays\[0\]\.paid_on/); assert.match(f, /if \(!same\) \{ cashMailAfter\(pays\)/);
+  assert.match(cut(pay, 'async function payAgain', 'function globalAddPayment'), /await cashMailAfter\(pays\);[\s\S]*while \(modalStack\.length\)[\s\S]*globalAddPayment\(true, said\)/, 'the cash receipt question comes before the next form');
+});
+t('money not found is not in the running total', () => { assert.match(pay, /It is under Not received and does not count as paid\.', false\)/); });
+console.log(n + ' passed');
