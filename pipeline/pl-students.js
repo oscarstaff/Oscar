@@ -248,9 +248,10 @@ function nameGap(form, ours) {
 function nameFlag(c) {
   if (c.limited) return '';
   const row = formAnswerRows(c.formText).find(r => /^full name\b/i.test(r[0])), ours = fullName(c.s).trim(), gap = row ? nameGap(row[1], ours) : ''; if (!gap) return '';
-  const okd = c.nameOk; if (okd && okd.said === row[1] && okd.ours === ours) return '';   /* somebody checked the ID against exactly these two names (scripts/sql/name-checked.sql) */
-  return bigFlag(gap === 'diff' ? 'bad' : 'warn', gap === 'diff' ? 'The name does not match the enrolment form' : 'The name on the form is not the same', 'Form: <b>' + esc(row[1]) + '</b>. Yatra: <b>' + esc(ours) + '</b>. Check their ID. If Yatra is wrong, edit the name to match the ID. If the ID matches Yatra, press Checked ID.' + (gap === 'diff' ? ' If it is another person\u2019s form, do neither and tell an admin.' : ''),
-    (c.nameOk === undefined ? '' : '<button type="button" class="nx-btn sm" data-a="nameOk" data-said="' + esc(row[1]) + '" data-ours="' + esc(ours) + '"' + lockIf(!ME.viewOnly, LOCK.vo) + '>' + ico('check') + 'Checked ID, name is right</button>') +
+  const okd = c.nameOk; if (okd && okd.said === row[1] && okd.ours === ours) return '<div class="nx-help" style="margin:0 0 12px">ID checked: the name in Yatra is right. The enrolment form says ' + esc(row[1]) + ', so correct the name if you use Fill form.</div>';   /* somebody checked the ID against exactly these two names (scripts/sql/name-checked.sql). The line stays because Fill form copies the name from the form */
+  const can = c.nameOk !== undefined && !!((c.s.first_name || '').trim() || (c.s.last_name || '').trim());   /* no button when the check could not be read, or there is no name in Yatra to call right */
+  return bigFlag(gap === 'diff' ? 'bad' : 'warn', gap === 'diff' ? 'The name does not match the enrolment form' : 'The name on the form is not the same', 'Form: <b>' + esc(row[1]) + '</b>. Yatra: <b>' + esc(ours) + '</b>. Check their ID. If Yatra is wrong, edit the name to match the ID.' + (can ? ' If the ID matches Yatra, press Checked ID.' : '') + (gap === 'diff' ? ' If it is another person\u2019s form, do neither and tell an admin.' : ''),
+    (!can ? '' : '<button type="button" class="nx-btn sm" data-a="nameOk" data-said="' + esc(row[1]) + '" data-ours="' + esc(ours) + '"' + lockIf(!ME.viewOnly, LOCK.vo) + '>' + ico('check') + 'Checked ID, name is right</button>') +
     '<button type="button" class="nx-btn sm" data-a="editStu">' + ico('edit') + 'Edit name</button>');
 }
 
