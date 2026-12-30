@@ -56,11 +56,12 @@ function crReturning(inR, all, pays) {
 }
 
 async function crData(from, to) {
+  await vsReady();
   const A = crStart(from), B = crStart(crNext(to));
   const orQ = encodeURIComponent('(and(enrolled_on.gte.' + from + ',enrolled_on.lte.' + to + '),and(enrolled_on.is.null,created_at.gte.' + A + ',created_at.lt.' + B + '))');
   const [enr, fus, bks, pays] = await Promise.all([
     sel('nex_enrolments', 'select=id,stage,student_id,class_needed,qualification_id,enrolled_on,created_at,nex_students!inner(outside_sydney)&nex_students.deleted_at=is.null&deleted_at=is.null&or=' + orQ + '&limit=1000'),
-    sel('nex_followups', 'select=step,kind&done_at=gte.' + encodeURIComponent(A) + '&done_at=lt.' + encodeURIComponent(B) + '&or=' + encodeURIComponent('(done_by.is.null,done_by.not.in.("Nex (new enrolment date)","Nex (class booked)","Nex (enrolment removed)"))') + '&limit=1000'),
+    sel('nex_followups', 'select=step,kind&done_at=gte.' + encodeURIComponent(A) + '&done_at=lt.' + encodeURIComponent(B) + '&or=' + encodeURIComponent('(done_by.is.null,done_by.not.in.("Nex (new enrolment date)","Nex (class booked)","Nex (enrolment removed)","Nex (class visitor)"))') + '&limit=1000'),
     sel('nex_class_bookings', 'select=student_id,name&created_at=gte.' + encodeURIComponent(A) + '&created_at=lt.' + encodeURIComponent(B) + '&status=not.in.(cancelled,info_only)&limit=1000'),
     crPayments(from, to)
   ]);
@@ -72,9 +73,9 @@ async function crData(from, to) {
     const [ens, rows, ps] = await Promise.all([
       selAll('nex_enrolments', 'select=id,student_id,class_needed,enrolled_on,created_at&deleted_at=is.null&student_id=in.(' + ids + ')&order=id'),
       selAll('nex_class_bookings', 'select=id,student_id,status,sections,nex_class_sessions(kind)&student_id=in.(' + ids + ')&order=id'),
-      selAll('nex_payments', 'select=id,student_id,enrolment_id,amount,paid_on,verify_status&verify_status=eq.confirmed&student_id=in.(' + ids + ')&order=id')
+      selAll('nex_payments', 'select=id,student_id,enrolment_id,amount,paid_on,verify_status' + (VS.ready ? ',pay_for' : '') + '&verify_status=eq.confirmed&student_id=in.(' + ids + ')&order=id')
     ]);
-    allEnr.push(...ens); allPays.push(...ps);
+    allEnr.push(...ens); allPays.push(...ps.filter(p => !payClass(p)));   /* renewal money is not course money */
     ens.forEach(r => { (needsOf[r.student_id] = needsOf[r.student_id] || []).push(r.class_needed || 'full'); });
     rows.forEach(r => { (booksOf[r.student_id] = booksOf[r.student_id] || []).push(r); });
   }

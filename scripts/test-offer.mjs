@@ -53,7 +53,7 @@ await ok('a mailbox that says no is a failure; a record that will not save is no
 globalThis.Date = RealDate;
 await ok('the card asks the same question the sender checks', () => {
   const store = {}, i = stu.indexOf('const NY_OFFER ='), j = stu.indexOf('async function emailOffer'), g = { today: '2026-12-29', localStorage: { getItem: k => store[k] || null, setItem: (k, v) => { store[k] = v; } }, ME: { viewOnly: false }, LOCK: { vo: 'vo' }, lockIf: a => a ? '' : ' data-lock', ico: () => '', esc: String, fmtDate: String, fuLead: c => c.followups.filter(f => f.kind === 'lead_cycle') };
-  vm.createContext(g); vm.runInContext('const sydToday = () => today;\n' + stu.slice(i, j), g); const R = s => vm.runInContext(s, g);
+  vm.createContext(g); vm.runInContext('const sydToday = () => today, vsIs = () => false;\n' + stu.slice(i, j), g); const R = s => vm.runInContext(s, g);
   assert.deepEqual([R('NY_OFFER.kind'), R('NY_OFFER.ends'), [...R('NY_OFFER.off')].join()], [E.KIND, E.ENDS, E.OFF.join()]);
   const c = o => Object.assign({ s: { id: 'p1', email: 'a@b.co' }, isStudent: false, enr: [{ stage: 'checklist_sent' }], fuMails: [], followups: four.map(f => ({ kind: 'lead_cycle', done_at: 'x', done_by: f.done_by })) }, o), box = R('nyOfferBox');
   assert.match(box(c()), /Send the New Year offer email\?/); for (const l of [c().followups.slice(1), []]) { const h = box(c({ followups: l })); assert.match(h, /data-a="nyOffer"[^>]*>Send New Year offer/, 'before the 4th follow-up: a small button'); assert.doesNotMatch(h, /email\?/); } assert.equal(box(c({ isStudent: true })), ''); assert.equal(box(c({ enr: [{ stage: 'not_interested' }] })), ''); assert.equal(box(c({ s: { id: 'p1', email: '' } })), '');

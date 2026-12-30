@@ -174,7 +174,7 @@ async function bookClassModal(p, enrolmentId, after) {
     (course ? (course.type ? '<div style="margin-top:12px"><div class="nx-lbl">Course type</div><div><b>' + esc((PS_COURSE.find(x => x.id === course.type) || {}).label || course.type) + '</b></div><div class="nx-help nx-lockhelp">' + ico('link') + 'From their record. Change it with Edit on their contact details.</div></div>'
       : '<div style="margin-top:12px"><label class="nx-lbl" for="bkCourse">Course type *</label><select class="nx-sel" id="bkCourse" aria-required="true">' + selectOpts(PS_COURSE, '', 'Choose') + '</select><div class="nx-help">Needed once. It is saved on their record, so they are not asked again.</div></div>') : '') + '</div>' +
     '<div style="margin-top:12px"><label class="nx-lbl" for="bkNote">Note</label><input class="nx-in" id="bkNote" autocomplete="off" placeholder="Optional"></div>' +
-    '<div class="nx-help" style="margin-top:10px">After the class, mark them Attended, No show, Cancelled or Rescheduled. Paying $200 or more makes them a student automatically.</div>';
+    '<div class="nx-help" style="margin-top:10px">After the class, mark them Attended, No show, Cancelled or Rescheduled. Paying $200 or more towards a course makes them a student automatically.</div>';
   let kind = '';
   const bm = openModal({ title: 'Book class', body, buttons: [{ label: 'Cancel', close: true }, { label: 'Book', primary: true, run: async mm => {
     const ren = kind === 'renewal';
@@ -183,11 +183,14 @@ async function bookClassModal(p, enrolmentId, after) {
     const ctype = !ren && course && !course.type ? $('#bkCourse', mm.el).value : '', why = ren ? renTicksRead(mm.el) : null;
     if (ren && !why.length) throw fieldError('[data-ren]', renNeedMsg);
     if (!ren && course && !course.type && !ctype) throw fieldError('#bkCourse', 'Choose Full course or Class only.');
+    if (VS.ready && p.phone !== undefined && p.email !== undefined && (!ctTxt(p.phone) || !(ctTxt(p.email) || second))) throw new Error('Their record has no ' + [ctTxt(p.phone) ? '' : 'phone number', ctTxt(p.email) || second ? '' : 'email'].filter(Boolean).join(' or ') + '. Press Edit on their page to add it, then book them.');
     if (await bkOnDay(p.id, sid)) throw fieldError('#bkDay', fullName(p) + ' is already booked on that day.');
     if (!(await bkFullOk((ren ? rdays : days).find(s => s.id === sid)))) return false;
     if (ctype) await psSaveCourse(p.id, ctype);   /* on the person, only when their record has none; no enrolment is made or changed */
     await bkInsert(p, sid, { enrolmentId: ren ? null : enrolmentId, sections: why, note: $('#bkNote', mm.el).value.trim(), second: second && $('#bkMail', mm.el).value === '2' ? second : '' });
-    toast(ren ? 'Booked for renewal' : 'Booked into class'); if (after) after(); else render();
+    if (vsIs(p) && !ren && (ctype || (course && course.type)) === 'full') { await api('rpc/nex_visitor_lead', { method: 'POST', body: { p_student: p.id } }); toast('Booked into class. ' + fullName(p) + ' is now a lead, because they are doing the full course.', false, false); }
+    else toast(ren ? 'Booked for renewal' : 'Booked into class');
+    if (after) after(); else render();
   } }] });
   /* Full class or Renewal: the day list and the questions follow */
   const pick = k => {

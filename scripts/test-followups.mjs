@@ -32,7 +32,7 @@ const ctx = { console, setTimeout: f => X.done.push(f), Array, Set, Map, String,
   formModal: (title, fields, save, label) => (LOG.modal = { title, fields, save, label }) };
 vm.createContext(ctx); { const u_ = fs.readFileSync('pipeline/pl-ui.js', 'utf8'); vm.runInContext(u_.slice(u_.indexOf('const TAKES_GROUPS'), u_.indexOf('function classNeedLabel(')).replace(/^const (\w+) =/gm, 'var $1 =').replace(', TAKES_CLASS =', '; var TAKES_CLASS ='), ctx); }
 vm.runInContext([
-  line(core, 'const STUDENT_MIN'), line(core, 'const payConfirmed'), line(core, 'const sumPaid'), line(core, 'const FE ='), lift(core, 'feReady'), line(core, 'const kindQ'), lift(core, 'kindOf'), lift(core, 'countKind'),
+  line(core, 'const STUDENT_MIN'), line(core, 'const payConfirmed'), line(core, 'const sumPaid'), line(core, 'const payCents'), 'var VS = { ready: false }, payClass = p => p.pay_for === "class", vsIs = () => false, vsDueCard = () => "", vsReady = async () => false;', line(core, 'const sumCourse'), line(core, 'const FE ='), lift(core, 'feProbe').replace('feProbe', 'feReady'), line(core, 'const kindQ'), lift(core, 'kindOf'), lift(core, 'countKind'),
   line(src, 'const FU_NTH'), between(src, 'const FU_SORT = {', '/* the status tag for one lead').replace(/^const /gm, 'var '), lift(src, 'fuFilter'), line(src, 'const leadWho'), lift(src, 'leadFuCount'),
   line(src, 'const FU_AUTO'), line(src, 'const fuLead'), lift(src, 'fuCourseTag'), line(src, 'const fuReturning'), line(src, 'const FU_STAGE_OFF'), lift(src, 'fuPaidStop'), line(src, 'const fuStopped'), line(src, 'const fuDocsDue'), line(src, 'const fuChasePay'), line(src, 'const FU_DOCS_IN'), line(src, 'const fuOwed'), line(src, 'const fuAllDone'), line(src, 'const fuOwes'), line(src, 'const fuOpenEnr'), line(src, 'const fuNoneLeft'), lift(src, 'fuStartable'), line(src, 'const fuCanStart'),
   lift(src, 'fuNextSlot'), line(src, 'const fuEnrOpts'), lift(src, 'startFollowups'), lift(src, 'fuDocsDone'), line(src, 'const fuMin'), lift(src, 'fuPayDue'), lift(src, 'fuDueAt'), lift(src, 'addFollowup'), 'function nyOfferBox() { return ""; } function freshTake() { return null; }', lift(src, 'sideCards'),
@@ -248,9 +248,9 @@ await T('Send email names the follow-up it is for in the preview and the send, a
   assert.ok(src.includes("emailFollowup(s, c.followups.find(f => f.id === ds.id))"));
 });
 await T('the Conversion report leaves out the steps the database closed, the same three the history folds', () => {
-  const f = /encodeURIComponent\('(\(done_by\.is\.null,[^']+)'\)/.exec(rep)[1]; assert.equal(f, '(done_by.is.null,done_by.not.in.("Nex (new enrolment date)","Nex (class booked)","Nex (enrolment removed)"))');
+  const f = /encodeURIComponent\('(\(done_by\.is\.null,[^']+)'\)/.exec(rep)[1]; assert.equal(f, '(done_by.is.null,done_by.not.in.("Nex (new enrolment date)","Nex (class booked)","Nex (enrolment removed)","Nex (class visitor)"))');
   assert.deepEqual([...f.matchAll(/"([^"]+)"/g)].map(m => m[1]), Object.keys(R('FU_AUTO')));
-  const sql = fs.readFileSync('scripts/sql/followup-per-enrolment.sql', 'utf8'); Object.keys(R('FU_AUTO')).forEach(k => assert.ok(sql.includes("'" + k + "'"), k));
+  const sql = fs.readFileSync('scripts/sql/followup-per-enrolment.sql', 'utf8') + fs.readFileSync('scripts/sql/class-visitor.sql', 'utf8'); Object.keys(R('FU_AUTO')).forEach(k => assert.ok(sql.includes("'" + k + "'"), k));
 });
 
 /* the edge function */

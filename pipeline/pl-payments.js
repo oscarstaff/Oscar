@@ -339,8 +339,8 @@ function bindPayments() {
         const drafts = PY.view === 'drafts';   /* Drafts: confirmed payments only, so the payment is embedded as !inner and filtered */
         const noVoid = PAYM.col && !drafts;   /* Processed leaves out voided payments (the Drafts filter already needs a confirmed payment) */
         const fq = pyFilterQ(PY.view, true);
-        /* newest paid first on every tab */
-        let query = pyQueueSelect(fq, drafts, noVoid, plcCol) + '&order=nex_payments(paid_on).desc.nullslast,created_at.desc,id.asc';
+        /* Drafts: the payment added to Yatra last is first, whatever date it was paid (Sanny, 30 Dec 2026). Processed: newest paid first, like the other tabs */
+        let query = pyQueueSelect(fq, drafts, noVoid, plcCol) + '&order=nex_payments(' + (drafts ? 'created_at).desc.nullslast' : 'paid_on).desc.nullslast') + ',created_at.desc,id.asc';
         if (drafts) query += '&' + payQueueFilter(PY.sub);
         else query += '&processing_step=eq.processed' + (noVoid ? '&nex_payments.voided_at=is.null' : '');
         query += fq;
@@ -466,7 +466,7 @@ function pyStState(p, e) {
 /* the status as a list of the four Payments may set (a student at Processed shows that too, and can be moved back), or as a word */
 function pyStSel(p, e, who, id) {
   const st = pyStState(p, e), cur = (e && e.stage) || '';
-  if (st === 'none') return pyNa('Not linked', 'This payment is not linked to an enrolment');
+  if (st === 'none') return payClass(p) ? '<span class="nx-tag part" title="For a class, renewal or signature. It does not count towards a course.">Class or renewal</span>' : pyNa('Not linked', 'This payment is not linked to an enrolment');
   if (st === 'ro') return cur ? pill('enrolment', cur) : '<span class="nx-muted">Not set</span>';
   const ok = st === 'edit', why = payLockWhy(LOCK.pay), lbl = 'Status' + (who ? ' for ' + who : ''), list = payPickOpts();
   if (cur && !list.some(o => o.key === cur)) list.push({ key: cur, label: statusLabel('enrolment', cur) });
@@ -873,7 +873,7 @@ function linkPayment(p, queueRow) {
 }
 
 /* fix a payment that was keyed or imported wrongly (date, amount, method, reference, note). The toast offers Undo; the change is kept in the audit trail. */
-function editPayment(p, after) {
+async function editPayment(p, after) {
   if (!p) return;
   if (!canEditPay()) return toast(ME.viewOnly ? VIEW_ONLY_MSG : 'Only the Processing and Accounts teams can edit a payment.', true);
   const f = [
@@ -882,6 +882,16 @@ function editPayment(p, after) {
     { k: 'amount_help', type: 'help', text: 'Check the amount against the payment processing sheet before you change it.' },
     { k: 'method', label: 'Method', type: 'select', options: payMethodOpts(), value: p.method || '', blank: 'Not set' },
     { k: 'reference', label: 'Reference', value: p.reference || '', placeholder: 'Bank reference or receipt' }, { k: 'note', label: 'Note', value: p.note || '' }];
+  /* a payment on no course can be marked as class or renewal money here, or put back. One on a course is changed with Move. */
+  let was = null;
+  if (await vsReady() && p.student_id && !p.enrolment_id) {
+    let l = []; try { l = vsVisitOpts(await sel('nex_class_bookings', 'select=id,status,sections,nex_class_sessions(class_date,kind)&student_id=eq.' + p.student_id), true); } catch (e) { l = null; }
+    if (l) {
+      was = payClass(p) ? (p.booking_id ? 'class:' + p.booking_id : 'class') : '';
+      if (was.startsWith('class:') && !l.some(x => x.id === was)) l.push({ id: was, label: 'The class or renewal it is on now' });
+      f.unshift({ k: 'pay_what', label: 'What is it for?', type: 'select', options: l.concat([{ id: 'class', label: 'Another class or renewal' }]), value: was, blank: 'A course (not linked yet)', full: true, help: 'Class and renewal money does not count towards a course.' });
+    }
+  }
   const m = formModal('Edit payment · ' + (p.payer_name || 'payment'), f, async v => {
     const patch = {};
     if (v.paid_on && v.paid_on !== p.paid_on) patch.paid_on = v.paid_on;
@@ -889,6 +899,7 @@ function editPayment(p, after) {
     if ((v.method || null) !== (p.method || null)) patch.method = v.method || null;
     if ((v.reference || null) !== (p.reference || null)) patch.reference = v.reference || null;
     if ((v.note || null) !== (p.note || null)) patch.note = v.note || null;
+    if (was !== null && (v.pay_what || '') !== was) { const w = vsPayFor(v.pay_what); patch.pay_for = w.pay_for || null; patch.booking_id = w.booking_id || null; }
     if (!Object.keys(patch).length) return toast('Nothing changed');
     await upd('nex_payments', 'id=eq.' + p.id, patch);
     toast('Payment updated'); if (after) after(); else render();
@@ -924,16 +935,18 @@ function globalAddPayment() {
     { k: 'method_help', type: 'help', text: payMethodHelp() },
     { k: 'reference', label: 'Reference', placeholder: 'Bank reference or receipt' }, { k: 'note', label: 'Note' }, splitField, ...payFoundFields(true),
     { k: 'closed_ok', type: 'check', label: 'I understand and want to add it', full: true, help: ENR_CLOSED_WARN }];   /* shown only when the chosen enrolment is closed */
-  let lk = null, enr = [];
+  let lk = null, enr = [], visits = [];   /* visits: their renewals and class visits, in the same list as the courses */
+  const oneEnr = () => (enr.length === 1 && !visits.length ? enr[0].id : '');
   const m = formModal('Record payment', f, async v1 => {
     const { split_on, ...v0 } = v1, st = lk ? lk.get() : null, { pay: v, found, extra: nf } = payFoundRead(v0);
     if (st && found === 'student') throw fieldError('#f_found', 'You picked ' + fullName(st) + '. Press Not them first, or choose Yes.');
     if (!st && !v.payer_name) throw new Error('Enter the name of the person paying, or find them by phone or email.');
-    if (st && enr.length > 1 && !v.enrolment_id) { const e = $('#f_enrolment_id', m.el); if (e) e.setAttribute('aria-invalid', 'true'); throw new Error('This student has more than one enrolment. Choose which one the payment is for.'); }
-    const enrolmentId = st ? (v.enrolment_id || (enr.length === 1 ? enr[0].id : null)) : null;
+    if (st && enr.length + visits.length > 1 && !v.enrolment_id) { const e = $('#f_enrolment_id', m.el); if (e) e.setAttribute('aria-invalid', 'true'); throw new Error(visits.length ? 'Choose what this payment is for.' : 'This student has more than one enrolment. Choose which one the payment is for.'); }
+    const visit = !!st && vsIsClassPick(v.enrolment_id), enrolmentId = st && !visit ? (v.enrolment_id || oneEnr() || null) : null;
+    if (visit && split_on) throw fieldError('#f_enrolment_id', 'Class and renewal money is saved one person at a time. Untick the shared payment and record each person on their own.');
     const { phone, email, enrolment_id, closed_ok, ...pay } = v;
     if (enrolmentId && enrClosed(enr.find(x => x.id === enrolmentId)) && !closed_ok) throw fieldError('#f_closed_ok', 'Tick the box to add a payment to a closed enrolment.');
-    const row = Object.assign(pay, { payer_name: pay.payer_name || fullName(st), student_id: st ? st.id : null, enrolment_id: enrolmentId, created_by: ME.name }, nf);
+    const row = Object.assign(pay, { payer_name: pay.payer_name || fullName(st), student_id: st ? st.id : null, enrolment_id: enrolmentId, created_by: ME.name }, nf, visit ? vsPayFor(v.enrolment_id) : {});
     if (split_on) {
       if (found !== 'yes') throw fieldError('#f_found', 'A payment for more than one person can only be saved as found. Record each person on their own instead.');
       const all = await splitSave(m, row, splitRead(m, v.amount), true); if (all === false) return false;
@@ -948,19 +961,21 @@ function globalAddPayment() {
     toast(p && p.auto_verified && st ? payDoneMsg(v.method, p) : st ? payDoneMsg(v.method, p).replace(/^Payment recorded/, 'Payment recorded for ' + fullName(st)) : 'Payment recorded. It is under Unmatched until someone links it to a student.'); render();
   }, 'Save payment', idBoxHtml('Start with the student’s name (or their phone or email). If they are already in Yatra, pick them and their details and enrolment fill in. Otherwise the payment is saved unmatched and can be linked later.'));
   payFoundWire(m);
-  const pickedEnr = () => enr.find(e => e.id === ($('#f_enrolment_id', m.el).value || (enr.length === 1 ? enr[0].id : ''))) || null;
+  const pickedEnr = () => enr.find(e => e.id === ($('#f_enrolment_id', m.el).value || oneEnr())) || null;
   splitWire(m, () => { const s = lk && lk.get(); return { s: s || null, e: s ? pickedEnr() : null, name: s ? fullName(s) : '' }; });
   const wrap = $('#f_enrolment_id', m.el).parentElement; wrap.hidden = true;
   const ckWrap = $('#f_closed_ok', m.el).closest('.full'); ckWrap.hidden = true;
-  const syncClosed = () => { const id = $('#f_enrolment_id', m.el).value || (enr.length === 1 ? enr[0].id : ''); ckWrap.hidden = !enrClosed(enr.find(x => x.id === id)); };
+  const syncClosed = () => { const id = $('#f_enrolment_id', m.el).value || oneEnr(); ckWrap.hidden = !enrClosed(enr.find(x => x.id === id)); };
   $('#f_enrolment_id', m.el).addEventListener('change', syncClosed);
   lk = identityLookup(m, { ids: { phone: 'f_phone', email: 'f_email', name: 'f_payer_name' }, onChange: async st => {
-    m.split.draw(); enr = []; const sel0 = $('#f_enrolment_id', m.el);
+    m.split.draw(); enr = []; visits = []; const sel0 = $('#f_enrolment_id', m.el);
     if (!st) { wrap.hidden = true; sel0.innerHTML = ''; syncClosed(); return; }
     try { enr = await sel('nex_enrolments', 'select=id,qualification_id,year,stage&student_id=eq.' + st.id + '&deleted_at=is.null&order=enrolled_on.desc.nullslast'); } catch (e) { enr = []; }
+    if (VS.ready) { try { visits = vsVisitOpts(await sel('nex_class_bookings', 'select=id,status,sections,nex_class_sessions(class_date,kind)&student_id=eq.' + st.id), vsIs(st) || (st.course_type === 'class_only' && !enr.length)); } catch (e) { visits = []; } if (vsIs(st) && !visits.length) visits = [{ id: 'class', label: 'A class or renewal' }]; }
     if (lk.get() !== st) return;
-    sel0.innerHTML = selectOpts(enr.map(e => ({ id: e.id, label: (qualName(e.qualification_id) || 'Enrolment') + (e.year ? ' · ' + e.year : '') })), enr.length === 1 ? enr[0].id : '', enr.length > 1 ? 'Choose the enrolment' : null);
-    wrap.hidden = !enr.length; syncClosed();
+    sel0.innerHTML = selectOpts(enr.map(e => ({ id: e.id, label: (qualName(e.qualification_id) || 'Enrolment') + (e.year ? ' · ' + e.year : '') })).concat(visits), enr.length + visits.length === 1 ? (enr[0] || visits[0]).id : '', enr.length + visits.length > 1 ? (visits.length ? 'Choose what it is for' : 'Choose the enrolment') : null);
+    const wl = $('label', wrap); if (wl) wl.textContent = visits.length ? 'What is it for?' : 'Enrolment';
+    wrap.hidden = !(enr.length + visits.length); syncClosed();
   } });
   return m;
 }
@@ -1506,7 +1521,7 @@ function pmMovePreview(p, fromId, toId, pays, refunds) {
   return { from: { before: a, after: payCents(a - counts + linked) }, to: { before: b, after: payCents(b + counts - linked) } };
 }
 /* the student's total paid after this payment stops counting (void or delete) */
-const pmAfterPaid = (pays, p) => sumPaid((pays || []).filter(x => x.id !== p.id));
+const pmAfterPaid = (pays, p) => sumCourse((pays || []).filter(x => x.id !== p.id));
 const pmKindWord = total => total >= STUDENT_MIN ? 'Student' : 'Lead';
 /* what the person must read before they continue. kind: 'void', 'delete' or 'move'. imp comes from pmImpact. A warning with ack:true needs the tick. */
 function pmWarnings(kind, p, imp, target) {
@@ -1528,7 +1543,7 @@ function pmWarnings(kind, p, imp, target) {
     if (payDupes(imp.toPays, probe).length) w.push({ text: 'This looks like a duplicate of another payment for that student (same date and amount).' + (ME.admin ? ' You are an admin, so you can continue if you have checked it.' : ' Only an admin can ask to move it.'), ack: !!ME.admin, dup: true });
     if (target && enrClosed(target)) w.push({ text: ENR_CLOSED_WARN, ack: true });
     if (counts) {   /* the $200 line, both ways */
-      const fb = sumPaid(imp.pays), fa = pmAfterPaid(imp.pays, p), tb = sumPaid(imp.toPays), ta = payCents(tb + counts);
+      const fb = sumCourse(imp.pays), fa = pmAfterPaid(imp.pays, p), tb = sumCourse(imp.toPays), ta = payCents(tb + counts);
       if (fb >= STUDENT_MIN && fa < STUDENT_MIN) w.push({ text: 'The student it leaves goes from ' + money(fb) + ' to ' + money(fa) + '. That is under ' + money(STUDENT_MIN) + ', so they become a Lead.' });
       if (tb < STUDENT_MIN && ta >= STUDENT_MIN) w.push({ text: 'The student it goes to moves from ' + money(tb) + ' to ' + money(ta) + '. That reaches ' + money(STUDENT_MIN) + ', so they become a Student.' });
     }
@@ -1541,7 +1556,7 @@ function pmWarnings(kind, p, imp, target) {
     return w;
   }
   if (payConfirmed(p)) {
-    const before = sumPaid(imp.pays), after = pmAfterPaid(imp.pays, p);
+    const before = sumCourse(imp.pays), after = pmAfterPaid(imp.pays, p);
     w.push({ text: 'Their total paid goes from ' + money(before) + ' to ' + money(after) + '.' + (before >= STUDENT_MIN && after < STUDENT_MIN ? ' That is under ' + money(STUDENT_MIN) + ', so they become a Lead.' : '') });
   } else if (p.verify_status === 'pending_verification') w.push({ text: 'This payment is still waiting for Accounts to verify it, so their total paid does not change.' });
   if (processed) w.push({ text: 'Processing has already processed this payment.' });
@@ -1717,7 +1732,7 @@ const pmPendingPill = req => '<span class="nx-pmwaitbox"><span class="nx-pill ' 
 /* before and after for BOTH students and both enrolments. fromPays and toPays are every payment of each student; the refunds linked to the payment move with it. */
 function pmTransferPreview(p, fromEnrId, toEnrId, fromPays, toPays, fromRefunds, toRefunds) {
   const counts = payConfirmed(p) ? Number(p.amount || 0) : 0;
-  const fb = sumPaid(fromPays), tb = sumPaid(toPays), fa = payCents(fb - counts), ta = payCents(tb + counts);
+  const fb = sumCourse(fromPays), tb = sumCourse(toPays), fa = payCents(fb - (payClass(p) ? 0 : counts)), ta = payCents(tb + counts);
   const e = pmMovePreview(p, fromEnrId, toEnrId, (fromPays || []).concat(toPays || []), (fromRefunds || []).concat(toRefunds || []));
   return { from: { total: { before: fb, after: fa }, kind: { before: pmKindWord(fb), after: pmKindWord(fa) }, enr: e.from }, to: { total: { before: tb, after: ta }, kind: { before: pmKindWord(tb), after: pmKindWord(ta) }, enr: e.to } };
 }

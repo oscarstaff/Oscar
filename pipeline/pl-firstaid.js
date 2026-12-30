@@ -11,7 +11,7 @@ const CB = { q: '', sort: 'name', type: '', att: '' };
 const FB_SEL = new Set(); let FB_SEL_SID = '';   /* bookings ticked for the Mass flag setter; cleared when you change class day */
 const FB_SORTS = [['name', 'Name A to Z'], ['name_desc', 'Name Z to A'], ['seat', 'Seat number'], ['new', 'Newest booking']];
 /* the booking's student columns, plus the student's agent so the list can show who is an agent student */
-const fbCols = () => ctCols().replace('deleted_at', 'deleted_at,agent_id' + (PS.ready ? ',course_type' : ''));
+const fbCols = () => ctCols().replace('deleted_at', 'deleted_at,agent_id' + (PS.ready ? ',course_type' : '') + (VS.ready ? ',class_visitor' : ''));
 const bkAgentId = b => b.agent_id || (ctRec(b) || {}).agent_id || null;   /* the booking's own agent, else the student's (an archived student record does not count, like their name and email) */
 const FB_TYPES = [['student', 'Student'], ['walk_in', 'Walk-in'], ['agent_group', 'Agent group']];
 /* the plan for a full First Aid and CPR day, shown on the class card */
@@ -21,8 +21,8 @@ const FA_SECTIONS = [['info', 'Info session', 'Info'], ['first_aid', 'First Aid'
 /* What a person comes to a renewal and signature day for (Sanny, 30 Dec 2026). Kept in the booking's sections like a part-day booking; 'signature' needs scripts/sql/booking-signature-section.sql.
    No sections on a renewal booking = nobody said (older bookings), never "the whole day". */
 const REN_KEYS = ['first_aid', 'cpr', 'manual', 'signature'];
-const REN_OPTS = [['cpr', 'CPR only', ['cpr']], ['fa_cpr', 'First Aid + CPR', ['first_aid', 'cpr']], ['manual', 'Manual Handling', ['manual']], ['signature', 'Signature', ['signature']]];
-const renText = l => REN_OPTS.filter(o => o[0] === 'cpr' ? l.includes('cpr') && !l.includes('first_aid') : o[0] === 'fa_cpr' ? l.includes('first_aid') : l.includes(o[0])).map(o => o[0] === 'cpr' ? 'CPR' : o[1]).join(', ');
+const REN_OPTS = [['cpr', 'CPR only', ['cpr']], ['fa_cpr', 'First Aid + CPR', ['first_aid', 'cpr']], ['manual', 'Manual Handling', ['manual']]];   /* Signature is not a choice any more: signing is part of all three (Sanny, 30 Dec 2026). Older bookings that say it still show it. */
+const renText = l => REN_OPTS.concat([['signature', 'Signature']]).filter(o => o[0] === 'cpr' ? l.includes('cpr') && !l.includes('first_aid') : o[0] === 'fa_cpr' ? l.includes('first_aid') : l.includes(o[0])).map(o => o[0] === 'cpr' ? 'CPR' : o[1]).join(', ');
 const renNeedMsg = 'Tick what they are coming for.';
 const FA_PLANS = {
   std: { info: ['09:00', '11:00'], first_aid: ['11:00', '13:00'], break: ['13:00', '14:00'], cpr: ['14:00', '16:00'], manual: ['16:00', '17:00'] },
@@ -120,8 +120,8 @@ function bkWhyTag(cur, b) {
 }
 function fbRow(cur, b, i, payBy, showSeats) {
   const off = bkOff(b.status);
-  return '<tr class="nx-tr' + (b.conf_sent && !off ? ' nx-conf' : '') + '" data-b="' + b.id + '">' + (showSeats ? '<td class="nx-chk"><input type="checkbox" data-sel="' + b.id + '"' + (FB_SEL.has(b.id) ? ' checked' : '') + ' aria-label="Select ' + esc(b.name) + '"></td>' : '') + '<td class="nx-num">' + (i + 1) + '</td><td class="nx-namecell"><div class="nx-nameline' + (FB_DUP[b.id] || b.rescheduled_from ? ' wrap' : '') + '"><b>' + (b.nex_students ? '<a href="#/students/' + b.nex_students.id + '">' + esc(b.name) + '</a>' : esc(b.name)) + '</b>' + (FB_DUP[b.id] || '') + bkFromTag(b) + (b.booking_type === 'student' ? '<span class="nx-tag"' + (b.created_by ? ' title="Booked by ' + esc(b.created_by) + '"' : '') + '>Student</span>' : '<span class="nx-tag walk" title="' + esc([b.agent_id ? agentName(b.agent_id) : '', b.created_by ? 'Booked by ' + b.created_by : ''].filter(Boolean).join(' · ')) + '">' + (b.booking_type === 'walk_in' ? 'Walk-in' : 'Agent group') + '</span>') + (bkAgentId(b) && b.booking_type !== 'agent_group' ? (nm => '<span class="nx-tag agent" title="Agent: ' + esc(nm || 'not found') + '">Agent' + (nm ? '<span class="ag-n">: ' + esc(nm) + '</span>' : '') + '</span>')(agentName(bkAgentId(b))) : '') + (cur.kind !== 'renewal' && Array.isArray(b.sections) && b.sections.length ? '<span class="nx-tag part" title="Attends only: ' + esc(FA_SECTIONS.filter(x => b.sections.includes(x[0])).map(x => x[1]).join(', ')) + '">' + esc(FA_SECTIONS.filter(x => b.sections.includes(x[0])).map(x => x[2]).join(' + ')) + '</span>' : '') + bkWhyTag(cur, b) + '</div><span class="nx-sub" title="' + esc([fmtPhone(b.phone), b.email].filter(Boolean).join(' · ')) + '">' + esc([fmtPhone(b.phone), b.email].filter(Boolean).join(' · ') || 'No contact details') + '</span><span class="nx-sub">' + esc(bkBookedBy(b)) + '</span></td>' +
-      '<td class="nx-paytd">' + bookingPayCell(b, payBy[b.student_id]) + '</td><td class="nx-atttd">' + attCell(b) + '</td>' +
+  return '<tr class="nx-tr' + (b.conf_sent && !off ? ' nx-conf' : '') + '" data-b="' + b.id + '">' + (showSeats ? '<td class="nx-chk"><input type="checkbox" data-sel="' + b.id + '"' + (FB_SEL.has(b.id) ? ' checked' : '') + ' aria-label="Select ' + esc(b.name) + '"></td>' : '') + '<td class="nx-num">' + (i + 1) + '</td><td class="nx-namecell"><div class="nx-nameline' + (FB_DUP[b.id] || b.rescheduled_from ? ' wrap' : '') + '"><b>' + (b.nex_students ? '<a href="#/students/' + b.nex_students.id + '">' + esc(b.name) + '</a>' : esc(b.name)) + '</b>' + (FB_DUP[b.id] || '') + (vsIs(ctRec(b)) ? '<span class="nx-tag" title="Only comes for classes: no follow-ups">Class visitor</span>' : '') + bkFromTag(b) + (b.booking_type === 'student' && vsIs(ctRec(b)) ? '' : b.booking_type === 'student' ? '<span class="nx-tag"' + (b.created_by ? ' title="Booked by ' + esc(b.created_by) + '"' : '') + '>Student</span>' : '<span class="nx-tag walk" title="' + esc([b.agent_id ? agentName(b.agent_id) : '', b.created_by ? 'Booked by ' + b.created_by : ''].filter(Boolean).join(' · ')) + '">' + (b.booking_type === 'walk_in' ? 'Walk-in' : 'Agent group') + '</span>') + (bkAgentId(b) && b.booking_type !== 'agent_group' ? (nm => '<span class="nx-tag agent" title="Agent: ' + esc(nm || 'not found') + '">Agent' + (nm ? '<span class="ag-n">: ' + esc(nm) + '</span>' : '') + '</span>')(agentName(bkAgentId(b))) : '') + (cur.kind !== 'renewal' && Array.isArray(b.sections) && b.sections.length ? '<span class="nx-tag part" title="Attends only: ' + esc(FA_SECTIONS.filter(x => b.sections.includes(x[0])).map(x => x[1]).join(', ')) + '">' + esc(FA_SECTIONS.filter(x => b.sections.includes(x[0])).map(x => x[2]).join(' + ')) + '</span>' : '') + bkWhyTag(cur, b) + '</div><span class="nx-sub" title="' + esc([fmtPhone(b.phone), b.email].filter(Boolean).join(' · ')) + '">' + esc([fmtPhone(b.phone), b.email].filter(Boolean).join(' · ') || 'No contact details') + '</span><span class="nx-sub">' + esc(bkBookedBy(b)) + '</span></td>' +
+      '<td class="nx-paytd">' + bookingPayCell(cur, b, payBy[b.student_id], payBy.bad) + '</td><td class="nx-atttd">' + attCell(b) + '</td>' +
       '<td class="nx-flagcell"><div class="nx-flags">' + bookingFlags(cur, b, showSeats && !off) + '</div></td>' +
       (showSeats ? '<td class="nx-seatcell">' + (b.seat_no ? '<b>Seat ' + b.seat_no + '</b>' : (off ? '' : '<button class="nx-btn sm" data-seat="' + b.id + '" title="Give the next free seat">Allocate</button>')) + '</td>' : '') +
       '<td class="nx-actcell"><div class="nx-btnrow">' + (cur.kind !== 'renewal' && !off ? (fl => '<button class="nx-btn sm icon' + (b.conf_sent ? ' nx-sentbtn' : lockCls(fl)) + '" data-conf="' + b.id + '"' + (b.conf_sent ? ' disabled title="Confirmation email already sent"' : ' title="' + lockLabel(fl, 'Email confirmation', LOCK.flag) + '"' + lockIf(fl, LOCK.flag)) + ' aria-label="' + (b.conf_sent ? 'Confirmation email already sent to ' + esc(b.name) : lockLabel(fl, 'Email confirmation to ' + b.name, LOCK.flag)) + '">' + ico('mail') + '</button>')(canFlag()) : '') + '<button class="nx-btn sm" data-edit="' + b.id + '">Edit</button></div></td></tr>';
@@ -143,7 +143,7 @@ route(/^\/firstaid(?:\/([0-9a-f-]{36}))?$/, async m => {
   const [sess0, trs] = await Promise.all([
     sel('nex_class_sessions', 'select=*&kind=neq.renewal&class_date=gte.' + back + (CF.to ? '&class_date=lte.' + CF.to : '') + (CF.trainer ? '&trainer=eq.' + encodeURIComponent(CF.trainer) : '') + '&order=class_date.asc,kind.asc&limit=' + (CF.from || CF.to ? 200 : 60)),
     sel('nex_trainers', 'select=*&order=name').catch(() => REF.trainers || []),
-    psReady(),   /* the course type is on each row */
+    psReady(), vsReady(),   /* the course type and Class visitor are on each row */
   ]);
   let sessions = sess0; REF.trainers = trs;
   const trainerNames = Array.from(new Set(trs.filter(t => t.active).map(t => t.name))).sort((a, c) => a.localeCompare(c, 'en', { sensitivity: 'base' }));
@@ -161,14 +161,16 @@ route(/^\/firstaid(?:\/([0-9a-f-]{36}))?$/, async m => {
   if (!cur && filtered) FA_UI.days = true;
   const head = pageHead('aid', 'First Aid and CPR', 'Class', faHeadActions());
   const bar = faFilterBar(trainerNames, o, filtered);
-  afterRender(() => bindFirstAid(cur, books, { payBy, live }));
+  afterRender(() => { vsSegBind(); bindFirstAid(cur, books, { payBy, live, payBad }); });
   if (!cur) return head + '<div class="nx-card fa-top">' + bar + (filtered ? empty('No class days match', 'Try clearing a filter or widening the dates.') : empty('No classes scheduled', 'Add the next class day to start taking bookings.')) + '</div>';
   var live = books.filter(b => !bkOff(b.status));
   /* the booking and the payment are separate things: a booking is confirmed whether or not anything is paid, and each payment has its own status */
   /* a booking whose confirmation email has been sent shows green (table nex_class_confirm_mail, status sent) */
   { const cm = live.length ? await sel('nex_class_confirm_mail', 'select=booking_id&status=eq.sent&booking_id=in.' + inList(live.map(b => b.id))).catch(() => []) : [], cs = new Set(cm.map(x => x.booking_id)); books.forEach(b => { b.conf_sent = cs.has(b.id); }); }
   var payBy = {}; const sids = live.map(b => b.student_id).filter(Boolean);
-  if (sids.length) (await sel('nex_payments', 'select=student_id,amount,method,verify_status,handover_status&student_id=in.' + inList(sids)).catch(() => [])).forEach(p => (payBy[p.student_id] = payBy[p.student_id] || []).push(p));
+  var payBad = false;   /* the payments could not be read: every row says so, because an empty list would read as Not paid */
+  if (sids.length) { try { (await sel('nex_payments', 'select=' + PAY_FA_COLS() + '&student_id=in.' + inList(sids))).forEach(p => (payBy[p.student_id] = payBy[p.student_id] || []).push(p)); if (VS.ready) await vsLoadLines(live); } catch (e) { payBad = true; } }
+  const vsN = await vsCount();
   const offs = books.filter(b => bkOff(b.status));
   /* a renewal day belongs to the class on the same date: the full class links to it with one small button, and the renewal day links back */
   let renBtn = '';
@@ -192,7 +194,8 @@ route(/^\/firstaid(?:\/([0-9a-f-]{36}))?$/, async m => {
   const hid = on => on ? '' : ' style="display:none"';
   const allSent = live.every(b => b.conf_sent), canAddBk = !closed || !!ME.admin;
   const massAttr = canFlag() ? ' aria-disabled="true" data-lock="' + FA_TICK_FIRST + '"' : lockIf(false, LOCK.flag);
-  return (m[1] ? backBar('#/firstaid') : '') + head +
+  payBy.bad = payBad;
+  return (m[1] ? backBar('#/firstaid') : '') + head + vsSeg('days', vsN) +
     '<div class="nx-card fa-top">' + bar +
     '<div class="fa-daysrow"><div class="nx-days" id="faDays">' + chips + '</div></div>' +
     '<div class="fa-sum"><h2 class="fa-sum-t">' + (isRenDay ? 'Renewal and signature day · ' : '') + d.wd + ' ' + d.dm + (cur.trainer ? '<span class="nx-muted"> · ' + esc(cur.trainer) + '</span>' : '') + '</h2>' +
@@ -220,20 +223,21 @@ async function newestEnrolment(sid) {
   return (await sel('nex_enrolments', 'select=id,student_id,qualification_id,stage,enrolled_on&student_id=eq.' + sid + '&deleted_at=is.null&order=enrolled_on.desc.nullslast,created_at.desc&limit=1'))[0] || null;
 }
 /* the + button on a booking: the form says which course the payment goes to. If the courses cannot be read, nothing opens, so a payment is never saved without its course by accident. */
-async function bookingPay(x, btn, after) {
+async function bookingPay(cur, x, btn, after) {
   if (btn.disabled) return; btn.disabled = true;
   try {
-    const s = x.nex_students || {};
-    paymentForm({ student: { id: x.student_id, first_name: s.first_name || x.name, last_name: s.last_name || '' }, enrolment: await newestEnrolment(x.student_id), showCourse: true, after });
+    const s = x.nex_students || {}, e = await newestEnrolment(x.student_id);
+    paymentForm({ student: { id: x.student_id, first_name: s.first_name || x.name, last_name: s.last_name || '' }, enrolment: e, showCourse: true, what: vsBookingChoices(cur, x, e), after });
   } catch (e) { showError(e); } finally { btn.disabled = false; }
 }
 /* the payment next to a booking: what is confirmed, what still waits for Accounts, and a button to enter a payment (cash or bank transfer for the Evershine team) */
-function bookingPayCell(b, list) {
+function bookingPayCell(cur, b, list, bad) {
   list = list || [];
   const ok = sumPaid(list), pend = sumPending(list);
-  let h = ok ? '<span class="nx-pill ok">Paid ' + money(ok) + '</span>' : (pend ? '' : '<span class="nx-muted">No payment yet</span>');
+  let h = bad ? '<span class="nx-pill warn" title="The payments could not be loaded. Refresh the page.">Payments not loaded</span>' : ok ? '<span class="nx-pill ok">Paid ' + money(ok) + '</span>' : (pend ? '' : '<span class="nx-muted">No payment yet</span>');
   if (pend) h += '<span class="nx-pill warn" title="Waiting for verification">' + money(pend) + ' pending</span>';
-  return '<div class="nx-paycell"><div class="nx-paytop">' + h + (b.student_id && canCash() ? '<button class="nx-btn sm icon" data-pay="' + b.id + '" title="Add a payment" aria-label="Add a payment for ' + esc(b.name) + '">' + ico('plus') + '</button>' : '') + '</div></div>';
+  let under = ''; if (VS.ready && !bad) [h, under] = vsPayPills(cur, b, list);
+  return '<div class="nx-paycell"><div class="nx-paytop">' + h + (b.student_id && canCash() ? '<button class="nx-btn sm icon" data-pay="' + b.id + '" title="Add a payment" aria-label="Add a payment for ' + esc(b.name) + '">' + ico('plus') + '</button>' : '') + '</div>' + under + '</div>';
 }
 function attCell(b) {
   if (b.status === 'attended') return '<div class="nx-stack-cell"><div class="nx-att-top"><span class="nx-pill ok">Attended</span>' + bkUndoBtn(b) + '</div><span class="nx-att-by">' + esc(b.attendance_by || '') + (b.attendance_at ? ' · ' + esc(fmtDT(b.attendance_at)) : '') + '</span></div>';
@@ -302,7 +306,7 @@ function bindFirstAid(cur, books, ctx) {
   };
   /* after a payment is saved: reload that student's payments only, then redraw their row */
   const payDone = async x => {
-    try { const r = await sel('nex_payments', 'select=student_id,amount,method,verify_status,handover_status&student_id=eq.' + x.student_id); if (ctx.payBy) ctx.payBy[x.student_id] = r; } catch (e) { return render(); }
+    try { const r = await sel('nex_payments', 'select=' + PAY_FA_COLS() + '&student_id=eq.' + x.student_id); if (ctx.payBy) ctx.payBy[x.student_id] = r; } catch (e) { return render(); }
     patchRow(x.id, true);
   };
   /* flags: press QS or PP in the list. It always asks first, so a stray click changes nothing. */
@@ -372,7 +376,7 @@ function bindFirstAid(cur, books, ctx) {
   const bindRows = () => {
     fbRoles();
     const box = $('#fbRows'); if (!box) return;
-    $$('[data-pay]', box).forEach(b => b.onclick = e => { e.stopPropagation(); const x = by(b.dataset.pay); if (x && x.student_id) bookingPay(x, b, () => payDone(x)); });
+    $$('[data-pay]', box).forEach(b => b.onclick = e => { e.stopPropagation(); const x = by(b.dataset.pay); if (x && x.student_id) bookingPay(cur, x, b, () => payDone(x)); });
     $$('[data-edit]', box).forEach(b => b.onclick = e => { e.stopPropagation(); bookingForm(cur, by(b.dataset.edit), books); });
     $$('[data-conf]', box).forEach(b => b.onclick = e => { e.stopPropagation(); const x = by(b.dataset.conf); if (x) confirmEmail(cur, books, x); });
     $$('[data-att]', box).forEach(sl => { sl.onclick = e => e.stopPropagation(); sl.onchange = e => { e.stopPropagation(); const x = by(sl.dataset.att), v = sl.value; sl.value = ''; if (!x || !v) return; if (v === 'attended') bkAttended(x, () => patchRow(x.id)); else attendanceModal(x, v); }; });
@@ -604,9 +608,11 @@ function courseTypeModal(b, after) {
 }
 function bookingForm(cur, b, books) {
   b = b || {}; let studentId = b.student_id || null, lk = null;
+  let someoneNew = '', vsTyped = null, madeId = null;   /* someoneNew: staff looked at the match and said it is somebody else (for these details only) */
   const askCourse = !b.id && cur.kind !== 'renewal' && PS.ready;   /* Full course / Class only, for a new booking on a full class day (not renewals) */
   const rec = b.id && studentId ? ctRec(b) : null;   /* a saved, linked booking: the record's details win */
-  const f = ctBookingFields(b, rec).concat([
+  const need = !b.id && VS.ready;   /* a new booking needs a full name, phone and email (agent groups do not) */
+  const f = ctBookingFields(b, rec).concat(need ? [{ k: 'one_name', label: 'They only have one name', type: 'check', full: true }] : [], [
     { k: 'booking_type', label: 'Booking type', type: 'select', options: [{ id: 'student', label: 'Student' }, { id: 'walk_in', label: 'Walk-in' }, { id: 'agent_group', label: 'Agent group' }], value: b.booking_type || 'student' },
     { k: 'agent_id', label: 'Agent', type: 'select', options: REF.agents.filter(a => a.active), value: b.agent_id, blank: 'None' },
     /* Full course or Class only: asked on a new booking only when the person's record does not have it (psCourseLock fills it in and locks it when it does) */
@@ -615,6 +621,7 @@ function bookingForm(cur, b, books) {
     { k: 'quiz_sent', label: 'Quiz link sent', type: 'check', value: b.quiz_sent }]);
   if (b.id) f.splice(1, 0, { type: 'help', text: bkBookedBy(b) + '.' });   /* an existing booking says who made it */
   if (cur.kind !== 'renewal') f.push({ k: 'placement_plan', label: 'Placement plan', type: 'select', options: Object.keys(PLAN_PL).map(k => ({ id: k, label: PLAN_PL[k] })), value: b.placement_plan, blank: 'Not set', help: 'Yes = going ahead with placement. Done = placement sorted. No = not doing placement. Not set = the student’s Placement status stays as it is.' });
+  if (need) f.forEach(x => { if (x.k === 'name') x.label = 'Full name'; else if (x.k === 'phone' || x.k === 'email') x.label += ' *'; });
   const ren = cur.kind === 'renewal', runs = ren ? REN_KEYS : faRunning(cur);
   /* what a student can sign up for: CPR is issued with First Aid, so First Aid always comes with CPR */
   const OPTS = ren ? REN_OPTS : [['info', 'Info session', ['info']], ['fa_cpr', 'First Aid + CPR', ['first_aid', 'cpr']], ['cpr', 'CPR only', ['cpr']], ['manual', 'Manual Handling', ['manual']]]
@@ -625,16 +632,17 @@ function bookingForm(cur, b, books) {
     f.push({ type: 'help', text: ren ? 'What are they here for? Tick everything they are coming for.' : 'What this person is attending. Untick anything they are not doing: their confirmation email lists only what is ticked, with those times.' });
     OPTS.forEach(o => f.push({ k: 'sec_' + o[0], label: o[1], type: 'check', value: on[o[0]] }));
   }
-  if (ren && b.id) f.push({ k: 'signature_done', label: 'Signature done', type: 'check', value: b.signature_done });
   if (!canFlag()) f.forEach(x => { if (['quiz_sent', 'placement_plan', 'signature_done'].includes(x.k)) x.locked = LOCK.flag; });   /* the flags are Evershine's: shown, locked and never sent for anyone else. Seats are never typed in here: only the Allocate button gives a seat. */
   f.push({ k: 'note', label: 'Note', type: 'textarea', value: b.note, full: true });
   const e = b.entered || b;
-  const top = b.id ? (studentId ? ctLinkBar({ sid: studentId, rec, noun: 'booking', entered: rec ? ctAsEntered([[e.name, b.name], [e.phone, b.phone], [e.email, b.email]]) : '' }) : '') : idBoxHtml('Type the name, phone and email. If they are already a student or lead, they show up here and their details fill in. If they are not in Yatra yet, they are added as a new lead when you save.');
+  const top = b.id ? (studentId ? ctLinkBar({ sid: studentId, rec, noun: 'booking', entered: rec ? ctAsEntered([[e.name, b.name], [e.phone, b.phone], [e.email, b.email]]) : '' }) : '') : idBoxHtml('Type the name, phone and email. If they are already a student or lead, they show up here and their details fill in. ' + (!need ? 'If they are not in Yatra yet, they are added as a new lead when you save.' : cur.kind === 'renewal' ? 'Someone new is saved as a Class visitor: no follow-ups, not on Leads.' : 'Someone new is saved as a lead for Full course, or a Class visitor for Class only.'));
   const m = formModal(b.id ? 'Edit booking' : 'Add booking', f, async v => {
+    const oneName = !!v.one_name; delete v.one_name;
+    if (need && v.booking_type !== 'agent_group') { const w = lk && lk.get(), g = k => ($('#f_' + k, m.el) || {}).value; vsNeedAll(m, { name: v.name, phone: g('phone'), email: g('email'), one_name: oneName }, w); }
     const ctype = v.course_type || ''; delete v.course_type;   /* it belongs to the person, never to the booking row */
     if (runs.length > 1 && OPTS.length) {
       const got = new Set(); OPTS.forEach(o => { if (v['sec_' + o[0]]) o[2].forEach(k => got.add(k)); delete v['sec_' + o[0]]; });
-      const old = ren && b.id && !(b.sections || []).length;   /* an older renewal booking that never said: other details can still be saved */
+      const old = ren && b.id && (b.sections || []).every(k => k === 'signature');   /* an older renewal booking that never said, or said only Signature: other details can still be saved */
       if (!got.size && !old) throw fieldError('sec_' + OPTS[0][0], ren ? renNeedMsg : 'Tick at least one thing they are attending.');
       if (got.size) v.sections = !ren && runs.every(k => got.has(k)) ? null : runs.filter(k => got.has(k));
     }
@@ -652,12 +660,16 @@ function bookingForm(cur, b, books) {
     /* Full course / Class only: asked unless the chosen person's record already has it. Checked before anyone is added, so a refusal leaves nothing behind. */
     const needCourse = askCourse && v.booking_type !== 'agent_group';
     if (needCourse && !ctype && !(studentId && (await psCourseOf(studentId)).type)) throw fieldError('course_type', 'Choose Full course or Class only.');
-    let newLead = false;
+    let newLead = false, newVis = false, nowLead = false; const who0 = lk ? lk.get() : null, askKey = () => ['name', 'phone', 'email'].map(k => ctLow(($('#f_' + k, m.el) || {}).value)).join('|'); const vis = cur.kind === 'renewal' || ctype === 'class_only';
+    if (need && !studentId && v.booking_type !== 'agent_group' && someoneNew !== askKey()) {   /* the same phone, email or full name is already in Yatra: ask, never link or add a second record by itself */
+      const nm = ctTxt(v.name).split(/\s+/), hit = await findDupes({ first_name: nm[0], last_name: nm.slice(1).join(' '), phone: v.phone, email: v.email });
+      if (hit.length) { vsAskBox(m, hit, p => { if (p) { vsTyped = { id: p.id, phone: v.phone, email: v.email }; lk.use(p); } else someoneNew = askKey(); const go_ = $('.modal-f .nx-btn.primary', m.el); if (go_) go_.focus(); }); return false; }
+    }
     if (!b.id && lk && lk.use2()) v.use_email2 = true;
     if (!b.id && !studentId && v.booking_type !== 'agent_group') {
       /* nobody found for this person: find them by email (main or second), phone or name, or add them as a lead ("From class booking") */
-      const lead = await api('rpc/nex_find_or_create_lead', { method: 'POST', body: { p_name: v.name, p_phone: v.phone || null, p_email: v.email || null, p_note: 'From class booking' } }).then(r => r.json());
-      studentId = lead.id; newLead = !!lead.created;
+      const lead = await (need ? api('rpc/nex_book_person', { method: 'POST', body: { p_name: v.name, p_phone: v.phone, p_email: v.email, p_visitor: vis, p_new: someoneNew === askKey() } }) : api('rpc/nex_find_or_create_lead', { method: 'POST', body: { p_name: v.name, p_phone: v.phone || null, p_email: v.email || null, p_note: 'From class booking' } })).then(r => r.json());
+      studentId = lead.id; newLead = !!lead.created && !(need && vis); newVis = !!lead.created && need && vis; madeId = lead.created ? lead.id : null;
       /* the database decides who it is; if the address typed is that person's second one, the booking says so */
       if (studentId && !newLead && v.email && await ctReady()) {
         const x = (await sel('nex_students', 'select=email,email2&id=eq.' + studentId).catch(() => []))[0];
@@ -670,10 +682,12 @@ function bookingForm(cur, b, books) {
         /* Course type goes on the person, only when the form was asking (the field was not locked to a value already on their record); no enrolment is made, changed or linked */
         const cs = $('#f_course_type', m.el);
         if (needCourse && ctype && studentId && !(cs && cs.disabled)) await psSaveCourse(studentId, ctype);
+        if (need && who0 && v.booking_type !== 'agent_group') { const t = vsTyped && vsTyped.id === studentId ? vsTyped : {}; await vsAddContact(studentId, { phone: t.phone || ($('#f_phone', m.el) || {}).value, email: t.email || ($('#f_email', m.el) || {}).value }); }
+        if (who0 && !vis && needCourse && vsIs(who0) && (ctype || (await psCourseOf(studentId)).type) === 'full') { await api('rpc/nex_visitor_lead', { method: 'POST', body: { p_student: studentId } }); nowLead = true; }   /* a visitor doing the full course is a lead */
         await ins('nex_class_bookings', Object.assign({ session_id: cur.id, student_id: studentId, created_by: ME.name }, v), true);
       }
-    } catch (e) { throw e; }
-    toast(newLead ? 'Booking saved. ' + v.name + ' was added as a new lead.' : 'Booking saved', false, planNoUndo([b], v.placement_plan) ? false : undefined); render();
+    } catch (e) { if (madeId) { studentId = madeId; const nw = (await sel('nex_students', 'select=id,first_name,last_name,email,phone,phone2' + (CT.ready ? ',email2' : '') + (VS.ready ? ',class_visitor,course_type' : '') + '&id=eq.' + madeId).catch(() => []))[0]; if (nw && lk) lk.use(nw); } throw e; }   /* they are in Yatra now: pressing Save again uses them, never a second record */
+    toast(newLead ? 'Booking saved. ' + v.name + ' was added as a new lead.' : newVis ? 'Booking saved. ' + v.name + ' was added as a Class visitor.' : nowLead ? 'Booking saved. ' + fullName(who0) + ' is now a lead.' : 'Booking saved', false, planNoUndo([b], v.placement_plan) ? false : undefined); render();
   }, 'Save booking', top);
   { const fa = $('#f_sec_fa_cpr', m.el), cp = $('#f_sec_cpr', m.el);
     if (fa && cp) { fa.addEventListener('change', () => { if (fa.checked) cp.checked = false; }); cp.addEventListener('change', () => { if (cp.checked) fa.checked = false; }); } }
@@ -707,7 +721,7 @@ function bookingForm(cur, b, books) {
     }
     if (cur.kind !== 'renewal' && !bkOff(b.status)) { const eb = iconBtn('mail', 'Email confirmation'); if (!canFlag()) lockEl(eb, LOCK.flag); eb.onclick = () => { if (!canFlag()) return; m.close(); confirmEmail(cur, books, b); }; foot.prepend(eb); }
   } else {
-    lk = identityLookup(m, { ids: { name: 'f_name', phone: 'f_phone', email: 'f_email' }, lock: true, second: true, onChange: st => { studentId = st ? st.id : null; if (st) { const bt = $('#f_booking_type', m.el); if (bt) bt.value = 'student'; } bkNoneNote(m, st); if (askCourse) { psCourseLock(m, studentId, 'f_course_type'); psCourseHide(m); } } });
+    lk = identityLookup(m, { ids: { name: 'f_name', phone: 'f_phone', email: 'f_email' }, lock: true, fill: need, second: true, onChange: st => { studentId = st ? st.id : null; const on1 = $('#f_one_name', m.el); if (on1) on1.closest('.nx-fld, .full, label').hidden = !!st; if (st) { const bt = $('#f_booking_type', m.el); if (bt) bt.value = 'student'; } bkNoneNote(m, st); if (askCourse) { psCourseLock(m, studentId, 'f_course_type'); psCourseHide(m); } } });
     if (askCourse) { const bt = $('#f_booking_type', m.el), cs = $('#f_course_type', m.el); if (bt) bt.addEventListener('change', () => psCourseHide(m)); if (cs) cs.setAttribute('aria-required', 'true'); }
   }
 }
