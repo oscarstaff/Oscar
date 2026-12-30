@@ -1,4 +1,4 @@
--- NOT APPLIED YET. Safe to run again. One transaction. Run it BEFORE the page that uses it (the page works without it: the new parts stay hidden).
+-- APPLIED to the live project on 30 Dec 2026 (tested first on a copy of the live structure). Safe to run again. One transaction. Run it BEFORE the page that uses it (the page works without it: the new parts stay hidden).
 -- WHAT IT DOES (Sanny, 30 Dec 2026)
 --   1. nex_payments.pay_for = 'class' marks money for a renewal, a signature or a class, and booking_id says which visit. Everything else (null) is as before: course money.
 --   2. That money never counts as paid on a course, towards the $200 that makes someone a Student, or towards the placement minimum.
