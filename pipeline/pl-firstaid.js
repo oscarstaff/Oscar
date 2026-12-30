@@ -23,6 +23,13 @@ const FA_SECTIONS = [['info', 'Info session', 'Info'], ['first_aid', 'First Aid'
 const REN_KEYS = ['first_aid', 'cpr', 'manual', 'signature'];
 const REN_OPTS = [['cpr', 'CPR only', ['cpr']], ['fa_cpr', 'First Aid + CPR', ['first_aid', 'cpr']], ['manual', 'Manual Handling', ['manual']]];   /* Signature is not a choice any more: signing is part of all three (Sanny, 30 Dec 2026). Older bookings that say it still show it. */
 const renText = l => REN_OPTS.concat([['signature', 'Signature']]).filter(o => o[0] === 'cpr' ? l.includes('cpr') && !l.includes('first_aid') : o[0] === 'fa_cpr' ? l.includes('first_aid') : l.includes(o[0])).map(o => o[0] === 'cpr' ? 'CPR' : o[1]).join(', ');
+/* the parts of a full class day someone can come for, on its own or together: CPR is issued with First Aid, so First Aid always comes with CPR */
+const FULL_OPTS = [['info', 'Info session', ['info']], ['fa_cpr', 'First Aid + CPR', ['first_aid', 'cpr']], ['cpr', 'CPR only', ['cpr']], ['manual', 'Manual Handling', ['manual']]];
+const fullOptsFor = day => { const runs = faRunning(day); return runs.length > 1 ? FULL_OPTS.filter(o => o[2].every(k => runs.includes(k))) : []; };
+/* Book class: everything starts ticked = the whole day */
+const partTicksHtml = day => fullOptsFor(day).length ? '<fieldset class="nx-renwhy"><legend class="nx-lbl">Which parts are they doing? *</legend>' + fullOptsFor(day).map(o => '<label class="nx-check"><input type="checkbox" data-ren="' + o[0] + '"' + (o[0] === 'cpr' ? '' : ' checked') + '> <span>' + o[1] + '</span></label>').join('') + '</fieldset><div class="nx-help">Leave them ticked for the whole day. Untick what they are not doing: their confirmation email lists only what is ticked.</div>' : '';
+/* null = the whole day, [] = nothing ticked */
+function partTicksRead(root, day) { const l = fullOptsFor(day); if (!l.length) return null; const got = new Set(); $$('[data-ren]', root).forEach(i => { if (i.checked) (l.find(o => o[0] === i.dataset.ren) || [0, 0, []])[2].forEach(k => got.add(k)); }); const runs = faRunning(day); return runs.every(k => got.has(k)) ? null : runs.filter(k => got.has(k)); }
 const renNeedMsg = 'Tick what they are coming for.';
 const FA_PLANS = {
   std: { info: ['09:00', '11:00'], first_aid: ['11:00', '13:00'], break: ['13:00', '14:00'], cpr: ['14:00', '16:00'], manual: ['16:00', '17:00'] },
@@ -624,7 +631,7 @@ function bookingForm(cur, b, books) {
   if (need) f.forEach(x => { if (x.k === 'name') x.label = 'Full name'; else if (x.k === 'phone' || x.k === 'email') x.label += ' *'; });
   const ren = cur.kind === 'renewal', runs = ren ? REN_KEYS : faRunning(cur);
   /* what a student can sign up for: CPR is issued with First Aid, so First Aid always comes with CPR */
-  const OPTS = ren ? REN_OPTS : [['info', 'Info session', ['info']], ['fa_cpr', 'First Aid + CPR', ['first_aid', 'cpr']], ['cpr', 'CPR only', ['cpr']], ['manual', 'Manual Handling', ['manual']]]
+  const OPTS = ren ? REN_OPTS : FULL_OPTS
     .filter(o => o[2].every(k => runs.includes(k)));
   if (runs.length > 1 && OPTS.length) {
     const mine = Array.isArray(b.sections) ? b.sections : null;   /* null = the whole day */
