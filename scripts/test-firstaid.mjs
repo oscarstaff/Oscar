@@ -5,12 +5,24 @@ import vm from 'node:vm';
 import assert from 'node:assert/strict';
 
 const src = fs.readFileSync('pipeline/pl-firstaid.js', 'utf8');
-const ctx = vm.createContext({ route() {}, console, ctCols: () => 'nex_students(id,first_name,deleted_at,email2)', ctRec: x => { let r = x && x.nex_students; if (Array.isArray(r)) r = r[0]; return r && !r.deleted_at ? r : null; } });
-vm.runInContext(src + '\nthis.T = { faFree, faSeatLine, faBookingsText, faFiltLabel, faQsTone, faPpTone, bkAgentId, fbCols };', ctx);
+const ctx = vm.createContext({ route() {}, console, PS: { ready: true }, ME: {}, PS_COURSE: [{ id: 'full', label: 'Full course' }, { id: 'class_only', label: 'Class only' }], bkOff: s => s === 'cancelled', esc: v => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), ctCols: () => 'nex_students(id,first_name,deleted_at,email2)', ctRec: x => { let r = x && x.nex_students; if (Array.isArray(r)) r = r[0]; return r && !r.deleted_at ? r : null; } });
+vm.runInContext(src + '\nthis.T = { faFree, faSeatLine, faBookingsText, faFiltLabel, faQsTone, faPpTone, bkAgentId, fbCols, renText, REN_OPTS, bkWhyTag, renTicksHtml };', ctx);
 const { faFree, faSeatLine, faBookingsText, faFiltLabel, faQsTone, faPpTone, bkAgentId, fbCols } = ctx.T;
 const strip = h => h.replace(/<[^>]+>/g, '');
 let n = 0; const t = (name, fn) => { fn(); n++; console.log('ok  ' + name); };
 
+t('renewal bookings say what they are for; an old one that never said gets a button', () => {
+  const { renText, bkWhyTag, renTicksHtml } = ctx.T, R = { kind: 'renewal' }, F = { kind: 'full' };
+  assert.equal(renText(['cpr']), 'CPR'); assert.equal(renText(['first_aid', 'cpr']), 'First Aid + CPR'); assert.equal(renText(['first_aid', 'cpr', 'manual', 'signature']), 'First Aid + CPR, Manual Handling, Signature'); assert.equal(renText(['cpr', 'signature']), 'CPR, Signature'); assert.equal(renText(['signature']), 'Signature');
+  assert.equal(strip(bkWhyTag(R, { id: 'b1', sections: ['signature'] })), 'Signature'); assert.match(bkWhyTag(R, { id: 'b1', name: '"><img src=x>', sections: null }), /data-why="b1"/); assert.doesNotMatch(bkWhyTag(R, { id: 'b1', name: '"><img src=x>' }), /<img/); assert.doesNotMatch(bkWhyTag(R, { id: 'b1', status: 'cancelled' }), /data-why/);
+  const s = t => ({ id: 'b2', nex_students: { id: 's', course_type: t } }); assert.equal(strip(bkWhyTag(F, s('full'))), 'Full course'); assert.equal(strip(bkWhyTag(F, s('class_only'))), 'Class only'); assert.match(bkWhyTag(F, s(null)), /data-ctype="b2"/); assert.equal(bkWhyTag(F, { id: 'b3' }), '', 'no profile: nowhere to keep it'); assert.equal(bkWhyTag(F, { ...s(null), booking_type: 'agent_group' }), '');
+  ctx.ME.viewOnly = true; assert.doesNotMatch(bkWhyTag(F, s(null)), /<button/); ctx.ME.viewOnly = false;
+  assert.match(renTicksHtml(['first_aid', 'cpr']), /data-ren="fa_cpr" checked/); assert.doesNotMatch(renTicksHtml(['first_aid', 'cpr']), /data-ren="cpr" checked/); assert.doesNotMatch(renTicksHtml(null), /checked/);
+});
+t('class done: a renewal still counts, someone who only comes to sign does not', () => {
+  const c = fs.readFileSync('pipeline/pl-classes.js', 'utf8'), f = new Function(c.slice(c.indexOf('const BK_NEED_ALL'), c.indexOf('/* The class booking shown in the people list')) + 'return classDoneFor;')(), b = (sections, status = 'booked') => [{ status, sections, nex_class_sessions: { kind: 'renewal' } }];
+  assert.equal(f('full', b(['signature'])), false); assert.equal(f('full', b(['cpr', 'signature'])), true); assert.equal(f('full', b(null)), true); assert.equal(f('full', b(null, 'cancelled')), false); assert.equal(f('fcpr_mh', b(['first_aid', 'cpr', 'manual'], 'attended')), false);
+});
 // Free seats are seats minus live bookings. A seat number (where someone sits) is separate and never changes the count.
 t('one booking in 50 seats leaves 49 free', () => assert.equal(faFree(50, 1), 49));
 t('no bookings: every seat is free', () => assert.equal(faFree(50, 0), 50));

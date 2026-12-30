@@ -171,6 +171,8 @@ SQL: `scripts/sql/followup-per-enrolment.sql` (parts A to E), `followup-per-enro
 - The Leads tabs New leads and Returning students (`leadWho`) split the list at $200 paid; they show only once `on_leads` exists.
 - Conversion report, Returning students (`crReturning`): an enrolment added in the dates by someone with an earlier enrolment and $200 or more confirmed before that day. Paid for the new course uses `fuPaidStop`.
 
+**Renewal and signature bookings**: what the person is here for is in `nex_class_bookings.sections` (`first_aid`, `cpr`, `manual`, `signature`; `scripts/sql/booking-signature-section.sql`). Empty on a renewal day = nobody said; empty on a full class = the whole day. Booked from the renewal day or from Book class; never linked to an enrolment from Book class.
+
 **Live updates** (`pl-live`, `LV`): a ping only says which table changed. The page asks its own reads again (`LV.reads`, noted by `api()`) and is drawn only when an answer is different, with the answers just fetched (`LV.pre`). A save made on the page, a failed read, a new day or 30 minutes: drawn without comparing. `nex_get_details` is never repeated to compare, because every look is counted. Tests: `scripts/test-livequiet.mjs`.
 
 **New versions refresh by themselves** (`pl-live`, `VR`): every release puts one number in three places, `nex.html?v=` in `index.html`, `yatra-version.json` and `VR.mine` in `pl-live.js` (`check.mjs` refuses a mismatch). Open Yatra tabs check it every 3 minutes and reload when nobody is typing.

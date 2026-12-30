@@ -11,13 +11,19 @@ const CB = { q: '', sort: 'name', type: '', att: '' };
 const FB_SEL = new Set(); let FB_SEL_SID = '';   /* bookings ticked for the Mass flag setter; cleared when you change class day */
 const FB_SORTS = [['name', 'Name A to Z'], ['name_desc', 'Name Z to A'], ['seat', 'Seat number'], ['new', 'Newest booking']];
 /* the booking's student columns, plus the student's agent so the list can show who is an agent student */
-const fbCols = () => ctCols().replace('deleted_at', 'deleted_at,agent_id');
+const fbCols = () => ctCols().replace('deleted_at', 'deleted_at,agent_id' + (PS.ready ? ',course_type' : ''));
 const bkAgentId = b => b.agent_id || (ctRec(b) || {}).agent_id || null;   /* the booking's own agent, else the student's (an archived student record does not count, like their name and email) */
 const FB_TYPES = [['student', 'Student'], ['walk_in', 'Walk-in'], ['agent_group', 'Agent group']];
 /* the plan for a full First Aid and CPR day, shown on the class card */
 /* The plan for a class day. Each day can carry its own plan (nex_class_sessions.schedule); with none, the trainer's usual plan applies.
    Keep in step with STD_PLAN / ANJU_PLAN in scripts/edge/nex-send-class-confirm.ts, which builds each student's email from it. */
 const FA_SECTIONS = [['info', 'Info session', 'Info'], ['first_aid', 'First Aid', 'FA'], ['cpr', 'CPR', 'CPR'], ['manual', 'Manual Handling', 'MH']];
+/* What a person comes to a renewal and signature day for (Sanny, 30 Dec 2026). Kept in the booking's sections like a part-day booking; 'signature' needs scripts/sql/booking-signature-section.sql.
+   No sections on a renewal booking = nobody said (older bookings), never "the whole day". */
+const REN_KEYS = ['first_aid', 'cpr', 'manual', 'signature'];
+const REN_OPTS = [['cpr', 'CPR only', ['cpr']], ['fa_cpr', 'First Aid + CPR', ['first_aid', 'cpr']], ['manual', 'Manual Handling', ['manual']], ['signature', 'Signature', ['signature']]];
+const renText = l => REN_OPTS.filter(o => o[0] === 'cpr' ? l.includes('cpr') && !l.includes('first_aid') : o[0] === 'fa_cpr' ? l.includes('first_aid') : l.includes(o[0])).map(o => o[0] === 'cpr' ? 'CPR' : o[1]).join(', ');
+const renNeedMsg = 'Tick what they are coming for.';
 const FA_PLANS = {
   std: { info: ['09:00', '11:00'], first_aid: ['11:00', '13:00'], break: ['13:00', '14:00'], cpr: ['14:00', '16:00'], manual: ['16:00', '17:00'] },
   anju: { first_aid: ['09:00', '12:00'], cpr: ['12:00', '14:15'], break: ['13:00', '13:30'], manual: ['14:15', '15:00'], info: ['15:00', '17:00'] }
@@ -104,9 +110,17 @@ async function fbDupFlags(cur, books, today) {
     if (days.size) FB_DUP[b.id] = Array.from(days.entries()).sort((a, c) => a[1].localeCompare(c[1])).map(([id, d]) => '<a class="nx-pill warn" href="#/firstaid/' + id + '" title="Also booked on another class day. Open that class.">Also booked ' + esc(fmtDay(d).dm) + '</a>').join('');
   });
 }
+/* renewal day: what they are here for. Full class: Full course or Class only, from their record. Nothing saved yet = a red button that asks. No profile = nowhere to keep a course type. */
+function bkWhyTag(cur, b) {
+  const ask = (k, w, l) => ME.viewOnly || bkOff(b.status) ? '<span class="nx-tag ask">' + w + '</span>' : '<button type="button" class="nx-tag ask" data-' + k + '="' + b.id + '" title="' + esc(l) + '" aria-label="' + esc(l + ': ' + (b.name || '')) + '">' + w + '</button>';
+  if (cur.kind === 'renewal') return Array.isArray(b.sections) && b.sections.length ? '<span class="nx-tag part">' + esc(renText(b.sections)) + '</span>' : ask('why', 'Here for: not set', 'Press to say what they are here for');
+  if (!PS.ready || !b.nex_students || b.booking_type === 'agent_group') return '';
+  const t = PS_COURSE.find(x => x.id === b.nex_students.course_type);
+  return t ? '<span class="nx-tag" title="Course type, from their record">' + esc(t.label) + '</span>' : ask('ctype', 'Course type: not set', 'Press to choose Full course or Class only');
+}
 function fbRow(cur, b, i, payBy, showSeats) {
   const off = bkOff(b.status);
-  return '<tr class="nx-tr' + (b.conf_sent && !off ? ' nx-conf' : '') + '" data-b="' + b.id + '">' + (showSeats ? '<td class="nx-chk"><input type="checkbox" data-sel="' + b.id + '"' + (FB_SEL.has(b.id) ? ' checked' : '') + ' aria-label="Select ' + esc(b.name) + '"></td>' : '') + '<td class="nx-num">' + (i + 1) + '</td><td class="nx-namecell"><div class="nx-nameline' + (FB_DUP[b.id] || b.rescheduled_from ? ' wrap' : '') + '"><b>' + (b.nex_students ? '<a href="#/students/' + b.nex_students.id + '">' + esc(b.name) + '</a>' : esc(b.name)) + '</b>' + (FB_DUP[b.id] || '') + bkFromTag(b) + (b.booking_type === 'student' ? '<span class="nx-tag"' + (b.created_by ? ' title="Booked by ' + esc(b.created_by) + '"' : '') + '>Student</span>' : '<span class="nx-tag walk" title="' + esc([b.agent_id ? agentName(b.agent_id) : '', b.created_by ? 'Booked by ' + b.created_by : ''].filter(Boolean).join(' · ')) + '">' + (b.booking_type === 'walk_in' ? 'Walk-in' : 'Agent group') + '</span>') + (bkAgentId(b) && b.booking_type !== 'agent_group' ? (nm => '<span class="nx-tag agent" title="Agent: ' + esc(nm || 'not found') + '">Agent' + (nm ? '<span class="ag-n">: ' + esc(nm) + '</span>' : '') + '</span>')(agentName(bkAgentId(b))) : '') + (cur.kind !== 'renewal' && Array.isArray(b.sections) && b.sections.length ? '<span class="nx-tag part" title="Attends only: ' + esc(FA_SECTIONS.filter(x => b.sections.includes(x[0])).map(x => x[1]).join(', ')) + '">' + esc(FA_SECTIONS.filter(x => b.sections.includes(x[0])).map(x => x[2]).join(' + ')) + '</span>' : '') + '</div><span class="nx-sub" title="' + esc([fmtPhone(b.phone), b.email].filter(Boolean).join(' · ')) + '">' + esc([fmtPhone(b.phone), b.email].filter(Boolean).join(' · ') || 'No contact details') + '</span><span class="nx-sub">' + esc(bkBookedBy(b)) + '</span></td>' +
+  return '<tr class="nx-tr' + (b.conf_sent && !off ? ' nx-conf' : '') + '" data-b="' + b.id + '">' + (showSeats ? '<td class="nx-chk"><input type="checkbox" data-sel="' + b.id + '"' + (FB_SEL.has(b.id) ? ' checked' : '') + ' aria-label="Select ' + esc(b.name) + '"></td>' : '') + '<td class="nx-num">' + (i + 1) + '</td><td class="nx-namecell"><div class="nx-nameline' + (FB_DUP[b.id] || b.rescheduled_from ? ' wrap' : '') + '"><b>' + (b.nex_students ? '<a href="#/students/' + b.nex_students.id + '">' + esc(b.name) + '</a>' : esc(b.name)) + '</b>' + (FB_DUP[b.id] || '') + bkFromTag(b) + (b.booking_type === 'student' ? '<span class="nx-tag"' + (b.created_by ? ' title="Booked by ' + esc(b.created_by) + '"' : '') + '>Student</span>' : '<span class="nx-tag walk" title="' + esc([b.agent_id ? agentName(b.agent_id) : '', b.created_by ? 'Booked by ' + b.created_by : ''].filter(Boolean).join(' · ')) + '">' + (b.booking_type === 'walk_in' ? 'Walk-in' : 'Agent group') + '</span>') + (bkAgentId(b) && b.booking_type !== 'agent_group' ? (nm => '<span class="nx-tag agent" title="Agent: ' + esc(nm || 'not found') + '">Agent' + (nm ? '<span class="ag-n">: ' + esc(nm) + '</span>' : '') + '</span>')(agentName(bkAgentId(b))) : '') + (cur.kind !== 'renewal' && Array.isArray(b.sections) && b.sections.length ? '<span class="nx-tag part" title="Attends only: ' + esc(FA_SECTIONS.filter(x => b.sections.includes(x[0])).map(x => x[1]).join(', ')) + '">' + esc(FA_SECTIONS.filter(x => b.sections.includes(x[0])).map(x => x[2]).join(' + ')) + '</span>' : '') + bkWhyTag(cur, b) + '</div><span class="nx-sub" title="' + esc([fmtPhone(b.phone), b.email].filter(Boolean).join(' · ')) + '">' + esc([fmtPhone(b.phone), b.email].filter(Boolean).join(' · ') || 'No contact details') + '</span><span class="nx-sub">' + esc(bkBookedBy(b)) + '</span></td>' +
       '<td class="nx-paytd">' + bookingPayCell(b, payBy[b.student_id]) + '</td><td class="nx-atttd">' + attCell(b) + '</td>' +
       '<td class="nx-flagcell"><div class="nx-flags">' + bookingFlags(cur, b, showSeats && !off) + '</div></td>' +
       (showSeats ? '<td class="nx-seatcell">' + (b.seat_no ? '<b>Seat ' + b.seat_no + '</b>' : (off ? '' : '<button class="nx-btn sm" data-seat="' + b.id + '" title="Give the next free seat">Allocate</button>')) + '</td>' : '') +
@@ -129,6 +143,7 @@ route(/^\/firstaid(?:\/([0-9a-f-]{36}))?$/, async m => {
   const [sess0, trs] = await Promise.all([
     sel('nex_class_sessions', 'select=*&kind=neq.renewal&class_date=gte.' + back + (CF.to ? '&class_date=lte.' + CF.to : '') + (CF.trainer ? '&trainer=eq.' + encodeURIComponent(CF.trainer) : '') + '&order=class_date.asc,kind.asc&limit=' + (CF.from || CF.to ? 200 : 60)),
     sel('nex_trainers', 'select=*&order=name').catch(() => REF.trainers || []),
+    psReady(),   /* the course type is on each row */
   ]);
   let sessions = sess0; REF.trainers = trs;
   const trainerNames = Array.from(new Set(trs.filter(t => t.active).map(t => t.name))).sort((a, c) => a.localeCompare(c, 'en', { sensitivity: 'base' }));
@@ -195,7 +210,7 @@ route(/^\/firstaid(?:\/([0-9a-f-]{36}))?$/, async m => {
       '<button type="button" class="nx-btn sm" id="fbFiltBtn" aria-expanded="' + FA_UI.list + '" aria-controls="fbFilters">' + ico('filter') + faFiltLabel(nB) + '</button>' +
       '<button type="button" class="nx-btn sm icon" id="fbKeyBtn" aria-expanded="' + FA_UI.key + '" aria-controls="fbKey" aria-label="What the flags and colours mean" title="What the flags and colours mean">' + ico('help') + '</button></div>' +
       '<div class="fa-fold" id="fbFilters"' + hid(FA_UI.list) + '><div class="nx-toolbar fa-btool2"><select class="nx-sel sm" id="fbSort" aria-label="Sort bookings">' + FB_SORTS.map(([k, l]) => o(k, CB.sort, l)).join('') + '</select><select class="nx-sel sm" id="fbType" aria-label="Booking type">' + o('', CB.type, 'All booking types') + FB_TYPES.map(([k, l]) => o(k, CB.type, l)).join('') + '</select><select class="nx-sel sm" id="fbAtt" aria-label="Attendance">' + o('', CB.att, 'Any attendance') + o('attended', CB.att, 'Attended') + o('open', CB.att, 'Not marked attended') + '</select></div></div>' +
-      '<div class="fa-fold" id="fbKey"' + hid(FA_UI.key) + '><div class="nx-legend nx-flaglegend"><span>Quiz sent <b class="f-blue">Yes</b><b class="f-red">No</b></span>' + (!isRenDay ? '<span>Placement plan <b class="f-grey">Not set</b><b class="f-blue">Yes</b><b class="f-red">No</b><b class="f-brown">Done</b></span>' : '<span><b>SG</b> signature done</span>') + (canFlag() ? '<span class="nx-muted">Press a flag to change it.</span>' : '') + '<span class="nx-confkey"><i></i>Green row: confirmation email sent</span></div></div>' : '') +
+      '<div class="fa-fold" id="fbKey"' + hid(FA_UI.key) + '><div class="nx-legend nx-flaglegend"><span>Quiz sent <b class="f-blue">Yes</b><b class="f-red">No</b></span>' + (!isRenDay ? '<span>Placement plan <b class="f-grey">Not set</b><b class="f-blue">Yes</b><b class="f-red">No</b><b class="f-brown">Done</b></span>' : '') + (canFlag() ? '<span class="nx-muted">Press a flag to change it.</span>' : '') + '<span class="nx-confkey"><i></i>Green row: confirmation email sent</span></div></div>' : '') +
     '<div id="fbRows">' + fbTable(cur, live, payBy, showSeats) + '</div></div>' +
     (offs.length ? '<div class="nx-card"><div class="nx-card-b" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><span class="nx-muted"><b>' + offs.length + '</b> no show, cancelled or rescheduled on this day. They are not counted in the seats and now live in Leads, under No Show.</span><a class="nx-btn sm nx-touch44" href="#/leads?view=follow" aria-label="Open No Show list">Open No Show</a></div></div>' : '');
 });
@@ -314,6 +329,9 @@ function bindFirstAid(cur, books, ctx) {
       const on = !x.quiz_sent;
       if (!(await confirmBox('Quiz sent', (on ? 'Mark the quiz as sent for ' : 'Clear "quiz sent" for ') + (x.name || 'this booking') + '?', on ? 'Yes, mark it sent' : 'Yes, clear it'))) return;
       try { await setFlags([x], { quiz_sent: on }); toast(on ? 'Marked quiz sent' : 'Quiz sent cleared', false, () => setFlags([x], { quiz_sent: !on })); } catch (e) { toast(e.message, true); }
+    } else if (key === 'signature_done') {   /* one press, with Undo */
+      if (!canFlag()) return; const on = !x.signature_done;
+      try { await setFlags([x], { signature_done: on }); toast(on ? 'Signature done: ' + (x.name || '') : 'Signature cleared', false, () => setFlags([x], { signature_done: !on })); } catch (e) { showError(e); }
     } else if (key === 'placement_plan') planModal(x);
   };
   /* Allocate seat: the lowest free seat on this class day */
@@ -341,10 +359,10 @@ function bindFirstAid(cur, books, ctx) {
     openModal({ title: 'Mass flag setter', noFocus: true,
       body: '<p style="margin:0 0 12px">These flags will change on <b>' + picked.length + ' booking' + (picked.length === 1 ? '' : 's') + '</b>. Anything left on "No change" stays as it is.</p>' +
         sl('mfQs', 'Quiz sent (QS)', [['', 'No change'], ['on', 'Mark as sent'], ['off', 'Clear']]) +
-        (cur.kind !== 'renewal' ? sl('mfPp', 'Placement plan (PP)', [['', 'No change'], ['yes', 'Yes'], ['done', 'Done'], ['no', 'No'], ['clear', 'Not set']]) : ''),
+        (cur.kind !== 'renewal' ? sl('mfPp', 'Placement plan (PP)', [['', 'No change'], ['yes', 'Yes'], ['done', 'Done'], ['no', 'No'], ['clear', 'Not set']]) : sl('mfSg', 'Signature done', [['', 'No change'], ['on', 'Mark as done'], ['off', 'Clear']])),
       buttons: [{ label: 'Cancel', close: true }, { label: 'Apply to ' + picked.length, primary: true, run: async mm => {
-        const patch = {}, q = ($('#mfQs', mm.el) || {}).value, pp = ($('#mfPp', mm.el) || {}).value;
-        if (q) patch.quiz_sent = q === 'on'; if (pp) patch.placement_plan = pp === 'clear' ? null : pp;
+        const patch = {}, q = ($('#mfQs', mm.el) || {}).value, pp = ($('#mfPp', mm.el) || {}).value, sg = ($('#mfSg', mm.el) || {}).value;
+        if (q) patch.quiz_sent = q === 'on'; if (pp) patch.placement_plan = pp === 'clear' ? null : pp; if (sg) patch.signature_done = sg === 'on';
         if (!Object.keys(patch).length) throw new Error('Choose a flag to change, or press Cancel.');
         const fixed = planNoUndo(picked, patch.placement_plan);
         await setFlags(picked, patch); toast('Flags updated on ' + picked.length + ' booking' + (picked.length === 1 ? '' : 's'), false, fixed ? false : undefined);
@@ -360,6 +378,8 @@ function bindFirstAid(cur, books, ctx) {
     $$('[data-att]', box).forEach(sl => { sl.onclick = e => e.stopPropagation(); sl.onchange = e => { e.stopPropagation(); const x = by(sl.dataset.att), v = sl.value; sl.value = ''; if (!x || !v) return; if (v === 'attended') bkAttended(x, () => patchRow(x.id)); else attendanceModal(x, v); }; });
     $$('[data-ud]', box).forEach(b => b.onclick = e => { e.stopPropagation(); bkUndo(by(b.dataset.ud), () => patchRow(b.dataset.ud)); });
     $$('[data-flag]', box).forEach(b => b.onclick = e => { e.stopPropagation(); const x = by(b.dataset.fb); if (x) flagClick(x, b.dataset.flag); });
+    $$('[data-why]', box).forEach(b => b.onclick = e => { e.stopPropagation(); const x = by(b.dataset.why); if (x) renWhyModal(x, () => patchRow(x.id)); });
+    $$('[data-ctype]', box).forEach(b => b.onclick = e => { e.stopPropagation(); const x = by(b.dataset.ctype); if (x) courseTypeModal(x, () => patchRow(x.id)); });
     $$('[data-seat]', box).forEach(b => b.onclick = e => { e.stopPropagation(); const x = by(b.dataset.seat); if (x) { b.disabled = true; allocSeat(x).then(() => { if (b.isConnected) b.disabled = false; }); } });
     $$('[data-sel]', box).forEach(c => c.onchange = () => { if (c.checked) FB_SEL.add(c.dataset.sel); else FB_SEL.delete(c.dataset.sel); selAllState(); massBtn(); });
     const all = $('#fbSelAll'); if (all) all.onchange = () => { const shown = fbRows(ctx.live || []).map(x => x.id), some = shown.some(id => FB_SEL.has(id)) && !shown.every(id => FB_SEL.has(id));   /* a dash (some ticked): the next press clears them, it does not tick everyone */
@@ -501,7 +521,7 @@ function flagHtml(on, abbr, label, value, key, bid, tone) {
 function bookingFlags(cur, b, click) {
   let h = flagHtml(b.quiz_sent, 'QS', 'Quiz sent', null, click ? 'quiz_sent' : '', b.id, faQsTone(b.quiz_sent));
   if (cur.kind !== 'renewal') h += flagHtml(b.placement_plan === 'yes' || b.placement_plan === 'done', 'PP', 'Placement plan', PLAN_PL[b.placement_plan] ? PLAN_PL[b.placement_plan].toLowerCase() : 'not set', click ? 'placement_plan' : '', b.id, faPpTone(b.placement_plan));
-  else h += flagHtml(b.signature_done, 'SG', 'Signature done');
+  else h += '<button type="button" class="nx-btn sm nx-signbtn' + (b.signature_done ? ' on' : '') + lockCls(click || canFlag()) + '" data-flag="signature_done" data-fb="' + b.id + '" aria-pressed="' + !!b.signature_done + '"' + lockIf(click || canFlag(), LOCK.flag) + ' title="' + (b.signature_done ? 'Signature done. Press to clear it' : 'Press when they have signed') + '">' + (b.signature_done ? ico('check') + 'Signature done' : 'Mark signed') + '</button>';
   return h;
 }
 /* "Email confirmation": one booking from its row, or everyone booked on the class day, through the shared email dialog
@@ -563,6 +583,25 @@ function bkRemoveWhy(cur, b) {
   if (cur.class_date < sydToday()) return 'This class has passed. Admins only.';
   return b.status === 'booked' ? '' : 'Only while it says Booked. Ask an admin.';
 }
+/* the tick boxes for a renewal, shared by Book class and the renewal list. on = the sections already saved */
+const renTicksHtml = on => '<fieldset class="nx-renwhy"><legend class="nx-lbl">What are they here for? *</legend>' + REN_OPTS.map(o => '<label class="nx-check"><input type="checkbox" data-ren="' + o[0] + '"' + (on && (o[0] === 'cpr' ? on.includes('cpr') && !on.includes('first_aid') : o[0] === 'fa_cpr' ? on.includes('first_aid') : on.includes(o[0])) ? ' checked' : '') + '> <span>' + o[1] + '</span></label>').join('') + '</fieldset>';
+function renTicksBind(root) { const x = k => $('[data-ren="' + k + '"]', root), a = x('fa_cpr'), c = x('cpr'); if (a && c) { a.addEventListener('change', () => { if (a.checked) c.checked = false; }); c.addEventListener('change', () => { if (c.checked) a.checked = false; }); } }   /* First Aid always comes with CPR, so only one of the two */
+const renTicksRead = root => { const got = new Set(); $$('[data-ren]', root).forEach(i => { if (i.checked) REN_OPTS.find(o => o[0] === i.dataset.ren)[2].forEach(k => got.add(k)); }); return REN_KEYS.filter(k => got.has(k)); };
+function renWhyModal(b, after) {
+  const m = openModal({ title: 'What are they here for? ' + esc(b.name || ''), noFocus: true, body: renTicksHtml(b.sections), buttons: [{ label: 'Cancel', close: true }, { label: 'Save', primary: true, run: async mm => {
+    const l = renTicksRead(mm.el); if (!l.length) throw fieldError('[data-ren]', renNeedMsg);
+    await upd('nex_class_bookings', 'id=eq.' + b.id, { sections: l }); toast('Saved'); if (after) after();
+  } }] });
+  renTicksBind(m.el);
+}
+function courseTypeModal(b, after) {
+  openModal({ title: 'Course type: ' + esc(b.name || ''), noFocus: true,
+    body: '<div class="nx-radios" role="radiogroup" aria-label="Course type">' + PS_COURSE.map(x => '<label><input type="radio" name="ctv" value="' + x.id + '"><span><b>' + x.label + '</b><small>' + (x.id === 'full' ? 'Doing the whole course, not only this class.' : 'Only the class. No placement.') + '</small></span></label>').join('') + '</div><div class="nx-help" style="margin-top:10px">It is saved on their record. To change it later, use Edit on their contact details.</div>',
+    buttons: [{ label: 'Cancel', close: true }, { label: 'Save', primary: true, run: async mm => {
+      const v = ($('input[name=ctv]:checked', mm.el) || {}).value; if (!v) throw new Error('Choose Full course or Class only.');
+      await psSaveCourse(b.student_id, v); toast('Course type saved'); if (after) after();
+    } }] });
+}
 function bookingForm(cur, b, books) {
   b = b || {}; let studentId = b.student_id || null, lk = null;
   const askCourse = !b.id && cur.kind !== 'renewal' && PS.ready;   /* Full course / Class only, for a new booking on a full class day (not renewals) */
@@ -576,17 +615,17 @@ function bookingForm(cur, b, books) {
     { k: 'quiz_sent', label: 'Quiz link sent', type: 'check', value: b.quiz_sent }]);
   if (b.id) f.splice(1, 0, { type: 'help', text: bkBookedBy(b) + '.' });   /* an existing booking says who made it */
   if (cur.kind !== 'renewal') f.push({ k: 'placement_plan', label: 'Placement plan', type: 'select', options: Object.keys(PLAN_PL).map(k => ({ id: k, label: PLAN_PL[k] })), value: b.placement_plan, blank: 'Not set', help: 'Yes = going ahead with placement. Done = placement sorted. No = not doing placement. Not set = the student’s Placement status stays as it is.' });
-  const runs = cur.kind === 'renewal' ? [] : faRunning(cur);
+  const ren = cur.kind === 'renewal', runs = ren ? REN_KEYS : faRunning(cur);
   /* what a student can sign up for: CPR is issued with First Aid, so First Aid always comes with CPR */
-  const OPTS = [['info', 'Info session', ['info']], ['fa_cpr', 'First Aid + CPR', ['first_aid', 'cpr']], ['cpr', 'CPR only', ['cpr']], ['manual', 'Manual Handling', ['manual']]]
+  const OPTS = ren ? REN_OPTS : [['info', 'Info session', ['info']], ['fa_cpr', 'First Aid + CPR', ['first_aid', 'cpr']], ['cpr', 'CPR only', ['cpr']], ['manual', 'Manual Handling', ['manual']]]
     .filter(o => o[2].every(k => runs.includes(k)));
   if (runs.length > 1 && OPTS.length) {
     const mine = Array.isArray(b.sections) ? b.sections : null;   /* null = the whole day */
-    const on = { info: !mine || mine.includes('info'), fa_cpr: !mine || mine.includes('first_aid'), cpr: !!mine && mine.includes('cpr') && !mine.includes('first_aid'), manual: !mine || mine.includes('manual') };
-    f.push({ type: 'help', text: 'What this person is attending. Untick anything they are not doing: their confirmation email lists only what is ticked, with those times.' });
+    const on = ren ? { cpr: !!mine && mine.includes('cpr') && !mine.includes('first_aid'), fa_cpr: !!mine && mine.includes('first_aid'), manual: !!mine && mine.includes('manual'), signature: !!mine && mine.includes('signature') } : { info: !mine || mine.includes('info'), fa_cpr: !mine || mine.includes('first_aid'), cpr: !!mine && mine.includes('cpr') && !mine.includes('first_aid'), manual: !mine || mine.includes('manual') };
+    f.push({ type: 'help', text: ren ? 'What are they here for? Tick everything they are coming for.' : 'What this person is attending. Untick anything they are not doing: their confirmation email lists only what is ticked, with those times.' });
     OPTS.forEach(o => f.push({ k: 'sec_' + o[0], label: o[1], type: 'check', value: on[o[0]] }));
   }
-  if (cur.kind === 'renewal') f.push({ k: 'signature_done', label: 'Signature done', type: 'check', value: b.signature_done });
+  if (ren && b.id) f.push({ k: 'signature_done', label: 'Signature done', type: 'check', value: b.signature_done });
   if (!canFlag()) f.forEach(x => { if (['quiz_sent', 'placement_plan', 'signature_done'].includes(x.k)) x.locked = LOCK.flag; });   /* the flags are Evershine's: shown, locked and never sent for anyone else. Seats are never typed in here: only the Allocate button gives a seat. */
   f.push({ k: 'note', label: 'Note', type: 'textarea', value: b.note, full: true });
   const e = b.entered || b;
@@ -595,8 +634,9 @@ function bookingForm(cur, b, books) {
     const ctype = v.course_type || ''; delete v.course_type;   /* it belongs to the person, never to the booking row */
     if (runs.length > 1 && OPTS.length) {
       const got = new Set(); OPTS.forEach(o => { if (v['sec_' + o[0]]) o[2].forEach(k => got.add(k)); delete v['sec_' + o[0]]; });
-      if (!got.size) throw fieldError('sec_' + OPTS[0][0], 'Tick at least one thing they are attending.');
-      v.sections = runs.every(k => got.has(k)) ? null : runs.filter(k => got.has(k));
+      const old = ren && b.id && !(b.sections || []).length;   /* an older renewal booking that never said: other details can still be saved */
+      if (!got.size && !old) throw fieldError('sec_' + OPTS[0][0], ren ? renNeedMsg : 'Tick at least one thing they are attending.');
+      if (got.size) v.sections = !ren && runs.every(k => got.has(k)) ? null : runs.filter(k => got.has(k));
     }
     if ('use_email2' in v) v.use_email2 = v.use_email2 === true || v.use_email2 === '2';
     if (v.phone) v.phone = cleanPhone(v.phone) || v.phone; if (v.email) v.email = v.email.toLowerCase();
