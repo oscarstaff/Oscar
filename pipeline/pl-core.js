@@ -44,7 +44,7 @@ const payGoHref = p => '#/payments?view=verify&pay=' + encodeURIComponent(p.id);
 function payStatusHtml(p, link) {
   if (!p) return '';
   if (p.voided_at) return '<span class="nx-pill bad" title="' + esc(p.void_reason || '') + '">Voided</span>';   /* never "Confirmed", whatever verify_status says */
-  const cls = payClass(p) ? '<span class="nx-tag part" title="For a class, renewal or signature. It does not count towards a course.">Class or renewal</span> ' : '';
+  const cls = payClass(p) ? '<span class="nx-tag part" title="For a class or renewal. It does not count towards a course.">Class or renewal</span> ' : '';
   let h = cls + (p.verify_status === 'pending_verification' ? (link ? '<a class="nx-pill warn" href="' + payGoHref(p) + '" title="Open this payment in Payments, To verify">Pending verification</a>' : '<span class="nx-pill warn">Pending verification</span>')
     : p.verify_status === 'rejected' ? '<span class="nx-pill bad" title="' + esc(p.verify_note || '') + '">Not received</span>' : '<span class="nx-pill ok"' + (p.verify_note === PAY_ACC ? ' title="Added by ' + esc(p.verified_by || 'Accounts') + ' of Accounts. Nobody else checked it."' : '') + '>' + (p.verify_note === PAY_ACC ? 'Verified: added by Accounts' : 'Confirmed') + '</span>');
   if (p.auto_verified) h += ' <span class="nx-pill info" title="' + esc(p.auto_review_at ? 'Added by ' + (p.auto_verified_by || 'a hub admin') + ' and checked by ' + (p.auto_review_by || 'Accounts') : 'Added by ' + (p.auto_verified_by || 'a hub admin') + '. Accounts check it later.') + '">Auto-verified</span>';

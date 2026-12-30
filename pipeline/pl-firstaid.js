@@ -180,7 +180,7 @@ route(/^\/firstaid(?:\/([0-9a-f-]{36}))?$/, async m => {
     if (isRen) renBtn = pair[0] ? '<a class="nx-btn sm fa-ren" href="#/firstaid/' + pair[0].id + '">' + ico('back') + 'Back to the full class</a>' : '';
     else if (pair[0]) {
       const rb = await selAll('nex_class_bookings', 'select=status&session_id=eq.' + pair[0].id).catch(() => []), rn = rb.filter(x => !bkOff(x.status)).length;
-      renBtn = '<a class="nx-btn quiet sm fa-ren" href="#/firstaid/' + pair[0].id + '" title="Open the renewal and signature day" aria-label="Open the renewal and signature day, ' + rn + ' of ' + pair[0].seats + ' booked">Renewal day (' + rn + ' of ' + pair[0].seats + ')</a>';
+      renBtn = '<a class="nx-btn quiet sm fa-ren" href="#/firstaid/' + pair[0].id + '" title="Open the renewal day" aria-label="Open the renewal day, ' + rn + ' of ' + pair[0].seats + ' booked">Renewal day (' + rn + ' of ' + pair[0].seats + ')</a>';
     } else renBtn = '<button type="button" class="nx-btn quiet sm fa-ren' + lockCls(canFlag()) + '" id="faAddRen"' + lockIf(canFlag(), LOCK.flag) + '>' + lockIco(canFlag(), 'plus') + 'Add renewal day</button>';
   }
   const d = fmtDay(cur.class_date);
@@ -198,7 +198,7 @@ route(/^\/firstaid(?:\/([0-9a-f-]{36}))?$/, async m => {
   return (m[1] ? backBar('#/firstaid') : '') + head + vsSeg('days', vsN) +
     '<div class="nx-card fa-top">' + bar +
     '<div class="fa-daysrow"><div class="nx-days" id="faDays">' + chips + '</div></div>' +
-    '<div class="fa-sum"><h2 class="fa-sum-t">' + (isRenDay ? 'Renewal and signature day · ' : '') + d.wd + ' ' + d.dm + (cur.trainer ? '<span class="nx-muted"> · ' + esc(cur.trainer) + '</span>' : '') + '</h2>' +
+    '<div class="fa-sum"><h2 class="fa-sum-t">' + (isRenDay ? 'Renewal day · ' : '') + d.wd + ' ' + d.dm + (cur.trainer ? '<span class="nx-muted"> · ' + esc(cur.trainer) + '</span>' : '') + '</h2>' +
     '<span class="nx-muted fa-sum-n" title="' + cur.seats + ' seats in this class">' + faSeatLine(cur.seats, live.length) + (walk ? ' · ' + walk + ' walk-in or agent' : '') + (cur.start_time ? ' · ' + esc(cur.start_time) + (cur.end_time ? '–' + esc(cur.end_time) : '') : '') + '</span>' +
     '<span class="nx-btnrow fa-sum-act">' + (planBox ? '<button type="button" class="nx-btn quiet sm" id="faPlanBtn" aria-expanded="' + FA_UI.plan + '" aria-controls="faPlan">Timetable' + ico('chev') + '</button>' : '') + renBtn + '<button type="button" class="nx-btn sm" id="faEdit">' + ico('edit') + 'Edit class</button></span></div>' +
     (planBox ? '<div class="fa-fold" id="faPlan"' + hid(FA_UI.plan) + '><div class="fa-planrow">' + planBox + '</div></div>' : '') +
@@ -421,7 +421,7 @@ function exportDay(cur) {
     const nm = (a, c) => (a.name || '').localeCompare(c.name || '', 'en', { sensitivity: 'base' });
     sess.forEach(s => {
       const mine = rows.filter(b => b.session_id === s.id).sort(nm), booked = mine.filter(b => !bkOff(b.status)).length, att = mine.filter(b => b.status === 'attended').length;
-      const dd = fmtDay(s.class_date), kind = s.kind === 'renewal' ? 'Renewal and signature' : 'Full class';
+      const dd = fmtDay(s.class_date), kind = s.kind === 'renewal' ? 'Renewal' : 'Full class';
       mine.forEach(b => out.push([s.class_date, dd.wd, kind, s.trainer || 'Not set', s.start_time || '', s.end_time || '', s.seats, booked, att, b.name, fmtPhone(b.phone) || '', b.email || '',
         b.booking_type === 'student' ? 'Student' : b.booking_type === 'walk_in' ? 'Walk-in' : 'Agent group', bkAgentId(b) ? agentName(bkAgentId(b)) : '', b.seat_no || '', b.status ? statusLabel('booking', b.status) : 'Booked',
         b.attendance_by || '', b.attendance_at ? fmtDT(b.attendance_at) : '', yn(b.quiz_sent), b.created_by || '', b.note || '']));

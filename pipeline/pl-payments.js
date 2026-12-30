@@ -466,7 +466,7 @@ function pyStState(p, e) {
 /* the status as a list of the four Payments may set (a student at Processed shows that too, and can be moved back), or as a word */
 function pyStSel(p, e, who, id) {
   const st = pyStState(p, e), cur = (e && e.stage) || '';
-  if (st === 'none') return payClass(p) ? '<span class="nx-tag part" title="For a class, renewal or signature. It does not count towards a course.">Class or renewal</span>' : pyNa('Not linked', 'This payment is not linked to an enrolment');
+  if (st === 'none') return payClass(p) ? '<span class="nx-tag part" title="For a class or renewal. It does not count towards a course.">Class or renewal</span>' : pyNa('Not linked', 'This payment is not linked to an enrolment');
   if (st === 'ro') return cur ? pill('enrolment', cur) : '<span class="nx-muted">Not set</span>';
   const ok = st === 'edit', why = payLockWhy(LOCK.pay), lbl = 'Status' + (who ? ' for ' + who : ''), list = payPickOpts();
   if (cur && !list.some(o => o.key === cur)) list.push({ key: cur, label: statusLabel('enrolment', cur) });
