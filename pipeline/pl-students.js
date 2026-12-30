@@ -247,8 +247,12 @@ function nameGap(form, ours) {
 }
 function nameFlag(c) {
   if (c.limited) return '';
-  const row = formAnswerRows(c.formText).find(r => /^full name\b/i.test(r[0])), gap = row ? nameGap(row[1], fullName(c.s)) : ''; if (!gap) return '';
-  return bigFlag(gap === 'diff' ? 'bad' : 'warn', gap === 'diff' ? 'The name does not match the enrolment form' : 'Part of the name is missing', 'Form: <b>' + esc(row[1]) + '</b>. Yatra: <b>' + esc(fullName(c.s)) + '</b>. Check their ID, then fix the name here' + (gap === 'diff' ? ', or check it is the right person\u2019s form.' : ' if the form is right.'), '<button type="button" class="nx-btn sm" data-a="editStu">' + ico('edit') + 'Edit name</button>');
+  const row = formAnswerRows(c.formText).find(r => /^full name\b/i.test(r[0])), ours = fullName(c.s).trim(), gap = row ? nameGap(row[1], ours) : ''; if (!gap) return '';
+  const okd = c.nameOk; if (okd && okd.said === row[1] && okd.ours === ours) return '<div class="nx-help" style="margin:0 0 12px">ID checked: the name in Yatra is right. The enrolment form says ' + esc(row[1]) + ', so correct the name if you use Fill form.</div>';   /* somebody checked the ID against exactly these two names (scripts/sql/name-checked.sql). The line stays because Fill form copies the name from the form */
+  const can = c.nameOk !== undefined && !!((c.s.first_name || '').trim() || (c.s.last_name || '').trim());   /* no button when the check could not be read, or there is no name in Yatra to call right */
+  return bigFlag(gap === 'diff' ? 'bad' : 'warn', gap === 'diff' ? 'The name does not match the enrolment form' : 'The name on the form is not the same', 'Form: <b>' + esc(row[1]) + '</b>. Yatra: <b>' + esc(ours) + '</b>. Check their ID. If Yatra is wrong, edit the name to match the ID.' + (can ? ' If the ID matches Yatra, press Checked ID.' : '') + (gap === 'diff' ? ' If it is another person\u2019s form, do neither and tell an admin.' : ''),
+    (!can ? '' : '<button type="button" class="nx-btn sm" data-a="nameOk" data-said="' + esc(row[1]) + '" data-ours="' + esc(ours) + '"' + lockIf(!ME.viewOnly, LOCK.vo) + '>' + ico('check') + 'Checked ID, name is right</button>') +
+    '<button type="button" class="nx-btn sm" data-a="editStu">' + ico('edit') + 'Edit name</button>');
 }
 
 /* ---------- Leads, Students and Search (one list, three pages) ----------
@@ -1039,7 +1043,7 @@ route(/^\/students\/([0-9a-f-]{36})$/, async m => {
   /* the sensitive details come through a function that logs who looked (admins see this) and stops bulk opening */
   const limited = !!(det && det.limited), d = (det && det.details) || {};
   const eids = enr.map(e => e.id);
-  const [queue, refunds, reqs, plcs, hist, docs, welcome, notes, twins, plcMail, plcLog, confMail, formLog, pevents, pnewest, ppending, psInfo, formRows, minPaid, problems, fuMails, courseOk] = await Promise.all([
+  const [queue, refunds, reqs, plcs, hist, docs, welcome, notes, twins, plcMail, plcLog, confMail, formLog, pevents, pnewest, ppending, psInfo, formRows, minPaid, problems, fuMails, courseOk, nameOk] = await Promise.all([
     eids.length ? sel('nex_payment_queue', 'select=*&enrolment_id=in.' + inList(eids)) : [],
     eids.length ? sel('nex_refunds', 'select=*&enrolment_id=in.' + inList(eids) + '&order=refunded_on.desc') : [],
     eids.length ? sel('nex_placement_requests', 'select=*,nex_facilities(name)&enrolment_id=in.' + inList(eids) + '&order=created_at.desc') : [],
@@ -1062,6 +1066,7 @@ route(/^\/students\/([0-9a-f-]{36})$/, async m => {
     DS.ready && eids.length ? sel('nex_doc_problems', 'select=*&enrolment_id=in.' + inList(eids)).catch(e => { if (e && e.status === 404) { dsOff(); return []; } return null; }) : [],   /* documents with a problem. null: could not be read, which the list says */
     sel('nex_email_log', 'select=*&kind=in.(lead_followup,offer_ny2027,cash_receipt)&student_id=eq.' + id + '&order=sent_at.desc&limit=50').catch(() => []),   /* follow-up emails: what was sent, and what Yatra wrote */
     sel('nex_course_checks', 'select=said,ours,checked_by,checked_at&student_id=eq.' + id).then(r => r[0] || null, () => undefined),   /* "Checked, it's correct" on the course warning. undefined: could not be read, so no button */
+    sel('nex_name_checks', 'select=said,ours,checked_by,checked_at&student_id=eq.' + id).then(r => r[0] || null, () => undefined),   /* "Checked ID, name is right" on the name warning. undefined: could not be read (or name-checked.sql is not in yet), so no button */
   ]);
   const main = enr[0] || {};
   const idx = PATH.indexOf(main.stage);
@@ -1069,7 +1074,7 @@ route(/^\/students\/([0-9a-f-]{36})$/, async m => {
   const grossPaid = sumPaid(pays);
   const isStudent = grossPaid >= STUDENT_MIN;
   const totalPaid = grossPaid - refunds.reduce((t, r) => t + Number(r.amount), 0);
-  const ctx = { pp: ppRows[0] || null, facs, s, d, limited, formText: (det && det.form) || '', formAt: (det && det.form_at) || null, enr, pays, books, followups: followups.filter(f => f.kind !== 'moved_to_task'), tasks, queue, refunds, reqs, plcs, hist, docs, problems: problems || [], probsBad: !problems, readAt, pevents, fuMails, courseOk, pnewest, isStudent, welcome: welcome[0] || null, notes, plcMail, plcLog, confMail, formLog, psInfo, hasForm: !!(formRows && formRows.length), paidNet: totalPaid, minPaid };
+  const ctx = { pp: ppRows[0] || null, facs, s, d, limited, formText: (det && det.form) || '', formAt: (det && det.form_at) || null, enr, pays, books, followups: followups.filter(f => f.kind !== 'moved_to_task'), tasks, queue, refunds, reqs, plcs, hist, docs, problems: problems || [], probsBad: !problems, readAt, pevents, fuMails, courseOk, nameOk, pnewest, isStudent, welcome: welcome[0] || null, notes, plcMail, plcLog, confMail, formLog, psInfo, hasForm: !!(formRows && formRows.length), paidNet: totalPaid, minPaid };
 
   afterRender(() => { bindStudent(ctx); $('#srTab').addEventListener('click', e => { const b = e.target.closest('[data-fm]'); if (b) fmOpen((fuMails || []).find(x => x.id === b.dataset.fm), fullName(s)); }); setNav(isStudent ? '!/students' : '!/leads'); });
   const fact = (k, v) => '<div><dt>' + k + '</dt><dd>' + (v || '<span class="nx-muted">–</span>') + '</dd></div>';
@@ -1695,6 +1700,7 @@ function activityItems(c, x) {
   (c.formLog || []).forEach(f => put(f.created_at, 'ok', 'inbox', me + 'sent the enrolment form', f.qualification ? 'Course chosen: ' + esc(f.qualification) : '', true));
   (c.reqs || []).forEach(r => { const where = (r.nex_facilities || {}).name || r.facility_text, form = r.created_by === 'Google Form'; put(r.created_at, form ? 'ok' : 'info', 'flag', (form ? me + 'sent a placement request' : staff(r.created_by) + 'added a placement request') + (where ? ' for ' + esc(where) : ''), '', form); });
   if (c.courseOk) put(c.courseOk.checked_at, 'ok', 'check', staff(c.courseOk.checked_by) + 'checked the course: ours is correct', 'The form said: ' + esc(c.courseOk.said));
+  if (c.nameOk) put(c.nameOk.checked_at, 'ok', 'check', staff(c.nameOk.checked_by) + 'checked the ID: the name ' + esc(c.nameOk.ours) + ' is right', 'The form said: ' + esc(c.nameOk.said));
   /* documents ticked in one go (one person, one enrolment, within 10 minutes of each other) read as one line */
   const packs = []; (c.docs || []).slice().sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)).forEach(d => { const p = packs[packs.length - 1]; if (p && p.by === d.created_by && p.enr === d.enrolment_id && near(p.last, d.created_at, 600000)) { p.docs.push(d); p.last = d.created_at; } else packs.push({ by: d.created_by, enr: d.enrolment_id, at: d.created_at, last: d.created_at, docs: [d] }); });
   packs.forEach(p => put(p.at, '', 'check', staff(p.by) + 'marked ' + (p.docs.length === 1 ? 'a document' : p.docs.length + ' documents') + ' as received', p.docs.map(d => esc(lookupDocName(d.doc_type_id))).join(', ')));
@@ -1999,6 +2005,10 @@ async function studentAction(a, ds, c) {
   if (a === 'courseOk') {
     if (ME.viewOnly) throw new Error(VIEW_ONLY_MSG);
     await api('rpc/nex_course_ok', { method: 'POST', body: { p_student: s.id, p_said: ds.said } }); toast('Marked as checked. The warning is gone.'); return render();
+  }
+  if (a === 'nameOk') {
+    if (ME.viewOnly) throw new Error(VIEW_ONLY_MSG);
+    await api('rpc/nex_name_ok', { method: 'POST', body: { p_student: s.id, p_said: ds.said, p_ours: ds.ours } }); toast('Marked as checked. The warning is gone.'); return render();
   }
   if (a === 'welcomeSend') {
     if (!canWelcomeMail()) return toast('Only the Enrolment team can send the enrolment email.', true);

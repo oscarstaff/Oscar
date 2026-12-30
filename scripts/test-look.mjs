@@ -35,3 +35,5 @@ console.log('ok  No class needed counts as ready, the First Aid tick is gone');
 const list = stu.slice(stu.indexOf('const load = async'), stu.indexOf("$('#slQ').addEventListener"));
 assert.ok(list.length > 1000 && !/data-bk=|\[data-bk\]/.test(list) && !/<th><\/th>/.test(list) && !/\.nx-btn\[data-bk\]/.test(css)); assert.match(stu, /data-a="bookFA"/);
 console.log('ok  no Book class button on the rows of Leads');
+/* a name that opens a record is blue in this theme, so a name with no profile can be told apart (Class, and everywhere else) */
+assert.match(css, /a\[href\^="#\/students\/"\]:not\(\.nx-btn,\.nx-pill,\.nx-bigflag a\)\{color:var\(--q-blue\)\}/);
