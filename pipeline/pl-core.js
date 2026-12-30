@@ -538,17 +538,20 @@ async function api(path, opt) {
   if (typeof HRS !== 'undefined' && HRS.locked && !HRS_OPEN.test(path)) throw hrsRefusal();   /* the opening-hours lock screen is up (pl-lock.js): only its own few calls go through */
   if (ME.viewOnly && opt.method && !/^(GET|HEAD)$/.test(opt.method) && !VO_OPEN.test(path)) throw new Error(VIEW_ONLY_MSG);
   if (opt.method && !/^(GET|HEAD)$/.test(opt.method) && PLC_WRITE.test(path) && !canPlc()) throw new Error('Only the Placement team and admins can change placements. Nothing was changed.');
+  const lvR = !opt.compare && typeof lvSaw === 'function' ? lvSaw(path, opt) : null;   /* live updates compare what this page read (pl-live.js) */
+  if (lvR) { const had = lvTake(path, opt); if (had) { lvNote(lvR, path, opt, had); return had; } }
   const doFetch = async () => fetch(SB + '/rest/v1/' + path, {
     method: opt.method || 'GET', signal: opt.signal,   /* signal: lets the caller stop the request */
     headers: Object.assign({ apikey: KEY, Authorization: 'Bearer ' + await bearer(), 'Content-Type': 'application/json' }, opt.headers || {}),
     body: opt.body == null ? undefined : JSON.stringify(opt.body)
   });
   let r;
-  if (opt.method && opt.method !== 'GET' && typeof lvWrote === 'function') lvWrote();   /* live updates: skip the echo of my own save */
-  if (/^rpc\//.test(path)) undoBad();   /* a server procedure can do anything (send an email, queue a job), so a toast after one never offers Undo */
-  try { r = await doFetch(); } catch (e) { if (e && e.message === 'session') throw e; throw offlineError(); }
+  if (opt.method && opt.method !== 'GET' && !opt.compare && typeof lvWrote === 'function') lvWrote();   /* live updates: skip the echo of my own save */
+  if (/^rpc\//.test(path) && !opt.compare) undoBad();   /* a server procedure can do anything (send an email, queue a job), so a toast after one never offers Undo */
+  try { r = await doFetch(); } catch (e) { if (e && e.message === 'session') throw e; if (lvR) lvR.full = true; throw offlineError(); }
   if (r.status === 401) { if (await refreshToken(true)) r = await doFetch(); else { endSession(); throw new Error('session'); } }
   if (!r.ok) {
+    if (lvR && !/^40[04]$/.test(r.status)) lvR.full = true;   /* part of the page may be missing: the next live update draws it again (400 and 404 only say a column or table is not there yet) */
     let m = '', code = ''; try { const j = await r.json(); m = j.message || j.hint || j.details || ''; code = String(j.code || ''); } catch (e) {}
     const linkRefused = /who this is linked to|can change Class needed/.test(m);   /* the link guard (contact-single-source.sql) and the Class needed guard (class-needed.sql) say why themselves: keep their words */
     if (!linkRefused && (r.status === 403 || code === '42501' || /Yatra is closed|row-level security|permission denied/i.test(m)) && typeof lockSuspect === 'function' && lockSuspect()) m = HRS_TEXT.maybeLocked;   /* it may be the opening-hours lock (pl-lock.js): check now */
@@ -557,6 +560,7 @@ async function api(path, opt) {
     if (r.status === 400 && /voided_at/.test(m) && (PAYM.col || PAYM.ok)) payVoidReset();   /* we thought the column was there and it is gone (the SQL was rolled back): stop asking for it */
     const err = new Error(m || ('Request failed (' + r.status + ')')); err.status = r.status; throw err;
   }
+  if (lvR) lvNote(lvR, path, opt, r);
   return r;
 }
 /* call a Yatra edge function as the signed-in person; failures keep the function's own message and code.
@@ -565,6 +569,7 @@ async function fn(name, body, opt) {
   const read = !!(opt && opt.read);
   if (typeof HRS !== 'undefined' && HRS.locked) throw hrsRefusal();   /* opening-hours lock screen is up */
   if (ME.viewOnly && !read && !(body && (body.preview || body.quota))) throw new Error(VIEW_ONLY_MSG);
+  if (!read && typeof lvSaw === 'function') lvSaw('edge/' + name, { method: 'POST' });
   if (!read) undoBad();   /* an edge function sends emails and the like: that cannot be undone */
   const doFetch = async () => fetch(SB + '/functions/v1/' + name, { method: 'POST', headers: { apikey: KEY, Authorization: 'Bearer ' + await bearer(), 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
   let r;

@@ -7,10 +7,10 @@
    shows. No student data travels over the socket: a ping is only "table X changed, by Y". RLS means only people allowed into
    Yatra receive pings.
 
-   It never refreshes while you are typing, while a dialog is open, or a moment after you click. Your own saves are skipped (the page
+   Nothing on the page is touched unless something it shows has changed (lvCompare). It never refreshes while you are typing, while a dialog is open, or a moment after you click. Your own saves are skipped (the page
    already refreshed itself). If the socket cannot connect (a strict network), the page refreshes itself every minute instead.
    The browser's own WebSocket is used, not a library, because the page's security policy allows no outside scripts. */
-const LV = { ws: null, ok: false, tries: 0, tok: '', hb: null, retry: null, due: null, dirty: false, wrote: 0, touched: 0, keyed: 0, ref: 0, quiet: 0, off: 0 };
+const LV = { ws: null, ok: false, tries: 0, tok: '', hb: null, retry: null, due: null, dirty: false, wrote: 0, touched: 0, keyed: 0, ref: 0, quiet: 0, off: 0, tbls: new Set(), reads: null, pre: null };
 const LV_TOPIC = 'realtime:yl-live';
 const LV_MIN_GAP = 4000;        /* never refresh the page more often than this */
 const LV_PLAIN = ['nex_students', 'nex_student_details', 'nex_enrolments', 'nex_enrolment_docs', 'nex_doc_problems', 'nex_payments', 'nex_payment_events', 'nex_payment_transfer_requests', 'nex_payment_queue', 'nex_refunds', 'nex_followups', 'nex_class_bookings', 'nex_tasks', 'nex_placements', 'nex_placement_profile', 'nex_logbook_handouts'];
@@ -32,6 +32,50 @@ const LV_PAGES = [
 
 /* called by api() after the person saves something */
 function lvWrote() { LV.wrote = Date.now(); }
+
+/* ---------- has anything on this page changed? ----------
+   A ping says "someone changed a payment", not whose. So before a live redraw the page's own reads are asked again (LV.reads: what this page asked for, with a short
+   fingerprint of each answer). All the same: nothing on the page is touched. Something different: the page draws itself, using the answers just fetched, so nothing is asked twice.
+   Whenever this cannot be told for sure, the page is drawn again as before. */
+const LV_SKIP = /^rpc\/(yatra_|nex_can_act|nex_mfa_|nex_second_step_ok|current_staff_name|has_app_access|nex_pip_state|nex_placement_min_paid)/;   /* not about what the page shows */
+const LV_DET = /^rpc\/nex_get_details/;   /* every look at someone's personal details is counted, so it is never asked again just to compare: a change to details draws the page */
+const lvKey = (path, m, h) => m + ' ' + path + ' ' + ((h || {}).Range || '') + ' ' + ((h || {}).Prefer || '');
+function lvPrint(t) { let a = 5381, b = 52711; for (let i = 0; i < t.length; i++) { const c = t.charCodeAt(i); a = (a * 33 ^ c) | 0; b = (b * 31 + c) | 0; } return t.length + '.' + a + '.' + b; }
+const lvDay = () => new Date().toDateString();
+/* render() calls this at its start: a new page, a new list of reads. The answers fetched for the comparison belong to a live redraw only */
+function lvFresh(bg) { LV.reads = { m: new Map(), day: lvDay(), at: Date.now(), full: false, det: false }; if (!bg) LV.pre = null; }
+/* api() hands over every request. A save (or a server step) made on the page itself: the next ping draws it again, as before */
+function lvSaw(path, opt) {
+  const m = opt.method || 'GET', R = LV.reads;
+  if (LV_SKIP.test(path)) return null;
+  if (LV_DET.test(path)) { if (R) R.det = true; return null; }
+  if (m !== 'GET' && m !== 'HEAD') { if (R) R.full = true; LV.pre = null; return null; }
+  return R;
+}
+async function lvNote(R, path, opt, r) {
+  try { const m = opt.method || 'GET', c = r.clone(); R.m.set(lvKey(path, m, opt.headers), { path, m, h: opt.headers, p: lvPrint((r.headers.get('Content-Range') || '') + '|' + (m === 'HEAD' ? '' : await c.text())) }); } catch (e) { R.full = true; }
+}
+/* the answer the comparison just fetched, once; null = ask the database */
+function lvTake(path, opt) {
+  if (!LV.pre || opt.signal) return null;
+  const k = lvKey(path, opt.method || 'GET', opt.headers), x = LV.pre.get(k); if (!x) return null;
+  LV.pre.delete(k); return new Response(x.head ? null : x.text, { status: 200, headers: { 'Content-Range': x.range, 'Content-Type': 'application/json' } });
+}
+/* 'same', 'diff' (LV.pre holds the answers) or 'offline' */
+async function lvCompare(R) {
+  if (!R || R.full || !R.m.size || R.m.size > 90 || R.day !== lvDay() || Date.now() - R.at > 30 * 60000 || (R.det && LV.tbls.has('nex_student_details'))) return 'diff';
+  const todo = Array.from(R.m.entries()), got = new Map(); let diff = false;
+  const one = async () => {
+    for (let t; (t = todo.shift());) {
+      const [k, x] = t, r = await api(x.path, { method: x.m === 'GET' ? undefined : x.m, headers: x.h, compare: true }), range = r.headers.get('Content-Range') || '', text = x.m === 'HEAD' ? '' : await r.text();
+      if (lvPrint(range + '|' + text) !== x.p) diff = true;
+      got.set(k, { head: x.m === 'HEAD', range, text });
+    }
+  };
+  try { await Promise.all([1, 2, 3, 4, 5, 6].map(one)); } catch (e) { return e && e.status ? 'diff' : 'offline'; }
+  if (diff) LV.pre = got;
+  return diff ? 'diff' : 'same';
+}
 
 function lvWants(tbl) {
   const h = location.hash.replace(/^#/, '') || '/';
@@ -65,13 +109,28 @@ function lvTry() {
   if (HRS.locked) return;                            /* the opening-hours lock screen is up: refreshed when it lifts */
   if (document.hidden) return;                       /* refreshed when the tab is shown again */
   if (lvBusy()) { LV.due = setTimeout(lvTry, 1500); return; }
-  LV.dirty = false; LV.quiet = Date.now();
-  try { if (location.hash === '#/calls' && typeof CL !== 'undefined' && CL.live) CL.live(); else { LV.bg = true; render(); } } catch (e) { console.warn('[live] refresh failed', e); } finally { LV.bg = false; }   /* the Call Log redraws its list in place */
+  if (location.hash === '#/calls' && typeof CL !== 'undefined' && CL.live) { LV.dirty = false; LV.tbls.clear(); LV.quiet = Date.now(); try { CL.live(); } catch (e) { console.warn('[live] refresh failed', e); } return; }   /* the Call Log redraws its list in place */
+  lvLook();
+}
+let lvLooking = false;
+async function lvLook() {
+  if (lvLooking) return;   /* one comparison at a time: lvLook() looks again itself when more came in meanwhile */
+  lvLooking = true; LV.dirty = false; LV.quiet = Date.now();
+  const R = LV.reads, h = location.hash; let ans = 'diff';
+  try { ans = await lvCompare(R); } catch (e) {}
+  lvLooking = false;
+  const again = LV.dirty;   /* another ping while asking: what was fetched may already be old */
+  if (R !== LV.reads || h !== location.hash) { LV.pre = null; if (again) lvChanged(); return; }   /* the page was opened or drawn again meanwhile */
+  if (ans === 'offline') { LV.pre = null; LV.dirty = true; if (!LV.due) LV.due = setTimeout(lvTry, 15000); return; }   /* keep what is on screen and try again */
+  if (ans === 'same' && !R.full) { if (!again) LV.tbls.clear(); try { rfStamp(); } catch (e) {} if (again) { LV.dirty = false; lvChanged(); } return; }
+  if (again || locked || HRS.locked || document.hidden || lvBusy()) { LV.pre = null; LV.dirty = true; if (!LV.due && !locked && !HRS.locked && !document.hidden) LV.due = setTimeout(lvTry, 1500); return; }   /* they started doing something: later */
+  LV.tbls.clear();
+  try { LV.bg = true; render().catch(() => {}).then(() => { LV.pre = null; }); } catch (e) { console.warn('[live] refresh failed', e); } finally { LV.bg = false; }
 }
 function lvPing(rec) {
   if (!rec || !rec.tbl) return;
   if (rec.actor && rec.actor === ME.name && Date.now() - LV.wrote < 6000) return;           /* my own save: the page already refreshed */
-  if (lvWants(rec.tbl)) lvChanged();
+  if (lvWants(rec.tbl)) { LV.tbls.add(rec.tbl); lvChanged(); }
 }
 
 function lvSend(o) { try { if (LV.ws && LV.ws.readyState === 1) LV.ws.send(JSON.stringify(o)); } catch (e) {} }
@@ -132,7 +191,7 @@ function lvBeat() {
    yatra-version.json holds the same number as nex.html?v=N in index.html (scripts/check.mjs keeps them equal), so every release says so by itself. An open Yatra asks for it every
    3 minutes and when its tab is shown again. When the number is higher than this code's own, the page loads itself again on the same screen, still signed in.
    It waits while someone is typing, has a dialog open or has unsaved text on the page: then a bar with a Refresh now button says so. */
-const VR = { mine: 389,   /* the version of this code: the same number again (check.mjs) */ next: 0, at: 0, t: null };
+const VR = { mine: 390,   /* the version of this code: the same number again (check.mjs) */ next: 0, at: 0, t: null };
 const VR_KEY = 'nx_ver_try';
 /* text typed into the page itself (a dialog is covered by lvBusy) that a reload would lose */
 function vrTyped() {
