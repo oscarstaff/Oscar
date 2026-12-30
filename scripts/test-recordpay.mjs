@@ -19,12 +19,23 @@ t('Added by: a person and the time, or the payment sheet and its import date', (
   assert.equal(T.pyByText({})[0], 'Not recorded');
 });
 t('the search reads many people, not five by first name', () => {
-  assert.ok(!/order=first_name&limit=(5|20)/.test(ui)); assert.equal((ui.match(/then\(stuNewest\)/g) || []).length, 2); assert.match(ui, /STU_ENRQ = '&nex_enrolments\.deleted_at=is\.null&order=lead_on\.desc/);
+  assert.ok(!/order=first_name&limit=(5|20)/.test(ui)); assert.equal((ui.match(/then\(stuNewest\)/g) || []).length, 3); assert.match(ui, /STU_ENRQ = '&nex_enrolments\.deleted_at=is\.null&order=lead_on\.desc/);
 });
 t('Same date: the date and method are locked, stay for the next payment, and the button asks first', () => {
   assert.match(pay, /\$\('#pyAdd'\)\.onclick = \(\) => payWhich\(\)/); const f = cut(pay, 'function globalAddPayment(same, said)', '/* The buttons on a payment row');
-  assert.match(f, /d\.value = PAYR\.date; w\.value = PAYR\.method; lockd\(true\)/); assert.match(f, /PAYR\.date = pays\[0\]\.paid_on/); assert.match(f, /if \(!same\) \{ cashMailAfter\(pays\)/);
+  assert.match(f, /d\.value = PAYR\.date; w\.value = PAYR\.method; lockd\(true\)/); assert.match(f, /PAYR\.date = p0\.paid_on/); assert.match(f, /if \(!same \|\| shut\) \{ cashMailAfter\(pays\)/);
   assert.match(cut(pay, 'async function payAgain', 'function globalAddPayment'), /await cashMailAfter\(pays\);[\s\S]*while \(modalStack\.length\)[\s\S]*globalAddPayment\(true, said\)/, 'the cash receipt question comes before the next form');
 });
 t('money not found is not in the running total', () => { assert.match(pay, /It is under Not received and does not count as paid\.', false\)/); });
+t('a payment is never lost: no closing while it saves, and Done asks when an amount is typed', () => {
+  const f = cut(pay, 'function globalAddPayment(same, said)', '/* The buttons on a payment row'); assert.match(f, /\{ hold: true \}/); assert.match(f, /m\.leave = async[\s\S]*confirmBox\('This payment is not saved'/); assert.match(ui, /hold: look\.hold/);
+  assert.match(cut(pay, 'async function payAgain', 'function globalAddPayment'), /PAYR\.run === run/);
+});
+t('a person who was picked stays picked, with or without a phone or email', () => { const f = cut(ui, 'function identityLookup', '/* ---------- a saved entry'); assert.match(f, /clearTimeout\(timer\); token\+\+;/); assert.match(f, /if \(chosen && kept === typed\(\)\) return;/); });
+t('every same-name flag says when they enrolled', () => {
+  const stu = read('pipeline/pl-students.js'), g = { ui: (ui.match(/stuWhen\(x\.r\)/g) || []).length, stu: (stu.match(/stuSay\(x\)/g) || []).length };
+  assert.deepEqual(g, { ui: 2, stu: 3 }, 'the lookup (2), the red box, the yellow box and the card on the student page');
+  assert.match(read('pipeline/pl-visitors.js'), /stuSay\(x\)/); assert.match(read('pipeline/pl-calls.js'), /stuWhen\(s\)/);
+  assert.equal((stu.match(/STU_ENRQ/g) || []).length, 3);
+});
 console.log(n + ' passed');

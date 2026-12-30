@@ -202,10 +202,10 @@ route(/^\/calls$/, async () => {
       stuT = setTimeout(async () => {
         try {
           const two2 = await ctReady(), parts = personSearchParts(q, cleanPhone(q));
-          const rows = await sel('nex_students', 'select=id,first_name,last_name,email,phone' + (two2 ? ',email2' : '') + '&deleted_at=is.null&or=(' + parts.join(',') + ')&order=first_name&limit=8');
+          const rows = await sel('nex_students', 'select=id,first_name,last_name,email,phone' + (two2 ? ',email2' : '') + STU_ENR + '&deleted_at=is.null&or=(' + parts.join(',') + ')' + STU_ENRQ + '&limit=' + STU_READ).then(l => stuNewest(l).slice(0, 8));   /* newest enrolment first */
           if (tok !== stuTok) return;
           stuRows = rows;
-          stuShow(rows.length ? rows.map(s => '<button type="button" role="option" class="nx-pick" data-id="' + esc(s.id) + '"><span><b>' + esc(fullName(s)) + '</b><small>' + esc([s.email, s.email2, fmtPhone(s.phone)].filter(Boolean).join(' · ') || 'No contact details') + '</small></span></button>').join('') : '<div class="nx-help" role="status">No student found. Try their phone number or email.</div>');
+          stuShow(rows.length ? rows.map(s => '<button type="button" role="option" class="nx-pick" data-id="' + esc(s.id) + '"><span><b>' + esc(fullName(s)) + '</b><small>' + esc([s.email, s.email2, fmtPhone(s.phone)].filter(Boolean).join(' · ') || 'No contact details') + '</small></span>' + stuWhen(s) + '</button>').join('') : '<div class="nx-help" role="status">No student found. Try their phone number or email.</div>');
         } catch (err) { if (tok === stuTok) stuShow('<div class="nx-ferr">' + esc(err.message || 'Search failed.') + '</div>'); }
       }, 220);
     };

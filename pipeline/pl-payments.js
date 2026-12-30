@@ -928,17 +928,18 @@ function pmVoidedMore(p) {
 
 /* ---------- Record payment: Same date or Free date (Sanny, 31 Dec 2026) ----------
    Both open the same form. Same date: the date and method are picked once and stay for every payment until Done; the form empties and stays open after each save. Free date: the form as it always was. */
-const PAYR = { mode: 'same', date: '', method: '', ids: [] };   /* kept while the page is open, so the next time starts where this one ended */
+const PAYR = { mode: 'same', date: '', method: '', day: '', ids: [], run: 0 };   /* kept while the page is open, so the next time starts where this one ended */
 function payWhich() {
+  PAYR.run++;
   let mode = PAYR.mode;
   const m = openModal({ title: 'Record payment', noFocus: true, body: '<div class="nx-paytwo" role="radiogroup" aria-label="How are the dates?">' +
       [['same', 'Same date', 'Several payments from one day. Pick the date and method once.'], ['free', 'Free date', 'Any date. Pick the date and method on the payment, as you do now.']].map(([k, l, s]) => '<button type="button" role="radio" data-md="' + k + '"><b>' + l + '</b><small>' + s + '</small></button>').join('') + '</div>' +
-      '<div class="nx-form nx-paysame">' + fieldHtml({ k: 'same_date', label: 'Payment date', type: 'date', value: PAYR.date || sydToday(), required: true }) + fieldHtml({ k: 'same_method', label: 'Method', type: 'select', options: payMethodOpts(), value: PAYR.method, blank: 'Choose', required: true }) + '</div>',
+      '<div class="nx-form nx-paysame">' + fieldHtml({ k: 'same_date', label: 'Payment date', type: 'date', value: (PAYR.day === sydToday() && PAYR.date) || sydToday(), required: true }) + fieldHtml({ k: 'same_method', label: 'Method', type: 'select', options: payMethodOpts(), value: PAYR.method, blank: 'Choose', required: true }) + '</div>',
     buttons: [{ label: 'Cancel', close: true }, { label: 'Continue', primary: true, run: async mm => {
       if (mode === 'same') {
         const d = $('#f_same_date', mm.el).value, w = $('#f_same_method', mm.el).value;
         if (!d) throw fieldError('#f_same_date', 'Choose the payment date.'); if (!w) throw fieldError('#f_same_method', 'Choose the method.');
-        PAYR.date = d; PAYR.method = w;
+        PAYR.date = d; PAYR.method = w; PAYR.day = sydToday();   /* remembered for today only */
       }
       PAYR.mode = mode; PAYR.ids = []; mm.close(); globalAddPayment(mode === 'same'); return false;
     } }] });
@@ -949,9 +950,9 @@ function payWhich() {
 }
 /* the next payment of a Same date run: the form opens again, after the cash receipt question when there is one. Not if they have gone to another page meanwhile. */
 async function payAgain(said, pays) {
-  const at = location.hash.split('?')[0]; await cashMailAfter(pays);
+  const run = PAYR.run, at = location.hash.split('?')[0]; await cashMailAfter(pays);
   while (modalStack.length) await new Promise(r => setTimeout(r, 150));
-  if (location.hash.split('?')[0] === at && !HRS.locked) globalAddPayment(true, said);
+  if (location.hash.split('?')[0] === at && !HRS.locked && PAYR.run === run) globalAddPayment(true, said);   /* they pressed Record payment again meanwhile: that one wins */
 }
 function globalAddPayment(same, said) {
   /* one form: type the student's phone or email (or name). If they are already in Yatra their details fill in and the payment goes against their enrolment. */
@@ -966,17 +967,18 @@ function globalAddPayment(same, said) {
     { k: 'closed_ok', type: 'check', label: 'I understand and want to add it', full: true, help: ENR_CLOSED_WARN }];   /* shown only when the chosen enrolment is closed */
   /* saved: a Same date run goes on to the next payment, anything else closes as before */
   const done = async (pays, name, msg, counts) => {
-    render();
-    if (!same) { cashMailAfter(pays); if (msg) toast(msg); return; }
-    const amt = payCents(pays.reduce((t, p) => t + Number((p && p.amount) || 0), 0)); PAYR.date = pays[0].paid_on || PAYR.date; PAYR.method = pays[0].method || PAYR.method;
+    render(); const shut = m.gone;   /* closed while it was saving: saved, and the form does not come back */
+    if (!same || shut) { cashMailAfter(pays); if (msg) toast(msg); return; }
+    const amt = payCents(pays.reduce((t, p) => t + Number((p && p.amount) || 0), 0)); const p0 = pays[0] || {}; PAYR.date = p0.paid_on || PAYR.date; PAYR.method = p0.method || PAYR.method;
     if (counts) { PAYR.ids.push(...pays.map(p => p.id)); if (pays.length === 1) toast('Payment recorded' + (name ? ' for ' + name : '')); }   /* the toast carries Undo, as before */
     let so = '';   /* counted from the database: one that was undone is not in the total */
     if (PAYR.ids.length) try { const l = await sel('nex_payments', 'select=amount&id=in.' + inList(PAYR.ids)); if (l.length) so = l.length + (l.length === 1 ? ' payment' : ' payments') + ' so far, ' + money(payCents(l.reduce((t, p) => t + Number(p.amount || 0), 0))) + '. '; } catch (e) {}
     m.close(); payAgain('Saved ' + money(amt) + (name ? ' for ' + name : '') + '. ' + (msg ? msg + ' ' : '') + so + 'Add the next one, or press Done.', pays); return false;
   };
-  let lk = null, enr = [], visits = [];   /* visits: their renewals and class visits, in the same list as the courses */
+  let lk = null, enrP = null, enr = [], visits = [];   /* visits: their renewals and class visits, in the same list as the courses */
   const oneEnr = () => (enr.length === 1 && !visits.length ? enr[0].id : '');
   const m = formModal('Record payment', f, async v1 => {
+    if (enrP) await enrP;   /* their courses are still loading: never save without them */
     const { split_on, ...v0 } = v1, st = lk ? lk.get() : null, { pay: v, found, extra: nf } = payFoundRead(v0);
     if (st && found === 'student') throw fieldError('#f_found', 'You picked ' + fullName(st) + '. Press Not them first, or choose Yes.');
     if (!st && !v.payer_name) throw new Error('Enter the name of the person paying, or find them by phone or email.');
@@ -997,9 +999,12 @@ function globalAddPayment(same, said) {
     if (payFoundSaved(found, p)) return same && p && p.verify_status === 'rejected' ? done([p], st ? fullName(st) : p.payer_name, 'It is under Not received and does not count as paid.', false) : render();
     if (same) return done([p], st ? fullName(st) : p.payer_name, st ? (p.verify_status === 'pending_verification' ? 'It waits as Pending verification.' : '') : 'It is under Unmatched until someone links it.', true);
     return done([p], '', p && p.auto_verified && st ? payDoneMsg(v.method, p) : st ? payDoneMsg(v.method, p).replace(/^Payment recorded/, 'Payment recorded for ' + fullName(st)) : 'Payment recorded. It is under Unmatched until someone links it to a student.', true);
-  }, 'Save payment', (said ? '<div class="nx-paysaid" role="status">' + esc(said) + '</div>' : '') + (same ? '<div class="nx-paybar1"><span>Same date: <b>' + esc(fmtDate(PAYR.date)) + ', ' + esc(PAYR.method) + '</b></span><button type="button" class="nx-btn sm" data-paychg>Change</button></div>' : '') + idBoxHtml('Start with the student’s name (or their phone or email). If they are already in Yatra, pick them and their details and enrolment fill in. Otherwise the payment is saved unmatched and can be linked later.'));
+  }, 'Save payment', (said ? '<div class="nx-paysaid" role="status">' + esc(said) + '</div>' : '') + (same ? '<div class="nx-paybar1"><span>Same date: <b>' + esc(fmtDate(PAYR.date)) + ', ' + esc(PAYR.method) + '</b></span><button type="button" class="nx-btn sm" data-paychg>Change</button></div>' : '') + idBoxHtml('Start with the student’s name (or their phone or email). If they are already in Yatra, pick them and their details and enrolment fill in. Otherwise the payment is saved unmatched and can be linked later.'), { hold: true });
   payFoundWire(m);
   if (same) {
+    /* Done with a payment still typed in: ask, so the last one is never lost */
+    const leave = m.leave; let asking = false;
+    m.leave = async () => { if (m.saving || !$('#f_amount', m.el).value.trim()) return leave(); if (asking) return; asking = true; try { if (await confirmBox('This payment is not saved', 'You typed an amount and have not pressed Save payment. Close without saving it?', 'Close without saving')) leave(); } finally { asking = false; } };
     const d = $('#f_paid_on', m.el), w = $('#f_method', m.el), lockd = on => [d, w].forEach(e => { e.disabled = on; }); d.value = PAYR.date; w.value = PAYR.method; lockd(true);
     if (said) { $$('.modal', m.el).concat(m.el).forEach(e => { e.style.animation = 'none'; }); const c = $('.modal-f .nx-btn', m.el); if (c) c.textContent = 'Done'; }   /* the form stays where it was, only emptied */
     $('[data-paychg]', m.el).onclick = () => { lockd(false); $('.nx-paybar1', m.el).innerHTML = '<span>Pick the new date or method below. It stays for the next payments too.</span>'; d.scrollIntoView({ block: 'center' }); d.focus(); };
@@ -1010,16 +1015,19 @@ function globalAddPayment(same, said) {
   const ckWrap = $('#f_closed_ok', m.el).closest('.full'); ckWrap.hidden = true;
   const syncClosed = () => { const id = $('#f_enrolment_id', m.el).value || oneEnr(); ckWrap.hidden = !enrClosed(enr.find(x => x.id === id)); };
   $('#f_enrolment_id', m.el).addEventListener('change', syncClosed);
-  lk = identityLookup(m, { open: true, newMsg: 'Nobody in Yatra matches. The payment is saved under Unmatched and can be linked later.', ids: { phone: 'f_phone', email: 'f_email', name: 'f_payer_name' }, onChange: async st => {
+  lk = identityLookup(m, { open: true, newMsg: 'Nobody in Yatra matches. The payment is saved under Unmatched and can be linked later.', ids: { phone: 'f_phone', email: 'f_email', name: 'f_payer_name' }, onChange: st => { enrP = pick(st); } });
+  async function pick(st) {
     m.split.draw(); enr = []; visits = []; const sel0 = $('#f_enrolment_id', m.el);
     if (!st) { wrap.hidden = true; sel0.innerHTML = ''; syncClosed(); return; }
-    try { enr = await sel('nex_enrolments', 'select=id,qualification_id,year,stage&student_id=eq.' + st.id + '&deleted_at=is.null&order=enrolled_on.desc.nullslast'); } catch (e) { enr = []; }
-    if (VS.ready) { try { visits = vsVisitOpts(await sel('nex_class_bookings', 'select=id,status,sections,nex_class_sessions(class_date,kind)&student_id=eq.' + st.id), vsIs(st) || (st.course_type === 'class_only' && !enr.length)); } catch (e) { visits = []; } if (vsIs(st) && !visits.length) visits = [{ id: 'class', label: 'A class or renewal' }]; }
+    let en = [], vis = [];   /* kept apart until this is still the person chosen */
+    try { en = await sel('nex_enrolments', 'select=id,qualification_id,year,stage&student_id=eq.' + st.id + '&deleted_at=is.null&order=enrolled_on.desc.nullslast'); } catch (e) { en = []; }
+    if (VS.ready) { try { vis = vsVisitOpts(await sel('nex_class_bookings', 'select=id,status,sections,nex_class_sessions(class_date,kind)&student_id=eq.' + st.id), vsIs(st) || (st.course_type === 'class_only' && !en.length)); } catch (e) { vis = []; } if (vsIs(st) && !vis.length) vis = [{ id: 'class', label: 'A class or renewal' }]; }
     if (lk.get() !== st) return;
+    enr = en; visits = vis;
     sel0.innerHTML = selectOpts(enr.map(e => ({ id: e.id, label: (qualName(e.qualification_id) || 'Enrolment') + (e.year ? ' · ' + e.year : '') })).concat(visits), enr.length + visits.length === 1 ? (enr[0] || visits[0]).id : '', enr.length + visits.length > 1 ? (visits.length ? 'Choose what it is for' : 'Choose the enrolment') : null);
     const wl = $('label', wrap); if (wl) wl.textContent = visits.length ? 'What is it for?' : 'Enrolment';
     wrap.hidden = !(enr.length + visits.length); syncClosed();
-  } });
+  }
   return m;
 }
 
