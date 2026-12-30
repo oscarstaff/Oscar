@@ -389,7 +389,7 @@ function render() { const p = renderNow(), tok = navToken; RENDER_P = p.catch(()
 async function renderNow() {
   if (HRS.locked) { HRS.stale = true; return; }   /* the opening-hours lock screen is up: the page stays frozen and is drawn again when it lifts (pl-lock.js) */
   const h = location.hash.replace(/^#/, '') || '/';
-  const tok = ++navToken;
+  const tok = ++navToken; lvFresh(LV.bg);
   const r = ROUTES.find(x => x.re.test(h));
   if (!r) return go('#/');
   const m = h.match(r.re), same = lastRouteH === h, sk = $('#viewSkel');

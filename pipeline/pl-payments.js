@@ -631,7 +631,7 @@ function pyStWatch() {
   if (PY_WATCH) return;
   PY_WATCH = setInterval(() => { if (!document.hidden && $('#pyBody') && !(typeof HRS !== 'undefined' && HRS.locked)) pyStAsk(); }, PST_AGE) || 1;
 }
-async function pyStAsk() { const was = PST.ok; try { await payStatusReady(); } catch (e) { return; } if (PST.ok !== was && typeof lvChanged === 'function') lvChanged(); }
+async function pyStAsk() { const was = PST.ok; try { await payStatusReady(); } catch (e) { return; } if (PST.ok !== was && typeof lvChanged === 'function') { if (typeof LV !== 'undefined' && LV.reads) LV.reads.full = true; lvChanged(); } }   /* full: the rows are the same, the page is not */
 /* marking the application Processed while the documents are not done: allowed, after a warning, and the status stays */
 const pyStays = stage => PST.ok && PAY_STAYS.includes(stage || '');
 const pyStayAsk = stage => 'Documents are still missing, so the status stays at ' + statusLabel('enrolment', stage) + '. It changes to Processed by itself once it is ' + statusLabel('enrolment', 'docs_completed') + '.';
