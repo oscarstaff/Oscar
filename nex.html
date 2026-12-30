@@ -3044,6 +3044,9 @@ html[data-look="quiet"][data-theme^="pro"] .nx-btn.primary.nx-danger,html[data-l
 html[data-look="quiet"][data-theme^="pro"] .nx-btn.primary.busy::after{border-color:color-mix(in srgb,var(--nx-on-fill) 35%,transparent);border-top-color:var(--nx-on-fill)}
 /* links are ink now, so the ones inside a sentence are underlined */
 html[data-look="quiet"][data-theme^="pro"] :is(p,.nx-help,.nx-muted,.nx-empty,.nx-note) a:not(.nx-btn){text-decoration:underline;text-underline-offset:2px}
+/* a name that opens a person's record is blue, so it stands apart from a name with no profile (Sanny, 30 Dec 2026: with ink links both were black on Class) */
+html[data-look="quiet"][data-theme^="pro"] :is(main.nx-main,#modalRoot) a[href^="#/students/"]:not(.nx-btn,.nx-pill,.nx-bigflag a){color:var(--q-blue)}
+html[data-look="quiet"][data-theme^="pro"] :is(main.nx-main,#modalRoot) a[href^="#/students/"]:not(.nx-btn,.nx-pill,.nx-bigflag a):hover{text-decoration:underline}
 /* the sign-in scene: the logo's road and white dot as a landscape, flat colours only. It leans away from the mouse (pl-signin.js) */
 .gate-scene{position:fixed;left:-2%;top:-2%;width:104%;height:104%;pointer-events:none}
 #__gate .gate-card{position:relative;z-index:1;box-shadow:0 24px 60px rgba(0,0,0,.55)}
