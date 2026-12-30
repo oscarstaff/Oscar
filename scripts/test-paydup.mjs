@@ -9,6 +9,13 @@ let can = true, me = 'u9'; const ctx = { console, ME: { viewOnly: false }, canVe
 vm.createContext(ctx); vm.runInContext(code + '\nthis.X = { PD, pdSame, pdFind, pdOver, pdMark, pdTag, pdKey, pdDay, pdList, shParse, shOther, shParts, shTag };', ctx); const X = ctx.X;
 const P = (id, o) => Object.assign({ id, student_id: 's1', enrolment_id: 'e1', amount: 200, paid_on: '2026-12-25', method: 'Bank transfer', reference: '', payer_name: 'Test Person', verify_status: 'pending_verification', voided_at: null }, o);
 let n = 0; const T = async (name, f) => { db = []; enr = []; refs = []; diff = []; bad = null; L.length = 0; X.PD.off = false; await f(); n++; console.log('ok  ' + name); };
+await T('a link to one payment turns to the page it is on, once, and says so when it is not waiting any more', async () => {
+  const f = py.slice(py.indexOf('async function pdTurn('), py.indexOf('function pdPoint(')), PY = { size: 50, page: 0 }, PD = { find: 'z' }; let said = 0, q = '', list = Array.from({ length: 70 }, (_, i) => ({ id: i === 63 ? 'z' : 'x' + i }));
+  const turn = new Function('PY', 'PD', 'sel', 'toast', f + 'return pdTurn;')(PY, PD, async (t, x) => { q = x; return list; }, () => said++);
+  assert.equal(await turn([{ id: 'x1' }], 'select=*,a(b)&order=paid_on.desc', () => true), true); assert.equal(PY.page, 1); assert.equal(PD.find, ''); assert.match(q, /^select=id&order=paid_on\.desc&limit=1000$/);
+  PD.find = 'z'; assert.equal(await turn([{ id: 'z' }], '', () => true), false); assert.equal(PD.find, ''); PD.find = 'z'; assert.equal(await turn([], '', () => false), false); assert.equal(PD.find, 'z', 'a newer load looks for it');
+  list = []; assert.equal(await turn([], '', () => true), false); assert.equal(said, 1); assert.match(st, /payStatusHtml\(p, true\)/);
+});
 await T('what counts as a match', () => {
   const a = P('a'), y = o => X.pdSame(a, P('b', o));
   assert.equal(y({}), true); assert.equal(y({ paid_on: '2026-12-28', method: 'Card' }), true, '3 days, another method'); assert.equal(y({ paid_on: '2026-12-29' }), false, '4 days'); assert.equal(y({ amount: 201 }), false); assert.equal(y({ student_id: 's2' }), false);

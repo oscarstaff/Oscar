@@ -227,7 +227,7 @@ create or replace function public.nex_enrol_docs_processed()
  security definer
  set search_path to 'public', 'pg_temp'
 as $function$
-declare paid numeric;
+declare paid numeric; was text := coalesce(current_setting('nex.sibling_run', true), '');
 begin
   if new.stage is distinct from 'docs_completed' or new.deleted_at is not null or old.stage is not distinct from new.stage then return null; end if;
   if old.stage is not null and old.stage not in ('checklist_sent', 'incomplete_docs', 'evershine', 'hold') then return null; end if;
@@ -235,7 +235,10 @@ begin
                   where q.enrolment_id = new.id and q.processing_step = 'processed' and p.student_id = new.student_id and p.verify_status = 'confirmed' and p.voided_at is null) then return null; end if;
   select coalesce(paid_total, 0) into paid from public.nex_student_paid where student_id = new.student_id;
   if coalesce(paid, 0) < 200 then return null; end if;
+  -- 30 Dec 2026: only the status moves. Without this, nex_enrol_status_processed also marked every other payment of the enrolment Processed, so a new instalment waiting in Drafts left the list when a document was ticked.
+  perform set_config('nex.sibling_run', 'on', true);
   update public.nex_enrolments set stage = 'processed' where id = new.id and deleted_at is null and stage = 'docs_completed';
+  perform set_config('nex.sibling_run', was, true);
   return null;
 end $function$;
 revoke all on function public.nex_enrol_docs_processed() from public, anon, authenticated, service_role;
