@@ -149,7 +149,8 @@ async function bkInsert(p, sessionId, o) {
 }
 /* Put a person into a class day. Leads become students on their own once they pay $200 or more. */
 async function bookClassModal(p, enrolmentId, after) {
-  let days = [], rdays = []; await Promise.all([bkUpcoming(null).then(x => { days = x; }, () => {}), bkUpcoming(null, 'renewal').then(x => { rdays = x; }, () => {})]);
+  let days = [], rdays = [], bad = false; await Promise.all([bkUpcoming(null).then(x => { days = x; }, () => { bad = true; }), bkUpcoming(null, 'renewal').then(x => { rdays = x; }, () => { bad = true; })]);
+  if (bad) return showError(new Error('The class days could not be loaded. Check the internet and try again.'));   /* never "no days" when nobody knows */
   if (!days.length && !rdays.length) return openModal({ title: 'Book class', body: '<p>No upcoming class days yet. Add a class day on the First Aid and CPR page first.</p>', buttons: [{ label: 'Close', close: true }, { label: 'Go to First Aid and CPR', primary: true, run: async () => { go('#/firstaid'); } }] });
   /* a record with a second email: the booking can use either one, the main one unless chosen */
   let second = '';
@@ -167,8 +168,8 @@ async function bookClassModal(p, enrolmentId, after) {
     (noneNote ? '<div class="nx-note nx-note-in">' + ico('info') + '<span>' + (enrolmentId ? 'This enrolment' : 'Every enrolment they have') + ' is set to No class needed. You can still book them.</span></div>' : '') +
     '<div class="nx-lbl" id="bkKindL">What is it?</div><div class="nx-seg" id="bkKind" role="group" aria-labelledby="bkKindL" style="margin-bottom:12px">' + [['full', 'Full class', days], ['renewal', 'Renewal / signature', rdays]].map(([k, l, d]) => '<button type="button" data-v="' + k + '" aria-pressed="false"' + (d.length ? '' : ' disabled title="No upcoming days yet"') + '>' + l + '</button>').join('') + '</div>' +
     '<label class="nx-lbl" for="bkDay">Class day</label><select class="nx-sel" id="bkDay"></select>' +
-    '<div id="bkRen" style="margin-top:12px" hidden>' + renTicksHtml(null) + '</div><div id="bkFull">' +
     (second ? '<div style="margin-top:12px"><label class="nx-lbl" for="bkMail">Email</label><select class="nx-sel" id="bkMail">' + selectOpts([{ id: '2', label: second + ' (second)' }], ctTxt(p.email) ? '' : '2', p.email ? p.email + ' (main)' : 'No main email') + '</select></div>' : '') +
+    '<div id="bkRen" style="margin-top:12px" hidden>' + renTicksHtml(null) + '</div><div id="bkFull">' +
     (courseErr ? '<div class="nx-err" role="alert" style="margin-top:12px">Could not check Course type. Try again.</div>' : '') +
     (course ? (course.type ? '<div style="margin-top:12px"><div class="nx-lbl">Course type</div><div><b>' + esc((PS_COURSE.find(x => x.id === course.type) || {}).label || course.type) + '</b></div><div class="nx-help nx-lockhelp">' + ico('link') + 'From their record. Change it with Edit on their contact details.</div></div>'
       : '<div style="margin-top:12px"><label class="nx-lbl" for="bkCourse">Course type *</label><select class="nx-sel" id="bkCourse" aria-required="true">' + selectOpts(PS_COURSE, '', 'Choose') + '</select><div class="nx-help">Needed once. It is saved on their record, so they are not asked again.</div></div>') : '') + '</div>' +
@@ -216,7 +217,7 @@ const bkSecText = b => (b.sections || []).includes('signature') ? renText(b.sect
 /* Class needed: has this enrolment's class requirement been met? PURE (no page, no network), so it can be tested on its own.
    need: 'full' | 'fcpr_mh' | 'none' (anything else counts as full).
    books: the person's class bookings, each { status, sections, nex_class_sessions: { kind } }.
-   full: any booking that is not cancelled and not info only (as the Conversion report always counted it).
+   full: any booking that is not cancelled and not info only (as the Conversion report always counted it, renewals too), except someone who only comes to sign.
    fcpr_mh: attended bookings on a full class day must between them cover First Aid, CPR and Manual Handling.
      No sections (null) means the whole day. A booking with only Info covers nothing. Renewal days never count.
    none: always met. */
@@ -234,7 +235,7 @@ function classDoneFor(need, books) {
     });
     return BK_NEED_ALL.every(x => got.has(x));
   }
-  return books.some(b => !!b && !!b.status && b.status !== 'cancelled' && b.status !== 'info_only');   /* a blank status never counted in the old query either */
+  return books.some(b => !!b && !!b.status && b.status !== 'cancelled' && b.status !== 'info_only' && !(Array.isArray(b.sections) && b.sections.length === 1 && b.sections[0] === 'signature'));   /* a blank status never counted in the old query either */
 }
 /* The class booking shown in the people list: the soonest day from today on, and if there is none, the most recent day that has passed.
    Cancelled, no show and rescheduled bookings are skipped, and so is an info session, because none of them is a class the person is booked into.

@@ -19,6 +19,10 @@ t('renewal bookings say what they are for; an old one that never said gets a but
   ctx.ME.viewOnly = true; assert.doesNotMatch(bkWhyTag(F, s(null)), /<button/); ctx.ME.viewOnly = false;
   assert.match(renTicksHtml(['first_aid', 'cpr']), /data-ren="fa_cpr" checked/); assert.doesNotMatch(renTicksHtml(['first_aid', 'cpr']), /data-ren="cpr" checked/); assert.doesNotMatch(renTicksHtml(null), /checked/);
 });
+t('class done: a renewal still counts, someone who only comes to sign does not', () => {
+  const c = fs.readFileSync('pipeline/pl-classes.js', 'utf8'), f = new Function(c.slice(c.indexOf('const BK_NEED_ALL'), c.indexOf('/* The class booking shown in the people list')) + 'return classDoneFor;')(), b = (sections, status = 'booked') => [{ status, sections, nex_class_sessions: { kind: 'renewal' } }];
+  assert.equal(f('full', b(['signature'])), false); assert.equal(f('full', b(['cpr', 'signature'])), true); assert.equal(f('full', b(null)), true); assert.equal(f('full', b(null, 'cancelled')), false); assert.equal(f('fcpr_mh', b(['first_aid', 'cpr', 'manual'], 'attended')), false);
+});
 // Free seats are seats minus live bookings. A seat number (where someone sits) is separate and never changes the count.
 t('one booking in 50 seats leaves 49 free', () => assert.equal(faFree(50, 1), 49));
 t('no bookings: every seat is free', () => assert.equal(faFree(50, 0), 50));
