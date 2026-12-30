@@ -372,6 +372,8 @@ Status: the template exists. The importer that reads it (preview, then confirm, 
 - Verify in the database after any data change, not just in the screen.
 - Keep student personal details out of screenshots and documents, including this one.
 
+**Query check** (`scripts/query-check/`): `structure.sql` reads the live structure (no student rows), `build.py` makes an empty copy with made-up rows, `run.py` opens every page as an admin and as Enrolment, presses the tabs, filters, searches and buttons, and sends the real requests to that copy through PostgREST, the server the live one uses. A request the database cannot answer fails the check. It starts by proving it notices the mistake that broke Drafts in 393.
+
 ## 7. Known gaps
 
 - Placement status: until step 4 of the move SQL has run, the database documents rule still follows the payment queue, so the app must be merged only after it. The payment queue rows with no enrolment keep their old value in the queue column and are never copied. Steps 0 queries 4, 5, 6 and 9 (merge function, other readers of the column, values, guard bodies) are still to be read before step 4.

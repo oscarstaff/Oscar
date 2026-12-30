@@ -1,0 +1,15 @@
+-- The structure of the live database as one JSON value: tables, columns, keys, views, functions, triggers. No rows, except the two lists of courses and document types.
+-- Read only. Save the answer to a file OUTSIDE the repo (the repo is public) and give it to build.py.
+select jsonb_build_object(
+ 'types',(select jsonb_agg(jsonb_build_object('n',t.typname,'l',(select jsonb_agg(e.enumlabel order by e.enumsortorder) from pg_enum e where e.enumtypid=t.oid))) from pg_type t where t.typnamespace='public'::regnamespace and t.typtype='e'),
+ 'seqs',(select jsonb_agg(relname) from pg_class where relnamespace='public'::regnamespace and relkind='S'),
+ 'tables',(select jsonb_agg(jsonb_build_object('t',c.relname,'cols',(select jsonb_agg(jsonb_build_object('n',a.attname,'ty',format_type(a.atttypid,a.atttypmod),'nn',a.attnotnull,'i',a.attidentity<>'','g',a.attgenerated<>'','d',pg_get_expr(d.adbin,d.adrelid)) order by a.attnum) from pg_attribute a left join pg_attrdef d on d.adrelid=a.attrelid and d.adnum=a.attnum where a.attrelid=c.oid and a.attnum>0 and not a.attisdropped))) from pg_class c where c.relnamespace='public'::regnamespace and c.relkind in ('r','p') and c.relname !~ '(backup|_bak)'),
+ 'cons',(select jsonb_agg(jsonb_build_object('t',k.conrelid::regclass::text,'n',k.conname,'k',k.contype,'d',pg_get_constraintdef(k.oid))) from pg_constraint k join pg_class c on c.oid=k.conrelid where c.relnamespace='public'::regnamespace and k.contype in ('p','u','c','f') and c.relname !~ '(backup|_bak)'),
+ 'idx',(select jsonb_agg(pg_get_indexdef(i.indexrelid)) from pg_index i join pg_class c on c.oid=i.indrelid where c.relnamespace='public'::regnamespace and i.indisunique and not exists(select 1 from pg_constraint k where k.conindid=i.indexrelid) and c.relname !~ '(backup|_bak)'),
+ 'views',(select jsonb_agg(jsonb_build_object('n',c.relname,'d',pg_get_viewdef(c.oid)) order by c.oid) from pg_class c where c.relnamespace='public'::regnamespace and c.relkind='v'),
+ 'fns',(select jsonb_agg(jsonb_build_object('d',pg_get_functiondef(p.oid)) order by p.oid) from pg_proc p join pg_language l on l.oid=p.prolang where p.pronamespace='public'::regnamespace and p.prokind='f' and l.lanname in ('sql','plpgsql') and not exists(select 1 from pg_depend x where x.objid=p.oid and x.deptype='e')),
+ 'trg',(select jsonb_agg(pg_get_triggerdef(g.oid)) from pg_trigger g join pg_class c on c.oid=g.tgrelid where not g.tgisinternal and c.relnamespace='public'::regnamespace and c.relname !~ '(backup|_bak)'),
+ -- the sign-in tables a few admin functions look at: names and types only (their own enum types become text in build.py)
+ 'auth',(select jsonb_agg(jsonb_build_object('t',c.relname,'cols',(select jsonb_agg(jsonb_build_object('n',a.attname,'ty',format_type(a.atttypid,a.atttypmod)) order by a.attnum) from pg_attribute a where a.attrelid=c.oid and a.attnum>0 and not a.attisdropped))) from pg_class c where c.relnamespace='auth'::regnamespace and c.relname in ('mfa_factors','webauthn_credentials','sessions')),
+ 'quals',(select jsonb_agg(to_jsonb(q)) from public.nex_qualifications q),
+ 'docs',(select jsonb_agg(to_jsonb(q)) from public.nex_doc_types q)) j;

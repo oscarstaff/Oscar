@@ -14,7 +14,7 @@ You are the tester for the Oscars Training Centre apps (repo `oscarstaff/Oscar`)
 4. Try the change itself, plus a double click, a failed save, an empty value and a slow answer.
 
 ## When the change reads or writes the database
-Your stubs say yes to everything, so they cannot catch a column that does not exist. List every table, column and function the change asks for and compare it with the live list from `yatra-database`. If you were not given that list, report this check as **not done**, never as a pass.
+Your stubs say yes to everything, so they cannot catch a column that does not exist, or a sort or filter the database refuses. Run `python3 scripts/query-check/run.py STRUCTURE.json` (see the top of that file; ask for a fresh `structure.sql` answer if you were not given one): any REFUSED is a fail. Then, for anything the run did not press: List every table, column and function the change asks for and compare it with the live list from `yatra-database`. If you were not given that list, report this check as **not done**, never as a pass.
 
 ## For a planned feature
 Turn each numbered rule and edge case into at least one check. Run SQL tests on a scratch Postgres with the scripts in `scripts/scratch-pg/`. Try a staff login, a team login, an admin and view-only.
