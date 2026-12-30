@@ -2,8 +2,10 @@
 -- 1. The last document the course needs is marked received: Checklist sent or Incomplete docs becomes Docs completed. Paid or not. What follows is what a press on Docs completed always did:
 --    not paid = payment follow-ups, paid = the follow-ups close, and an application already Processed moves the enrolment to Processed (nex_enrol_docs_processed).
 -- 2. A needed document is unticked or marked as a problem: Docs completed becomes Incomplete docs. Only when a staff member does it: the USI check (nex_usi_sync) also does this by itself.
+--    30 Dec 2026 (Sanny): Processed goes back to Incomplete docs too, when the document taken away was the only one missing, so all of them were in a moment ago. The last tick can move someone to Docs completed and
+--    straight on to Processed, and a tick taken back then left them at Processed. A Processed person who already had others missing stays (thousands of older records). When it comes back in, they go to Processed again by themselves.
 -- 3. Worked in care: Yes with a payslip or reference letter missing = Incomplete docs; No (or not asked) with everything else in = Docs completed. Not asked yet does not hold it back.
--- Never touched: an empty status, Hold, Processed and everything after it, and placement documents. Staff can still pick a status by hand, and it stays until the next document is changed.
+-- Never touched: an empty status, Hold, Processed (except as in 2) and everything after it, and placement documents. Staff can still pick a status by hand, and it stays until the next document is changed.
 -- Nobody is moved when this file runs: that is doc-status-automatic-once.sql.
 -- ROLLBACK: drop trigger t_docs_all_in on public.nex_enrolment_docs; drop trigger t_doc_taken_away on public.nex_enrolment_docs; drop trigger t_doc_problem_back on public.nex_doc_problems;
 --           drop trigger t_care_work_docs on public.nex_enrolments; drop trigger t_fu_back_to_docs on public.nex_enrolments;
@@ -49,7 +51,7 @@ begin
   if tg_op = 'DELETE' then r := old; else r := new; end if;
   update public.nex_enrolments e set stage = 'incomplete_docs'
     from public.nex_doc_types t, public.nex_qualifications q
-   where e.id = r.enrolment_id and e.deleted_at is null and e.stage = 'docs_completed'
+   where e.id = r.enrolment_id and e.deleted_at is null and (e.stage = 'docs_completed' or (tg_op = 'DELETE' and e.stage = 'processed' and public.nex_docs_missing(e.id, false) = 1))
      and t.id = r.doc_type_id and t.active and q.id = e.qualification_id and t.group_key = q.doc_group
      and (t.only_if is null or (t.only_if = 'care_work' and e.care_work is true));
   return null;

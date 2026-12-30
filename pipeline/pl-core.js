@@ -36,10 +36,11 @@ const payConfirmed = p => !p || (!p.voided_at && (!p.verify_status || p.verify_s
 const payCents = n => Math.round(n * 100) / 100;   /* money added in the browser is rounded to the cent, so 109.22 + 70.80 + 19.98 is 200 and not 199.99999999999997 (the $200 Lead or Student line) */
 const sumPaid = list => payCents((list || []).reduce((t, p) => t + (payConfirmed(p) ? Number(p.amount || 0) : 0), 0));
 const sumPending = list => (list || []).reduce((t, p) => t + (p && !p.voided_at && p.verify_status === 'pending_verification' ? Number(p.amount || 0) : 0), 0);
-function payStatusHtml(p) {
+const payGoHref = p => '#/payments?view=verify&pay=' + encodeURIComponent(p.id);   /* To verify, with this payment pointed at */
+function payStatusHtml(p, link) {
   if (!p) return '';
   if (p.voided_at) return '<span class="nx-pill bad" title="' + esc(p.void_reason || '') + '">Voided</span>';   /* never "Confirmed", whatever verify_status says */
-  let h = p.verify_status === 'pending_verification' ? '<span class="nx-pill warn">Pending verification</span>'
+  let h = p.verify_status === 'pending_verification' ? (link ? '<a class="nx-pill warn" href="' + payGoHref(p) + '" title="Open this payment in Payments, To verify">Pending verification</a>' : '<span class="nx-pill warn">Pending verification</span>')
     : p.verify_status === 'rejected' ? '<span class="nx-pill bad" title="' + esc(p.verify_note || '') + '">Not received</span>' : '<span class="nx-pill ok"' + (p.verify_note === PAY_ACC ? ' title="Added by ' + esc(p.verified_by || 'Accounts') + ' of Accounts. Nobody else checked it."' : '') + '>' + (p.verify_note === PAY_ACC ? 'Verified: added by Accounts' : 'Confirmed') + '</span>';
   if (p.auto_verified) h += ' <span class="nx-pill info" title="' + esc(p.auto_review_at ? 'Added by ' + (p.auto_verified_by || 'a hub admin') + ' and checked by ' + (p.auto_review_by || 'Accounts') : 'Added by ' + (p.auto_verified_by || 'a hub admin') + '. Accounts check it later.') + '">Auto-verified</span>';
   /* a hub admin's cash skips the second-person handover check (the database writes handover_status verified with a note saying so): never show that as "checked" */

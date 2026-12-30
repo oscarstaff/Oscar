@@ -151,6 +151,8 @@ function pyHashRead(raw) {
   pyOldQs(f, qs.get('qs'));
   if (f.d) { delete f.from; delete f.to; }   /* a quick pick wins over dates */
   PY.f[vw] = f;
+  const pid = qs.get('pay') || '';   /* a link to one payment ("Pending verification" on a student's page): no search or filters in the way, and pdTurn turns to the page it is on */
+  if (/^[0-9a-f-]{36}$/i.test(pid)) { PY.q = ''; PY.f[vw] = {}; PD.hi = PD.find = pid.toLowerCase(); setTimeout(() => { if (PD.hi === pid.toLowerCase()) PD.hi = ''; }, 15000); }
   return true;
 }
 function pyHashOf() {
@@ -321,6 +323,8 @@ function bindPayments() {
           if (e && e.status === 400 && !PY.noQ && !pyHas(fq, 'qf.') && /relationship|nex_payment_queue/i.test(e.message || '')) { PY.noQ = true; ({ rows, total } = await selPage('nex_payments', pyTableSelect(fq) + query.slice(sel0.length), from, to)); }
           else throw e;
         }
+        if (mine !== seq) return;
+        if (PD.find && await pdTurn(rows, query, () => mine === seq)) return load();
         if (mine !== seq) return;
         rowsCache = rows; pyStCatchUp(rows, readAt); if (tok === PY.tok) PY.rows = rows;
         const evs = PAYM.ok && rows.length ? await pmNewest(rows.map(r => r.id)).catch(() => ({})) : {};   /* the newest history entry of each payment: it decides Restore and Move back */
@@ -1184,9 +1188,19 @@ function pdOpen(p) {
   const h = '#/students/' + p.student_id; SR.next = 'money';
   if (location.hash === h) { srOpen(p.student_id); render(); } else go(h);
 }
+/* a link asked for one payment and it is not on this page of the list: turn to its page. True = the list has to be read again. */
+async function pdTurn(rows, query, live) {
+  const id = PD.find; if (rows.some(r => r.id === id)) { PD.find = ''; return false; }
+  let at = -1; try { at = (await sel('nex_payments', query.replace(/^select=[^&]*/, 'select=id') + '&limit=1000')).findIndex(r => r.id === id); } catch (e) { PD.find = ''; return false; }
+  if (!live()) return false;   /* a newer load is running: that one looks for it */
+  PD.find = '';
+  if (at >= 0) { PY.page = Math.floor(at / PY.size); return true; }
+  toast('That payment is not waiting to be verified any more.', false, false); return false;
+}
 function pdPoint(root) {
   const b = PD.hi && root && root.querySelector('[data-payrow="' + PD.hi + '"]'); if (!b) return;
-  PD.hi = ''; b.classList.add('nx-pdhi'); setTimeout(() => b.classList.remove('nx-pdhi'), 6000); try { b.scrollIntoView({ block: 'center' }); } catch (e) {}
+  PD.hi = ''; b.classList.add('nx-pdhi'); setTimeout(() => b.classList.remove('nx-pdhi'), 6000); const show = () => { try { if (b.isConnected) b.scrollIntoView({ block: 'center' }); } catch (e) {} };
+  show(); if (typeof RENDER_P !== 'undefined' && RENDER_P && RENDER_P.then) RENDER_P.then(() => setTimeout(show, 60), () => {});   /* a page just opened goes to its top once it is drawn: go to the row after that */
 }
 /* the check inside a Record payment form. true = save it. false = the question is showing; its buttons decide. Changing the amount, date, student or course asks again. */
 async function pdAsk(m, p, who, only) {
