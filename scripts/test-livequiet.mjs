@@ -6,9 +6,9 @@ assert.match(html, /body\.nx-busy:not\(\.nx-quiet\)\{cursor:progress\}/); assert
 assert.doesNotMatch(html, /body\.nx-busy\{cursor/);
 /* a ping: the page's own reads are asked again, and the page is drawn only when an answer is different */
 const core = read('pipeline/pl-core.js'), A = core.slice(core.indexOf('async function api('), core.indexOf('/* call a Yatra edge function')), L = live.slice(live.indexOf('const LV ='), live.indexOf('function lvPing('));
-const make = () => new Function('W', `const {fetch,render,rfStamp,setTimeout,document,location,lvBusyX}=W;let locked=false;const HRS={locked:false},ME={},SB='',KEY='',VO_OPEN=/x/,PLC_WRITE=/zz/,PAYM={};const bearer=async()=>'t',undoBad=()=>{W.undo++},offlineError=()=>new Error('offline'),canPlc=()=>true,HRS_OPEN=/x/;${L.replace('function lvBusy() {', 'function lvBusy() { return W.busy; ')}\n${A}\nreturn {LV,api,lvFresh,lvLook,lvTry};`);
-const world = db => { const W = { n: 0, undo: 0, draws: 0, stamps: 0, busy: false, asked: [], timers: [], document: { hidden: false }, location: { hash: '#/' }, rfStamp() { W.stamps++; }, setTimeout(f, t) { W.timers.push(t); return 1; },
-  async fetch(u, o) { W.n++; const k = u.replace('/rest/v1/', ''); W.asked.push(o.method + ' ' + k); if (db.down) throw new Error('net'); const v = db[k]; return v === undefined ? new Response('{}', { status: 404 }) : new Response(o.method === 'HEAD' ? null : JSON.stringify(v), { status: 200, headers: { 'Content-Range': '0-0/' + (v.n || 0) } }); } };
+const make = () => new Function('W', `const {fetch,render,rfStamp,setTimeout,document,location}=W;const clearTimeout=()=>{};let locked=false;const HRS={locked:false},ME={},SB='',KEY='',VO_OPEN=/x/,PLC_WRITE=/zz/,PAYM={};const bearer=async()=>'t',undoBad=()=>{W.undo++},offlineError=()=>new Error('offline'),canPlc=()=>true,HRS_OPEN=/x/;${L.replace('function lvBusy() {', 'function lvBusy() { return W.busy; ')}\n${A}\nreturn {LV,api,lvFresh,lvLook,lvTry,lvMissed};`);
+const world = db => { const W = { n: 0, undo: 0, draws: 0, stamps: 0, busy: false, asked: [], timers: [], document: { hidden: false }, location: { hash: '#/' }, rfStamp() { W.stamps++; }, setTimeout(f, t) { W.timers.push(t); if (t === 30000) W.late = f; return 1; },
+  async fetch(u, o) { W.n++; if (W.hook) await W.hook(); const k = u.replace('/rest/v1/', ''); W.asked.push(o.method + ' ' + k); if (db.down) throw new Error('net'); const v = db[k]; return v === undefined ? new Response('{}', { status: 404 }) : new Response(o.method === 'HEAD' ? null : JSON.stringify(v), { status: 200, headers: { 'Content-Range': '0-0/' + (v.n || 0) } }); } };
   W.page = async () => {}; W.render = () => { W.draws++; W.bg = X.LV.bg; X.lvFresh(X.LV.bg); return W.page(); }; const X = make()(W); W.X = X; return W; };
 const settle = () => new Promise(r => setTimeout(r, 5));
 const open = async (db, page) => { const W = world(db); W.page = () => page(W.X.api); await W.render(); await settle(); W.n = W.draws = 0; W.asked = []; return W; };
@@ -25,6 +25,17 @@ const pg = async api => { await (await api('nex_students?id=1')).json(); await a
   W = await open(db(), pg); await W.X.api('nex_x').catch(() => {}); await W.X.lvLook(); assert.equal(W.draws, 0, 'a table that is not there yet does not count');
   W = await open(db(), pg); W.X.LV.reads.day = 'x'; await W.X.lvLook(); assert.equal(W.draws, 1);
   W = await open(db(), pg); W.X.LV.dirty = false; const p = W.X.lvLook(); W.X.lvFresh(false); await p; assert.equal(W.draws, 0, 'the page was opened again meanwhile'); }
+{ const two = () => ({ 'nex_students?id=1': [1], 'nex_payments?c': { n: 1 } }), slow = (W, f) => { let once = true; W.hook = async () => { if (once) { once = false; await f(); } }; };
+  /* a dialog on top asks the same thing and gets the newer answer: the page behind it is still old, so it is drawn */
+  let db = two(), W = await open(db, pg); db['nex_students?id=1'] = [2]; await (await W.X.api('nex_students?id=1')).json(); await settle(); await W.X.lvLook(); assert.equal(W.draws, 1);
+  /* pings while asking: drawn with what was fetched, then looked at again */
+  db = two(); W = await open(db, pg); db['nex_students?id=1'] = [2]; slow(W, () => { W.X.LV.dirty = true; }); await W.X.lvLook(); await settle(); assert.equal(W.draws, 1); assert.equal(W.X.LV.dirty, true); assert.ok(W.X.LV.due);
+  /* a save while asking: drawn from the database, not from what was fetched before the save */
+  db = two(); db.nex_tasks = [1]; W = await open(db, pg); db['nex_students?id=1'] = [2]; slow(W, () => W.X.api('nex_tasks', { method: 'PATCH', body: {} })); await W.X.lvLook(); await settle(); assert.equal(W.draws, 1); assert.equal(W.n, 5);
+  /* a request that never answers: given up, and live updates go on */
+  W = await open(two(), pg); slow(W, () => new Promise(() => {})); const p = W.X.lvLook(); await settle(); W.late(); await p; assert.equal(W.draws, 0); assert.equal(W.X.LV.dirty, true); W.X.LV.due = null; await W.X.lvLook(); assert.equal(W.X.LV.dirty, false);
+  /* no pings came for a while: personal details may have changed too */
+  W = await open(two(), async api => { await pg(api); await api('rpc/nex_get_details', { method: 'POST', body: {} }).catch(() => {}); }); W.X.lvMissed(); await W.X.lvLook(); assert.equal(W.draws, 1); }
 { /* personal details: a look is counted, so it is never repeated just to compare */
   const db = { 'nex_students?id=1': [1], 'nex_payments?c': { n: 1 }, 'rpc/nex_get_details': { u: 1 } }, W = await open(db, async api => { await pg(api); await api('rpc/nex_get_details', { method: 'POST', body: {} }); });
   W.X.LV.tbls.add('nex_payments'); await W.X.lvLook(); assert.equal(W.draws, 0); assert.ok(!W.asked.some(x => /details/.test(x)));

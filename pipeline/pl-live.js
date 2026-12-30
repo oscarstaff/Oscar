@@ -41,6 +41,7 @@ const LV_SKIP = /^rpc\/(yatra_|nex_can_act|nex_mfa_|nex_second_step_ok|current_s
 const LV_DET = /^rpc\/nex_get_details/;   /* every look at someone's personal details is counted, so it is never asked again just to compare: a change to details draws the page */
 const lvKey = (path, m, h) => m + ' ' + path + ' ' + ((h || {}).Range || '') + ' ' + ((h || {}).Prefer || '');
 function lvPrint(t) { let a = 5381, b = 52711; for (let i = 0; i < t.length; i++) { const c = t.charCodeAt(i); a = (a * 33 ^ c) | 0; b = (b * 31 + c) | 0; } return t.length + '.' + a + '.' + b; }
+const LV_WAIT = 30000;   /* a request that never answers must not stop live updates */
 const lvDay = () => new Date().toDateString();
 /* render() calls this at its start: a new page, a new list of reads. The answers fetched for the comparison belong to a live redraw only */
 function lvFresh(bg) { LV.reads = { m: new Map(), day: lvDay(), at: Date.now(), full: false, det: false }; if (!bg) LV.pre = null; }
@@ -53,7 +54,11 @@ function lvSaw(path, opt) {
   return R;
 }
 async function lvNote(R, path, opt, r) {
-  try { const m = opt.method || 'GET', c = r.clone(); R.m.set(lvKey(path, m, opt.headers), { path, m, h: opt.headers, p: lvPrint((r.headers.get('Content-Range') || '') + '|' + (m === 'HEAD' ? '' : await c.text())) }); } catch (e) { R.full = true; }
+  try {
+    const m = opt.method || 'GET', c = r.clone(), k = lvKey(path, m, opt.headers), p = lvPrint((r.headers.get('Content-Range') || '') + '|' + (m === 'HEAD' ? '' : await c.text())), had = R.m.get(k);
+    if (had && had.p !== p) R.full = true;   /* a dialog asked the same thing and got a newer answer than the page behind it shows */
+    R.m.set(k, { path, m, h: opt.headers, p });
+  } catch (e) { R.full = true; }
 }
 /* the answer the comparison just fetched, once; null = ask the database */
 function lvTake(path, opt) {
@@ -72,7 +77,8 @@ async function lvCompare(R) {
       got.set(k, { head: x.m === 'HEAD', range, text });
     }
   };
-  try { await Promise.all([1, 2, 3, 4, 5, 6].map(one)); } catch (e) { return e && e.status ? 'diff' : 'offline'; }
+  let late = null;
+  try { await Promise.race([Promise.all([1, 2, 3, 4, 5, 6].map(one)), new Promise((res, no) => { late = setTimeout(() => no(new Error('late')), LV_WAIT); })]); } catch (e) { return e && e.status ? 'diff' : 'offline'; } finally { clearTimeout(late); }
   if (diff) LV.pre = got;
   return diff ? 'diff' : 'same';
 }
@@ -96,6 +102,8 @@ function lvBusy() {
   if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.closest && a.closest('main.nx-main') && now - LV.keyed < 8000) return true;   /* typing in the page */
   return false;
 }
+/* no pings came for a while, so anything may have changed, personal details too */
+function lvMissed() { LV.tbls.add('nex_student_details'); lvChanged(); }
 /* something changed: refresh the page soon, but only when it is safe and not too often */
 function lvChanged() {
   LV.dirty = true;
@@ -123,9 +131,12 @@ async function lvLook() {
   if (R !== LV.reads || h !== location.hash) { LV.pre = null; if (again) lvChanged(); return; }   /* the page was opened or drawn again meanwhile */
   if (ans === 'offline') { LV.pre = null; LV.dirty = true; if (!LV.due) LV.due = setTimeout(lvTry, 15000); return; }   /* keep what is on screen and try again */
   if (ans === 'same' && !R.full) { if (!again) LV.tbls.clear(); try { rfStamp(); } catch (e) {} if (again) { LV.dirty = false; lvChanged(); } return; }
-  if (again || locked || HRS.locked || document.hidden || lvBusy()) { LV.pre = null; LV.dirty = true; if (!LV.due && !locked && !HRS.locked && !document.hidden) LV.due = setTimeout(lvTry, 1500); return; }   /* they started doing something: later */
-  LV.tbls.clear();
+  if (locked || HRS.locked || document.hidden || lvBusy()) { LV.pre = null; LV.dirty = true; if (!LV.due && !locked && !HRS.locked && !document.hidden) LV.due = setTimeout(lvTry, 1500); return; }   /* they started doing something: later */
+  if (R.full) LV.pre = null;   /* they saved something meanwhile: the answers may be from before that */
+  if (!again) LV.tbls.clear();
+  LV.dirty = false;
   try { LV.bg = true; render().catch(() => {}).then(() => { LV.pre = null; }); } catch (e) { console.warn('[live] refresh failed', e); } finally { LV.bg = false; }
+  if (again) lvChanged();   /* drawn with what was fetched, and looked at once more for what came in since */
 }
 function lvPing(rec) {
   if (!rec || !rec.tbl) return;
@@ -165,7 +176,7 @@ async function lvOpen() {
       if (m.payload && m.payload.status === 'ok') {
         const gap = LV.tries > 0 || LV.dirty;   /* we were away: anything could have changed */
         LV.ok = true; LV.tries = 0;
-        if (gap && LV.wasDown) lvChanged();
+        if (gap && LV.wasDown) lvMissed();
         LV.wasDown = false;
       } else { console.warn('[live] join refused', m.payload); lvClose(); lvLater(); }
       return;
@@ -184,7 +195,7 @@ function lvBeat() {
     const t = ss.get('nex_sb_at');
     if (t && t !== LV.tok && tokenAlive(t, 30000)) { LV.tok = t; lvSend({ topic: LV_TOPIC, event: 'access_token', payload: { access_token: t }, ref: lvRef() }); }
   }
-  if (!LV.ok) { if (++LV.off >= 3) { LV.off = 0; lvChanged(); } }   /* no live socket for ~75 s: refresh the page by timer instead */
+  if (!LV.ok) { if (++LV.off >= 3) { LV.off = 0; lvMissed(); } }   /* no live socket for ~75 s: refresh the page by timer instead */
   else LV.off = 0;
 }
 /* ---------- a new version of Yatra ----------
@@ -235,7 +246,7 @@ function liveStart() {
     if (document.hidden) return;
     vrCheck();
     if (!LV.ws && !locked) { clearTimeout(LV.retry); lvOpen(); }
-    if (LV.dirty || LV.wasDown) lvChanged();
+    if (LV.wasDown) lvMissed(); else if (LV.dirty) lvChanged();
   });
   window.addEventListener('online', () => { if (!LV.ws && !locked) { clearTimeout(LV.retry); lvOpen(); } });
   setInterval(vrCheck, 180000); vrCheck();
