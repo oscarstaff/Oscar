@@ -187,8 +187,10 @@ async function bookClassModal(p, enrolmentId, after) {
     if (await bkOnDay(p.id, sid)) throw fieldError('#bkDay', fullName(p) + ' is already booked on that day.');
     if (!(await bkFullOk((ren ? rdays : days).find(s => s.id === sid)))) return false;
     if (ctype) await psSaveCourse(p.id, ctype);   /* on the person, only when their record has none; no enrolment is made or changed */
+    /* a visitor doing the full course is a lead. Before the booking, so a failure leaves nothing half done */
+    const nowLead = vsIs(p) && !ren && (ctype || (course && course.type)) === 'full'; if (nowLead) await api('rpc/nex_visitor_lead', { method: 'POST', body: { p_student: p.id } });
     await bkInsert(p, sid, { enrolmentId: ren ? null : enrolmentId, sections: why, note: $('#bkNote', mm.el).value.trim(), second: second && $('#bkMail', mm.el).value === '2' ? second : '' });
-    if (vsIs(p) && !ren && (ctype || (course && course.type)) === 'full') { await api('rpc/nex_visitor_lead', { method: 'POST', body: { p_student: p.id } }); toast('Booked into class. ' + fullName(p) + ' is now a lead, because they are doing the full course.', false, false); }
+    if (nowLead) toast('Booked into class. ' + fullName(p) + ' is now a lead, because they are doing the full course.', false, false);
     else toast(ren ? 'Booked for renewal' : 'Booked into class');
     if (after) after(); else render();
   } }] });

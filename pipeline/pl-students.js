@@ -657,7 +657,7 @@ async function findDupes(v, exceptId) {
   if (v.phone && v.phone.length >= 8) parts.push('phone.eq.' + v.phone, 'phone2.eq.' + v.phone);
   if (v.first_name && v.last_name) parts.push('and(first_name.ilike.' + encodeURIComponent(safeQ(v.first_name)) + ',last_name.ilike.' + encodeURIComponent(safeQ(v.last_name)) + ')');
   if (!parts.length) return [];
-  const rows = await sel('nex_students', 'select=id,first_name,last_name,email,phone' + (two ? ',email2' : '') + '&deleted_at=is.null&or=(' + parts.join(',') + ')&limit=6');
+  const rows = await sel('nex_students', 'select=id,first_name,last_name,email,phone' + (two ? ',email2' : '') + (VS.ready ? ',class_visitor,course_type' : '') + '&deleted_at=is.null&or=(' + parts.join(',') + ')&limit=6');
   return exceptId ? rows.filter(r => r.id !== exceptId) : rows;
 }
 /* Someone already in Yatra with the same email AND the same phone as a new lead (either of the two emails, either of the two phones). Add lead refuses these:

@@ -189,7 +189,7 @@ serve(async (req) => {
     const classOnly = !!rec && rec.course_type === "class_only";
     // already paid (26 Dec 2026): paid in full = nothing about payment, like an agent student; part paid = what is left. If it cannot be read, the email is as before.
     const [pays, refunds] = tpl && rec && !agent && enrolments.length ? await Promise.all([
-      rest(`nex_payments?student_id=eq.${rec.id}&voided_at=is.null&select=amount,enrolment_id,verify_status`, jwt).catch(() => null),
+      rest(`nex_payments?student_id=eq.${rec.id}&voided_at=is.null&pay_for=is.null&select=amount,enrolment_id,verify_status`, jwt).catch(() => null),
       rest(`nex_refunds?enrolment_id=in.(${enrolments.map((e: any) => e.id).join(",")})&select=enrolment_id,amount`, jwt).catch(() => null),
     ]) : [null, null];
     const money = classPaid({ enrolments, enrolmentId: bk.enrolment_id, classOnly, pays, refunds }), noPay = agent || money.full;

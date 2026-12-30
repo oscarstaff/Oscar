@@ -176,6 +176,157 @@ begin
   return jsonb_build_object('request_id', rid, 'event_id', evid, 'closed_target', closed, 'duplicate', dup);
 end $function$;
 
+-- splitting class money: every share is class money too
+CREATE OR REPLACE FUNCTION public.nex_split_payment(p_payment uuid, p_parts jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare pay public.nex_payments; nm text; say text; n integer; tot numeric; el jsonb; i integer := 0; sid uuid; eid uuid; amt numeric; nid uuid; n_reset integer := 0; later boolean; ids uuid[] := '{}';
+begin
+  if not coalesce(public.yatra_lock_ok(), false) then raise exception 'Yatra is closed.' using errcode = '42501'; end if;
+  if auth.uid() is null or not coalesce(public.nex_open(), false) or coalesce(public.nex_view_only(), false) then raise exception 'This account cannot change payments.' using errcode = '42501'; end if;
+  if not (coalesce(public.nex_team_ok(array['Processing', 'Accounts']), false) or coalesce(public.nex_admin_ok(), false)) then
+    raise exception 'Only the Processing and Accounts teams can split a payment.' using errcode = '42501'; end if;
+  if jsonb_typeof(p_parts) is distinct from 'array' or jsonb_array_length(p_parts) not between 2 and 6 then raise exception 'Choose between 2 and 6 people.' using errcode = '22023'; end if;
+  select * into pay from public.nex_payments where id = p_payment for update;
+  if not found then raise exception 'That payment no longer exists.' using errcode = 'P0002'; end if;
+  if pay.voided_at is not null then raise exception 'This payment is voided. Restore it first.' using errcode = 'P0001'; end if;
+  if pay.verify_status is distinct from 'confirmed' then raise exception 'Accounts have to verify this payment before it can be split.' using errcode = 'P0001'; end if;
+  if pay.student_id is null then raise exception 'This payment is not linked to a student yet. Use Link to student first.' using errcode = 'P0001'; end if;
+  if coalesce(pay.note, '') like 'Part of one %' then raise exception 'This payment is already part of a shared one.' using errcode = 'P0001'; end if;
+  if exists (select 1 from public.nex_refunds r where r.payment_id = pay.id) then raise exception 'This payment has a refund, so it cannot be split. Ask an admin.' using errcode = 'P0001'; end if;
+  if exists (select 1 from public.nex_payment_transfer_requests r where r.payment_id = pay.id and r.status = 'pending') then raise exception 'A transfer to another student is waiting for an admin to check. Cancel it first.' using errcode = 'P0001'; end if;
+  select count(distinct x ->> 'student_id'), sum((x ->> 'amount')::numeric) into n, tot from jsonb_array_elements(p_parts) x;
+  if n <> jsonb_array_length(p_parts) then raise exception 'The same person is on this payment twice.' using errcode = '22023'; end if;
+  if tot is distinct from pay.amount then raise exception 'The shares have to add up to the payment.' using errcode = '22023'; end if;
+  if (p_parts -> 0 ->> 'student_id')::uuid is distinct from pay.student_id then raise exception 'The first person has to be the student the payment is on.' using errcode = '22023'; end if;
+  for el in select value from jsonb_array_elements(p_parts) loop
+    sid := (el ->> 'student_id')::uuid; eid := nullif(el ->> 'enrolment_id', '')::uuid; amt := (el ->> 'amount')::numeric;
+    if amt is null or amt <= 0 or amt <> round(amt, 2) then raise exception 'Every share has to be more than $0.' using errcode = '22023'; end if;
+    if not exists (select 1 from public.nex_students s where s.id = sid and s.deleted_at is null) then raise exception 'One of these people is no longer in Yatra.' using errcode = 'P0002'; end if;
+    if sid <> pay.student_id and eid is not null and not exists (select 1 from public.nex_enrolments e where e.id = eid and e.student_id = sid and e.deleted_at is null) then raise exception 'That course is not this person''s.' using errcode = '22023'; end if;
+  end loop;
+  select 'Part of one ' || public.nex_money_text(pay.amount) || ' payment: ' || string_agg(coalesce(nullif(concat_ws(' ', nullif(s.first_name, ''), nullif(s.last_name, '')), ''), '(no name)') || ' ' || public.nex_money_text((x.value ->> 'amount')::numeric), ', ' order by x.ordinality) || '.'
+    into say from jsonb_array_elements(p_parts) with ordinality x join public.nex_students s on s.id = (x.value ->> 'student_id')::uuid;
+  say := say || coalesce(' ' || nullif(btrim(pay.note), ''), '');
+  nm := coalesce(nullif(btrim(public.current_staff_name()), ''), 'Staff');
+  perform set_config('nex.pay_move', txid_current()::text, true); perform set_config('nex.pay_verify', 'on', true); perform set_config('nex.auto_ack', 'on', true);
+  update public.nex_payments set amount = (p_parts -> 0 ->> 'amount')::numeric, note = say where id = pay.id;
+  update public.nex_payment_queue set processing_step = 'draft_not_made', instalment_no = null, updated_by = nm where payment_id = pay.id and processing_step = 'processed';
+  get diagnostics n_reset = row_count;
+  for el in select value from jsonb_array_elements(p_parts) loop
+    i := i + 1; continue when i = 1;
+    sid := (el ->> 'student_id')::uuid; eid := case when pay.pay_for = 'class' then null else nullif(el ->> 'enrolment_id', '')::uuid end; amt := (el ->> 'amount')::numeric;
+    insert into public.nex_payments (student_id, enrolment_id, payer_name, amount, paid_on, method, reference, note, created_by, pay_for)
+      values (sid, eid, pay.payer_name, amt, pay.paid_on, pay.method, pay.reference, say, nm, pay.pay_for) returning id into nid;
+    -- the same money, already checked: the marks of the payment it came from, whatever the person splitting it would normally get
+    update public.nex_payments set verify_status = pay.verify_status, verified_by = pay.verified_by, verified_at = pay.verified_at, verify_note = pay.verify_note,
+           handover_status = pay.handover_status, handover_by = pay.handover_by, handover_at = pay.handover_at, handover_note = pay.handover_note,
+           auto_verified = pay.auto_verified, auto_verified_by = pay.auto_verified_by, auto_verified_at = pay.auto_verified_at, auto_review_by = pay.auto_review_by, auto_review_at = pay.auto_review_at
+     where id = nid;
+    if eid is not null then
+      later := exists (select 1 from public.nex_payments x where x.enrolment_id = eid and x.id <> nid and x.verify_status <> 'rejected');
+      insert into public.nex_payment_queue (enrolment_id, payment_id, processing_step, updated_by, queue_status) values (eid, nid, 'draft_not_made', nm, case when later then 'instalment' end);
+    end if;
+    insert into public.nex_payment_events (payment_id, kind, amount, from_student_id, to_student_id, from_enrolment_id, to_enrolment_id, reason, by_name, by_uid, verify_status_before, verified_by_before, verified_at_before, verify_note_before, row_snapshot)
+      values (pay.id, 'split', amt, pay.student_id, sid, pay.enrolment_id, eid, left(say, 500), nm, auth.uid(), pay.verify_status, pay.verified_by, pay.verified_at, pay.verify_note, to_jsonb(pay));
+    ids := ids || nid;
+  end loop;
+  perform set_config('nex.pay_move', '', true); perform set_config('nex.pay_verify', '', true); perform set_config('nex.auto_ack', 'off', true);
+  if (select sum(amount) from public.nex_payments where id = pay.id or id = any (ids)) is distinct from pay.amount then raise exception 'The shares do not add up. Nothing was changed.'; end if;
+  return jsonb_build_object('new', to_jsonb(ids), 'queue_reset', n_reset);
+end $function$;
+
+-- Move back: money that was for a class says so again
+CREATE OR REPLACE FUNCTION public.nex_undo_payment_event(p_event uuid, p_reason text, p_force_duplicate boolean DEFAULT false)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare ev public.nex_payment_events; pay public.nex_payments; src public.nex_enrolments; nm text; rsn text := btrim(coalesce(p_reason, '')); q jsonb; rf jsonb; nid uuid; el jsonb; rec public.nex_payment_queue; n_ref integer := 0; auto boolean;
+begin
+  if not public.yatra_lock_ok() then raise exception 'Yatra is closed.' using errcode = '42501'; end if;
+  if auth.uid() is null or coalesce(public.nex_view_only(), false) then raise exception 'This account cannot change payments.' using errcode = '42501'; end if;
+  if char_length(rsn) not between 5 and 500 then raise exception 'Say why, in 5 to 500 characters.' using errcode = '22023'; end if;
+  select * into ev from public.nex_payment_events where id = p_event;
+  if not found then raise exception 'That history entry no longer exists.' using errcode = 'P0002'; end if;
+  if ev.kind not in ('void', 'move') or ev.reverses is not null then raise exception 'That change cannot be undone here.' using errcode = 'P0001'; end if;
+  if ev.kind = 'void' and not coalesce(public.is_current_user_yatra_admin(), false) then raise exception 'Only admins can restore a payment.' using errcode = '42501'; end if;
+  if ev.kind = 'move' and not (coalesce(public.nex_team_ok(array['Processing', 'Accounts']), false) or coalesce(public.nex_admin_ok(), false)) then
+    raise exception 'Only the Processing and Accounts teams can move a payment.' using errcode = '42501';
+  end if;
+  select * into pay from public.nex_payments where id = ev.payment_id for update;
+  if not found then raise exception 'This payment no longer exists.' using errcode = 'P0002'; end if;
+  if exists (select 1 from public.nex_payment_transfer_requests r where r.payment_id = pay.id and r.status = 'pending') then
+    raise exception 'A transfer to another student is waiting for an admin to check. Ask the person who raised it to cancel it, or wait for an admin to decide.' using errcode = 'P0001';
+  end if;
+  if (select id from public.nex_payment_events where payment_id = ev.payment_id and kind not in ('transfer_request', 'transfer_decline', 'transfer_cancel') order by created_at desc, id desc limit 1) is distinct from ev.id then
+    raise exception 'A newer change was made to this payment. Undo that one first.' using errcode = 'P0001';
+  end if;
+  nm := coalesce(nullif(btrim(public.current_staff_name()), ''), 'Staff');
+  perform 1 from public.nex_payment_queue where payment_id = pay.id for update;
+  select coalesce(jsonb_agg(to_jsonb(x) order by x.id), '[]'::jsonb) into q from public.nex_payment_queue x where x.payment_id = pay.id;
+  select coalesce(jsonb_agg(to_jsonb(x) order by x.id), '[]'::jsonb) into rf from public.nex_refunds x where x.payment_id = pay.id;
+  if ev.kind = 'void' then
+    if pay.voided_at is null then raise exception 'This payment is not voided any more.' using errcode = 'P0001'; end if;
+    if pay.student_id is not null and exists (select 1 from public.nex_payments x
+              where x.student_id = pay.student_id and x.id <> pay.id and x.voided_at is null and x.verify_status is distinct from 'rejected'
+                and x.paid_on is not distinct from pay.paid_on and x.amount is not distinct from pay.amount
+                and (nullif(btrim(pay.reference), '') is null or nullif(btrim(x.reference), '') is null or lower(btrim(x.reference)) = lower(btrim(pay.reference)))) and not coalesce(p_force_duplicate, false) then
+      raise exception 'This looks like a duplicate of another payment for this student (same date and amount). Check it before you restore it.' using errcode = 'P0001';
+    end if;
+    perform set_config('nex.pay_move', txid_current()::text, true);
+    auto := coalesce(pay.auto_verified, false);
+    if auto then perform set_config('nex.auto_ack', 'on', true); end if;
+    perform set_config('nex.pay_verify', 'on', true);
+    update public.nex_payments set verify_status = coalesce(ev.verify_status_before, 'confirmed'), verified_by = ev.verified_by_before, verified_at = ev.verified_at_before, verify_note = ev.verify_note_before,
+           voided_at = null, voided_by = null, void_reason = null,
+           auto_review_by = case when auto then ev.row_snapshot ->> 'auto_review_by' else auto_review_by end,
+           auto_review_at = case when auto then nullif(ev.row_snapshot ->> 'auto_review_at', '')::timestamptz else auto_review_at end
+     where id = pay.id;
+    perform set_config('nex.pay_verify', '', true);
+    perform set_config('nex.auto_ack', 'off', true);
+    nid := gen_random_uuid();
+    insert into public.nex_payment_events (id, payment_id, kind, amount, from_student_id, to_student_id, from_enrolment_id, to_enrolment_id, reason, by_name, by_uid, verify_status_before, verified_by_before, verified_at_before, verify_note_before, queue_before, refunds_before, row_snapshot, reverses)
+    values (nid, pay.id, 'restore', pay.amount, ev.from_student_id, ev.to_student_id, ev.from_enrolment_id, ev.to_enrolment_id, rsn, nm, auth.uid(), pay.verify_status, pay.verified_by, pay.verified_at, pay.verify_note, q, rf, to_jsonb(pay), ev.id);
+  else
+    if pay.voided_at is not null or pay.student_id is distinct from ev.to_student_id or pay.enrolment_id is distinct from ev.to_enrolment_id then
+      raise exception 'The payment is no longer where that move left it, so it cannot be moved back.' using errcode = 'P0001';
+    end if;
+    if ev.from_enrolment_id is not null then
+      select * into src from public.nex_enrolments where id = ev.from_enrolment_id for update;
+      if not found or src.deleted_at is not null then raise exception 'The enrolment it came from is no longer there.' using errcode = 'P0002'; end if;
+      if src.student_id is distinct from pay.student_id then raise exception 'That enrolment does not belong to this payment''s student.' using errcode = '42501'; end if;
+    end if;
+    for el in select value from jsonb_array_elements(coalesce(ev.queue_after, '[]'::jsonb)) loop
+      if not exists (select 1 from public.nex_payment_queue x where x.id::text = el ->> 'id' and x.payment_id = pay.id
+                      and x.enrolment_id::text is not distinct from el ->> 'enrolment_id' and x.processing_step::text is not distinct from el ->> 'processing_step') then
+        raise exception 'Processing has worked on this payment since it was moved, so it cannot be moved back.' using errcode = 'P0001';
+      end if;
+    end loop;
+    perform set_config('nex.pay_move', txid_current()::text, true);
+    update public.nex_payments set enrolment_id = ev.from_enrolment_id, pay_for = case when ev.from_enrolment_id is null then ev.row_snapshot ->> 'pay_for' end where id = pay.id;
+    perform set_config('nex.sibling_run', 'on', true);
+    for el in select value from jsonb_array_elements(coalesce(ev.queue_before, '[]'::jsonb)) loop
+      rec := jsonb_populate_record(null::public.nex_payment_queue, el);
+      update public.nex_payment_queue set enrolment_id = rec.enrolment_id, processing_step = rec.processing_step, queue_status = rec.queue_status, instalment_no = rec.instalment_no, updated_by = nm
+       where id = rec.id and payment_id = pay.id;
+    end loop;
+    if ev.queue_inserted is not null then delete from public.nex_payment_queue where id::text = ev.queue_inserted and payment_id = pay.id; end if;
+    perform set_config('nex.sibling_run', 'off', true);
+    update public.nex_refunds set enrolment_id = ev.from_enrolment_id where payment_id = pay.id and enrolment_id = ev.to_enrolment_id;
+    get diagnostics n_ref = row_count;
+    nid := gen_random_uuid();
+    insert into public.nex_payment_events (id, payment_id, kind, amount, from_student_id, to_student_id, from_enrolment_id, to_enrolment_id, reason, by_name, by_uid, verify_status_before, verified_by_before, verified_at_before, verify_note_before, queue_before, refunds_before, row_snapshot, reverses)
+    values (nid, pay.id, 'move', pay.amount, ev.to_student_id, ev.from_student_id, ev.to_enrolment_id, ev.from_enrolment_id, rsn, nm, auth.uid(), pay.verify_status, pay.verified_by, pay.verified_at, pay.verify_note, q, rf, to_jsonb(pay), ev.id);
+  end if;
+  perform set_config('nex.pay_move', '', true);
+  return jsonb_build_object('event_id', nid, 'refunds_moved', n_ref);
+end $function$;
+
 -- the Google sheet: a renewal row shows what was paid for that visit, and older money as Paid before
 CREATE OR REPLACE FUNCTION public.nex_bookings_for_sheet(p_key text, p_days integer DEFAULT 30)
  RETURNS jsonb
@@ -292,7 +443,10 @@ begin
   end if;
   perform set_config('nex.visitor', txid_current()::text, true);
   update public.nex_enrolments set deleted_at = now() where student_id = s.id and deleted_at is null; get diagnostics n_enr = row_count;
-  update public.nex_followups set done_at = now(), done_by = 'Nex (class visitor)' where student_id = s.id and kind = 'lead_cycle' and done_at is null; get diagnostics n_fu = row_count;
+  -- steps on no enrolment that nobody has worked go away, so a new set can start if they ask about a course, even the same day; the rest are closed
+  select count(*) into n_fu from public.nex_followups where student_id = s.id and kind = 'lead_cycle' and done_at is null;
+  delete from public.nex_followups where student_id = s.id and kind = 'lead_cycle' and done_at is null and enrolment_id is null;
+  update public.nex_followups set done_at = now(), done_by = 'Nex (class visitor)' where student_id = s.id and kind = 'lead_cycle' and done_at is null;
   update public.nex_students set class_visitor = true, visitor_until = null where id = s.id;
   perform set_config('nex.visitor', '', true);
   perform public.nex_lead_fu_refresh(s.id);
@@ -313,7 +467,10 @@ begin
   perform set_config('nex.visitor', '', true);
   if n = 0 then return jsonb_build_object('ok', true, 'already', true); end if;
   update public.nex_followups set done_at = now(), done_by = 'Nex (class visitor)' where student_id = p_student and kind = 'lead_cycle' and done_at is null;
-  perform public.nex_start_lead_cycle(p_student, today, null);
+  -- a set of their own: nex_start_lead_cycle adds nothing when an older set exists
+  select coalesce(max(cycle), 0) + 1 into n from public.nex_followups where student_id = p_student and kind = 'lead_cycle';
+  insert into public.nex_followups (student_id, due_at, note, assigned_to, kind, step, cycle, created_by)
+  select p_student, ((today + x * 2)::timestamp + time '09:00') at time zone 'Australia/Sydney', (case x when 1 then '1st' when 2 then '2nd' else '3rd' end) || ' follow-up', public.current_staff_name(), 'lead_cycle', x, n, public.current_staff_name() from generate_series(1, 3) x;
   return jsonb_build_object('ok', true);
 end $$;
 revoke all on function public.nex_visitor_lead(uuid) from public, anon; grant execute on function public.nex_visitor_lead(uuid) to authenticated;
