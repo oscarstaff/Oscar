@@ -1428,7 +1428,7 @@ function bindStudent(c) {
 }
 
 const lookupDocName = id => { const t = (REF.docTypes || []).find(x => x.id === id); return t ? t.name : (REF.docNames || {})[id] || 'a document'; };
-/* the first real document moves an unpaid enrolment from Checklist sent to Incomplete docs in the database (t_doc_first_in), the last one to Docs completed, and one taken away back to Incomplete docs (scripts/sql/doc-status-automatic.sql): show it without a reload */
+/* the first document, the enrolment form included, moves an enrolment from Checklist sent to Incomplete docs in the database, paid or not (t_doc_first_in, scripts/sql/form-means-incomplete-docs.sql; the USI alone does not), the last one to Docs completed, and one taken away back to Incomplete docs (scripts/sql/doc-status-automatic.sql): show it without a reload */
 async function docStageRead(c, enrId) {
   const e = c.enr.find(x => x.id === enrId); if (!e || !['checklist_sent', 'incomplete_docs', 'docs_completed', 'processed'].includes(e.stage)) return;
   try { const r = (await sel('nex_enrolments', 'select=stage&id=eq.' + enrId))[0]; if (r && r.stage && r.stage !== e.stage) { [c, SR_NOW].forEach(k => { const x = k && k.enr && k.enr.find(y => y.id === enrId); if (x) x.stage = r.stage; }); toast('Status is now ' + statusLabel('enrolment', r.stage), false, false); } } catch (err) { /* the page shows it at the next refresh */ }

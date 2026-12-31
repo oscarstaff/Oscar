@@ -202,7 +202,7 @@ await t('Drafts and Processed rows: tick box only on a row that can be edited', 
   const r = { id: 'q1', enrolment_id: 'e1', payment_id: 'p1', queue_status: 'instalment', processing_step: 'draft_made', updated_at: '2026-12-18T01:00:00Z', updated_by: 'Test Staff One', instalment_no: 2,
     nex_payments: { id: 'p1', amount: 250, paid_on: '2026-12-10', method: 'Card' }, nex_enrolments: { nex_students: { id: 's1', first_name: 'Test', last_name: 'Student', email: 'ts@example.test' } } };
   let h = T.pyQueueRow(r, [r], {}, true);
-  assert.match(h, /data-pysel="q1"/); assert.match(h, /nx-pymail"[^>]*>ts@example.test</); assert.match(h, /nx-pymeth">Card</); assert.match(h, /2nd instalment/); assert.match(h, /nx-pymail">Test Staff One</);
+  assert.match(h, /data-pysel="q1"/); assert.match(h, /nx-pymail has-cp"[^>]*><span>ts@example.test<\/span><button[^>]*data-cm="ts@example.test"/); assert.match(h, /nx-pymeth">Card</); assert.match(h, /2nd instalment/); assert.match(h, /nx-pymail">Test Staff One</);
   assert.ok(!/nx-avatar|nx-steps|to go/.test(h), 'no avatar, step dots or fee line');
   T.PAYT.ok = true; T.PMT.byPay.p1 = { id: 'r1' }; h = T.pyQueueRow(r, [r], {}, true); assert.ok(!/data-pysel/.test(h) && !/<select/.test(h), 'frozen while a transfer waits'); delete T.PMT.byPay.p1;
   assert.ok(!/nx-chk/.test(T.pyQueueRow(r, [r], {}, false)), 'no tick column for someone who cannot edit');
@@ -410,7 +410,7 @@ await t('the page source: plan rules that live in the route and the bind', () =>
   ['created_at', 'paid_on', 'created_by'].forEach(c => assert.ok(cols.includes(c), 'the list is sorted by the payment\'s ' + c + ', so it has to be read too: without it the database refuses the list'));
   assert.match(js, /e\.target\.closest\('select,input,label,a,button'\)\) return; openQueueDrawer/, 'a list or tick box in a row does not open the drawer');
   assert.ok(!/Agreed fee/.test(js)); assert.match(js, /id="pdNote"/); assert.match(js, /Link to student/);
-  assert.match(html, /nex\.html\?v=403/);
+  assert.match(html, /nex\.html\?v=404/);
   ['.nx-fpop{', '.nx-fpop:not(.is-on){display:none}', '.nx-pybulk{', '.nx-pymail{', '.nx-pymeth{', '.nx-table.nx-pytable td[data-l]::before'].forEach(k => assert.ok(css.includes(k), k));
   assert.equal(NET.length, 0, 'no network call was made');
 });

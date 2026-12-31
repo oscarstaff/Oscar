@@ -653,7 +653,7 @@ function pyQueueRow(r, rows, gsz, chk) {
   return '<tr class="nx-tr ' + (PY.sel === r.id ? 'sel' : '') + (gn > 1 ? ' nx-grp' : '') + '" data-id="' + r.id + '">' +
     (chk ? '<td class="nx-chk">' + pySelBox(r, st, 'Select ' + nm + ', ' + money(p.amount) + ' paid ' + fmtDate(p.paid_on)) + '</td>' : '') +
     '<td class="nx-nw" data-l="Date">' + esc(fmtDate(p.paid_on)) + '</td>' +
-    '<td data-l="Student"><div class="nx-pystu"><b>' + esc(nm) + '</b>' + (s ? (s.email ? '<div class="nx-pymail" title="' + esc(s.email) + '">' + esc(s.email) + '</div>' : '') : '<div class="nx-pymail">Not matched</div>') + (gn > 1 ? '<span class="nx-grpcue">Same enrolment' + (gfirst ? ' · ' + gn + ' payments, processed together' : '') + '</span>' : '') + '</div></td>' +
+    '<td data-l="Student"><div class="nx-pystu"><b>' + esc(nm) + '</b>' + (s ? pyMail(s.email) : '<div class="nx-pymail">Not matched</div>') + (gn > 1 ? '<span class="nx-grpcue">Same enrolment' + (gfirst ? ' · ' + gn + ' payments, processed together' : '') + '</span>' : '') + '</div></td>' +
     pyByCell(p) + pyAmtCell(Object.assign({}, p, { nex_students: s }), [r]) + pyStCell(r) + '<td data-l="Application"><div class="nx-pystep">' + pyQSel(r, 'processing_step', st, nm) + pyInstBadge(r) + '</div></td>' +
     '<td class="nx-nw" data-l="Updated" title="' + esc(fmtDT(r.updated_at)) + '">' + esc(fmtDate(r.updated_at)) + (r.updated_by ? '<div class="nx-pymail">' + esc(r.updated_by) + '</div>' : '') + '</td></tr>';
 }
@@ -815,7 +815,7 @@ function openQueueDrawer(r, reload) {
     '<div><label class="nx-lbl" for="pdQs">' + payTagWord() + '</label><select class="nx-sel" id="pdQs">' + selectOpts(payTagOpts(r.queue_status), r.queue_status, PST.ok ? 'No tag' : 'Not set') + '</select></div>' +
     '<div><label class="nx-lbl" for="pdSt">Application</label><select class="nx-sel" id="pdSt">' + selectOpts(opts('processing', true), r.processing_step) + '</select></div>' +
     '<div><label class="nx-lbl" for="pdNote">Note</label><textarea class="nx-ta" id="pdNote">' + esc(r.note || '') + '</textarea></div>' +
-    '<div class="nx-btnrow">' + '<button class="nx-btn primary' + lockCls(canPay()) + '" id="pdSave"' + lockIf(canPay(), LOCK.pay) + '>' + lockIco(canPay()) + 'Save</button>' + (s ? '<a class="nx-btn" href="#/students/' + s.id + '">Open student</a>' : '<button class="nx-btn' + lockCls(canPay()) + '" id="pdLink"' + lockIf(canPay(), LOCK.pay) + '>' + lockIco(canPay()) + 'Link to student</button>') + '</div>' + (canPay() ? '' : '<div class="nx-help nx-lockhelp">' + lockSvg() + 'Only the Processing and Accounts teams can change payments.</div>') + '<div class="nx-err" id="pdErr"></div></div></div>';
+    '<div class="nx-btnrow">' + '<button class="nx-btn primary' + lockCls(canPay()) + '" id="pdSave"' + lockIf(canPay(), LOCK.pay) + '>' + lockIco(canPay()) + 'Save</button>' + (s ? '<a class="nx-btn" href="#/students/' + s.id + '">Open student</a>' + (/@/.test(s.email || '') ? '<button type="button" class="nx-btn" data-cm="' + esc(s.email) + '">' + ico('copy') + 'Copy email</button>' : '') : '<button class="nx-btn' + lockCls(canPay()) + '" id="pdLink"' + lockIf(canPay(), LOCK.pay) + '>' + lockIco(canPay()) + 'Link to student</button>') + '</div>' + (canPay() ? '' : '<div class="nx-help nx-lockhelp">' + lockSvg() + 'Only the Processing and Accounts teams can change payments.</div>') + '<div class="nx-err" id="pdErr"></div></div></div>';
   PY.was = pyPanelNow();
   if (!canPay()) $$('#pdStg, #pdQs, #pdSt, #pdAs, #pdNote', d).forEach(x => { x.disabled = true; });
   $('#pdX').onclick = () => { d.hidden = true; PY.sel = null; PY.panel = null; $$('#pyBody .nx-tr').forEach(tr => tr.classList.remove('sel')); };
@@ -1060,11 +1060,13 @@ function pyName(s) {
    payment is moved to another student, or when someone else paid, the payer is shown under the name as "Paid by ...". Without the embedded
    student (an older caller), the payer name is shown as before. */
 const pyKey = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+/* the student's email under the name, with a button that copies it (the click is handled in pl-students.js, data-cm). Only something with an @ in it gets the button. */
+const pyMail = m => m ? '<div class="nx-pymail' + (/@/.test(m) ? ' has-cp' : '') + '" title="' + esc(m) + '"><span>' + esc(m) + '</span>' + (/@/.test(m) ? '<button type="button" class="nx-pycp" data-cm="' + esc(m) + '" title="Copy email" aria-label="' + esc('Copy email ' + m) + '">' + ico('copy') + '</button>' : '') + '</div>' : '';
 function pyWho(p) {
   const raw = String(p.payer_name || '').trim(), nm = pyName(raw), tip = raw && nm !== raw ? ' · Bank name: ' + raw : '';
   const st = p.student_id && p.nex_students ? p.nex_students : null, sn = st && (st.first_name || st.last_name) ? fullName(st).trim() : '';
   if (sn) return '<a class="nx-paywho" href="#/students/' + esc(p.student_id) + '" title="' + esc('Open the student record' + tip) + '">' + esc(sn) + '</a>' +
-    (st.email ? '<div class="nx-pymail" title="' + esc(st.email) + '">' + esc(st.email) + '</div>' : '') +
+    pyMail(st.email) +
     (nm && pyKey(nm) !== pyKey(sn) ? '<div class="nx-paidby" title="' + esc('Paid by ' + nm) + '">Paid by ' + esc(nm) + '</div>' : '');
   if (p.student_id) return '<a class="nx-paywho" href="#/students/' + esc(p.student_id) + '" title="' + esc('Open the student record' + tip) + '">' + esc(nm || 'Open student') + '</a>';
   return '<span class="nx-paywho"' + (tip ? ' title="' + esc(tip.slice(3)) + '"' : '') + '>' + esc(nm || '–') + '</span> <span class="nx-pill warn">Unmatched</span>';
