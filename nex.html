@@ -2730,6 +2730,19 @@ html[data-look="quiet"][data-theme^="pro"] .nx-pytable .nx-sel.sm.nx-pyqe[data-s
 html[data-look="quiet"][data-theme^="pro"] .nx-pytable .nx-sel.sm.nx-pyqe[data-st]{color:color-mix(in srgb,var(--st) 78%,var(--nx-ink));font-weight:550}
 html[data-look="quiet"][data-theme^="pro"] .nx-pytable .nx-sel.sm.nx-pyqe[data-st]:hover:not(:disabled){border-color:var(--st)}
 html[data-look="quiet"][data-theme^="pro"] .nx-pytable .nx-sel.sm.nx-pyqe[data-st]:has(option[value=""]:checked):not(:focus){background-color:var(--nx-surface);border:1px dashed var(--nx-field-line);color:var(--nx-ink-3);font-weight:500}   /* nothing chosen yet: it must not read as a status */
+/* Application step, colours chosen by Sanny (31 Dec 2026): Draft not made yellow, Draft made light red, Ready to process pink, Processed green. Same on the list, the pill and the payment panel; read from the picked choice, so it follows a change by itself. */
+html[data-look="quiet"][data-theme^="pro"] :is(.nx-pill[data-ps="draft_not_made"],:is([data-qf="processing_step"],#pdSt):has(option[value="draft_not_made"]:checked)){--ps-bg:#fff0b3;--ps-ink:#5f4700;--ps-ln:#e3c04a}
+html[data-look="quiet"][data-theme^="pro"] :is(.nx-pill[data-ps="draft_made"],:is([data-qf="processing_step"],#pdSt):has(option[value="draft_made"]:checked)){--ps-bg:#fde1de;--ps-ink:#8f1d17;--ps-ln:#efaaa3}
+html[data-look="quiet"][data-theme^="pro"] :is(.nx-pill[data-ps="processed"],:is([data-qf="processing_step"],#pdSt):has(option[value="processed"]:checked)){--ps-bg:#d9f3e1;--ps-ink:#14592c;--ps-ln:#93cfa6}
+html[data-look="quiet"][data-theme^="pro"] :is(.nx-pill[data-ps="ready_to_process"],:is([data-qf="processing_step"],#pdSt):has(option[value="ready_to_process"]:checked)){--ps-bg:#fbd0ec;--ps-ink:#86105f;--ps-ln:#e88cc6}
+html[data-look="quiet"][data-theme="pro-dark"] :is(.nx-pill[data-ps="draft_not_made"],:is([data-qf="processing_step"],#pdSt):has(option[value="draft_not_made"]:checked)){--ps-bg:#40350d;--ps-ink:#f7dc7a;--ps-ln:#6e5c1b}
+html[data-look="quiet"][data-theme="pro-dark"] :is(.nx-pill[data-ps="draft_made"],:is([data-qf="processing_step"],#pdSt):has(option[value="draft_made"]:checked)){--ps-bg:#43201d;--ps-ink:#ffb3ab;--ps-ln:#74352f}
+html[data-look="quiet"][data-theme="pro-dark"] :is(.nx-pill[data-ps="processed"],:is([data-qf="processing_step"],#pdSt):has(option[value="processed"]:checked)){--ps-bg:#14361f;--ps-ink:#86dba2;--ps-ln:#265f39}
+html[data-look="quiet"][data-theme="pro-dark"] :is(.nx-pill[data-ps="ready_to_process"],:is([data-qf="processing_step"],#pdSt):has(option[value="ready_to_process"]:checked)){--ps-bg:#471539;--ps-ink:#ff9fdc;--ps-ln:#84296b}
+html[data-look="quiet"][data-theme^="pro"] .nx-pill[data-ps]{background:var(--ps-bg,var(--nx-surface-2));color:var(--ps-ink,var(--nx-ink-2))}
+html[data-look="quiet"][data-theme^="pro"] .nx-pill[data-ps]::before{background:var(--ps-ink,currentColor)}
+html[data-look="quiet"][data-theme^="pro"] select.nx-sel:is([data-qf="processing_step"],#pdSt):has(option:is([value="draft_not_made"],[value="draft_made"],[value="ready_to_process"],[value="processed"]):checked){background-color:var(--ps-bg);border-color:var(--ps-ln);color:var(--ps-ink);font-weight:550}
+html[data-look="quiet"][data-theme^="pro"] select.nx-sel:is([data-qf="processing_step"],#pdSt):has(option:is([value="draft_not_made"],[value="draft_made"],[value="ready_to_process"],[value="processed"]):checked):hover:not(:disabled){border-color:var(--ps-ink)}
 html[data-look="quiet"][data-theme^="pro"] .nx-sel option,html[data-look="quiet"][data-theme^="pro"] .nx-sel optgroup{background-color:var(--nx-surface);color:var(--nx-ink);font-weight:400}
 
 /* lists: a thin arrow of our own in place of the browser's heavy one; on a toolbar or in a row the edge is light, in a form it stays dark enough to find */
