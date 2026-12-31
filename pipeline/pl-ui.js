@@ -75,7 +75,7 @@ const TONE = {
   enrolment: { docs_completed: 'info', processed: 'accent', placement: 'accent', certificate_issued: 'ok', hold: 'warn', issue: 'bad', not_interested: '', incomplete_docs: 'warn', evershine: 'info', blended: 'info' },
   placement_queue: { plc_interested: 'accent', plc_nyc: 'warn', plc_done: 'ok', confirmed_no_plc: '' },
   payment_queue: { instalment: 'info', done_plc: 'ok', confirmed_no_plc: 'ok', yes_plc: 'accent', yes_plc_less_payment: 'warn', less_payment: 'warn', no_docs: 'bad', not_found: 'bad', issues: 'bad', no_plc_issues: 'bad' },
-  processing: { processed: 'ok', ready_to_process: 'accent', draft_made: 'info', draft_not_made: 'warn' },
+  processing: { processed: 'ok', ready_to_process: 'accent', draft_made: 'bad', draft_not_made: 'warn' },
   placement: { replied_granted: 'ok', replied_refused: 'bad', request_sent: 'info', replied_additional_docs: 'warn', withdrawn: '' },
   placement_stage: { started: 'ok', completed: 'ok', denied: 'bad', not_accommodated: 'bad', rejected: 'bad', withdrawn: '', cancelled: 'bad' },
   booking: { attended: 'ok', no_show: 'bad', rescheduled: 'warn', booked: 'accent', info_only: 'info', cancelled: '' }
@@ -94,7 +94,7 @@ function classNeedLabel(k) { const o = CLASS_NEED.find(x => x.key === (k || 'ful
 function pill(ctx, key) {
   if (!key) return '<span class="nx-muted">–</span>';
   const t = (TONE[ctx] || {})[key] || '';
-  return '<span' + (ctx === 'enrolment' ? ' data-stk="' + esc(key) + '"' : '') + ' class="nx-pill ' + t + '">' + esc(statusLabel(ctx, key)) + '</span>';
+  return '<span' + (ctx === 'enrolment' ? ' data-stk="' + esc(key) + '"' : '') + ' class="nx-pill ' + t + '"' + (ctx === 'processing' ? ' data-ps="' + esc(key) + '"' : '') + '>' + esc(statusLabel(ctx, key)) + '</span>';
 }
 /* Stages a person can be moved to by hand.
    Leads (paid under $200) can be at Checklist sent, Incomplete docs (some documents in; it sets itself at the first one, scripts/sql/incomplete-docs-leads.sql) or Docs completed, with Hold, Not interested (back on 29 Dec 2026) and Lost as ways out. Evershine is for students only.
