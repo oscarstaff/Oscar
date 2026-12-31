@@ -399,7 +399,7 @@ function bindFirstAid(cur, books, ctx) {
       e.stopPropagation(); const x = by(b.dataset.cf); if (!x || ME.viewOnly) return; const v = b.dataset.v === 'true', to = x.confirmed === v ? null : v, k = b.dataset.v;
       $$('[data-cf="' + x.id + '"]', box).forEach(y => { y.disabled = true; });
       try { await upd('nex_class_bookings', 'id=eq.' + x.id, { confirmed: to }); } catch (err) { showError(err, 'Not saved'); }
-      await patchRow(x.id); cfNote(); const f = $('[data-cf="' + x.id + '"][data-v="' + k + '"]'); if (f) f.focus({ preventScroll: true });
+      await patchRow(x.id); cfNote(); const f = $('[data-cf="' + x.id + '"][data-v="' + k + '"]'); if (f && (!document.activeElement || document.activeElement === document.body)) f.focus({ preventScroll: true });   /* only if they have not gone on to something else: the next key they type must never press it again */
     });
     $$('[data-ud]', box).forEach(b => b.onclick = e => { e.stopPropagation(); bkUndo(by(b.dataset.ud), () => patchRow(b.dataset.ud)); });
     $$('[data-flag]', box).forEach(b => b.onclick = e => { e.stopPropagation(); const x = by(b.dataset.fb); if (x) flagClick(x, b.dataset.flag); });

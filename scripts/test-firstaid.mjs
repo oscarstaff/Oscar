@@ -99,6 +99,7 @@ t('Confirmation status: hidden until the column exists; Y, N or neither; names a
   assert.equal(on(cfCell({ id: 'a', confirmed: null })), 0); assert.match(cfCell({ id: 'a', confirmed: null }), /Not asked yet/);
   assert.match(cfCell({ id: 'a', confirmed: true, confirmed_by: 'Asha' }), /data-v="true" aria-pressed="true"/); assert.match(cfCell({ id: 'a', confirmed: false, confirmed_by: 'Asha' }), /Said no, marked by Asha/); assert.equal(on(cfCell({ id: 'a', confirmed: false })), 1);
   assert.doesNotMatch(cfCell({ id: 'a', name: '"><img src=x>', confirmed: null }), /<img/); assert.equal(cfCount([{ confirmed: true }, { confirmed: false }, { confirmed: null }]), ' · 1 yes, 1 no, 1 not asked');
+  assert.match(src, /if \(f && \(!document\.activeElement \|\| document\.activeElement === document\.body\)\) f\.focus/, 'a save never takes the keyboard away from what they are typing');
   ctx.ME.viewOnly = true; assert.match(cfCell({ id: 'a', confirmed: null }), /aria-disabled/); ctx.ME.viewOnly = false;
 });
 console.log('test-firstaid: all ' + n + ' tests passed');
