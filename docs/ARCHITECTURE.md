@@ -329,7 +329,7 @@ Matching rule for an import: **email + date + amount (+ reference)**. A row that
 
 Status: the template exists. The importer that reads it (preview, then confirm, with Undo) is **not built yet**.
 
-**Record payment** (31 Dec 2026): the button asks Same date or Free date (`payWhich`, `PAYR`). Both open `globalAddPayment`. Same date locks the date and method, and `payAgain` opens the form again after each save (after the cash receipt question). Every Payments tab is sorted by when the payment was added, and `pyByCell` shows who added it. People with one name are listed newest enrolment first (`stuNewest`, `stuWhen` in `pl-ui.js`), in every place that looks a person up.
+**Record payment** (31 Dec 2026): the button asks Same date or Free date (`payWhich`, `PAYR`). Both open `globalAddPayment`. Same date locks the date and method, and `payAgain` opens the form again after each save (after the cash receipt question). Every Payments tab is sorted by the payment date, newest first; on one day, last added first. People with one name are listed newest enrolment first (`stuNewest`, `stuWhen` in `pl-ui.js`), in every place that looks a person up.
 
 ## 5. Permissions, Undo and the lock
 
