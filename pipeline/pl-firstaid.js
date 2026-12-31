@@ -124,10 +124,19 @@ function bkWhyTag(cur, b) {
   if (cur.kind === 'renewal') return Array.isArray(b.sections) && b.sections.length ? '<span class="nx-tag part">' + esc(renText(b.sections)) + '</span>' : ask('why', 'Here for: not set', 'Press to say what they are here for');
   return b.booking_type !== 'agent_group' && ((b.nex_students || {}).course_type === 'class_only' || vsIs(ctRec(b))) ? '<span class="nx-tag" title="Comes for the class only, without a course">Class only</span>' : '';
 }
+/* Confirmation: did they say they are coming? (Sanny, 31 Dec 2026) Y = yes, N = no, neither = not asked yet; pressing the lit one clears it. Any staff member, as with attendance. The database writes who and when.
+   Not to be mixed up with the green row, which means the confirmation email was sent. cfOn: the columns are in the database (scripts/sql/class-confirmed-flag.sql); until then nothing shows. */
+const cfOn = b => !!b && 'confirmed' in b;
+function cfCell(b) {
+  const who = b.confirmed == null ? 'Not asked yet' : (b.confirmed ? 'Said yes' : 'Said no') + (b.confirmed_by ? ', marked by ' + b.confirmed_by : '') + (b.confirmed_at ? ' · ' + fmtDT(b.confirmed_at) : ''), ok = !ME.viewOnly;
+  const btn = (v, l, w) => '<button type="button" class="nx-cf' + (v ? ' y' : ' n') + lockCls(ok) + '" data-cf="' + b.id + '" data-v="' + v + '" aria-pressed="' + (b.confirmed === v) + '" aria-label="' + esc((b.name || 'This person') + ': ' + w) + '"' + lockIf(ok, LOCK.vo) + '>' + l + '</button>';
+  return '<div class="nx-cfs" role="group" aria-label="' + esc('Confirmation status, ' + (b.name || '')) + '" title="' + esc(who) + '">' + btn(true, 'Y', 'said yes, coming') + btn(false, 'N', 'said no, not coming') + '</div>';
+}
+const cfCount = l => l.length && cfOn(l[0]) ? ' · ' + l.filter(b => b.confirmed === true).length + ' yes, ' + l.filter(b => b.confirmed === false).length + ' no, ' + l.filter(b => b.confirmed == null).length + ' not asked' : '';
 function fbRow(cur, b, i, payBy, showSeats) {
   const off = bkOff(b.status);
   return '<tr class="nx-tr' + (b.conf_sent && !off ? ' nx-conf' : '') + '" data-b="' + b.id + '">' + (showSeats ? '<td class="nx-chk"><input type="checkbox" data-sel="' + b.id + '"' + (FB_SEL.has(b.id) ? ' checked' : '') + ' aria-label="Select ' + esc(b.name) + '"></td>' : '') + '<td class="nx-num">' + (i + 1) + '</td><td class="nx-namecell"><div class="nx-nameline' + (FB_DUP[b.id] || b.rescheduled_from ? ' wrap' : '') + '"><b title="' + esc(bkBookedBy(b)) + '">' + (b.nex_students ? '<a href="#/students/' + b.nex_students.id + '">' + esc(b.name) + '</a>' : esc(b.name)) + '</b>' + (FB_DUP[b.id] || '') + bkFromTag(b) + (b.booking_type === 'student' || !b.booking_type ? '' : '<span class="nx-tag walk" title="' + esc([b.agent_id ? agentName(b.agent_id) : '', b.created_by ? 'Booked by ' + b.created_by : ''].filter(Boolean).join(' · ')) + '">' + (b.booking_type === 'walk_in' ? 'Walk-in' : 'Agent group') + '</span>') + (bkAgentId(b) && b.booking_type !== 'agent_group' ? (nm => '<span class="nx-tag agent" title="Agent: ' + esc(nm || 'not found') + '">Agent' + (nm ? '<span class="ag-n">: ' + esc(nm) + '</span>' : '') + '</span>')(agentName(bkAgentId(b))) : '') + (cur.kind !== 'renewal' && Array.isArray(b.sections) && b.sections.length ? '<span class="nx-tag part" title="Attends only: ' + esc(FA_SECTIONS.filter(x => b.sections.includes(x[0])).map(x => x[1]).join(', ')) + '">' + esc(FA_SECTIONS.filter(x => b.sections.includes(x[0])).map(x => x[2]).join(' + ')) + '</span>' : '') + bkWhyTag(cur, b) + '</div><span class="nx-sub" title="' + esc([fmtPhone(b.phone), b.email].filter(Boolean).join(' · ')) + '">' + esc([fmtPhone(b.phone), b.email].filter(Boolean).join(' · ') || 'No contact details') + '</span></td>' +
-      '<td class="nx-paytd">' + bookingPayCell(cur, b, payBy[b.student_id], payBy.bad) + '</td><td class="nx-atttd">' + attCell(b) + '</td>' +
+      '<td class="nx-paytd">' + bookingPayCell(cur, b, payBy[b.student_id], payBy.bad) + '</td>' + (cfOn(b) ? '<td class="nx-cftd">' + cfCell(b) + '</td>' : '') + '<td class="nx-atttd">' + attCell(b) + '</td>' +
       '<td class="nx-flagcell"><div class="nx-flags">' + bookingFlags(cur, b, showSeats && !off) + '</div></td>' +
       (showSeats && cur.kind !== 'renewal' ? '<td class="nx-seatcell">' + (b.seat_no ? '<b>Seat ' + b.seat_no + '</b>' : (off ? '' : '<button class="nx-btn sm" data-seat="' + b.id + '" title="Give the next free seat">Allocate</button>')) + '</td>' : '') +
       '<td class="nx-actcell"><div class="nx-btnrow">' + (cur.kind !== 'renewal' && !off ? (fl => '<button class="nx-btn sm icon' + (b.conf_sent ? ' nx-sentbtn' : lockCls(fl)) + '" data-conf="' + b.id + '"' + (b.conf_sent ? ' disabled title="Confirmation email already sent"' : ' title="' + lockLabel(fl, 'Email confirmation', LOCK.flag) + '"' + lockIf(fl, LOCK.flag)) + ' aria-label="' + (b.conf_sent ? 'Confirmation email already sent to ' + esc(b.name) : lockLabel(fl, 'Email confirmation to ' + b.name, LOCK.flag)) + '">' + ico('mail') + '</button>')(canFlag()) : '') + '<button class="nx-btn sm" data-edit="' + b.id + '">Edit</button></div></td></tr>';
@@ -135,7 +144,7 @@ function fbRow(cur, b, i, payBy, showSeats) {
 function fbTable(cur, live, payBy, showSeats) {
   const list = fbRows(live);
   if (!list.length) return empty(live.length ? 'Nobody matches' : 'No bookings yet', live.length ? 'Try clearing a filter.' : 'Press Add booking to add the first one.');
-  return '<div class="nx-tablewrap"><table class="nx-table tight"><thead><tr>' + (showSeats ? '<th class="nx-chk"><input type="checkbox" id="fbSelAll" aria-label="Select everyone shown"></th>' : '') + '<th class="nx-num" scope="col">#</th><th>Name</th><th>Payment</th><th>Attendance</th><th>Flags</th>' + (showSeats && cur.kind !== 'renewal' ? '<th>Seat</th>' : '')   /* nobody is given a seat on a renewal day (Sanny, 30 Dec 2026) */ + '<th><span class="nx-sr">Actions</span></th></tr></thead><tbody>' +
+  return '<div class="nx-tablewrap"><table class="nx-table tight"><thead><tr>' + (showSeats ? '<th class="nx-chk"><input type="checkbox" id="fbSelAll" aria-label="Select everyone shown"></th>' : '') + '<th class="nx-num" scope="col">#</th><th>Name</th><th>Payment</th>' + (cfOn(list[0]) ? '<th class="nx-cfth">Confirmation status</th>' : '') + '<th>Attendance</th><th>Flags</th>' + (showSeats && cur.kind !== 'renewal' ? '<th>Seat</th>' : '')   /* nobody is given a seat on a renewal day (Sanny, 30 Dec 2026) */ + '<th><span class="nx-sr">Actions</span></th></tr></thead><tbody>' +
     list.map((b, i) => fbRow(cur, b, i, payBy, showSeats)).join('') + '</tbody></table></div>';
 }
 
@@ -219,7 +228,7 @@ route(/^\/firstaid(?:\/([0-9a-f-]{36}))?$/, async m => {
       '<button type="button" class="nx-btn sm" id="fbFiltBtn" aria-expanded="' + FA_UI.list + '" aria-controls="fbFilters">' + ico('filter') + faFiltLabel(nB) + '</button>' +
       '<button type="button" class="nx-btn sm icon" id="fbKeyBtn" aria-expanded="' + FA_UI.key + '" aria-controls="fbKey" aria-label="What the flags and colours mean" title="What the flags and colours mean">' + ico('help') + '</button></div>' +
       '<div class="fa-fold" id="fbFilters"' + hid(FA_UI.list) + '><div class="nx-toolbar fa-btool2"><select class="nx-sel sm" id="fbSort" aria-label="Sort bookings">' + FB_SORTS.filter(x => !isRenDay || x[0] !== 'seat' || CB.sort === 'seat').map(([k, l]) => o(k, CB.sort, l)).join('') + '</select><select class="nx-sel sm" id="fbType" aria-label="Booking type">' + o('', CB.type, 'All booking types') + FB_TYPES.map(([k, l]) => o(k, CB.type, l)).join('') + '</select><select class="nx-sel sm" id="fbAtt" aria-label="Attendance">' + o('', CB.att, 'Any attendance') + o('attended', CB.att, 'Attended') + o('open', CB.att, 'Not marked attended') + '</select></div></div>' +
-      '<div class="fa-fold" id="fbKey"' + hid(FA_UI.key) + '><div class="nx-legend nx-flaglegend"><span>Quiz sent <b class="f-blue">Yes</b><b class="f-red">No</b></span>' + (!isRenDay ? '<span>Placement plan <b class="f-grey">Not set</b><b class="f-blue">Yes</b><b class="f-red">No</b><b class="f-brown">Done</b></span>' : '') + (canFlag() ? '<span class="nx-muted">Press a flag to change it.</span>' : '') + '<span class="nx-confkey"><i></i>Green row: confirmation email sent</span></div></div>' : '') +
+      '<div class="fa-fold" id="fbKey"' + hid(FA_UI.key) + '><div class="nx-legend nx-flaglegend">' + (cfOn(live[0]) ? '<span>Confirmation status <b class="f-blue">Y</b> said yes <b class="f-red">N</b> said no</span>' : '') + '<span>Quiz sent <b class="f-blue">Yes</b><b class="f-red">No</b></span>' + (!isRenDay ? '<span>Placement plan <b class="f-grey">Not set</b><b class="f-blue">Yes</b><b class="f-red">No</b><b class="f-brown">Done</b></span>' : '') + (canFlag() ? '<span class="nx-muted">Press a flag to change it.</span>' : '') + '<span class="nx-confkey"><i></i>Green row: confirmation email sent</span></div></div>' : '') +
     '<div id="fbRows">' + fbTable(cur, live, payBy, showSeats) + '</div></div>' +
     (offs.length ? '<div class="nx-card"><div class="nx-card-b" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><span class="nx-muted"><b>' + offs.length + '</b> no show, cancelled or rescheduled on this day. They are not counted in the seats and now live in Leads, under No Show.</span><a class="nx-btn sm nx-touch44" href="#/leads?view=follow" aria-label="Open No Show list">Open No Show</a></div></div>' : '');
 });
@@ -386,6 +395,12 @@ function bindFirstAid(cur, books, ctx) {
     $$('[data-edit]', box).forEach(b => b.onclick = e => { e.stopPropagation(); bookingForm(cur, by(b.dataset.edit), books); });
     $$('[data-conf]', box).forEach(b => b.onclick = e => { e.stopPropagation(); const x = by(b.dataset.conf); if (x) confirmEmail(cur, books, x); });
     $$('[data-att]', box).forEach(sl => { sl.onclick = e => e.stopPropagation(); sl.onchange = e => { e.stopPropagation(); const x = by(sl.dataset.att), v = sl.value; sl.value = ''; if (!x || !v) return; if (v === 'attended') bkAttended(x, () => patchRow(x.id)); else attendanceModal(x, v); }; });
+    $$('[data-cf]', box).forEach(b => b.onclick = async e => {
+      e.stopPropagation(); const x = by(b.dataset.cf); if (!x || ME.viewOnly) return; const v = b.dataset.v === 'true', to = x.confirmed === v ? null : v, k = b.dataset.v;
+      $$('[data-cf="' + x.id + '"]', box).forEach(y => { y.disabled = true; });
+      try { await upd('nex_class_bookings', 'id=eq.' + x.id, { confirmed: to }); } catch (err) { showError(err, 'Not saved'); }
+      await patchRow(x.id); cfNote(); const f = $('[data-cf="' + x.id + '"][data-v="' + k + '"]'); if (f && (!document.activeElement || document.activeElement === document.body)) f.focus({ preventScroll: true });   /* only if they have not gone on to something else: the next key they type must never press it again */
+    });
     $$('[data-ud]', box).forEach(b => b.onclick = e => { e.stopPropagation(); bkUndo(by(b.dataset.ud), () => patchRow(b.dataset.ud)); });
     $$('[data-flag]', box).forEach(b => b.onclick = e => { e.stopPropagation(); const x = by(b.dataset.fb); if (x) flagClick(x, b.dataset.flag); });
     $$('[data-why]', box).forEach(b => b.onclick = e => { e.stopPropagation(); const x = by(b.dataset.why); if (x) renWhyModal(x, () => patchRow(x.id)); });
@@ -395,6 +410,7 @@ function bindFirstAid(cur, books, ctx) {
       shown.forEach(id => all.checked && !some ? FB_SEL.add(id) : FB_SEL.delete(id)); $$('[data-sel]', box).forEach(c => c.checked = FB_SEL.has(c.dataset.sel)); selAllState(); massBtn(); };
     selAllState(); massBtn();
   };
+  const cfNote = () => { const l = ctx.live || [], c = $('#fbCount'); if (c) c.textContent = faBookingsText(fbRows(l).length, l.length) + cfCount(l); };
   const selAllState = () => { const all = $('#fbSelAll'); if (!all) return; const shown = fbRows(ctx.live || []); all.checked = !!shown.length && shown.every(x => FB_SEL.has(x.id)); all.indeterminate = !all.checked && shown.some(x => FB_SEL.has(x.id)); };
   if ($('#faMass')) $('#faMass').onclick = massModal;
   /* the booking list: search, sort and filter in place (nothing is fetched again, so nothing jumps) */
@@ -402,7 +418,7 @@ function bindFirstAid(cur, books, ctx) {
   const redraw = () => {
     const box = $('#fbRows'); if (!box) return;
     box.innerHTML = fbTable(cur, live, payBy, showSeats); bindRows();
-    const n = fbRows(live).length, c = $('#fbCount'); if (c) c.textContent = faBookingsText(n, live.length);
+    const n = fbRows(live).length, c = $('#fbCount'); if (c) c.textContent = faBookingsText(n, live.length) + cfCount(live);
   };
   [['fbQ', 'q', 'input'], ['fbSort', 'sort'], ['fbType', 'type'], ['fbAtt', 'att']].forEach(([id, k, ev]) => { const el = $('#' + id); if (el) el.addEventListener(ev || 'change', () => { CB[k] = el.value; redraw(); const fb = $('#fbFiltBtn .fa-lbl'), nB = (CB.sort !== 'name' ? 1 : 0) + (CB.type ? 1 : 0) + (CB.att ? 1 : 0); if (fb) fb.outerHTML = faFiltLabel(nB); }); });
   redraw();
@@ -421,7 +437,7 @@ function exportDay(cur) {
     if (!sess.length) throw fieldError('d', 'There is no class on that day.');
     await ctReady();
     const rows = (await selAll('nex_class_bookings', 'select=*,' + fbCols() + '&session_id=in.' + inList(sess.map(s => s.id)) + '&order=created_at.asc')).map(ctApplyBooking);
-    const head = ['Class date', 'Day', 'Class type', 'Trainer', 'Starts', 'Ends', 'Seats', 'Booked (not cancelled)', 'Attended', 'Name', 'Phone', 'Email', 'Booking type', 'Agent', 'Seat', 'Status', 'Attendance marked by', 'Attendance marked at', 'Quiz sent', 'Booked by', 'Note'];
+    const head = ['Class date', 'Day', 'Class type', 'Trainer', 'Starts', 'Ends', 'Seats', 'Booked (not cancelled)', 'Attended', 'Name', 'Phone', 'Email', 'Booking type', 'Agent', 'Seat', 'Status', 'Attendance marked by', 'Attendance marked at', 'Quiz sent', 'Booked by', 'Note', 'Confirmation status'];
     const yn = x => x ? 'Yes' : 'No', out = [head];
     const nm = (a, c) => (a.name || '').localeCompare(c.name || '', 'en', { sensitivity: 'base' });
     sess.forEach(s => {
@@ -429,8 +445,8 @@ function exportDay(cur) {
       const dd = fmtDay(s.class_date), kind = s.kind === 'renewal' ? 'Renewal' : 'Full class';
       mine.forEach(b => out.push([s.class_date, dd.wd, kind, s.trainer || 'Not set', s.start_time || '', s.end_time || '', s.seats, booked, att, b.name, fmtPhone(b.phone) || '', b.email || '',
         b.booking_type === 'student' ? 'Student' : b.booking_type === 'walk_in' ? 'Walk-in' : 'Agent group', bkAgentId(b) ? agentName(bkAgentId(b)) : '', b.seat_no || '', b.status ? statusLabel('booking', b.status) : 'Booked',
-        b.attendance_by || '', b.attendance_at ? fmtDT(b.attendance_at) : '', yn(b.quiz_sent), b.created_by || '', b.note || '']));
-      if (!mine.length) out.push([s.class_date, dd.wd, kind, s.trainer || 'Not set', s.start_time || '', s.end_time || '', s.seats, 0, 0, '(no bookings)'].concat(Array(11).fill('')));
+        b.attendance_by || '', b.attendance_at ? fmtDT(b.attendance_at) : '', yn(b.quiz_sent), b.created_by || '', b.note || '', b.confirmed == null ? '' : yn(b.confirmed)]));
+      if (!mine.length) out.push([s.class_date, dd.wd, kind, s.trainer || 'Not set', s.start_time || '', s.end_time || '', s.seats, 0, 0, '(no bookings)'].concat(Array(12).fill('')));
     });
     const blob = new Blob(['﻿' + out.map(r => r.map(csvCell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'class-bookings-' + v.d + '.csv'; document.body.appendChild(a); a.click(); a.remove();
