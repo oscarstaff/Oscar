@@ -34,11 +34,11 @@ export const PAID_ENOUGH = 500;
 export function classPaid(o: FeeInfo & { pays?: any[] | null; refunds?: any[] | null }): { paid: number | null; waiting: number; full: boolean; enough: boolean } {
   const e = courseOf(o), q = qualOf(e), many = (o.enrolments || []).length > 1, l = (Array.isArray(o.pays) ? o.pays : []).filter((p) => !p.voided_at), sum = (x: any[]) => x.reduce((t, p) => t + Number(p.amount || 0), 0);
   const all = l.filter((p) => p.verify_status === "confirmed"), on = (id: string) => sum(all.filter((p) => p.enrolment_id === id)) - sum((o.refunds || []).filter((r) => r.enrolment_id === id)), read = Array.isArray(o.pays) && Array.isArray(o.refunds);
-  if (!e || o.classOnly) return { paid: null, waiting: 0, full: false, enough: !o.classOnly && read && (o.enrolments || []).some((x) => on(x.id) >= PAID_ENOUGH) };   // the booking does not say which of their courses it is for: $500 on any one of them is enough
+  if (!e || o.classOnly) return { paid: null, waiting: 0, full: false, enough: !o.classOnly && read && (o.enrolments || []).some((x) => Math.round(on(x.id) * 100) >= PAID_ENOUGH * 100) };   // the booking does not say which of their courses it is for: $500 on any one of them is enough
   const ok = l.filter((p) => p.verify_status === "confirmed"), mine = (p: any) => p.enrolment_id === e.id || (!p.enrolment_id && !many);
   const sure = !Array.isArray(o.pays) || !Array.isArray(o.refunds) ? null : sum(ok.filter(mine)) - sum(o.refunds.filter((r) => r.enrolment_id === e.id)), paid = many && ok.some((p) => !p.enrolment_id) ? null : sure;
   const fee = q && !(q.code === "AIN-PLACEHOLDER" && Number(e.fee) === Number(q.default_fee)) ? Number(e.fee) || 0 : 0;
-  return { paid, waiting: sum(l.filter((p) => p.verify_status === "pending_verification" && (mine(p) || !p.enrolment_id))), full: paid !== null && fee > 0 && paid >= fee, enough: sure !== null && sure >= PAID_ENOUGH };
+  return { paid, waiting: sum(l.filter((p) => p.verify_status === "pending_verification" && (mine(p) || !p.enrolment_id))), full: paid !== null && fee > 0 && paid >= fee, enough: sure !== null && Math.round(sure * 100) >= PAID_ENOUGH * 100 };
 }
 export function classCourseFee(o: FeeInfo): string {
   const e = courseOf(o), q = qualOf(e);
