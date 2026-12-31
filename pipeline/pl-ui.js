@@ -541,7 +541,7 @@ function identityLookup(m, cfg) {
       else e.removeAttribute('aria-describedby');
     });
   };
-  const keyOf = s => (s.phone || '') + '|' + (s.email || '');
+  const keyOf = s => (s.phone || s.email ? (s.phone || '') + '|' + (s.email || '') : s.id);   /* no contact details: only that one person */
   /* the box is rebuilt only when its content really changes: the lookup re-runs when a field loses focus (clicking Review does that),
      and rebuilding the same list would shut it the moment it opened */
   let shown = null;

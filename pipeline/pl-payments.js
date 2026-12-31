@@ -978,7 +978,8 @@ function globalAddPayment(same, said) {
   let lk = null, enrP = null, enr = [], visits = [];   /* visits: their renewals and class visits, in the same list as the courses */
   const oneEnr = () => (enr.length === 1 && !visits.length ? enr[0].id : '');
   const m = formModal('Record payment', f, async v1 => {
-    if (enrP) await enrP;   /* their courses are still loading: never save without them */
+    for (let w = null; enrP && w !== enrP;) { w = enrP; await w; }   /* their courses are still loading: never save without them */
+    v1.enrolment_id = $('#f_enrolment_id', m.el).value || null; v1.closed_ok = $('#f_closed_ok', m.el).checked;   /* read again: the list may have filled in meanwhile */
     const { split_on, ...v0 } = v1, st = lk ? lk.get() : null, { pay: v, found, extra: nf } = payFoundRead(v0);
     if (st && found === 'student') throw fieldError('#f_found', 'You picked ' + fullName(st) + '. Press Not them first, or choose Yes.');
     if (!st && !v.payer_name) throw new Error('Enter the name of the person paying, or find them by phone or email.');
