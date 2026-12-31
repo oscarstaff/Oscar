@@ -305,7 +305,7 @@ function bindPayments() {
       if (['unmatched', 'all', 'verify', 'cash', 'autoreview'].indexOf(PY.view) >= 0) {
         const fq = pyFilterQ(PY.view, false);
         const sel0 = pyTableSelect(fq);
-        let query = sel0 + '&order=created_at.desc,paid_on.desc.nullslast,id.asc';   /* the payment added to Yatra last is first on every tab (Sanny, 31 Dec 2026); an import was added all at once, so its rows then go by the date paid.  the student's name: a moved payment shows the student it now belongs to */
+        let query = sel0 + '&order=paid_on.desc.nullslast,created_at.desc,id.asc';   /* the newest payment date is first on every tab (Sanny, 31 Dec 2026, after a morning of sorting by the date added); on one day, the one added last is first.  the student's name: a moved payment shows the student it now belongs to */
         const vq = payVoidQ(PAYM.col);   /* All payments shows voided ones (greyed); every other list leaves them out */
         if (PY.view === 'unmatched') query += '&student_id=is.null' + vq;
         if (PY.view === 'verify') query += '&verify_status=eq.pending_verification' + vq;
@@ -339,7 +339,7 @@ function bindPayments() {
         const drafts = PY.view === 'drafts';   /* Drafts: confirmed payments only, so the payment is embedded as !inner and filtered */
         const noVoid = PAYM.col && !drafts;   /* Processed leaves out voided payments (the Drafts filter already needs a confirmed payment) */
         const fq = pyFilterQ(PY.view, true);
-        let query = pyQueueSelect(fq, drafts, noVoid, plcCol) + '&order=nex_payments(created_at).desc.nullslast,nex_payments(paid_on).desc.nullslast,created_at.desc,id.asc';   /* added last is first, as on the other tabs */
+        let query = pyQueueSelect(fq, drafts, noVoid, plcCol) + '&order=nex_payments(paid_on).desc.nullslast,nex_payments(created_at).desc.nullslast,created_at.desc,id.asc';   /* by the payment date, as on the other tabs */
         if (drafts) query += '&' + payQueueFilter(PY.sub);
         else query += '&processing_step=eq.processed' + (noVoid ? '&nex_payments.voided_at=is.null' : '');
         query += fq;
@@ -1003,6 +1003,7 @@ function globalAddPayment(same, said) {
   }, 'Save payment', (said ? '<div class="nx-paysaid" role="status">' + esc(said) + '</div>' : '') + (same ? '<div class="nx-paybar1"><span>Same date: <b>' + esc(fmtDate(PAYR.date)) + ', ' + esc(PAYR.method) + '</b></span><button type="button" class="nx-btn sm" data-paychg>Change</button></div>' : '') + idBoxHtml('Start with the student’s name (or their phone or email). If they are already in Yatra, pick them and their details and enrolment fill in. Otherwise the payment is saved unmatched and can be linked later.'), { hold: true });
   payFoundWire(m);
   if (same) {
+    m.again = said => { render(); m.close(); payAgain(said + ' Add the next one, or press Done.', []); };   /* the payment was already here and was verified instead: the run carries on with the same date */
     /* Done with a payment still typed in: ask, so the last one is never lost */
     const leave = m.leave; let asking = false;
     m.leave = async () => { if (m.saving || !$('#f_amount', m.el).value.trim()) return leave(); if (asking) return; asking = true; try { if (await confirmBox('This payment is not saved', 'You typed an amount and have not pressed Save payment. Close without saving it?', 'Close without saving')) leave(); } finally { asking = false; } };
@@ -1287,17 +1288,19 @@ async function pdAsk(m, p, who, only) {
     : hit.length ? '<h4>This payment looks like it is already here</h4>' + pdList(hit, true) + (over ? '<p>' + pdOverText(over) + '</p>' : '') + '<p>If it is the same money, do not add it again. ' + (hit.some(pdCanVerify) ? 'Verify the one that is there.' : 'Open the one that is there' + (hit.some(x => x.verify_status === 'pending_verification') ? ', so it can be verified' : '') + '.') + '</p>'
     : fail ? '<h4>Yatra could not check for a duplicate</h4><p>Look at the student’s payments first, or try again.</p>' : '<h4>Check the amount</h4><p>' + pdOverText(over) + ' Is the amount right, and is it not in Yatra already?</p>';
   if (who) b.insertAdjacentHTML('afterbegin', '<p class="nx-splitwho"><b>' + esc(who) + '</b></p>');
+  const verified = said => { if (m.again) return m.again(said); toast(said); m.close(); render(); };   /* m.again: a Same date run goes on to the next payment */
   const row = document.createElement('div'); row.className = 'nx-btnrow'; b.appendChild(row);
   const main = $('.modal-f .primary', m.el), body = $('.modal-b', m.el), btn = (t, cls, fn) => { const x = document.createElement('button'); x.type = 'button'; x.className = 'nx-btn ' + cls; x.textContent = t; x.onclick = fn; row.appendChild(x); return x; };
   const clear = () => { b.remove(); if (main) main.hidden = false; body.removeEventListener('input', clear); body.removeEventListener('change', clear); };
   const first = shWait.length ? btn(sh.length === shWait.length ? 'It’s the same money, verify ' + (sh.length === 2 ? 'both' : 'all ' + sh.length) : 'It’s the same money, verify the rest', 'primary', async () => {
     if (row.dataset.busy) return; row.dataset.busy = '1';
-    try { await shVerify(shWait); toast('Verified. Nothing new was added.'); m.close(); render(); } catch (e) { delete row.dataset.busy; showError(e); }
+    try { await shVerify(shWait); verified('Verified. Nothing new was added.'); } catch (e) { delete row.dataset.busy; showError(e); }
   }) : hit.length ? btn('Open that payment', hit.some(pdCanVerify) ? '' : 'primary', () => { clear(); m.close(); pdOpen(hit[0]); }) : btn(fail ? 'Try again' : 'Go back and check', 'primary', () => { clear(); if (fail && main) main.click(); });
   if (shWhy) { const v = btn('Verify ' + (sh.length === 2 ? 'both' : 'all ' + sh.length), '', () => {}); row.prepend(v); lockEl(v, shWhy); }
   btn(hit.length ? 'It’s a different payment, add it' : fail ? 'Add it anyway' : 'It’s right, add it', '', () => { said.add(key); clear(); if (main) { main.disabled = false; main.click(); } });
   if (main) main.hidden = true;   /* one question at a time: the two buttons here are the way on */
-  pdWire(b, hit, () => { toast('Payment verified. Nothing new was added.'); m.close(); render(); });
+  pdWire(b, hit, () => { verified('Payment verified. Nothing new was added.'); });
+  { const f = document.activeElement; if (f && body.contains(f)) f.blur(); }   /* the box just typed in tells the form it changed as it loses focus: let that pass first, or it would take this question away (Enter instead of a click) */
   body.prepend(b); body.scrollTop = 0; body.addEventListener('input', clear); body.addEventListener('change', clear);
   setTimeout(() => { try { first.focus({ preventScroll: true }); } catch (e) {} }, 60);
   return false;
