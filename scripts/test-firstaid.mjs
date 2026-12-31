@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 
 const src = fs.readFileSync('pipeline/pl-firstaid.js', 'utf8');
 const ctx = vm.createContext({ route() {}, console, VS: { ready: false }, PS: { ready: true }, ME: {}, PS_COURSE: [{ id: 'full', label: 'Full course' }, { id: 'class_only', label: 'Class only' }], bkOff: s => s === 'cancelled', esc: v => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), ctCols: () => 'nex_students(id,first_name,deleted_at,email2)', ctRec: x => { let r = x && x.nex_students; if (Array.isArray(r)) r = r[0]; return r && !r.deleted_at ? r : null; } });
+Object.assign(ctx, { vsIs: s => !!(s && s.class_visitor), ctRec: b => b.nex_students || null });
 vm.runInContext(src + '\nthis.T = { faFree, faSeatLine, faBookingsText, faFiltLabel, faQsTone, faPpTone, bkAgentId, fbCols, renText, REN_OPTS, bkWhyTag, renTicksHtml };', ctx);
 const { faFree, faSeatLine, faBookingsText, faFiltLabel, faQsTone, faPpTone, bkAgentId, fbCols } = ctx.T;
 const strip = h => h.replace(/<[^>]+>/g, '');
@@ -15,8 +16,8 @@ t('renewal bookings say what they are for; an old one that never said gets a but
   const { renText, bkWhyTag, renTicksHtml } = ctx.T, R = { kind: 'renewal' }, F = { kind: 'full' };
   assert.equal(renText(['cpr']), 'CPR'); assert.equal(renText(['first_aid', 'cpr']), 'First Aid + CPR'); assert.equal(renText(['first_aid', 'cpr', 'manual', 'signature']), 'First Aid + CPR, Manual Handling, Signature'); assert.equal(renText(['cpr', 'signature']), 'CPR, Signature'); assert.equal(renText(['signature']), 'Signature');
   assert.equal(strip(bkWhyTag(R, { id: 'b1', sections: ['signature'] })), 'Signature'); assert.match(bkWhyTag(R, { id: 'b1', name: '"><img src=x>', sections: null }), /data-why="b1"/); assert.doesNotMatch(bkWhyTag(R, { id: 'b1', name: '"><img src=x>' }), /<img/); assert.doesNotMatch(bkWhyTag(R, { id: 'b1', status: 'cancelled' }), /data-why/);
-  const s = t => ({ id: 'b2', nex_students: { id: 's', course_type: t } }); assert.equal(strip(bkWhyTag(F, s('full'))), 'Full course'); assert.equal(strip(bkWhyTag(F, s('class_only'))), 'Class only'); assert.match(bkWhyTag(F, s(null)), /data-ctype="b2"/); assert.equal(bkWhyTag(F, { id: 'b3' }), '', 'no profile: nowhere to keep it'); assert.equal(bkWhyTag(F, { ...s(null), booking_type: 'agent_group' }), '');
-  ctx.ME.viewOnly = true; assert.doesNotMatch(bkWhyTag(F, s(null)), /<button/); ctx.ME.viewOnly = false;
+  const s = t => ({ id: 'b2', nex_students: { id: 's', course_type: t } }); assert.equal(bkWhyTag(F, s('full')), '', 'an ordinary student has no tag'); assert.equal(bkWhyTag(F, s(null)), '', 'nothing asked on the list'); assert.equal(strip(bkWhyTag(F, { id: 'b4', nex_students: { id: 's', class_visitor: true } })), 'Class only'); assert.equal(strip(bkWhyTag(F, s('class_only'))), 'Class only'); assert.equal(bkWhyTag(F, { id: 'b3' }), '', 'no profile: nowhere to keep it'); assert.equal(bkWhyTag(F, { ...s(null), booking_type: 'agent_group' }), '');
+  ctx.ME.viewOnly = true; assert.doesNotMatch(bkWhyTag(R, { id: 'b1' }), /<button/); ctx.ME.viewOnly = false;
   assert.match(renTicksHtml(['first_aid', 'cpr']), /data-ren="fa_cpr" checked/); assert.doesNotMatch(renTicksHtml(['first_aid', 'cpr']), /data-ren="cpr" checked/); assert.doesNotMatch(renTicksHtml(null), /checked/);
 });
 t('class done: a renewal still counts, someone who only comes to sign does not', () => {
