@@ -93,4 +93,12 @@ t('remove: admins always; Evershine only while Booked and not passed; other team
   await c.bkFromDays([plain, moved]);
   t('a rescheduled booking has a tag with the day it came from; others have none', () => { assert.equal(c.bkFromTag(plain), ''); assert.equal(c.bkFromTag(null), ''); assert.match(c.bkFromTag(moved), /resched"[^>]*booked on D2026-12-22 first[^>]*>Rescheduled from 22 Dec</); });
   c.bad = true; const m2 = { id: 'c', rescheduled_from: 'x' }; await c.bkFromDays([m2]); t('the tag still shows when the old day cannot be read', () => assert.match(c.bkFromTag(m2), />Rescheduled</)); }
+t('Confirmation status: hidden until the column exists; Y, N or neither; names are safe; view-only is locked', () => {
+  vm.runInContext("fmtDT = d => 'T' + d; lockCls = ok => ok ? '' : ' locked'; lockIf = ok => ok ? '' : ' aria-disabled=\"true\"'; LOCK = { vo: 'View only' }; this.C = { cfOn, cfCell, cfCount };", ctx); const { cfOn, cfCell, cfCount } = ctx.C, on = h => (h.match(/aria-pressed="true"/g) || []).length;
+  assert.equal(cfOn({ id: 'a' }), false); assert.equal(cfOn({ confirmed: null }), true); assert.equal(cfCount([{ id: 'a' }]), '');
+  assert.equal(on(cfCell({ id: 'a', confirmed: null })), 0); assert.match(cfCell({ id: 'a', confirmed: null }), /Not asked yet/);
+  assert.match(cfCell({ id: 'a', confirmed: true, confirmed_by: 'Asha' }), /data-v="true" aria-pressed="true"/); assert.match(cfCell({ id: 'a', confirmed: false, confirmed_by: 'Asha' }), /Said no, marked by Asha/); assert.equal(on(cfCell({ id: 'a', confirmed: false })), 1);
+  assert.doesNotMatch(cfCell({ id: 'a', name: '"><img src=x>', confirmed: null }), /<img/); assert.equal(cfCount([{ confirmed: true }, { confirmed: false }, { confirmed: null }]), ' · 1 yes, 1 no, 1 not asked');
+  ctx.ME.viewOnly = true; assert.match(cfCell({ id: 'a', confirmed: null }), /aria-disabled/); ctx.ME.viewOnly = false;
+});
 console.log('test-firstaid: all ' + n + ' tests passed');

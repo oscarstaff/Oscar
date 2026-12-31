@@ -1639,6 +1639,10 @@ body{font-variant-numeric:tabular-nums;text-rendering:optimizeLegibility}
 #faBook .nx-paytop{display:flex;align-items:center;flex-wrap:wrap;gap:3px 4px;min-width:0}
 #faBook .nx-paytop .nx-pill,#faBook .nx-paytop .nx-muted{white-space:nowrap;font-size:12px}
 #faBook .nx-paytop .nx-btn{flex:none}
+/* Confirmation status: Y and N, one lit at a time, in the same blue and red as the flags */
+.nx-cfs{display:inline-flex;gap:4px}.nx-cf{width:30px;height:28px;padding:0;border:1px solid var(--nx-line-2,var(--nx-line));border-radius:7px;background:var(--nx-card);color:var(--nx-ink-2);font:inherit;font-size:12.5px;font-weight:700;cursor:pointer}
+.nx-cf:hover{background:var(--nx-sunken)}.nx-cf:focus-visible{outline:2px solid var(--nx-accent);outline-offset:2px}.nx-cf:disabled{opacity:.55}
+#faBook .nx-cf.y[aria-pressed="true"]{border-color:transparent;background:var(--nx-flag-blue);color:#fff}#faBook .nx-cf.n[aria-pressed="true"]{border-color:transparent;background:var(--nx-flag-red);color:#fff}
 /* flag colours: solid and bright, white text. Grey not set, blue yes, red no, brown done (the words are in each flag's title and aria-label and in the key) */
 #faBook .nx-flag.f-grey,#faBook .nx-flaglegend b.f-grey{background:var(--nx-flag-grey);color:#fff}
 #faBook .nx-flag.f-blue,#faBook .nx-flaglegend b.f-blue{background:var(--nx-flag-blue);color:#fff}
@@ -1735,7 +1739,7 @@ html[data-theme$="-dark"] #faBook tr.nx-conf .nx-flag{box-shadow:0 0 0 1.5px rgb
   #faBook .nx-nameline{flex-wrap:wrap;row-gap:4px}   /* tags drop to a second line instead of squeezing the name to nothing or running past the cell */
   #faBook .nx-nameline b{max-width:100%}
   #faBook .nx-table tr.nx-tr>td.nx-namecell{flex:1 1 calc(100% - 64px);width:auto;max-width:none;min-width:0}   /* the name takes the first line; payment, attendance and the buttons wrap under it */
-  #faBook .nx-table tr.nx-tr>td.nx-paytd,#faBook .nx-table tr.nx-tr>td.nx-atttd{flex:none}
+  #faBook .nx-table tr.nx-tr>td.nx-paytd,#faBook .nx-table tr.nx-tr>td.nx-cftd,#faBook .nx-table tr.nx-tr>td.nx-atttd{flex:none}
   #faBook .nx-paycell{width:auto;min-width:0}
   #faBook .nx-table tr.nx-tr>td.nx-flagcell{flex:none;width:auto;min-width:0}
   #faBook .nx-table tr.nx-tr>td.nx-seatcell{flex:none;width:auto;min-width:0}
