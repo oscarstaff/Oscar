@@ -1643,10 +1643,7 @@ body{font-variant-numeric:tabular-nums;text-rendering:optimizeLegibility}
 .fb-bycol{display:none}
 @media (min-width:1320px){#faBook .fb-byline{display:none}#faBook .fb-bycol{display:table-cell}#faBook .nx-namecell{width:32%}#faBook td.fb-bycol{font-size:13px;color:var(--nx-ink-2);white-space:nowrap}#faBook td.fb-bycol small{display:block;margin-top:2px;font-size:12px;color:var(--nx-ink-3)}}
 @media (min-width:761px){html:not([data-rows="compact"]) #faBook .nx-table tr.nx-tr>td{padding-top:12px;padding-bottom:12px}#faBook .nx-namecell .nx-sub{margin-top:3px}}
-/* Confirmation status: Y and N, one lit at a time, in the same blue and red as the flags */
-.nx-cfs{display:inline-flex;gap:4px}.nx-cf{width:30px;height:28px;padding:0;border:1px solid var(--nx-line-2,var(--nx-line));border-radius:7px;background:var(--nx-card);color:var(--nx-ink-2);font:inherit;font-size:12.5px;font-weight:700;cursor:pointer}
-.nx-cf:hover{background:var(--nx-sunken)}.nx-cf:focus-visible{outline:2px solid var(--nx-accent);outline-offset:2px}.nx-cf:disabled{opacity:.55}
-#faBook .nx-cf.y[aria-pressed="true"]{border-color:transparent;background:var(--nx-flag-blue);color:#fff}#faBook .nx-cf.n[aria-pressed="true"]{border-color:transparent;background:var(--nx-flag-red);color:#fff}
+.nx-cf:disabled{opacity:.55}.nx-cf[data-cffix]{cursor:default}
 /* flag colours: solid and bright, white text. Grey not set, blue yes, red no, brown done (the words are in each flag's title and aria-label and in the key) */
 #faBook .nx-flag.f-grey,#faBook .nx-flaglegend b.f-grey{background:var(--nx-flag-grey);color:#fff}
 #faBook .nx-flag.f-blue,#faBook .nx-flaglegend b.f-blue{background:var(--nx-flag-blue);color:#fff}
