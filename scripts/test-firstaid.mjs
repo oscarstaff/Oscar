@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 
 const src = fs.readFileSync('pipeline/pl-firstaid.js', 'utf8');
 const ctx = vm.createContext({ route() {}, console, VS: { ready: false }, PS: { ready: true }, ME: {}, PS_COURSE: [{ id: 'full', label: 'Full course' }, { id: 'class_only', label: 'Class only' }], bkOff: s => s === 'cancelled', esc: v => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), ctCols: () => 'nex_students(id,first_name,deleted_at,email2)', ctRec: x => { let r = x && x.nex_students; if (Array.isArray(r)) r = r[0]; return r && !r.deleted_at ? r : null; } });
-Object.assign(ctx, { vsIs: s => !!(s && s.class_visitor), ctRec: b => b.nex_students || null });
+ctx.vsIs = s => !!(s && s.class_visitor);
 vm.runInContext(src + '\nthis.T = { faFree, faSeatLine, faBookingsText, faFiltLabel, faQsTone, faPpTone, bkAgentId, fbCols, renText, REN_OPTS, bkWhyTag, renTicksHtml };', ctx);
 const { faFree, faSeatLine, faBookingsText, faFiltLabel, faQsTone, faPpTone, bkAgentId, fbCols } = ctx.T;
 const strip = h => h.replace(/<[^>]+>/g, '');
