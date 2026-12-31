@@ -29,13 +29,16 @@ const courseOf = (o: FeeInfo) => { const all = Array.isArray(o.enrolments) ? o.e
 const qualOf = (e: any) => e && (Array.isArray(e.nex_qualifications) ? e.nex_qualifications[0] : e.nex_qualifications);
 // What they have already paid on it (26 Dec 2026): confirmed payments less refunds, and what is still waiting to be checked. paid null = not certain, so nothing is said about it.
 // full = the whole fee is in, so the email leaves payment out. Never full while the certificate is not chosen and the fee is only the usual one.
-export function classPaid(o: FeeInfo & { pays?: any[] | null; refunds?: any[] | null }): { paid: number | null; waiting: number; full: boolean } {
+// enough = $500 or more is in on this course (Sanny, 31 Dec 2026): the email does not ask for money, even when some is left. When a payment belongs to no course yet, only what is surely on this one counts.
+export const PAID_ENOUGH = 500;
+export function classPaid(o: FeeInfo & { pays?: any[] | null; refunds?: any[] | null }): { paid: number | null; waiting: number; full: boolean; enough: boolean } {
   const e = courseOf(o), q = qualOf(e), many = (o.enrolments || []).length > 1, l = (Array.isArray(o.pays) ? o.pays : []).filter((p) => !p.voided_at), sum = (x: any[]) => x.reduce((t, p) => t + Number(p.amount || 0), 0);
-  if (!e || o.classOnly) return { paid: null, waiting: 0, full: false };
+  const all = l.filter((p) => p.verify_status === "confirmed"), on = (id: string) => sum(all.filter((p) => p.enrolment_id === id)) - sum((o.refunds || []).filter((r) => r.enrolment_id === id)), read = Array.isArray(o.pays) && Array.isArray(o.refunds);
+  if (!e || o.classOnly) return { paid: null, waiting: 0, full: false, enough: !o.classOnly && read && (o.enrolments || []).some((x) => on(x.id) >= PAID_ENOUGH) };   // the booking does not say which of their courses it is for: $500 on any one of them is enough
   const ok = l.filter((p) => p.verify_status === "confirmed"), mine = (p: any) => p.enrolment_id === e.id || (!p.enrolment_id && !many);
-  const paid = !Array.isArray(o.pays) || !Array.isArray(o.refunds) || (many && ok.some((p) => !p.enrolment_id)) ? null : sum(ok.filter(mine)) - sum(o.refunds.filter((r) => r.enrolment_id === e.id));
+  const sure = !Array.isArray(o.pays) || !Array.isArray(o.refunds) ? null : sum(ok.filter(mine)) - sum(o.refunds.filter((r) => r.enrolment_id === e.id)), paid = many && ok.some((p) => !p.enrolment_id) ? null : sure;
   const fee = q && !(q.code === "AIN-PLACEHOLDER" && Number(e.fee) === Number(q.default_fee)) ? Number(e.fee) || 0 : 0;
-  return { paid, waiting: sum(l.filter((p) => p.verify_status === "pending_verification" && (mine(p) || !p.enrolment_id))), full: paid !== null && fee > 0 && paid >= fee };
+  return { paid, waiting: sum(l.filter((p) => p.verify_status === "pending_verification" && (mine(p) || !p.enrolment_id))), full: paid !== null && fee > 0 && paid >= fee, enough: sure !== null && sure >= PAID_ENOUGH };
 }
 export function classCourseFee(o: FeeInfo): string {
   const e = courseOf(o), q = qualOf(e);

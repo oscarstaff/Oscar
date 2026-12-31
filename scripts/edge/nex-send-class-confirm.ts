@@ -187,13 +187,13 @@ serve(async (req) => {
     const own = (Array.isArray(enrolments) ? enrolments : []).filter((e: any) => !bk.enrolment_id || e.id === bk.enrolment_id);
     const agent = !!(bk.agent_id || (rec && rec.agent_id) || own.some((e: any) => e.agent_id));
     const classOnly = !!rec && rec.course_type === "class_only";
-    // already paid (26 Dec 2026): paid in full = nothing about payment, like an agent student; part paid = what is left. If it cannot be read, the email is as before.
+    // already paid (26 Dec 2026): paid in full, or $500 or more (31 Dec 2026) = nothing about payment, like an agent student; less than that = what is left. If it cannot be read, the email is as before.
     const [pays, refunds] = tpl && rec && !agent && enrolments.length ? await Promise.all([
       rest(`nex_payments?student_id=eq.${rec.id}&voided_at=is.null&pay_for=is.null&select=amount,enrolment_id,verify_status`, jwt).catch(() => null),
       rest(`nex_refunds?enrolment_id=in.(${enrolments.map((e: any) => e.id).join(",")})&select=enrolment_id,amount`, jwt).catch(() => null),
     ]) : [null, null];
-    const money = classPaid({ enrolments, enrolmentId: bk.enrolment_id, classOnly, pays, refunds }), noPay = agent || money.full;
-    const note = agent ? "Agent student: payment details left out" : money.full ? "Paid in full: payment details left out" : money.waiting > 0 ? "A payment is waiting to be checked. Check it before you send this" : "";
+    const money = classPaid({ enrolments, enrolmentId: bk.enrolment_id, classOnly, pays, refunds }), noPay = agent || money.full || money.enough;
+    const note = agent ? "Agent student: payment details left out" : money.full ? "Paid in full: payment details left out" : money.enough ? "Paid $500 or more: payment details left out" : money.waiting > 0 ? "A payment is waiting to be checked. Check it before you send this" : "";
     const courseFee = wantsFee ? classCourseFee({ enrolments, enrolmentId: bk.enrolment_id, classOnly, agent: noPay, paid: money.paid }) : "";
     const made = tpl ? etMake(noPay ? { ...tpl, body: classNoPayment(tpl.body) } : tpl, "class_confirm", { "First name": etFirst(first) || "Student", "Class date": classWhen(date, ses.class_date), "Class time": time, "Sections": classSections(pt && pt.lines), "Course and fee": courseFee, "Staff name": classSigner(sender) }) : null;
     const d = made || { subject: classConfirmSubject(date, ses.class_date), body: classConfirmText(first, date, time, info, sender) };
