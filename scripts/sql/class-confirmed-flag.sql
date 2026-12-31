@@ -1,4 +1,4 @@
--- NOT APPLIED YET. Confirmation status on a class booking: did the student say they are coming? (Sanny, 31 Dec 2026)
+-- APPLIED to the live project on 31 Dec 2026 (tested first on a copy, then a practice run). Confirmation status on a class booking: did the student say they are coming? (Sanny, 31 Dec 2026)
 -- WHAT IT DOES: three new columns on nex_class_bookings. confirmed: true = Y, they said yes; false = N, they said no; null = not asked yet.
 --   confirmed_by and confirmed_at are written by the database, never by the page, so they always say who really pressed it.
 -- NOTHING OLD CHANGES: every booking starts as "not asked yet". A booking moved to another day is a new booking, so it is asked again.
