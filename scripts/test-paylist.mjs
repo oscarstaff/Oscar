@@ -56,7 +56,7 @@ t('pyWho: with the student embedded, the row names the student; a different paye
 });
 t('pyWho: the student\'s email sits under the name, above the Paid by line', () => {
   const h = T.pyWho(P({ student_id: 's2', payer_name: 'Test Payer Old', nex_students: { first_name: 'Test', last_name: 'New', email: 'new@example.test' } }));
-  assert.match(h, /<\/a><div class="nx-pymail" title="new@example\.test">new@example.test<\/div><div class="nx-paidby" title="Paid by Test Payer Old">Paid by Test Payer Old<\/div>$/);
+  assert.match(h, /<\/a><div class="nx-pymail has-cp" title="new@example\.test"><span>new@example.test<\/span><button type="button" class="nx-pycp" data-cm="new@example.test"[^>]*>.*?<\/button><\/div><div class="nx-paidby" title="Paid by Test Payer Old">Paid by Test Payer Old<\/div>$/);
   assert.ok(!/nx-pymail/.test(T.pyWho(P({ nex_students: { first_name: 'Test', last_name: 'Student Alpha', email: null } }))), 'no email, no empty line');
   assert.ok(!/<b>/.test(T.pyWho(P({ nex_students: { first_name: 'A', last_name: 'B', email: '<b>x</b>' } }))), 'the email is escaped');
 });
