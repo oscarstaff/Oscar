@@ -38,5 +38,5 @@ t('every same-name flag says when they enrolled', () => {
   assert.match(read('pipeline/pl-visitors.js'), /stuSay\(x\)/); assert.match(read('pipeline/pl-calls.js'), /stuWhen\(s\)/);
   assert.equal((stu.match(/STU_ENRQ/g) || []).length, 3);
 });
-t('verifying a payment that was already there keeps a Same date run going', () => { assert.match(pay, /if \(m\.again\) return m\.again\(said\)/); assert.match(pay, /m\.again = said => \{ render\(\); m\.close\(\); payAgain\(/); });
+t('verifying a payment that was already there keeps a Same date run going', () => { assert.match(pay, /if \(m\.again\) return m\.again\(said\)/); assert.match(pay, /m\.again = said => \{ PAYR\.date = \$\('#f_paid_on', m\.el\)\.value[^;]*; PAYR\.method = [^;]*; render\(\); m\.close\(\); payAgain\(/); });
 console.log(n + ' passed');
