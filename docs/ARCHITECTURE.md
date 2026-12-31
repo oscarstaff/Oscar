@@ -329,7 +329,7 @@ Matching rule for an import: **email + date + amount (+ reference)**. A row that
 
 Status: the template exists. The importer that reads it (preview, then confirm, with Undo) is **not built yet**.
 
-**Confirmation status on the class list** (31 Dec 2026, `scripts/sql/class-confirmed-flag.sql`): `nex_class_bookings.confirmed` true = Y (said yes), false = N (said no), null = not asked. The database writes `confirmed_by` / `confirmed_at`. The column shows only once it exists (`cfOn`). A rescheduled booking starts blank. It is not the confirmation email (green row).
+**Confirmation on the class list** (31 Dec 2026, `scripts/sql/class-confirmed-flag.sql`): `nex_class_bookings.confirmed` true = Y (replied yes), false = CS (confirmation sent, no reply yet), null = neither. CS also lights by itself when the confirmation email went from Yatra. The database writes `confirmed_by` / `confirmed_at`. The column shows only once it exists (`cfOn`). A rescheduled booking starts blank.
 
 **Record payment** (31 Dec 2026): the button asks Same date or Free date (`payWhich`, `PAYR`). Both open `globalAddPayment`. Same date locks the date and method, and `payAgain` opens the form again after each save (after the cash receipt question). Every Payments tab is sorted by the payment date, newest first; on one day, last added first. People with one name are listed newest enrolment first (`stuNewest`, `stuWhen` in `pl-ui.js`), in every place that looks a person up.
 
