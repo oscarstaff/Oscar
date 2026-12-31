@@ -130,7 +130,7 @@ const cfOn = b => !!b && 'confirmed' in b;
 function cfCell(b) {
   const who = b.confirmed == null ? 'Not asked yet' : (b.confirmed ? 'Said yes' : 'Said no') + (b.confirmed_by ? ', marked by ' + b.confirmed_by : '') + (b.confirmed_at ? ' · ' + fmtDT(b.confirmed_at) : ''), ok = !ME.viewOnly;
   const btn = (v, l, w) => '<button type="button" class="nx-cf' + (v ? ' y' : ' n') + lockCls(ok) + '" data-cf="' + b.id + '" data-v="' + v + '" aria-pressed="' + (b.confirmed === v) + '" aria-label="' + esc((b.name || 'This person') + ': ' + w) + '"' + lockIf(ok, LOCK.vo) + '>' + l + '</button>';
-  return '<div class="nx-cfs" role="group" aria-label="' + esc('Confirmation status, ' + (b.name || '')) + '" title="' + esc(who) + '">' + btn(true, 'Y', 'said yes, coming') + btn(false, 'N', 'said no, not coming') + '</div>';
+  return '<div class="nx-cfs" role="group" aria-label="' + esc('Confirmation, ' + (b.name || '')) + '" title="' + esc(who) + '">' + btn(true, 'Y', 'said yes, coming') + btn(false, 'N', 'said no, not coming') + '</div>';
 }
 const cfCount = l => l.length && cfOn(l[0]) ? ' · ' + l.filter(b => b.confirmed === true).length + ' yes, ' + l.filter(b => b.confirmed === false).length + ' no, ' + l.filter(b => b.confirmed == null).length + ' not asked' : '';
 function fbRow(cur, b, i, payBy, showSeats) {
@@ -144,7 +144,7 @@ function fbRow(cur, b, i, payBy, showSeats) {
 function fbTable(cur, live, payBy, showSeats) {
   const list = fbRows(live);
   if (!list.length) return empty(live.length ? 'Nobody matches' : 'No bookings yet', live.length ? 'Try clearing a filter.' : 'Press Add booking to add the first one.');
-  return '<div class="nx-tablewrap"><table class="nx-table tight"><thead><tr>' + (showSeats ? '<th class="nx-chk"><input type="checkbox" id="fbSelAll" aria-label="Select everyone shown"></th>' : '') + '<th class="nx-num" scope="col">#</th><th>Name</th><th>Payment</th>' + (cfOn(list[0]) ? '<th class="nx-cfth">Confirmation status</th>' : '') + '<th>Attendance</th><th>Flags</th>' + (showSeats && cur.kind !== 'renewal' ? '<th>Seat</th>' : '')   /* nobody is given a seat on a renewal day (Sanny, 30 Dec 2026) */ + '<th><span class="nx-sr">Actions</span></th></tr></thead><tbody>' +
+  return '<div class="nx-tablewrap"><table class="nx-table tight"><thead><tr>' + (showSeats ? '<th class="nx-chk"><input type="checkbox" id="fbSelAll" aria-label="Select everyone shown"></th>' : '') + '<th class="nx-num" scope="col">#</th><th>Name</th><th>Payment</th>' + (cfOn(list[0]) ? '<th>Confirmation</th>' : '') + '<th>Attendance</th><th>Flags</th>' + (showSeats && cur.kind !== 'renewal' ? '<th>Seat</th>' : '')   /* nobody is given a seat on a renewal day (Sanny, 30 Dec 2026) */ + '<th><span class="nx-sr">Actions</span></th></tr></thead><tbody>' +
     list.map((b, i) => fbRow(cur, b, i, payBy, showSeats)).join('') + '</tbody></table></div>';
 }
 
@@ -228,7 +228,7 @@ route(/^\/firstaid(?:\/([0-9a-f-]{36}))?$/, async m => {
       '<button type="button" class="nx-btn sm" id="fbFiltBtn" aria-expanded="' + FA_UI.list + '" aria-controls="fbFilters">' + ico('filter') + faFiltLabel(nB) + '</button>' +
       '<button type="button" class="nx-btn sm icon" id="fbKeyBtn" aria-expanded="' + FA_UI.key + '" aria-controls="fbKey" aria-label="What the flags and colours mean" title="What the flags and colours mean">' + ico('help') + '</button></div>' +
       '<div class="fa-fold" id="fbFilters"' + hid(FA_UI.list) + '><div class="nx-toolbar fa-btool2"><select class="nx-sel sm" id="fbSort" aria-label="Sort bookings">' + FB_SORTS.filter(x => !isRenDay || x[0] !== 'seat' || CB.sort === 'seat').map(([k, l]) => o(k, CB.sort, l)).join('') + '</select><select class="nx-sel sm" id="fbType" aria-label="Booking type">' + o('', CB.type, 'All booking types') + FB_TYPES.map(([k, l]) => o(k, CB.type, l)).join('') + '</select><select class="nx-sel sm" id="fbAtt" aria-label="Attendance">' + o('', CB.att, 'Any attendance') + o('attended', CB.att, 'Attended') + o('open', CB.att, 'Not marked attended') + '</select></div></div>' +
-      '<div class="fa-fold" id="fbKey"' + hid(FA_UI.key) + '><div class="nx-legend nx-flaglegend">' + (cfOn(live[0]) ? '<span>Confirmation status <b class="f-blue">Y</b> said yes <b class="f-red">N</b> said no</span>' : '') + '<span>Quiz sent <b class="f-blue">Yes</b><b class="f-red">No</b></span>' + (!isRenDay ? '<span>Placement plan <b class="f-grey">Not set</b><b class="f-blue">Yes</b><b class="f-red">No</b><b class="f-brown">Done</b></span>' : '') + (canFlag() ? '<span class="nx-muted">Press a flag to change it.</span>' : '') + '<span class="nx-confkey"><i></i>Green row: confirmation email sent</span></div></div>' : '') +
+      '<div class="fa-fold" id="fbKey"' + hid(FA_UI.key) + '><div class="nx-legend nx-flaglegend">' + (cfOn(live[0]) ? '<span>Confirmation <b class="f-blue">Y</b> said yes <b class="f-red">N</b> said no</span>' : '') + '<span>Quiz sent <b class="f-blue">Yes</b><b class="f-red">No</b></span>' + (!isRenDay ? '<span>Placement plan <b class="f-grey">Not set</b><b class="f-blue">Yes</b><b class="f-red">No</b><b class="f-brown">Done</b></span>' : '') + (canFlag() ? '<span class="nx-muted">Press a flag to change it.</span>' : '') + '<span class="nx-confkey"><i></i>Green row: confirmation email sent</span></div></div>' : '') +
     '<div id="fbRows">' + fbTable(cur, live, payBy, showSeats) + '</div></div>' +
     (offs.length ? '<div class="nx-card"><div class="nx-card-b" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><span class="nx-muted"><b>' + offs.length + '</b> no show, cancelled or rescheduled on this day. They are not counted in the seats and now live in Leads, under No Show.</span><a class="nx-btn sm nx-touch44" href="#/leads?view=follow" aria-label="Open No Show list">Open No Show</a></div></div>' : '');
 });
@@ -437,7 +437,7 @@ function exportDay(cur) {
     if (!sess.length) throw fieldError('d', 'There is no class on that day.');
     await ctReady();
     const rows = (await selAll('nex_class_bookings', 'select=*,' + fbCols() + '&session_id=in.' + inList(sess.map(s => s.id)) + '&order=created_at.asc')).map(ctApplyBooking);
-    const head = ['Class date', 'Day', 'Class type', 'Trainer', 'Starts', 'Ends', 'Seats', 'Booked (not cancelled)', 'Attended', 'Name', 'Phone', 'Email', 'Booking type', 'Agent', 'Seat', 'Status', 'Attendance marked by', 'Attendance marked at', 'Quiz sent', 'Booked by', 'Note', 'Confirmation status'];
+    const head = ['Class date', 'Day', 'Class type', 'Trainer', 'Starts', 'Ends', 'Seats', 'Booked (not cancelled)', 'Attended', 'Name', 'Phone', 'Email', 'Booking type', 'Agent', 'Seat', 'Status', 'Attendance marked by', 'Attendance marked at', 'Quiz sent', 'Booked by', 'Note', 'Confirmation'];
     const yn = x => x ? 'Yes' : 'No', out = [head];
     const nm = (a, c) => (a.name || '').localeCompare(c.name || '', 'en', { sensitivity: 'base' });
     sess.forEach(s => {
