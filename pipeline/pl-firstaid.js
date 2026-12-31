@@ -124,16 +124,22 @@ function bkWhyTag(cur, b) {
   if (cur.kind === 'renewal') return Array.isArray(b.sections) && b.sections.length ? '<span class="nx-tag part">' + esc(renText(b.sections)) + '</span>' : ask('why', 'Here for: not set', 'Press to say what they are here for');
   return b.booking_type !== 'agent_group' && ((b.nex_students || {}).course_type === 'class_only' || vsIs(ctRec(b))) ? '<span class="nx-tag" title="Comes for the class only, without a course">Class only</span>' : '';
 }
-/* Confirmation (Sanny, 31 Dec 2026), the same size and colours as the flags: CS = the confirmation was sent, Y = they replied yes. nex_class_bookings.confirmed: true = Y, false = CS, null = neither yet.
-   CS also lights by itself when the confirmation email went from Yatra (conf_sent), and then it cannot be cleared. Pressing a lit one clears it. Any staff member, as with attendance; the database writes who and when.
-   cfOn: the columns are in the database (scripts/sql/class-confirmed-flag.sql). */
+/* Confirmation (Sanny, 31 Dec 2026): two tick boxes, Sent and Yes. nex_class_bookings.confirmed: true = they said yes, false = the confirmation was sent, null = neither yet.
+   Yes comes after Sent, so ticking Yes ticks Sent too, and clearing Sent clears both. Sent also ticks by itself when the confirmation email went from Yatra (conf_sent), and then it cannot be cleared.
+   Any staff member, as with attendance; the database writes who and when. cfOn: the columns are in the database (scripts/sql/class-confirmed-flag.sql). */
 const cfOn = b => !!b && 'confirmed' in b;
-const cfSent = b => b.confirmed === false || !!b.conf_sent;
+const cfSent = b => b.confirmed != null || !!b.conf_sent;
+const CF_WAS = {};   /* what a booking said before Yes was ticked here, so taking a wrong tick back leaves it as it was */
+function cfNext(b, k, on) {
+  if (k === 'yes') { if (on) { if (b.confirmed !== true) CF_WAS[b.id] = b.confirmed; return true; } const was = b.id in CF_WAS ? CF_WAS[b.id] : false; delete CF_WAS[b.id]; return was; }
+  delete CF_WAS[b.id]; return on ? (b.confirmed === true ? true : false) : null;
+}
 function cfCell(b) {
-  const by = b.confirmed_by ? ', marked by ' + b.confirmed_by + (b.confirmed_at ? ' · ' + fmtDT(b.confirmed_at) : '') : '', ok = !ME.viewOnly, who = b.name || 'This person';
-  const btn = (v, l, on, tip, fix) => '<button type="button" class="nx-flag nx-flagbtn nx-cf f-' + (on ? 'blue' : 'grey') + lockCls(ok) + '" ' + (fix ? 'data-cffix' : 'data-cf="' + b.id + '" data-v="' + v + '"') + ' aria-pressed="' + on + '" aria-label="' + esc(who + ': ' + tip) + '" title="' + esc(tip) + '"' + (fix ? ' aria-disabled="true"' : lockIf(ok, LOCK.vo)) + '>' + l + '</button>';
-  return '<div class="nx-flags" role="group" aria-label="' + esc('Confirmation, ' + who) + '">' + btn(true, 'Y', b.confirmed === true, b.confirmed === true ? 'Replied yes' + by : 'Press when they reply yes') +
-    btn(false, 'CS', cfSent(b), b.conf_sent ? 'Confirmation sent: the email went from Yatra' : b.confirmed === false ? 'Confirmation sent' + by : 'Press when the confirmation is sent', !!b.conf_sent) + '</div>';
+  const by = b.confirmed_by ? ', marked by ' + b.confirmed_by + (b.confirmed_at ? ' · ' + fmtDT(b.confirmed_at) : '') : '', ok = !ME.viewOnly, who = b.name || 'This person', yes = b.confirmed === true;
+  const box = (k, l, on, tip, fix) => '<label class="nx-cf' + (ok && !fix ? '' : ' is-fixed') + '" title="' + esc(ok ? tip : tip + ' (' + LOCK.vo + ')') + '"><input type="checkbox" data-cf="' + b.id + '" data-k="' + k + '"' + (on ? ' checked' : '') + (ok && !fix ? '' : ' disabled') + ' aria-label="' + esc(who + ': ' + tip) + '">' + l + '</label>';
+  return '<div class="nx-cfs" role="group" aria-label="' + esc('Confirmation, ' + who) + '">' +
+    box('sent', 'Sent', cfSent(b), b.conf_sent ? 'Confirmation sent: the email went from Yatra' : cfSent(b) ? 'Confirmation sent' + (yes ? '' : by) : 'Tick when the confirmation is sent', !!b.conf_sent) +
+    box('yes', 'Yes', yes, yes ? 'Said yes' + by : 'Tick when they say yes') + '</div>';
 }
 const cfCount = l => { if (!l.length || !cfOn(l[0])) return ''; const y = l.filter(b => b.confirmed === true).length, c = l.filter(b => b.confirmed !== true && cfSent(b)).length; return ' · ' + y + ' yes, ' + c + ' waiting for a reply, ' + (l.length - y - c) + ' not sent'; };
 function fbRow(cur, b, i, payBy, showSeats) {
@@ -231,7 +237,7 @@ route(/^\/firstaid(?:\/([0-9a-f-]{36}))?$/, async m => {
       '<button type="button" class="nx-btn sm" id="fbFiltBtn" aria-expanded="' + FA_UI.list + '" aria-controls="fbFilters">' + ico('filter') + faFiltLabel(nB) + '</button>' +
       '<button type="button" class="nx-btn sm icon" id="fbKeyBtn" aria-expanded="' + FA_UI.key + '" aria-controls="fbKey" aria-label="What the flags and colours mean" title="What the flags and colours mean">' + ico('help') + '</button></div>' +
       '<div class="fa-fold" id="fbFilters"' + hid(FA_UI.list) + '><div class="nx-toolbar fa-btool2"><select class="nx-sel sm" id="fbSort" aria-label="Sort bookings">' + FB_SORTS.filter(x => !isRenDay || x[0] !== 'seat' || CB.sort === 'seat').map(([k, l]) => o(k, CB.sort, l)).join('') + '</select><select class="nx-sel sm" id="fbType" aria-label="Booking type">' + o('', CB.type, 'All booking types') + FB_TYPES.map(([k, l]) => o(k, CB.type, l)).join('') + '</select><select class="nx-sel sm" id="fbAtt" aria-label="Attendance">' + o('', CB.att, 'Any attendance') + o('attended', CB.att, 'Attended') + o('open', CB.att, 'Not marked attended') + '</select></div></div>' +
-      '<div class="fa-fold" id="fbKey"' + hid(FA_UI.key) + '><div class="nx-legend nx-flaglegend">' + (cfOn(live[0]) ? '<span>Confirmation <b class="f-blue">CS</b> sent <b class="f-blue">Y</b> replied yes <b class="f-grey">Not yet</b></span>' : '') + '<span>Quiz sent <b class="f-blue">Yes</b><b class="f-red">No</b></span>' + (!isRenDay ? '<span>Placement plan <b class="f-grey">Not set</b><b class="f-blue">Yes</b><b class="f-red">No</b><b class="f-brown">Done</b></span>' : '') + (canFlag() ? '<span class="nx-muted">Press a flag to change it.</span>' : '') + '<span class="nx-confkey"><i></i>Green row: confirmation email sent</span></div></div>' : '') +
+      '<div class="fa-fold" id="fbKey"' + hid(FA_UI.key) + '><div class="nx-legend nx-flaglegend">' + (cfOn(live[0]) ? '<span>Confirmation: tick Sent when it is sent, Yes when they say yes</span>' : '') + '<span>Quiz sent <b class="f-blue">Yes</b><b class="f-red">No</b></span>' + (!isRenDay ? '<span>Placement plan <b class="f-grey">Not set</b><b class="f-blue">Yes</b><b class="f-red">No</b><b class="f-brown">Done</b></span>' : '') + (canFlag() ? '<span class="nx-muted">Press a flag to change it.</span>' : '') + '<span class="nx-confkey"><i></i>Green row: confirmation email sent</span></div></div>' : '') +
     '<div id="fbRows">' + fbTable(cur, live, payBy, showSeats) + '</div></div>' +
     (offs.length ? '<div class="nx-card"><div class="nx-card-b" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><span class="nx-muted"><b>' + offs.length + '</b> no show, cancelled or rescheduled on this day. They are not counted in the seats and now live in Leads, under No Show.</span><a class="nx-btn sm nx-touch44" href="#/leads?view=follow" aria-label="Open No Show list">Open No Show</a></div></div>' : '');
 });
@@ -398,12 +404,12 @@ function bindFirstAid(cur, books, ctx) {
     $$('[data-edit]', box).forEach(b => b.onclick = e => { e.stopPropagation(); bookingForm(cur, by(b.dataset.edit), books); });
     $$('[data-conf]', box).forEach(b => b.onclick = e => { e.stopPropagation(); const x = by(b.dataset.conf); if (x) confirmEmail(cur, books, x); });
     $$('[data-att]', box).forEach(sl => { sl.onclick = e => e.stopPropagation(); sl.onchange = e => { e.stopPropagation(); const x = by(sl.dataset.att), v = sl.value; sl.value = ''; if (!x || !v) return; if (v === 'attended') bkAttended(x, () => patchRow(x.id)); else attendanceModal(x, v); }; });
-    $$('[data-cf]', box).forEach(b => b.onclick = async e => {
-      e.stopPropagation(); const x = by(b.dataset.cf); if (!x || ME.viewOnly) return; const v = b.dataset.v === 'true', to = x.confirmed === v ? null : v, k = b.dataset.v;
+    $$('[data-cf]', box).forEach(b => { b.closest('label').onclick = e => e.stopPropagation(); b.onchange = async () => {
+      const x = by(b.dataset.cf), k = b.dataset.k; if (!x || ME.viewOnly) { b.checked = !b.checked; return; } const to = cfNext(x, k, b.checked);
       $$('[data-cf="' + x.id + '"]', box).forEach(y => { y.disabled = true; });
       try { await upd('nex_class_bookings', 'id=eq.' + x.id, { confirmed: to }); } catch (err) { showError(err, 'Not saved'); }
-      await patchRow(x.id); cfNote(); const f = $('[data-cf="' + x.id + '"][data-v="' + k + '"]'); if (f && (!document.activeElement || document.activeElement === document.body)) f.focus({ preventScroll: true });   /* only if they have not gone on to something else: the next key they type must never press it again */
-    });
+      await patchRow(x.id); cfNote(); const f = $('[data-cf="' + x.id + '"][data-k="' + k + '"]'); if (f && (!document.activeElement || document.activeElement === document.body)) f.focus({ preventScroll: true });   /* only if they have not gone on to something else: the next key they type must never press it again */
+    }; });
     $$('[data-ud]', box).forEach(b => b.onclick = e => { e.stopPropagation(); bkUndo(by(b.dataset.ud), () => patchRow(b.dataset.ud)); });
     $$('[data-flag]', box).forEach(b => b.onclick = e => { e.stopPropagation(); const x = by(b.dataset.fb); if (x) flagClick(x, b.dataset.flag); });
     $$('[data-why]', box).forEach(b => b.onclick = e => { e.stopPropagation(); const x = by(b.dataset.why); if (x) renWhyModal(x, () => patchRow(x.id)); });
