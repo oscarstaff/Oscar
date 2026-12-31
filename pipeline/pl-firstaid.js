@@ -144,7 +144,7 @@ function fbRow(cur, b, i, payBy, showSeats) {
 function fbTable(cur, live, payBy, showSeats) {
   const list = fbRows(live);
   if (!list.length) return empty(live.length ? 'Nobody matches' : 'No bookings yet', live.length ? 'Try clearing a filter.' : 'Press Add booking to add the first one.');
-  return '<div class="nx-tablewrap"><table class="nx-table tight"><thead><tr>' + (showSeats ? '<th class="nx-chk"><input type="checkbox" id="fbSelAll" aria-label="Select everyone shown"></th>' : '') + '<th class="nx-num" scope="col">#</th><th>Name</th><th>Payment</th>' + (cfOn(list[0]) ? '<th>Confirmation status</th>' : '') + '<th>Attendance</th><th>Flags</th>' + (showSeats && cur.kind !== 'renewal' ? '<th>Seat</th>' : '')   /* nobody is given a seat on a renewal day (Sanny, 30 Dec 2026) */ + '<th><span class="nx-sr">Actions</span></th></tr></thead><tbody>' +
+  return '<div class="nx-tablewrap"><table class="nx-table tight"><thead><tr>' + (showSeats ? '<th class="nx-chk"><input type="checkbox" id="fbSelAll" aria-label="Select everyone shown"></th>' : '') + '<th class="nx-num" scope="col">#</th><th>Name</th><th>Payment</th>' + (cfOn(list[0]) ? '<th class="nx-cfth">Confirmation status</th>' : '') + '<th>Attendance</th><th>Flags</th>' + (showSeats && cur.kind !== 'renewal' ? '<th>Seat</th>' : '')   /* nobody is given a seat on a renewal day (Sanny, 30 Dec 2026) */ + '<th><span class="nx-sr">Actions</span></th></tr></thead><tbody>' +
     list.map((b, i) => fbRow(cur, b, i, payBy, showSeats)).join('') + '</tbody></table></div>';
 }
 
