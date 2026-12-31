@@ -30,3 +30,4 @@ Open PRs with `gh api repos/oscarstaff/Oscar/pulls` (GraphQL is blocked).
 - Never commit to `main`. Never run SQL on the live project without Sanny's go-ahead.
 - For any Yatra change, put the same new number in `index.html` (`nex.html?v=N`), `yatra-version.json` and `VR.mine` in `pipeline/pl-live.js`; bump the script's `?v=` in `shiftops.html` for an Oprs EMS change.
 - `node scripts/check.mjs` must pass before a PR.
+- **Query check** (31 Dec 2026, after Drafts broke in 393): every Yatra change also passes `python3 scripts/query-check/run.py STRUCTURE.json` before it is merged. It sends the pages' real requests to an empty copy of the live database. Take a fresh `structure.sql` answer first, and never commit it. After a release, open the changed pages once and look for new database errors.

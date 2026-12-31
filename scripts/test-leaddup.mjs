@@ -15,6 +15,7 @@ function lift(name) {
 const calls = [];
 const ctx = { Array, Set, encodeURIComponent, String, ctReady: async () => true, esc: s => String(s).replace(/</g, '&lt;'), fullName: s => s.first_name + ' ' + s.last_name,
   sel: async (t, q) => { calls.push([t, q]); return ctx.ROWS || []; } };
+Object.assign(ctx, { STU_ENR: '', STU_ENRQ: '', stuNewest: r => r, stuSay: () => 'Enrolled 3 Dec 2026' });
 vm.createContext(ctx); ctx.REF = { quals: [] };
 vm.runInContext(['findSameContact', 'sameContactBox', 'defaultQual'].map(lift).join('\n'), ctx);
 const find = v => vm.runInContext('findSameContact', ctx)(v);
@@ -45,7 +46,7 @@ await T('the person found comes back, and the red box names them with a link and
   ctx.$ = (sel, root) => sel === '.nx-warnbox' ? yellow : sel === '.nx-samebox' ? null : body;
   vm.runInContext('sameContactBox', ctx)({ el: {} }, d);
   assert.equal(el.made.className, 'nx-err nx-samebox'); assert.equal(el.made.attrs.role, 'alert'); assert.equal(body.prepended, el.made); assert.equal(yellow.removed, true, 'the yellow warning goes');
-  assert.match(el.made.innerHTML, /Not added\./); assert.match(el.made.innerHTML, /<a href="#\/students\/u1">Test Person<\/a> is already in Yatra with this same email and phone/);
+  assert.match(el.made.innerHTML, /Not added\./); assert.match(el.made.innerHTML, /<a href="#\/students\/u1">Test Person<\/a> \(Enrolled 3 Dec 2026\) is already in Yatra with this same email and phone/);
   assert.ok(!/Press Add lead again/.test(el.made.innerHTML), 'no override');
 });
 await T('wiring: Add lead checks it before the old yellow warning and before anything is inserted, and stops there', () => {
@@ -84,7 +85,7 @@ await T('the red box says Not saved on an edit and Not added on a new lead', () 
   ctx.document = { createElement: () => { const e = { attrs: {}, style: {}, setAttribute(k, v) { this.attrs[k] = v; } }; made.push(e); return e; } };
   ctx.$ = sel => sel === '.modal-b' ? body : null;
   const box = vm.runInContext('sameContactBox', ctx), d = [{ id: 'u2', first_name: 'Test', last_name: 'Two' }];
-  box({ el: {} }, d, true); assert.match(made[0].innerHTML, /^<b>Not saved\.<\/b> <a href="#\/students\/u2">Test Two<\/a> is already in Yatra/); assert.match(made[0].innerHTML, /open them instead/);
+  box({ el: {} }, d, true); assert.match(made[0].innerHTML, /^<b>Not saved\.<\/b> <a href="#\/students\/u2">Test Two<\/a> \(Enrolled 3 Dec 2026\) is already in Yatra/); assert.match(made[0].innerHTML, /open them instead/);
   box({ el: {} }, d); assert.match(made[1].innerHTML, /^<b>Not added\.<\/b>/); assert.match(made[1].innerHTML, /add the new course there/);
 });
 await T('the lookup asks for up to 5, so this person showing up in their own check cannot hide someone else', async () => {

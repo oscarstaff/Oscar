@@ -64,7 +64,7 @@ t('Payments list query embeds the student (name and email) and the queue rows', 
   T.PY.noQ = false;
   assert.equal(T.pyTableSelect(''), 'select=*,nex_students(first_name,last_name,email),nex_enrolments(id,stage),nex_payment_queue(id,queue_status,processing_step,updated_at,updated_by)');
   const js = read('pipeline/pl-payments.js');
-  assert.match(js, /const sel0 = pyTableSelect\(fq\);\s*let query = sel0 \+ '&order=paid_on\.desc\.nullslast,created_at\.desc'/);
+  assert.match(js, /const sel0 = pyTableSelect\(fq\);\s*let query = sel0 \+ '&order=created_at\.desc,paid_on\.desc\.nullslast,id\.asc'/);
 });
 t('pyWho: a name with markup is escaped', () => {
   const h = T.pyWho(P({ payer_name: '<img src=x onerror=alert(1)>', student_id: 's1' })); assert.ok(!/<img/.test(h)); assert.match(h, /&lt;img/);
@@ -96,7 +96,7 @@ t('pyTableRow: the import note is in the Date cell hover text; the method shows 
   assert.ok(!/nx-pymeth/.test(T.pyTableRow(P({ method: 'Bank transfer', nex_payment_queue: [] }), 'all', null)));
   assert.ok(!/nx-pymeth/.test(T.pyTableRow(P({ method: 'bank TRANSFER', nex_payment_queue: [] }), 'all', null)));
   assert.equal(T.pyMethodLine(null), ''); assert.ok(!/<b>/.test(T.pyMethodLine('<b>x</b>')));
-  const cells = (h.match(/<td\b/g) || []).length; assert.equal(cells, 7, 'Date, Student, Amount, Status, Application, Payment check, actions');
+  const cells = (h.match(/<td\b/g) || []).length; assert.equal(cells, 8, 'Date, Student, Added by, Amount, Status, Application, Payment check, actions');
 });
 // the status column shows only what is not plain: a plain confirmed payment shows nothing
 t('pyStatusCell: only the exceptions show; a plain Confirmed shows nothing', () => {
@@ -161,7 +161,7 @@ t('payActions: a voided payment and one waiting for a transfer check keep their 
 });
 t('the page: new header, the Open column is gone, and the styles are there', () => {
   const js = read('pipeline/pl-payments.js'), css = read('nex.html');
-  const cols = '<th class="c-date">Date</th><th class="c-stu">Student</th><th class="nx-r c-amt">Amount</th><th class="c-q">Status</th><th class="c-step">Application</th>';
+  const cols = '<th class="c-date">Date</th><th class="c-stu">Student</th><th class="c-by">Added by</th><th class="nx-r c-amt">Amount</th><th class="c-q">Status</th><th class="c-step">Application</th>';
   assert.ok(js.includes(cols + '<th class="c-stat">Payment check</th><th class="c-act"><span class="nx-sr">Actions</span></th>'));
   assert.ok(js.includes(cols + '<th class="c-stat">Updated</th>'), 'Drafts and Processed: the same columns in the same order');
   assert.ok(!/nx-avatar|nx-steps|pyInstLine|Sheet row|Agreed fee/.test(js), 'the avatar, step dots, the fee line and the Sheet row chip are gone');

@@ -202,7 +202,7 @@ function pyTableSelect(fq) {
 /* Drafts and Processed: the queue row, its payment, and the enrolment's student. The list is sorted by the payment's created_at or paid_on: a column it is sorted by has to be in this list, or the database refuses the whole read (31 Dec 2026) */
 function pyQueueSelect(fq, drafts, noVoid, plcCol) {
   const payIn = drafts || noVoid || pyHas(fq, 'nex_payments.'), enrIn = pyHas(fq, 'nex_enrolments.'), bel = pyHas(fq, 'nex_enrolments.nex_students.nex_student_paid.');
-  return 'select=*,nex_payments' + (payIn ? '!inner' : '') + '(id,amount,paid_on,created_at,payer_name,reference,method,student_id,verify_status),nex_enrolments' + (enrIn ? '!inner' : '') + '(id,student_id,qualification_id,stage,fee' + plcCol + ',nex_students' + (bel ? '!inner' : '') + '(id,first_name,last_name,email' + (bel ? ',nex_student_paid!inner(paid_total)' : '') + '))';
+  return 'select=*,nex_payments' + (payIn ? '!inner' : '') + '(id,amount,paid_on,created_at,created_by,payer_name,reference,method,student_id,verify_status),nex_enrolments' + (enrIn ? '!inner' : '') + '(id,student_id,qualification_id,stage,fee' + plcCol + ',nex_students' + (bel ? '!inner' : '') + '(id,first_name,last_name,email' + (bel ? ',nex_student_paid!inner(paid_total)' : '') + '))';
 }
 /* the filters that are on, as removable chips: [keys it clears, words] */
 function pyChips(view) {
@@ -305,7 +305,7 @@ function bindPayments() {
       if (['unmatched', 'all', 'verify', 'cash', 'autoreview'].indexOf(PY.view) >= 0) {
         const fq = pyFilterQ(PY.view, false);
         const sel0 = pyTableSelect(fq);
-        let query = sel0 + '&order=paid_on.desc.nullslast,created_at.desc';   /* the student's name: a moved payment shows the student it now belongs to */
+        let query = sel0 + '&order=created_at.desc,paid_on.desc.nullslast,id.asc';   /* the payment added to Yatra last is first on every tab (Sanny, 31 Dec 2026); an import was added all at once, so its rows then go by the date paid.  the student's name: a moved payment shows the student it now belongs to */
         const vq = payVoidQ(PAYM.col);   /* All payments shows voided ones (greyed); every other list leaves them out */
         if (PY.view === 'unmatched') query += '&student_id=is.null' + vq;
         if (PY.view === 'verify') query += '&verify_status=eq.pending_verification' + vq;
@@ -331,7 +331,7 @@ function bindPayments() {
         if (PAYT.ok && rows.length) await pmPendingOf(rows.map(r => r.id)).catch(() => ({}));   /* a payment waiting for a transfer check shows that instead of its buttons */
         await pdMarkPage(rows).catch(() => { PD.by = {}; });
         if (mine !== seq) return;
-        body.innerHTML = rows.length ? (PY.view === 'autoreview' ? '<div class="nx-autobar"><span>A hub admin added these and they were verified at once. Check each against the bank statement or the cash, then acknowledge it.</span><button class="nx-btn sm primary' + lockCls(canVerify()) + '" id="pyAckAll"' + lockIf(canVerify(), LOCK.verify) + '>' + lockIco(canVerify()) + 'Acknowledge all shown (' + Math.min(rows.length, PY_ACK_MAX) + ')</button></div>' : '') + '<div class="nx-tablewrap"><table class="nx-table tight nx-pytable"><thead><tr><th class="c-date">Date</th><th class="c-stu">Student</th><th class="nx-r c-amt">Amount</th><th class="c-q">Status</th><th class="c-step">Application</th><th class="c-stat">Payment check</th><th class="c-act"><span class="nx-sr">Actions</span></th></tr></thead><tbody>' +
+        body.innerHTML = rows.length ? (PY.view === 'autoreview' ? '<div class="nx-autobar"><span>A hub admin added these and they were verified at once. Check each against the bank statement or the cash, then acknowledge it.</span><button class="nx-btn sm primary' + lockCls(canVerify()) + '" id="pyAckAll"' + lockIf(canVerify(), LOCK.verify) + '>' + lockIco(canVerify()) + 'Acknowledge all shown (' + Math.min(rows.length, PY_ACK_MAX) + ')</button></div>' : '') + '<div class="nx-tablewrap"><table class="nx-table tight nx-pytable"><thead><tr><th class="c-date">Date</th><th class="c-stu">Student</th><th class="c-by">Added by</th><th class="nx-r c-amt">Amount</th><th class="c-q">Status</th><th class="c-step">Application</th><th class="c-stat">Payment check</th><th class="c-act"><span class="nx-sr">Actions</span></th></tr></thead><tbody>' +
           rows.map(p => pyTableRow(p, PY.view, evs[p.id])).join('') + '</tbody></table></div>' : empty(filtered ? 'Nothing matches' : PY.view === 'unmatched' ? 'Every payment is linked to a student' : PY.view === 'verify' ? 'Nothing waiting for verification' : PY.view === 'autoreview' ? 'Nothing to review' : PY.view === 'cash' ? 'No cash receipts waiting for a check' : 'No payments found', filtered ? 'No payments match your search or filters.' : '');
       } else {
         await psReady();   /* its answer is PS.ready (the First Aid columns); Placement status needs only PS.plc, so read that flag */
@@ -339,8 +339,7 @@ function bindPayments() {
         const drafts = PY.view === 'drafts';   /* Drafts: confirmed payments only, so the payment is embedded as !inner and filtered */
         const noVoid = PAYM.col && !drafts;   /* Processed leaves out voided payments (the Drafts filter already needs a confirmed payment) */
         const fq = pyFilterQ(PY.view, true);
-        /* Drafts: the payment added to Yatra last is first, whatever date it was paid (Sanny, 30 Dec 2026). Processed: newest paid first, like the other tabs */
-        let query = pyQueueSelect(fq, drafts, noVoid, plcCol) + '&order=nex_payments(' + (drafts ? 'created_at).desc.nullslast' : 'paid_on).desc.nullslast') + ',created_at.desc,id.asc';
+        let query = pyQueueSelect(fq, drafts, noVoid, plcCol) + '&order=nex_payments(created_at).desc.nullslast,nex_payments(paid_on).desc.nullslast,created_at.desc,id.asc';   /* added last is first, as on the other tabs */
         if (drafts) query += '&' + payQueueFilter(PY.sub);
         else query += '&processing_step=eq.processed' + (noVoid ? '&nex_payments.voided_at=is.null' : '');
         query += fq;
@@ -357,7 +356,7 @@ function bindPayments() {
         /* the tick boxes and the bulk bar, for the people who can change the queue. Someone who cannot sees the boxes greyed, with the reason. */
         const chk = rows.some(r => ['edit', 'locked'].indexOf(pyInlineState(r.nex_payments, [r])) >= 0), bulk = chk && canEditPay();
         pySelPrune(bulk ? rows : []);
-        body.innerHTML = rows.length ? (bulk ? pyBulkHtml() : '') + '<div class="nx-tablewrap"><table class="nx-table tight nx-pytable nx-pyq"><thead><tr>' + (chk ? '<th class="nx-chk">' + pySelAllHtml(bulk) + '</th>' : '') + '<th class="c-date">Date</th><th class="c-stu">Student</th><th class="nx-r c-amt">Amount</th><th class="c-q">Status</th><th class="c-step">Application</th><th class="c-stat">Updated</th></tr></thead><tbody>' +
+        body.innerHTML = rows.length ? (bulk ? pyBulkHtml() : '') + '<div class="nx-tablewrap"><table class="nx-table tight nx-pytable nx-pyq"><thead><tr>' + (chk ? '<th class="nx-chk">' + pySelAllHtml(bulk) + '</th>' : '') + '<th class="c-date">Date</th><th class="c-stu">Student</th><th class="c-by">Added by</th><th class="nx-r c-amt">Amount</th><th class="c-q">Status</th><th class="c-step">Application</th><th class="c-stat">Updated</th></tr></thead><tbody>' +
           rows.map(r => pyQueueRow(r, rows, gsz, chk)).join('') + '</tbody></table></div>' : empty('Nothing here', filtered ? 'No entries match your search or filters.' : PY.view === 'drafts' && PY.sub === 'ready' ? 'Nothing is ready to process.' : PY.view === 'drafts' ? 'No new drafts.' : 'No entries in this list.');
         /* a click on the row opens the drawer; a click on a list, tick box or link in it does not */
         $$('.nx-tr', body).forEach(tr => tr.onclick = e => { if (e.target.closest && e.target.closest('select,input,label,a,button')) return; openQueueDrawer(rowsCache.find(x => x.id === tr.dataset.id), load); });
@@ -424,7 +423,7 @@ function bindPayments() {
   bindSub();
   if ($('#pyReview')) $('#pyReview').onclick = () => { PY.view = 'autoreview'; PY.page = 0; PY.sel = null; pyHashWrite(); render(); };
   let t = 0; $('#pyQ').addEventListener('input', e => { clearTimeout(t); t = setTimeout(() => { PY.q = e.target.value; PY.page = 0; PY_SEL.clear(); load(); }, 300); });
-  if ($('#pyAdd')) $('#pyAdd').onclick = () => globalAddPayment();
+  if ($('#pyAdd')) $('#pyAdd').onclick = () => payWhich();
   PY.reload = load; PY.panel = null; PY.later = 0;   /* a redraw closes the side panel */
   viewWait(load().then(() => { setTimeout(pmTickTransfers, 60); }));
 }
@@ -640,8 +639,11 @@ async function pyStAsk() { const was = PST.ok; try { await payStatusReady(); } c
 const pyStays = stage => PST.ok && PAY_STAYS.includes(stage || '');
 const pyStayAsk = stage => 'Documents are still missing, so the status stays at ' + statusLabel('enrolment', stage) + '. It changes to Processed by itself once it is ' + statusLabel('enrolment', 'docs_completed') + '.';
 const pyStuName = p => { const s = p && p.nex_students; return s && (s.first_name || s.last_name) ? fullName(s).trim() : pyName(p && p.payer_name); };
+/* who put the payment into Yatra, and when. An import says so: nobody typed it in */
+const pyByText = p => { const by = String(p.created_by || '').trim(), im = /^Import (\d{1,2} \w{3} \d{4})/.exec(by); return im ? ['Payment sheet', 'Imported ' + im[1]] : /^import/i.test(by) ? ['Payment sheet', 'Imported'] : [by || 'Not recorded', p.created_at ? new Date(p.created_at).toLocaleString('en-AU', { timeZone: TZ, day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '']; };
+const pyByCell = p => { const [n, w] = pyByText(p); return '<td class="nx-pyby" data-l="Added by"' + (p.created_at ? ' title="' + esc(fmtDT(p.created_at)) + '"' : '') + '><b>' + esc(n) + '</b>' + (w ? '<small>' + esc(w) + '</small>' : '') + '</td>'; };
 function pyTableRow(p, view, ev) {
-  return '<tr' + pyRowCls(p) + ' data-payrow="' + p.id + '"><td class="nx-nw" data-l="Date"' + (p.note ? ' title="' + esc(p.note) + '"' : '') + '>' + esc(fmtDate(p.paid_on)) + '</td><td data-l="Student">' + pyWho(p) + pyRefNote(p) + '</td>' + pyAmtCell(p, p.nex_payment_queue) +
+  return '<tr' + pyRowCls(p) + ' data-payrow="' + p.id + '"><td class="nx-nw" data-l="Date"' + (p.note ? ' title="' + esc(p.note) + '"' : '') + '>' + esc(fmtDate(p.paid_on)) + '</td><td data-l="Student">' + pyWho(p) + pyRefNote(p) + '</td>' + pyByCell(p) + pyAmtCell(p, p.nex_payment_queue) +
     pyStCell(p) + pyStepCell(p) + '<td data-l="Payment check">' + pyStatusCell(p) + '</td><td class="nx-acts">' + payActions(p, view, ev) + '</td></tr>';
 }
 /* a Drafts or Processed row: the student (name, email), paid, amount and payment tag, the status and the application (changeable here), and who changed it last */
@@ -652,7 +654,7 @@ function pyQueueRow(r, rows, gsz, chk) {
     (chk ? '<td class="nx-chk">' + pySelBox(r, st, 'Select ' + nm + ', ' + money(p.amount) + ' paid ' + fmtDate(p.paid_on)) + '</td>' : '') +
     '<td class="nx-nw" data-l="Date">' + esc(fmtDate(p.paid_on)) + '</td>' +
     '<td data-l="Student"><div class="nx-pystu"><b>' + esc(nm) + '</b>' + (s ? (s.email ? '<div class="nx-pymail" title="' + esc(s.email) + '">' + esc(s.email) + '</div>' : '') : '<div class="nx-pymail">Not matched</div>') + (gn > 1 ? '<span class="nx-grpcue">Same enrolment' + (gfirst ? ' · ' + gn + ' payments, processed together' : '') + '</span>' : '') + '</div></td>' +
-    pyAmtCell(Object.assign({}, p, { nex_students: s }), [r]) + pyStCell(r) + '<td data-l="Application"><div class="nx-pystep">' + pyQSel(r, 'processing_step', st, nm) + pyInstBadge(r) + '</div></td>' +
+    pyByCell(p) + pyAmtCell(Object.assign({}, p, { nex_students: s }), [r]) + pyStCell(r) + '<td data-l="Application"><div class="nx-pystep">' + pyQSel(r, 'processing_step', st, nm) + pyInstBadge(r) + '</div></td>' +
     '<td class="nx-nw" data-l="Updated" title="' + esc(fmtDT(r.updated_at)) + '">' + esc(fmtDate(r.updated_at)) + (r.updated_by ? '<div class="nx-pymail">' + esc(r.updated_by) + '</div>' : '') + '</td></tr>';
 }
 /* a row's tick box: live on a row that can be changed, greyed with the reason for someone whose role cannot (so they see the feature), none on a frozen row */
@@ -924,7 +926,35 @@ function pmVoidedMore(p) {
   return m;
 }
 
-function globalAddPayment() {
+/* ---------- Record payment: Same date or Free date (Sanny, 31 Dec 2026) ----------
+   Both open the same form. Same date: the date and method are picked once and stay for every payment until Done; the form empties and stays open after each save. Free date: the form as it always was. */
+const PAYR = { mode: 'same', date: '', method: '', day: '', ids: [], run: 0 };   /* kept while the page is open, so the next time starts where this one ended */
+function payWhich() {
+  PAYR.run++;
+  let mode = PAYR.mode;
+  const m = openModal({ title: 'Record payment', noFocus: true, body: '<div class="nx-paytwo" role="radiogroup" aria-label="How are the dates?">' +
+      [['same', 'Same date', 'Several payments from one day. Pick the date and method once.'], ['free', 'Free date', 'Any date. Pick the date and method on the payment, as you do now.']].map(([k, l, s]) => '<button type="button" role="radio" data-md="' + k + '"><b>' + l + '</b><small>' + s + '</small></button>').join('') + '</div>' +
+      '<div class="nx-form nx-paysame">' + fieldHtml({ k: 'same_date', label: 'Payment date', type: 'date', value: (PAYR.day === sydToday() && PAYR.date) || sydToday(), required: true }) + fieldHtml({ k: 'same_method', label: 'Method', type: 'select', options: payMethodOpts(), value: PAYR.method, blank: 'Choose', required: true }) + '</div>',
+    buttons: [{ label: 'Cancel', close: true }, { label: 'Continue', primary: true, run: async mm => {
+      if (mode === 'same') {
+        const d = $('#f_same_date', mm.el).value, w = $('#f_same_method', mm.el).value;
+        if (!d) throw fieldError('#f_same_date', 'Choose the payment date.'); if (!w) throw fieldError('#f_same_method', 'Choose the method.');
+        PAYR.date = d; PAYR.method = w; PAYR.day = sydToday();   /* remembered for today only */
+      }
+      PAYR.mode = mode; PAYR.ids = []; mm.close(); globalAddPayment(mode === 'same'); return false;
+    } }] });
+  const bs = $$('[data-md]', m.el), draw = () => { bs.forEach(b => { const on = b.dataset.md === mode; b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1; }); $('.nx-paysame', m.el).hidden = mode !== 'same'; };
+  bs.forEach((b, i) => { b.onclick = () => { mode = b.dataset.md; draw(); }; b.onkeydown = e => { if (!/^Arrow/.test(e.key)) return; e.preventDefault(); const o = bs[1 - i]; o.click(); o.focus(); }; });
+  draw(); setTimeout(() => { const b = bs.find(x => x.tabIndex === 0); if (b && !m.gone) b.focus({ preventScroll: true }); }, 40);
+  return m;
+}
+/* the next payment of a Same date run: the form opens again, after the cash receipt question when there is one. Not if they have gone to another page meanwhile. */
+async function payAgain(said, pays) {
+  const run = PAYR.run, at = location.hash.split('?')[0]; await cashMailAfter(pays);
+  while (modalStack.length) await new Promise(r => setTimeout(r, 150));
+  if (location.hash.split('?')[0] === at && !HRS.locked && PAYR.run === run) globalAddPayment(true, said);   /* they pressed Record payment again meanwhile: that one wins */
+}
+function globalAddPayment(same, said) {
   /* one form: type the student's phone or email (or name). If they are already in Yatra their details fill in and the payment goes against their enrolment. */
   const f = [
     { k: 'payer_name', label: 'Student name', placeholder: 'Start typing their name' }, { k: 'phone', label: 'Phone', type: 'tel' },
@@ -935,9 +965,21 @@ function globalAddPayment() {
     { k: 'method_help', type: 'help', text: payMethodHelp() },
     { k: 'reference', label: 'Reference', placeholder: 'Bank reference or receipt' }, { k: 'note', label: 'Note' }, splitField, ...payFoundFields(true),
     { k: 'closed_ok', type: 'check', label: 'I understand and want to add it', full: true, help: ENR_CLOSED_WARN }];   /* shown only when the chosen enrolment is closed */
-  let lk = null, enr = [], visits = [];   /* visits: their renewals and class visits, in the same list as the courses */
+  /* saved: a Same date run goes on to the next payment, anything else closes as before */
+  const done = async (pays, name, msg, counts) => {
+    render(); const shut = m.gone;   /* closed while it was saving: saved, and the form does not come back */
+    if (!same || shut) { cashMailAfter(pays); if (msg) toast(msg); return; }
+    const amt = payCents(pays.reduce((t, p) => t + Number((p && p.amount) || 0), 0)); const p0 = pays[0] || {}; PAYR.date = p0.paid_on || PAYR.date; PAYR.method = p0.method || PAYR.method;
+    if (counts) { PAYR.ids.push(...pays.map(p => p.id)); if (pays.length === 1) toast('Payment recorded' + (name ? ' for ' + name : '')); }   /* the toast carries Undo, as before */
+    let so = '';   /* counted from the database: one that was undone is not in the total */
+    if (PAYR.ids.length) try { const l = await sel('nex_payments', 'select=amount&id=in.' + inList(PAYR.ids)); if (l.length) so = l.length + (l.length === 1 ? ' payment' : ' payments') + ' so far, ' + money(payCents(l.reduce((t, p) => t + Number(p.amount || 0), 0))) + '. '; } catch (e) {}
+    m.close(); payAgain('Saved ' + money(amt) + (name ? ' for ' + name : '') + '. ' + (msg ? msg + ' ' : '') + so + 'Add the next one, or press Done.', pays); return false;
+  };
+  let lk = null, enrP = null, enr = [], visits = [];   /* visits: their renewals and class visits, in the same list as the courses */
   const oneEnr = () => (enr.length === 1 && !visits.length ? enr[0].id : '');
   const m = formModal('Record payment', f, async v1 => {
+    for (let w = null; enrP && w !== enrP;) { w = enrP; await w; }   /* their courses are still loading: never save without them */
+    v1.enrolment_id = $('#f_enrolment_id', m.el).value || null; v1.closed_ok = $('#f_closed_ok', m.el).checked;   /* read again: the list may have filled in meanwhile */
     const { split_on, ...v0 } = v1, st = lk ? lk.get() : null, { pay: v, found, extra: nf } = payFoundRead(v0);
     if (st && found === 'student') throw fieldError('#f_found', 'You picked ' + fullName(st) + '. Press Not them first, or choose Yes.');
     if (!st && !v.payer_name) throw new Error('Enter the name of the person paying, or find them by phone or email.');
@@ -950,33 +992,43 @@ function globalAddPayment() {
     if (split_on) {
       if (found !== 'yes') throw fieldError('#f_found', 'A payment for more than one person can only be saved as found. Record each person on their own instead.');
       const all = await splitSave(m, row, splitRead(m, v.amount), true); if (all === false) return false;
-      cashMailAfter(all);
-      return render();
+      return done(all, all.length + ' people', '', true);
     }
     if (found !== 'money' && !await pdAsk(m, row)) return false;
     const p = await ins('nex_payments', row);
     if (enrolmentId && found !== 'money') await queuePayment(enrolmentId, p.id);
-    cashMailAfter([p]);
-    if (payFoundSaved(found, p)) return render();
-    toast(p && p.auto_verified && st ? payDoneMsg(v.method, p) : st ? payDoneMsg(v.method, p).replace(/^Payment recorded/, 'Payment recorded for ' + fullName(st)) : 'Payment recorded. It is under Unmatched until someone links it to a student.'); render();
-  }, 'Save payment', idBoxHtml('Start with the student’s name (or their phone or email). If they are already in Yatra, pick them and their details and enrolment fill in. Otherwise the payment is saved unmatched and can be linked later.'));
+    if (payFoundSaved(found, p)) return same && p && p.verify_status === 'rejected' ? done([p], st ? fullName(st) : p.payer_name, 'It is under Not received and does not count as paid.', false) : render();
+    if (same) return done([p], st ? fullName(st) : p.payer_name, st ? (p.verify_status === 'pending_verification' ? 'It waits as Pending verification.' : '') : 'It is under Unmatched until someone links it.', true);
+    return done([p], '', p && p.auto_verified && st ? payDoneMsg(v.method, p) : st ? payDoneMsg(v.method, p).replace(/^Payment recorded/, 'Payment recorded for ' + fullName(st)) : 'Payment recorded. It is under Unmatched until someone links it to a student.', true);
+  }, 'Save payment', (said ? '<div class="nx-paysaid" role="status">' + esc(said) + '</div>' : '') + (same ? '<div class="nx-paybar1"><span>Same date: <b>' + esc(fmtDate(PAYR.date)) + ', ' + esc(PAYR.method) + '</b></span><button type="button" class="nx-btn sm" data-paychg>Change</button></div>' : '') + idBoxHtml('Start with the student’s name (or their phone or email). If they are already in Yatra, pick them and their details and enrolment fill in. Otherwise the payment is saved unmatched and can be linked later.'), { hold: true });
   payFoundWire(m);
+  if (same) {
+    /* Done with a payment still typed in: ask, so the last one is never lost */
+    const leave = m.leave; let asking = false;
+    m.leave = async () => { if (m.saving || !$('#f_amount', m.el).value.trim()) return leave(); if (asking) return; asking = true; try { if (await confirmBox('This payment is not saved', 'You typed an amount and have not pressed Save payment. Close without saving it?', 'Close without saving')) leave(); } finally { asking = false; } };
+    const d = $('#f_paid_on', m.el), w = $('#f_method', m.el), lockd = on => [d, w].forEach(e => { e.disabled = on; }); d.value = PAYR.date; w.value = PAYR.method; lockd(true);
+    if (said) { $$('.modal', m.el).concat(m.el).forEach(e => { e.style.animation = 'none'; }); const c = $('.modal-f .nx-btn', m.el); if (c) c.textContent = 'Done'; }   /* the form stays where it was, only emptied */
+    $('[data-paychg]', m.el).onclick = () => { lockd(false); $('.nx-paybar1', m.el).innerHTML = '<span>Pick the new date or method below. It stays for the next payments too.</span>'; d.scrollIntoView({ block: 'center' }); d.focus(); };
+  }
   const pickedEnr = () => enr.find(e => e.id === ($('#f_enrolment_id', m.el).value || oneEnr())) || null;
   splitWire(m, () => { const s = lk && lk.get(); return { s: s || null, e: s ? pickedEnr() : null, name: s ? fullName(s) : '' }; });
   const wrap = $('#f_enrolment_id', m.el).parentElement; wrap.hidden = true;
   const ckWrap = $('#f_closed_ok', m.el).closest('.full'); ckWrap.hidden = true;
   const syncClosed = () => { const id = $('#f_enrolment_id', m.el).value || oneEnr(); ckWrap.hidden = !enrClosed(enr.find(x => x.id === id)); };
   $('#f_enrolment_id', m.el).addEventListener('change', syncClosed);
-  lk = identityLookup(m, { ids: { phone: 'f_phone', email: 'f_email', name: 'f_payer_name' }, onChange: async st => {
+  lk = identityLookup(m, { open: true, newMsg: 'Nobody in Yatra matches. The payment is saved under Unmatched and can be linked later.', ids: { phone: 'f_phone', email: 'f_email', name: 'f_payer_name' }, onChange: st => { enrP = pick(st); } });
+  async function pick(st) {
     m.split.draw(); enr = []; visits = []; const sel0 = $('#f_enrolment_id', m.el);
     if (!st) { wrap.hidden = true; sel0.innerHTML = ''; syncClosed(); return; }
-    try { enr = await sel('nex_enrolments', 'select=id,qualification_id,year,stage&student_id=eq.' + st.id + '&deleted_at=is.null&order=enrolled_on.desc.nullslast'); } catch (e) { enr = []; }
-    if (VS.ready) { try { visits = vsVisitOpts(await sel('nex_class_bookings', 'select=id,status,sections,nex_class_sessions(class_date,kind)&student_id=eq.' + st.id), vsIs(st) || (st.course_type === 'class_only' && !enr.length)); } catch (e) { visits = []; } if (vsIs(st) && !visits.length) visits = [{ id: 'class', label: 'A class or renewal' }]; }
+    let en = [], vis = [];   /* kept apart until this is still the person chosen */
+    try { en = await sel('nex_enrolments', 'select=id,qualification_id,year,stage&student_id=eq.' + st.id + '&deleted_at=is.null&order=enrolled_on.desc.nullslast'); } catch (e) { en = []; }
+    if (VS.ready) { try { vis = vsVisitOpts(await sel('nex_class_bookings', 'select=id,status,sections,nex_class_sessions(class_date,kind)&student_id=eq.' + st.id), vsIs(st) || (st.course_type === 'class_only' && !en.length)); } catch (e) { vis = []; } if (vsIs(st) && !vis.length) vis = [{ id: 'class', label: 'A class or renewal' }]; }
     if (lk.get() !== st) return;
+    enr = en; visits = vis;
     sel0.innerHTML = selectOpts(enr.map(e => ({ id: e.id, label: (qualName(e.qualification_id) || 'Enrolment') + (e.year ? ' · ' + e.year : '') })).concat(visits), enr.length + visits.length === 1 ? (enr[0] || visits[0]).id : '', enr.length + visits.length > 1 ? (visits.length ? 'Choose what it is for' : 'Choose the enrolment') : null);
     const wl = $('label', wrap); if (wl) wl.textContent = visits.length ? 'What is it for?' : 'Enrolment';
     wrap.hidden = !(enr.length + visits.length); syncClosed();
-  } });
+  }
   return m;
 }
 

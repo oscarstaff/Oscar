@@ -329,6 +329,8 @@ Matching rule for an import: **email + date + amount (+ reference)**. A row that
 
 Status: the template exists. The importer that reads it (preview, then confirm, with Undo) is **not built yet**.
 
+**Record payment** (31 Dec 2026): the button asks Same date or Free date (`payWhich`, `PAYR`). Both open `globalAddPayment`. Same date locks the date and method, and `payAgain` opens the form again after each save (after the cash receipt question). Every Payments tab is sorted by when the payment was added, and `pyByCell` shows who added it. People with one name are listed newest enrolment first (`stuNewest`, `stuWhen` in `pl-ui.js`), in every place that looks a person up.
+
 ## 5. Permissions, Undo and the lock
 
 - Teams: Enrolment, Processing, Placement, Evershine, Accounts, Education, plus admin. Team checks live in `pl-core` (`canPay()` = admin, Processing or Accounts may change a payment; anyone may add one; `canVerify()` = admin or Accounts check bank payments against the statement and acknowledge the payments a hub admin added; `canFlag()` = admin or Evershine for class flags; `canClassNeeded()` = anyone except view-only accounts may change Class needed on an enrolment; `canPlc()` = admin or Placement for all placement work (batches, placements, facilities, requests, preferences, blacklist, changing the Placement status): `lockPlacement()` in `pl-ui.js` greys the buttons, `api()` refuses the write, and `scripts/sql/placement-team-only.sql` enforces it; logbooks given out and received stay open to everyone, and Evershine's placement plan still sets the status through its trigger; the team guard trigger `zz_enrol_class_needed_guard` is removed by `scripts/sql/class-needed-anyone.sql`, once Sanny approves it). The database enforces the same rules with triggers, so hiding a button is never the only protection.
@@ -371,6 +373,8 @@ Status: the template exists. The importer that reads it (preview, then confirm, 
 - Bump the hub card `nex.html?v=N` in `index.html` whenever Yatra code changes.
 - Verify in the database after any data change, not just in the screen.
 - Keep student personal details out of screenshots and documents, including this one.
+
+**Query check** (`scripts/query-check/`): `structure.sql` reads the live structure (no student rows), `build.py` makes an empty copy with made-up rows, `run.py` opens every page as an admin and as Enrolment, presses the tabs, filters, searches and buttons, and sends the real requests to that copy through PostgREST, the server the live one uses. A request the database cannot answer fails the check. It starts by proving it notices the mistake that broke Drafts in 393.
 
 ## 7. Known gaps
 

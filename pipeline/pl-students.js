@@ -657,8 +657,10 @@ async function findDupes(v, exceptId) {
   if (v.phone && v.phone.length >= 8) parts.push('phone.eq.' + v.phone, 'phone2.eq.' + v.phone);
   if (v.first_name && v.last_name) parts.push('and(first_name.ilike.' + encodeURIComponent(safeQ(v.first_name)) + ',last_name.ilike.' + encodeURIComponent(safeQ(v.last_name)) + ')');
   if (!parts.length) return [];
-  const rows = await sel('nex_students', 'select=id,first_name,last_name,email,phone,agent_id' + (two ? ',email2' : '') + (VS.ready ? ',class_visitor,course_type' : '') + '&deleted_at=is.null&or=(' + parts.join(',') + ')&limit=6');
-  return exceptId ? rows.filter(r => r.id !== exceptId) : rows;
+  const rows = await sel('nex_students', 'select=id,first_name,last_name,email,phone,agent_id' + (two ? ',email2' : '') + (VS.ready ? ',class_visitor,course_type' : '') + ',phone2' + STU_ENR + '&deleted_at=is.null&or=(' + parts.join(',') + ')' + STU_ENRQ + '&limit=' + STU_READ).then(stuNewest);
+  /* the same phone or email first, then the same name; the newest enrolment first in each */
+  const ph = v.phone && v.phone.length >= 8 ? v.phone : '', em = [v.email, v.email2].filter(Boolean).map(ctLow), strong = r => (ph && (r.phone === ph || r.phone2 === ph)) || em.includes(ctLow(r.email)) || (!!r.email2 && em.includes(ctLow(r.email2)));
+  return rows.filter(r => r.id !== exceptId).map((r, i) => [strong(r) ? 0 : 1, i, r]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, 6).map(x => x[2]);
 }
 /* Someone already in Yatra with the same email AND the same phone as a new lead (either of the two emails, either of the two phones). Add lead refuses these:
    a second record for the same person splits their payments and follow-ups. A looser match (only the phone, only the email, only the name) still just warns. */
@@ -667,14 +669,14 @@ async function findSameContact(v) {
   const em = Array.from(new Set([v.email, v.email2].filter(Boolean))), ph = Array.from(new Set([v.phone, v.phone2].filter(x => x && x.length >= 8)));
   if (!em.length || !ph.length) return [];
   const eo = em.map(e => 'email.eq.' + encodeURIComponent(e)).concat(two ? em.map(e => 'email2.eq.' + encodeURIComponent(e)) : []).join(','), po = ph.map(p => 'phone.eq.' + encodeURIComponent(p) + ',phone2.eq.' + encodeURIComponent(p)).join(',');
-  return sel('nex_students', 'select=id,first_name,last_name,email,phone&deleted_at=is.null&and=(or(' + eo + '),or(' + po + '))&limit=5');
+  return sel('nex_students', 'select=id,first_name,last_name,email,phone' + STU_ENR + '&deleted_at=is.null&and=(or(' + eo + '),or(' + po + '))' + STU_ENRQ + '&limit=5').then(stuNewest);
 }
 /* the red "not added" box (the modal's own .nx-err look): no button overrides it, the person is opened instead */
 function sameContactBox(m, d, edit) {
   const y = $('.nx-warnbox', m.el); if (y) y.remove();   /* the softer yellow warning is replaced */
   let b = $('.nx-samebox', m.el); if (!b) { b = document.createElement('div'); b.className = 'nx-err nx-samebox'; b.style.marginBottom = '12px'; $('.modal-b', m.el).prepend(b); }
   b.setAttribute('role', 'alert');
-  b.innerHTML = '<b>' + (edit ? 'Not saved.' : 'Not added.') + '</b> ' + d.map(x => '<a href="#/students/' + x.id + '">' + esc(fullName(x)) + '</a>').join(', ') + (d.length > 1 ? ' are' : ' is') + ' already in Yatra with this same email and phone. ' + (edit ? 'Two records for one person split their payments and follow-ups, so open them instead, or keep this person\'s own email or phone.' : 'Pick them in the box at the top, or open them, and add the new course there.');
+  b.innerHTML = '<b>' + (edit ? 'Not saved.' : 'Not added.') + '</b> ' + d.map(x => '<a href="#/students/' + x.id + '">' + esc(fullName(x)) + '</a> (' + esc(stuSay(x)) + ')').join(', ') + (d.length > 1 ? ' are' : ' is') + ' already in Yatra with this same email and phone. ' + (edit ? 'Two records for one person split their payments and follow-ups, so open them instead, or keep this person\'s own email or phone.' : 'Pick them in the box at the top, or open them, and add the new course there.');
 }
 /* New lead, a course they already have that cannot be restarted (nex_return_lead said no): why, and a link to the student. Nothing was saved. */
 const RETURN_NO = { paid: 'It has been paid for, so it does not need follow-ups.', class_booked: 'A class is already booked or attended for it.', docs_completed: 'Their documents for it are already complete.', removed: 'That enrolment has just been removed. Refresh the page and try again.' };
@@ -687,7 +689,7 @@ function returnNoBox(m, s, reason, stage, book) {
 /* the yellow "this looks like someone already in Yatra" box inside a form; the person presses Save again if it really is someone new */
 function dupeBox(m, d, again) {
   let b = $('.nx-warnbox', m.el); if (!b) { b = document.createElement('div'); b.className = 'nx-warnbox'; b.style.marginBottom = '12px'; $('.modal-b', m.el).prepend(b); }
-  b.innerHTML = 'This looks like someone already in Yatra: ' + d.map(x => '<a href="#/students/' + x.id + '">' + esc(fullName(x)) + '</a>' + (x.phone || x.email || x.email2 ? ' (' + esc([fmtPhone(x.phone), x.email, x.email2].filter(Boolean).join(' · ')) + ')' : '')).join(', ') + '. ' + again + ' if this is a different person.';
+  b.innerHTML = 'This looks like someone already in Yatra: ' + d.map(x => '<a href="#/students/' + x.id + '">' + esc(fullName(x)) + '</a>' + ' (' + esc([stuSay(x), fmtPhone(x.phone), x.email, x.email2].filter(Boolean).join(' · ')) + ')').join(', ') + '. ' + again + ' if this is a different person.';
 }
 /* Phone and email. An Australian number has 10 digits (0… or 1300 / 1800, or +61 and 9); an overseas one starts with + or 00 and has 8 to 15 digits. Checked before tidyStudent, which takes the + off. 00 is saved as +. */
 const EMAIL_OK = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
@@ -1052,7 +1054,7 @@ route(/^\/students\/([0-9a-f-]{36})$/, async m => {
     eids.length ? sel('nex_enrolment_docs', 'select=*&enrolment_id=in.' + inList(eids)).catch(() => []) : [],
     sel('nex_welcome_mail', 'select=status,to_email,sent_at,last_error,created_by,attempts&student_id=eq.' + id).catch(() => []),   /* the enrolment email sent when the lead was added */
     sel('nex_student_notes', 'select=*&student_id=eq.' + id + '&order=created_at.desc&limit=200').catch(() => []),   /* notes staff typed on the Overview tab */
-    sel('nex_name_twins', 'select=twin_id&student_id=eq.' + id).then(async t => t.length ? sel('nex_students', 'select=id,first_name,last_name,email,phone,student_no' + (VS.ready ? ',class_visitor' : '') + ',nex_student_paid(paid_total)&deleted_at=is.null&id=in.' + inList(t.map(x => x.twin_id))) : []).catch(() => []),   /* same-name card */
+    sel('nex_name_twins', 'select=twin_id&student_id=eq.' + id).then(async t => t.length ? sel('nex_students', 'select=id,first_name,last_name,email,phone,student_no' + (VS.ready ? ',class_visitor' : '') + ',nex_student_paid(paid_total)' + STU_ENR + '&deleted_at=is.null&id=in.' + inList(t.map(x => x.twin_id)) + STU_ENRQ).then(stuNewest) : []).catch(() => []),   /* same-name card */
     sel('nex_placement_doc_mail', 'select=to_email,created_by,updated_by,updated_at&status=eq.sent&student_id=eq.' + id).catch(() => []),   /* placement checklist emails sent from the Placement box */
     sel('nex_placement_email_log', 'select=to_email,created_by,updated_by:created_by,updated_at:created_at&status=eq.sent&student_id=eq.' + id).catch(() => []),   /* ...and from this page (table is made by scripts/sql/email-resend-team-lock.sql) */
     books.length ? sel('nex_class_confirm_mail', 'select=booking_id,created_by,updated_by,updated_at&status=eq.sent&booking_id=in.' + inList(books.map(b => b.id))).catch(() => []) : [],   /* class confirmation emails */
@@ -1086,7 +1088,7 @@ route(/^\/students\/([0-9a-f-]{36})$/, async m => {
     (main.stage ? qfact('Status', pill('enrolment', main.stage)) : '') + qfact('Email', mailCopy(s.email, 'student', 'Copy')) + (s.email2 ? qfact('Second email', mailCopy(s.email2, 'second', 'Copy')) : '') + qfact('Phone', esc(fmtPhone(s.phone))) + qfact('Agent', esc(agentName(s.agent_id))) + (s.referred_by ? qfact('Referred by', esc(s.referred_by)) : '') + qfact('Paid and fee', totalFee || totalPaid ? money(totalPaid) + ' of ' + money(totalFee) : '') + qfact('Added', esc(fmtDate(s.created_at))) + (!isStudent && s.first_contact_on ? qfact('First contact', esc(fmtDate(s.first_contact_on))) : '') + '</dl></div>';
   return '<div class="nx-crumbs"><button type="button" class="nx-btn quiet sm nx-back" data-fb="' + home[0] + '">' + ico('back') + 'Back</button><a href="' + home[0] + '">' + home[1] + '</a> / <span>' + esc(fullName(s)) + '</span></div>' +
     nameFlag(ctx) +
-    (twins.length ? bigFlag('warn', 'Same or similar name in Yatra', twins.map(x => '<a href="#/students/' + x.id + '">' + esc(fullName(x)) + '</a> (' + vsKind(x, kindOf(x.nex_student_paid) === 'student')[0] + ' ' + esc(String(x.student_no || '')) + (x.email || x.phone ? ' · ' + esc([x.email, fmtPhone(x.phone)].filter(Boolean).join(' · ')) : '') + ')').join(', ') + '. Same or similar name does not always mean the same person; check the email and phone before merging or paying anyone.') : '') +
+    (twins.length ? bigFlag('warn', 'Same or similar name in Yatra', twins.map(x => '<a href="#/students/' + x.id + '">' + esc(fullName(x)) + '</a> (' + vsKind(x, kindOf(x.nex_student_paid) === 'student')[0] + ' ' + esc(String(x.student_no || '')) + ' · <b>' + esc(stuSay(x)) + '</b>' + (x.email || x.phone ? ' · ' + esc([x.email, fmtPhone(x.phone)].filter(Boolean).join(' · ')) : '') + ')').join(', ') + '. Same or similar name does not always mean the same person; check the email and phone before merging or paying anyone.') : '') +
     courseFlag(ctx) +
     (s.needs_details ? bigFlag('warn', 'Unfinished lead', 'Started from a call' + (s.flagged_to ? ' logged by <b>' + esc(s.flagged_to) + '</b>' : '') + '. Add their email, course and any other details, then mark it complete.', '<button class="nx-btn sm" data-a="doneDetails">' + ico('check') + 'Mark complete</button>') : '') +
     '<div class="nx-card"><div class="nx-hl"><span class="nx-avatar">' + esc(initials(fullName(s))) + '</span><div><div class="nx-eyebrow">' + kind[0] + ' ' + esc(String(s.student_no || '')) + '</div><h1 class="nx-title">' + esc(fullName(s)) + ' <span class="nx-pill ' + kind[1] + '">' + kind[0] + '</span>' + (isStudent && fuReturning(ctx) ? returnPill() : '') + (s.outside_sydney ? outPill() : '') + agentTag(s.agent_id) + '</h1></div>' +

@@ -439,11 +439,11 @@ function readFields(fields, root, prefix) {
   }
   return out;
 }
-/* look (optional): { wide, cls } = the wide dialog, and an extra class on the form grid */
+/* look (optional): { wide, cls, hold } = the wide dialog, an extra class on the form grid, and hold: it cannot be closed while it saves (openModal) */
 function formModal(title, fields, onSave, saveLabel, extraTop, look) {
   look = look || {};
   return openModal({
-    title, wide: look.wide, body: (extraTop || '') + '<div class="nx-form' + (look.cls ? ' ' + look.cls : '') + '">' + fields.map(f => fieldHtml(f)).join('') + '</div>',
+    title, wide: look.wide, hold: look.hold, body: (extraTop || '') + '<div class="nx-form' + (look.cls ? ' ' + look.cls : '') + '">' + fields.map(f => fieldHtml(f)).join('') + '</div>',
     buttons: [{ label: 'Cancel', close: true }, { label: saveLabel || 'Save', primary: true, run: async m => { const v = readFields(fields, m.el); return onSave(v, m); } }]
   });
 }
@@ -471,15 +471,24 @@ function usiBind(el) {
 }
 
 /* ---------- student picker (search the database) ---------- */
+/* ---------- several people with one name (Sanny, 31 Dec 2026) ----------
+   The newest enrolment is first, with its date and course, so the right person is easy to tell. The database reads the newest leads first (lead_on) and up to STU_READ of them; the list is then put in order here. */
+const STU_READ = 200, STU_SHOW = 20;
+const STU_ENR = ',lead_on,nex_enrolments(qualification_id,enrolled_on,created_at)', STU_ENRQ = '&nex_enrolments.deleted_at=is.null&order=lead_on.desc.nullslast,created_at.desc';
+const stuLast = s => ((s && s.nex_enrolments) || []).map(e => ({ d: e.enrolled_on || String(e.created_at || '').slice(0, 10), q: e.qualification_id })).sort((a, b) => b.d.localeCompare(a.d))[0] || null;
+const stuNewest = rows => rows.map((s, i) => [s, (stuLast(s) || {}).d || '', i]).sort((a, b) => b[1].localeCompare(a[1]) || a[2] - b[2]).map(x => x[0]);
+/* the same in words, for a line of text: "Enrolled 3 Dec 2026, CHC33021" */
+const stuSay = s => { const l = stuLast(s); return l && l.d ? 'Enrolled ' + fmtDate(l.d) + (qualName(l.q) ? ', ' + qualName(l.q) : '') : 'Not enrolled yet'; };
+const stuWhen = s => { const l = stuLast(s); return '<span class="nx-stuwhen"><b>' + (l && l.d ? 'Enrolled ' + esc(fmtDate(l.d)) : 'Not enrolled yet') + '</b><small>' + esc(l ? qualName(l.q) || 'No course chosen' : 'No course') + '</small></span>'; };
 function pickStudent(title, onPick, initial) {
   const m = openModal({
     title: title || 'Find a student', footer: false,
     body: '<input class="nx-in" id="psq" placeholder="Name, email or phone (at least 2 letters)" autocomplete="off"><div class="nx-sel-opt" id="psr"><div class="nx-help">Start typing to search.</div></div>'
   });
-  let timer = 0;
+  let timer = 0, tok = 0;
   const psq = $('#psq', m.el);
   const runSearch = () => {
-    clearTimeout(timer);
+    clearTimeout(timer); const my = ++tok;   /* a slow answer for "sam" never replaces the one for "sam karki" */
     timer = setTimeout(async () => {
       const q = safeQ(psq.value); const box = $('#psr', m.el);
       if (q.length < 2) { box.innerHTML = '<div class="nx-help">Start typing to search.</div>'; return; }
@@ -488,10 +497,11 @@ function pickStudent(title, onPick, initial) {
         const two = await ctReady();
         const digits = cleanPhone(q);
         const parts = personSearchParts(q, digits);
-        const rows = await sel('nex_students', 'select=id,first_name,last_name,email,phone,agent_id' + (two ? ',email2' : '') + '&deleted_at=is.null&or=(' + parts.join(',') + ')&order=first_name&limit=20');
-        box.innerHTML = rows.length ? rows.map(s => '<button type="button" class="nx-pick" data-id="' + s.id + '"><span><b>' + esc(fullName(s)) + '</b>' + agentTag(s.agent_id) + '<small>' + esc([s.email, s.email2, fmtPhone(s.phone)].filter(Boolean).join(' · ') || 'No contact details') + '</small></span><span class="nx-tag">Choose</span></button>').join('') : '<div class="nx-help">No student found.</div>';
+        const rows = await sel('nex_students', 'select=id,first_name,last_name,email,phone,agent_id' + (two ? ',email2' : '') + STU_ENR + '&deleted_at=is.null&or=(' + parts.join(',') + ')' + STU_ENRQ + '&limit=' + STU_READ).then(stuNewest), more = rows.length - STU_SHOW;
+        if (my !== tok) return;
+        box.innerHTML = rows.length ? (rows.length > 1 ? '<div class="nx-help">Newest enrolment first.' + (more > 0 ? ' More people match: type more of the name, or their phone or email.' : '') + '</div>' : '') + rows.slice(0, STU_SHOW).map(s => '<button type="button" class="nx-pick" data-id="' + s.id + '"><span><b>' + esc(fullName(s)) + '</b>' + agentTag(s.agent_id) + '<small>' + esc([s.email, s.email2, fmtPhone(s.phone)].filter(Boolean).join(' · ') || 'No contact details') + '</small></span>' + stuWhen(s) + '</button>').join('') : '<div class="nx-help">No student found.</div>';
         $$('.nx-pick', box).forEach(b => b.onclick = () => { const s = rows.find(x => x.id === b.dataset.id); m.close(); onPick(s); });
-      } catch (err) { box.innerHTML = '<div class="nx-err">' + esc(err.message) + '</div>'; }
+      } catch (err) { if (my === tok) box.innerHTML = '<div class="nx-err">' + esc(err.message) + '</div>'; }
     }, 250);
   };
   psq.addEventListener('input', runSearch);
@@ -512,6 +522,8 @@ function identityLookup(m, cfg) {
   const el = k => (cfg.ids[k] ? $('#' + cfg.ids[k], root) : null);
   const val = k => { const e = el(k); return e ? e.value.trim() : ''; };
   const put = (k, v) => { const e = el(k); if (e && v != null && v !== '') e.value = v; };
+  const typed = () => ['first', 'last', 'name', 'phone', 'email'].map(val).join('|');
+  let kept = '';   /* what the boxes said when a person was chosen: nothing changed since = the choice stays, even for someone with no phone or email */
   let chosen = null, timer = 0, token = 0, dismissed = '', use2 = false; const refused = new Set();   /* dismissed = the list of people the warning was closed on; it comes back only if the matches change */
   const lockSet = s => {
     if (!cfg.lock) return;
@@ -529,19 +541,20 @@ function identityLookup(m, cfg) {
       else e.removeAttribute('aria-describedby');
     });
   };
-  const keyOf = s => (s.phone || '') + '|' + (s.email || '');
+  const keyOf = s => (s.phone || s.email ? (s.phone || '') + '|' + (s.email || '') : s.id);   /* no contact details: only that one person */
   /* the box is rebuilt only when its content really changes: the lookup re-runs when a field loses focus (clicking Review does that),
      and rebuilding the same list would shut it the moment it opened */
   let shown = null;
   const show = html => { if (html === shown && box.firstChild) return; shown = html; box.innerHTML = html; };
   /* choosing a person fills in ALL their details, name included, over whatever was typed so far */
   const choose = (s, auto) => {
+    clearTimeout(timer); token++;   /* a lookup still waiting or on its way must not undo the choice */
     chosen = s;
     /* a typed address that is their second one is kept (not swapped for the main one) */
     const second = !!(s.email2 && ctLow(val('email')) === ctLow(s.email2));
     use2 = second && !!cfg.second;
     put('first', s.first_name); put('last', s.last_name); put('name', fullName(s)); put('phone', s.phone); put('email', second && (cfg.second || !cfg.lock) ? s.email2 : s.email);
-    lockSet(s);
+    lockSet(s); kept = typed();
     show('<div class="nx-idfound">' + ico('check') + '<span>' + (auto ? 'Already in Yatra: ' : 'Using ') + '<b>' + esc(fullName(s)) + '</b>' + (vsIs(s) ? ' <span class="nx-pill">Class visitor</span>' : '') + agentTag(s.agent_id) + (s.phone || s.email ? ' · ' + esc([fmtPhone(s.phone), s.email].filter(Boolean).join(' · ')) : '') + (cfg.lock ? '. To change these, open their record.' : '. Their details are filled in.') + '</span><span class="nx-grow"></span>' + '<a href="#/students/' + s.id + '" target="_blank" rel="opener">Open record</a><button type="button" class="nx-btn sm" data-notthem>Not them</button>' +
       (cfg.second && s.email2 ? '<label class="nx-check" style="flex-basis:100%"><input type="checkbox" data-use2' + (use2 ? ' checked' : '') + '> Use their second email: ' + esc(s.email2) + '</label>' : '') + '</div>');
     $('[data-notthem]', box).onclick = () => { refused.add(keyOf(s)); chosen = null; use2 = false; lockSet(null); show(''); cfg.onChange && cfg.onChange(null); };
@@ -549,11 +562,12 @@ function identityLookup(m, cfg) {
     if (two) two.onchange = () => { use2 = two.checked; const e = el('email'); if (e) e.value = (use2 ? s.email2 : s.email) || ''; lockSet(s); };
     cfg.onChange && cfg.onChange(s);
   };
-  const F = () => 'select=id,first_name,last_name,email,phone,phone2,agent_id' + (CT.ready ? ',email2' : '') + (VS.ready ? ',class_visitor,course_type' : '') + '&deleted_at=is.null';
+  const F = () => 'select=id,first_name,last_name,email,phone,phone2,agent_id' + (CT.ready ? ',email2' : '') + (VS.ready ? ',class_visitor,course_type' : '') + STU_ENR + '&deleted_at=is.null' + STU_ENRQ;
   /* name, phone and email are all checked together; every match says why it matched */
   const run = async () => {
     const my = ++token;
     if (cfg.off && cfg.off()) { show(''); return; }
+    if (chosen && kept === typed()) return;
     if (chosen && cfg.lock) return;   /* their fields are read-only: only Not them undoes the choice */
     const phone = cleanPhone(val('phone')), email = val('email').toLowerCase();
     const nameTxt = cfg.ids.name ? val('name') : [val('first'), val('last')].filter(Boolean).join(' ');
@@ -565,15 +579,15 @@ function identityLookup(m, cfg) {
     const toks = safeQ(nameTxt).split(/\s+/).filter(t => t.length >= 2).slice(0, 2);
     const goodName = nameTxt.length >= 3 && toks.length > 0;
     try {
-      const strongQ = (goodPhone || goodEmail) ? (() => { const parts = []; if (goodEmail) { parts.push('email.eq.' + encodeURIComponent(email)); if (CT.ready) parts.push('email2.eq.' + encodeURIComponent(email)); } if (goodPhone) parts.push('phone.eq.' + phone, 'phone2.eq.' + phone); return sel('nex_students', F() + '&or=(' + parts.join(',') + ')&limit=6'); })() : Promise.resolve([]);
-      const nameQ = goodName ? (() => { const one = t => 'or(first_name.ilike.*' + encodeURIComponent(t) + '*,last_name.ilike.*' + encodeURIComponent(t) + '*)'; return sel('nex_students', F() + '&and=(' + toks.map(one).join(',') + ')&order=first_name&limit=5'); })() : Promise.resolve([]);
+      const strongQ = (goodPhone || goodEmail) ? (() => { const parts = []; if (goodEmail) { parts.push('email.eq.' + encodeURIComponent(email)); if (CT.ready) parts.push('email2.eq.' + encodeURIComponent(email)); } if (goodPhone) parts.push('phone.eq.' + phone, 'phone2.eq.' + phone); return sel('nex_students', F() + '&or=(' + parts.join(',') + ')&limit=6').then(stuNewest); })() : Promise.resolve([]);
+      const nameQ = goodName ? (() => { const one = t => 'or(first_name.ilike.*' + encodeURIComponent(t) + '*,last_name.ilike.*' + encodeURIComponent(t) + '*)'; return sel('nex_students', F() + '&and=(' + toks.map(one).join(',') + ')&limit=' + STU_READ).then(stuNewest); })() : Promise.resolve([]);
       const [strong, named] = await Promise.all([strongQ, nameQ]);
       if (my !== token) return;
       const found = new Map();
       const add = (r, why) => { if (refused.has(keyOf(r))) return; const x = found.get(r.id) || { r, why: [] }; if (x.why.indexOf(why) < 0) x.why.push(why); found.set(r.id, x); };
       strong.forEach(r => { if (goodPhone && (r.phone === phone || r.phone2 === phone)) add(r, 'Same phone'); if (goodEmail && (ctLow(r.email) === email || ctLow(r.email2) === email)) add(r, 'Same email'); });
       named.forEach(r => add(r, 'Similar name'));
-      const list = Array.from(found.values()).sort((x, y) => (y.why.length - x.why.length) || (x.why[0] === 'Similar name') - (y.why[0] === 'Similar name'));
+      const list = Array.from(found.values()).sort((x, y) => (y.why.length - x.why.length) || (x.why[0] === 'Similar name') - (y.why[0] === 'Similar name'));   /* the same kind of match keeps the order it came in: newest enrolment first */
       const hasStrong = list.some(x => x.why.some(w => w !== 'Similar name'));
       /* one clear match by phone or email, and the name typed so far fits it (or is empty): use them straight away */
       const only = list.filter(x => x.why.some(w => w !== 'Similar name'));
@@ -583,8 +597,12 @@ function identityLookup(m, cfg) {
         const sig = list.map(x => x.r.id).sort().join(',');
         if (sig === dismissed) { show(''); return; }
         /* a slim one-line notice that takes almost no room; the people are in a small pop-over that opens only when asked, so the form never jumps and the next field is never covered */
-        const n = list.length, tell = (hasStrong ? 'Already in Yatra' : 'Similar name in Yatra') + ' · ' + n + (n === 1 ? ' match' : ' matches');
-        show('<div class="nx-idchip"><button type="button" class="nx-idchip-b" data-open aria-expanded="false"><span class="nx-idchip-t">' + tell + '</span><span class="nx-idchip-v">Review</span></button><button type="button" class="nx-idpick-x" data-dismiss>Dismiss</button><div class="nx-idpop" hidden><div class="nx-idpop-h">' + (hasStrong ? 'Tap the right person to use their details, or carry on if this is someone new.' : 'Tap to use their details, or carry on if this is someone new.') + '</div>' + list.map(x => '<button type="button" class="nx-pick" data-id="' + x.r.id + '"><span><b>' + esc(fullName(x.r)) + '</b>' + (vsIs(x.r) ? ' <span class="nx-pill">Class visitor</span>' : '') + agentTag(x.r.agent_id) + '<small>' + esc([fmtPhone(x.r.phone), x.r.email].filter(Boolean).join(' · ') || 'No contact details') + ' · ' + esc(x.why.join(', ')) + '</small></span><span class="nx-tag">Use</span></button>').join('') + '</div></div>');
+        const n = list.length, all = list.splice(STU_SHOW), many = all.length ? ' More people match: type more of the name, or their phone or email.' : '', tell = (hasStrong ? 'Already in Yatra' : 'Similar name in Yatra') + ' · ' + n + (n >= STU_READ ? '+' : '') + (n === 1 ? ' match' : ' matches');
+        if (cfg.open) {   /* Record payment: the people are shown straight away */
+          show('<div class="nx-help">' + (n === 1 ? '1 person matches.' : n + (n >= STU_READ ? '+' : '') + ' people match. Newest enrolment first.' + many) + '</div><div class="nx-sel-opt nx-idopen">' + list.map(x => '<button type="button" class="nx-pick" data-id="' + x.r.id + '"><span><b>' + esc(fullName(x.r)) + '</b>' + (vsIs(x.r) ? ' <span class="nx-pill">Class visitor</span>' : '') + agentTag(x.r.agent_id) + '<small>' + esc([fmtPhone(x.r.phone), x.r.email].filter(Boolean).join(' · ') || 'No contact details') + (x.why[0] === 'Similar name' ? '' : ' · ' + esc(x.why.join(', '))) + '</small></span>' + stuWhen(x.r) + '</button>').join('') + '</div>');
+          $$('.nx-pick', box).forEach(b => b.onclick = () => choose(list.find(x => x.r.id === b.dataset.id).r, false)); return;
+        }
+        show('<div class="nx-idchip"><button type="button" class="nx-idchip-b" data-open aria-expanded="false"><span class="nx-idchip-t">' + tell + '</span><span class="nx-idchip-v">Review</span></button><button type="button" class="nx-idpick-x" data-dismiss>Dismiss</button><div class="nx-idpop" hidden><div class="nx-idpop-h">' + (hasStrong ? 'Tap the right person to use their details, or carry on if this is someone new.' : 'Tap to use their details, or carry on if this is someone new.') + (n > 1 ? ' Newest enrolment first.' : '') + many + '</div>' + list.map(x => '<button type="button" class="nx-pick" data-id="' + x.r.id + '"><span><b>' + esc(fullName(x.r)) + '</b>' + (vsIs(x.r) ? ' <span class="nx-pill">Class visitor</span>' : '') + agentTag(x.r.agent_id) + '<small>' + esc([fmtPhone(x.r.phone), x.r.email].filter(Boolean).join(' · ') || 'No contact details') + ' · ' + esc(x.why.join(', ')) + '</small></span>' + stuWhen(x.r) + '</button>').join('') + '</div></div>');
         const pop = $('.nx-idpop', box), opener = $('[data-open]', box);
         opener.onclick = () => { pop.hidden = !pop.hidden; opener.setAttribute('aria-expanded', String(!pop.hidden)); };
         $('[data-dismiss]', box).onclick = () => { dismissed = sig; show(''); };
