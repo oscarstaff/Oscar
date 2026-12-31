@@ -117,17 +117,16 @@ async function fbDupFlags(cur, books, today) {
     if (days.size) FB_DUP[b.id] = Array.from(days.entries()).sort((a, c) => a[1].localeCompare(c[1])).map(([id, d]) => '<a class="nx-pill warn" href="#/firstaid/' + id + '" title="Also booked on another class day. Open that class.">Also booked ' + esc(fmtDay(d).dm) + '</a>').join('');
   });
 }
-/* renewal day: what they are here for. Full class: Full course or Class only, from their record. Nothing saved yet = a red button that asks. No profile = nowhere to keep a course type. */
+/* Only what is different gets a tag (Sanny, 31 Dec 2026: 33 people had 78 tags). An ordinary student has none, and who booked it is in the hover text of the name.
+   Renewal day: what they are here for, or a button that asks. Full class: Class only, for someone who comes without a course (a class visitor, or marked so on their record). */
 function bkWhyTag(cur, b) {
   const ask = (k, w, l) => ME.viewOnly || bkOff(b.status) ? '<span class="nx-tag ask">' + w + '</span>' : '<button type="button" class="nx-tag ask" data-' + k + '="' + b.id + '" title="' + esc(l) + '" aria-label="' + esc(l + ': ' + (b.name || '')) + '">' + w + '</button>';
   if (cur.kind === 'renewal') return Array.isArray(b.sections) && b.sections.length ? '<span class="nx-tag part">' + esc(renText(b.sections)) + '</span>' : ask('why', 'Here for: not set', 'Press to say what they are here for');
-  if (!PS.ready || !b.nex_students || b.booking_type === 'agent_group') return '';
-  const t = PS_COURSE.find(x => x.id === b.nex_students.course_type);
-  return t ? '<span class="nx-tag" title="Course type, from their record">' + esc(t.label) + '</span>' : ask('ctype', 'Course type: not set', 'Press to choose Full course or Class only');
+  return b.booking_type !== 'agent_group' && ((b.nex_students || {}).course_type === 'class_only' || vsIs(ctRec(b))) ? '<span class="nx-tag" title="Comes for the class only, without a course">Class only</span>' : '';
 }
 function fbRow(cur, b, i, payBy, showSeats) {
   const off = bkOff(b.status);
-  return '<tr class="nx-tr' + (b.conf_sent && !off ? ' nx-conf' : '') + '" data-b="' + b.id + '">' + (showSeats ? '<td class="nx-chk"><input type="checkbox" data-sel="' + b.id + '"' + (FB_SEL.has(b.id) ? ' checked' : '') + ' aria-label="Select ' + esc(b.name) + '"></td>' : '') + '<td class="nx-num">' + (i + 1) + '</td><td class="nx-namecell"><div class="nx-nameline' + (FB_DUP[b.id] || b.rescheduled_from ? ' wrap' : '') + '"><b>' + (b.nex_students ? '<a href="#/students/' + b.nex_students.id + '">' + esc(b.name) + '</a>' : esc(b.name)) + '</b>' + (FB_DUP[b.id] || '') + (vsIs(ctRec(b)) ? '<span class="nx-tag" title="Only comes for classes: no follow-ups">Class visitor</span>' : '') + bkFromTag(b) + (b.booking_type === 'student' && vsIs(ctRec(b)) ? '' : b.booking_type === 'student' ? '<span class="nx-tag"' + (b.created_by ? ' title="Booked by ' + esc(b.created_by) + '"' : '') + '>Student</span>' : '<span class="nx-tag walk" title="' + esc([b.agent_id ? agentName(b.agent_id) : '', b.created_by ? 'Booked by ' + b.created_by : ''].filter(Boolean).join(' · ')) + '">' + (b.booking_type === 'walk_in' ? 'Walk-in' : 'Agent group') + '</span>') + (bkAgentId(b) && b.booking_type !== 'agent_group' ? (nm => '<span class="nx-tag agent" title="Agent: ' + esc(nm || 'not found') + '">Agent' + (nm ? '<span class="ag-n">: ' + esc(nm) + '</span>' : '') + '</span>')(agentName(bkAgentId(b))) : '') + (cur.kind !== 'renewal' && Array.isArray(b.sections) && b.sections.length ? '<span class="nx-tag part" title="Attends only: ' + esc(FA_SECTIONS.filter(x => b.sections.includes(x[0])).map(x => x[1]).join(', ')) + '">' + esc(FA_SECTIONS.filter(x => b.sections.includes(x[0])).map(x => x[2]).join(' + ')) + '</span>' : '') + bkWhyTag(cur, b) + '</div><span class="nx-sub" title="' + esc([fmtPhone(b.phone), b.email].filter(Boolean).join(' · ')) + '">' + esc([fmtPhone(b.phone), b.email].filter(Boolean).join(' · ') || 'No contact details') + '</span><span class="nx-sub">' + esc(bkBookedBy(b)) + '</span></td>' +
+  return '<tr class="nx-tr' + (b.conf_sent && !off ? ' nx-conf' : '') + '" data-b="' + b.id + '">' + (showSeats ? '<td class="nx-chk"><input type="checkbox" data-sel="' + b.id + '"' + (FB_SEL.has(b.id) ? ' checked' : '') + ' aria-label="Select ' + esc(b.name) + '"></td>' : '') + '<td class="nx-num">' + (i + 1) + '</td><td class="nx-namecell"><div class="nx-nameline' + (FB_DUP[b.id] || b.rescheduled_from ? ' wrap' : '') + '"><b title="' + esc(bkBookedBy(b)) + '">' + (b.nex_students ? '<a href="#/students/' + b.nex_students.id + '">' + esc(b.name) + '</a>' : esc(b.name)) + '</b>' + (FB_DUP[b.id] || '') + bkFromTag(b) + (b.booking_type === 'student' || !b.booking_type ? '' : '<span class="nx-tag walk" title="' + esc([b.agent_id ? agentName(b.agent_id) : '', b.created_by ? 'Booked by ' + b.created_by : ''].filter(Boolean).join(' · ')) + '">' + (b.booking_type === 'walk_in' ? 'Walk-in' : 'Agent group') + '</span>') + (bkAgentId(b) && b.booking_type !== 'agent_group' ? (nm => '<span class="nx-tag agent" title="Agent: ' + esc(nm || 'not found') + '">Agent' + (nm ? '<span class="ag-n">: ' + esc(nm) + '</span>' : '') + '</span>')(agentName(bkAgentId(b))) : '') + (cur.kind !== 'renewal' && Array.isArray(b.sections) && b.sections.length ? '<span class="nx-tag part" title="Attends only: ' + esc(FA_SECTIONS.filter(x => b.sections.includes(x[0])).map(x => x[1]).join(', ')) + '">' + esc(FA_SECTIONS.filter(x => b.sections.includes(x[0])).map(x => x[2]).join(' + ')) + '</span>' : '') + bkWhyTag(cur, b) + '</div><span class="nx-sub" title="' + esc([fmtPhone(b.phone), b.email].filter(Boolean).join(' · ')) + '">' + esc([fmtPhone(b.phone), b.email].filter(Boolean).join(' · ') || 'No contact details') + '</span></td>' +
       '<td class="nx-paytd">' + bookingPayCell(cur, b, payBy[b.student_id], payBy.bad) + '</td><td class="nx-atttd">' + attCell(b) + '</td>' +
       '<td class="nx-flagcell"><div class="nx-flags">' + bookingFlags(cur, b, showSeats && !off) + '</div></td>' +
       (showSeats && cur.kind !== 'renewal' ? '<td class="nx-seatcell">' + (b.seat_no ? '<b>Seat ' + b.seat_no + '</b>' : (off ? '' : '<button class="nx-btn sm" data-seat="' + b.id + '" title="Give the next free seat">Allocate</button>')) + '</td>' : '') +
@@ -390,7 +389,6 @@ function bindFirstAid(cur, books, ctx) {
     $$('[data-ud]', box).forEach(b => b.onclick = e => { e.stopPropagation(); bkUndo(by(b.dataset.ud), () => patchRow(b.dataset.ud)); });
     $$('[data-flag]', box).forEach(b => b.onclick = e => { e.stopPropagation(); const x = by(b.dataset.fb); if (x) flagClick(x, b.dataset.flag); });
     $$('[data-why]', box).forEach(b => b.onclick = e => { e.stopPropagation(); const x = by(b.dataset.why); if (x) renWhyModal(x, () => patchRow(x.id)); });
-    $$('[data-ctype]', box).forEach(b => b.onclick = e => { e.stopPropagation(); const x = by(b.dataset.ctype); if (x) courseTypeModal(x, () => patchRow(x.id)); });
     $$('[data-seat]', box).forEach(b => b.onclick = e => { e.stopPropagation(); const x = by(b.dataset.seat); if (x) { b.disabled = true; allocSeat(x).then(() => { if (b.isConnected) b.disabled = false; }); } });
     $$('[data-sel]', box).forEach(c => c.onchange = () => { if (c.checked) FB_SEL.add(c.dataset.sel); else FB_SEL.delete(c.dataset.sel); selAllState(); massBtn(); });
     const all = $('#fbSelAll'); if (all) all.onchange = () => { const shown = fbRows(ctx.live || []).map(x => x.id), some = shown.some(id => FB_SEL.has(id)) && !shown.every(id => FB_SEL.has(id));   /* a dash (some ticked): the next press clears them, it does not tick everyone */
@@ -604,14 +602,6 @@ function renWhyModal(b, after) {
     await upd('nex_class_bookings', 'id=eq.' + b.id, { sections: l }); toast('Saved'); if (after) after();
   } }] });
   renTicksBind(m.el);
-}
-function courseTypeModal(b, after) {
-  openModal({ title: 'Course type: ' + esc(b.name || ''), noFocus: true,
-    body: '<div class="nx-radios" role="radiogroup" aria-label="Course type">' + PS_COURSE.map(x => '<label><input type="radio" name="ctv" value="' + x.id + '"><span><b>' + x.label + '</b><small>' + (x.id === 'full' ? 'Doing the whole course, not only this class.' : 'Only the class. No placement.') + '</small></span></label>').join('') + '</div><div class="nx-help" style="margin-top:10px">It is saved on their record. To change it later, use Edit on their contact details.</div>',
-    buttons: [{ label: 'Cancel', close: true }, { label: 'Save', primary: true, run: async mm => {
-      const v = ($('input[name=ctv]:checked', mm.el) || {}).value; if (!v) throw new Error('Choose Full course or Class only.');
-      await psSaveCourse(b.student_id, v); toast('Course type saved'); if (after) after();
-    } }] });
 }
 function bookingForm(cur, b, books) {
   b = b || {}; let studentId = b.student_id || null, lk = null;
