@@ -98,12 +98,19 @@ function pill(ctx, key) {
 }
 /* Stages a person can be moved to by hand.
    Leads (paid under $200) can be at Checklist sent, Incomplete docs (some documents in; it sets itself at the first one, scripts/sql/incomplete-docs-leads.sql) or Docs completed, with Hold, Not interested (back on 29 Dec 2026) and Lost as ways out. Evershine is for students only.
-   Once paid, Incomplete docs (set in Payments, by Processing, Accounts and admins) and Placement (the database sets it when a placement gets a batch, trigger nex_placement_stage_sync, and puts it back when the last live one ends) are set by the system, so they are only listed
-   while a record is already on them. Retired stages stay listed only on records that still have them. */
+   Placement (the database sets it when a placement gets a batch, trigger nex_placement_stage_sync, and puts it back when the last live one ends) is set by the system, so it is only listed
+   while a record is already on it. Retired stages stay listed only on records that still have them. */
 const STAGE_LEAD_OK = new Set(['checklist_sent', 'incomplete_docs', 'docs_completed', 'hold', 'not_interested', 'blended']);
-const STAGE_AUTO = new Set(['incomplete_docs', 'placement']);
-function stageOpts(isStudent, cur, unpaid) {   /* unpaid: a student back for a course they have not paid for can be at Incomplete docs too */
-  return opts('enrolment', false).filter(o => o.key === cur || (o.active && (isStudent ? !STAGE_AUTO.has(o.key) || (unpaid && o.key === 'incomplete_docs') : STAGE_LEAD_OK.has(o.key))));
+const STAGE_AUTO = new Set(['placement']);
+function stageOpts(isStudent, cur) {
+  return opts('enrolment', false).filter(o => o.key === cur || (o.active && (isStudent ? !STAGE_AUTO.has(o.key) : STAGE_LEAD_OK.has(o.key))));
+}
+/* Checklist sent, Incomplete docs and Docs completed follow the ticks, whoever picks them (Sanny, 2 Jan 2027: nex_enrol_stage_rules, scripts/sql/status-follows-ticks.sql). What to say when the one saved is not the one picked; '' when it is. */
+const STAGE_DOCS = ['checklist_sent', 'incomplete_docs', 'docs_completed'];
+function stageSaid(want, got) {
+  if (!want || !got || want === got || !STAGE_DOCS.includes(want)) return '';
+  const l = statusLabel('enrolment', got);
+  return got === 'incomplete_docs' ? (want === 'docs_completed' ? 'Some documents are not ticked yet, so the status is ' + l + '.' : 'Something has already come in, so the status is ' + l + '.') : got === 'docs_completed' ? 'Every document is ticked, so the status is ' + l + '.' : '';
 }
 /* for the list filters: everything that can be searched on, retired stages marked */
 function stageFilterOpts(kind) {

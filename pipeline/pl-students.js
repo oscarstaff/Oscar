@@ -1410,6 +1410,7 @@ function bindStudent(c) {
         dc.checked = true;
         if (!await askUntickDoc(c, dc.dataset.enr, dc.dataset.doc)) return;
       }
+      if (on && isUsiDoc(dc.dataset.doc) && !usiSaved(c)) { dc.checked = false; return usiAsk(c, dc.dataset.enr, dc.dataset.doc); }
       dc.disabled = true;
       try {
         if (on) { c.docs.push(await ins('nex_enrolment_docs', { enrolment_id: dc.dataset.enr, doc_type_id: dc.dataset.doc, created_by: ME.name })); await docStageRead(c, dc.dataset.enr); }
@@ -1421,14 +1422,16 @@ function bindStudent(c) {
     const sel_ = e.target.closest('[data-stage]'); if (!sel_) return;
     const was = (c.enr.find(x => x.id === sel_.dataset.stage) || {}).stage || '';
     sel_.disabled = true; sel_.setAttribute('aria-busy', 'true');
-    try { await upd('nex_enrolments', 'id=eq.' + sel_.dataset.stage, { stage: sel_.value || null }); toast('Status saved'); render(); }
+    try { await upd('nex_enrolments', 'id=eq.' + sel_.dataset.stage, { stage: sel_.value || null }); toast(await stageAfter(sel_.dataset.stage, sel_.value) || 'Status saved'); render(); }
     catch (err) { sel_.value = was; showError(err, 'The status was not changed'); }   /* the list goes back to what is saved */
     finally { sel_.disabled = false; sel_.removeAttribute('aria-busy'); }
   };
 }
 
 const lookupDocName = id => { const t = (REF.docTypes || []).find(x => x.id === id); return t ? t.name : (REF.docNames || {})[id] || 'a document'; };
-/* the first document, the enrolment form included, moves an enrolment from Checklist sent to Incomplete docs in the database, paid or not (t_doc_first_in, scripts/sql/form-means-incomplete-docs.sql; the USI alone does not), the last one to Docs completed, and one taken away back to Incomplete docs (scripts/sql/doc-status-automatic.sql): show it without a reload */
+/* the first document, the enrolment form included, moves an enrolment from Checklist sent to Incomplete docs in the database, paid or not (t_doc_first_in, scripts/sql/status-follows-ticks.sql), the last one to Docs completed, and one taken away back to Incomplete docs (scripts/sql/doc-status-automatic.sql): show it without a reload */
+/* the status the database kept after one was picked: '' when it is the one picked, or when it could not be read */
+async function stageAfter(id, want) { if (!STAGE_DOCS.includes(want)) return ''; try { return stageSaid(want, ((await sel('nex_enrolments', 'select=stage&id=eq.' + id))[0] || {}).stage); } catch (err) { return ''; } }
 async function docStageRead(c, enrId) {
   const e = c.enr.find(x => x.id === enrId); if (!e || !['checklist_sent', 'incomplete_docs', 'docs_completed', 'processed'].includes(e.stage)) return;
   try { const r = (await sel('nex_enrolments', 'select=stage&id=eq.' + enrId))[0]; if (r && r.stage && r.stage !== e.stage) { [c, SR_NOW].forEach(k => { const x = k && k.enr && k.enr.find(y => y.id === enrId); if (x) x.stage = r.stage; }); toast('Status is now ' + statusLabel('enrolment', r.stage), false, false); } } catch (err) { /* the page shows it at the next refresh */ }
@@ -1444,6 +1447,24 @@ function askUntickDoc(c, enrId, docId) {
   return confirmBox('Untick this document?', '"' + lookupDocName(docId) + '" will no longer be marked as received' + (both ? ', here and in the placement documents' : '') +
     (d.received_on ? '. It was ticked for ' + fmtDate(d.received_on) + (d.created_by ? ' by ' + d.created_by : '') : '') +
     '. If it is ticked again, the received date will be that day.', 'Yes, untick it');
+}
+/* ---------- USI (Sanny, 2 Jan 2027) ----------
+   The USI is ticked by a real USI, not by hand: pressing Received with none saved asks for it here, and saving it ticks the document (nex_usi_sync; the database refuses a tick without one, nex_doc_state_guard). */
+const isUsiDoc = id => lookupDocName(id).trim() === 'USI number';
+const usiSaved = c => usiSay((c.d || {}).usi).ok === true;
+function usiAsk(c, enrId, docId) {
+  if (c.limited) return showError(new Error('Personal details are paused for you for now, because you opened a lot of students in a short time. The USI cannot be checked, so it was not ticked. Try again later, or ask an admin.'));
+  const s = c.s, m = formModal('What is their USI?', [{ k: 'usi', label: 'USI', value: (c.d || {}).usi || '', help: 'Unique Student Identifier, 10 characters', full: true }], async v => {
+    const u = usiSay(v.usi); if (!u.ok) throw fieldError('#f_usi', u.ok === null ? 'Type the USI. If they have not sent it, press Cancel and leave it as missing.' : u.say);
+    await api('rpc/nex_save_details', { method: 'POST', body: { p_student: s.id, p: { usi: u.v } } }); c.d = Object.assign({}, c.d, { usi: u.v });
+    try {
+      const q = '&enrolment_id=eq.' + enrId + '&doc_type_id=eq.' + docId, [on, bad] = await Promise.all([sel('nex_enrolment_docs', 'select=id' + q), DS.ready ? sel('nex_doc_problems', 'select=note,created_by' + q) : []]);
+      if (bad.length && bad[0].created_by === 'Google Form') { toast('USI saved, but not ticked. ' + bad[0].note, true); render(); return; }
+      if (!on.length) { if (DS.ready) await api('rpc/nex_set_doc', { method: 'POST', body: { p_enrolment: enrId, p_doc_type: docId, p_state: 'received', p_note: null } }); else await ins('nex_enrolment_docs', { enrolment_id: enrId, doc_type_id: docId, created_by: ME.name }); }
+    } catch (err) { showError(new Error('The USI was saved, but it was not ticked. ' + ((err && err.message) || 'Try again.'))); render(); return; }
+    toast('USI saved and ticked'); render();
+  }, 'Save USI', '<p style="margin:0 0 12px">It is ticked once a real USI is saved.</p>');
+  usiBind($('#f_usi', m.el)); return m;
 }
 /* ---------- All docs received (28 Dec 2026) ----------
    One button on a document list marks everything still missing as received today. A document marked Problem keeps its note, and a care work document nobody has asked about yet is left alone.
@@ -1468,10 +1489,10 @@ async function pressDocsAll(ds, c) {
     if (DS.ready) c.probsBad = false; return at;
   };
   try { await read(); } catch (err) { return showError(new Error('Nothing was changed. The documents could not be read. Check the internet and try again.')); }
-  const { left, bad } = docsLeft(c, e, ds.g); if (SR_REDRAW) SR_REDRAW(); if (!left.length) return toast(bad ? 'Only documents with a problem are left. Check those one by one.' : 'They are all in already.', false, false);
+  const all = docsLeft(c, e, ds.g), bad = all.bad, usi = usiSaved(c) ? null : all.left.find(t => isUsiDoc(t.id)), left = all.left.filter(t => t !== usi); if (SR_REDRAW) SR_REDRAW(); if (!left.length && usi) return usiAsk(c, e.id, usi.id); if (!left.length) return toast(bad ? 'Only documents with a problem are left. Check those one by one.' : 'They are all in already.', false, false);
   const n = left.length, many = n > 1;
   if (!await confirmBox(many ? 'Mark ' + n + ' documents as received?' : 'Mark this document as received?', 'Only do this if you have checked ' + (many ? 'them all' : 'it') + '. Marked as received today: ' + left.map(t => t.name.trim()).join(', ') + '.' +
-    (bad ? ' ' + (bad === 1 ? 'The document with a problem stays' : 'The ' + bad + ' documents with a problem stay') + ' as ' + (bad === 1 ? 'it is.' : 'they are.') : ds.g === 'placement' ? ' The 3-week placement wait starts today.' : ''), many ? 'Yes, all received' : 'Yes, received')) return;
+    (bad ? ' ' + (bad === 1 ? 'The document with a problem stays' : 'The ' + bad + ' documents with a problem stay') + ' as ' + (bad === 1 ? 'it is.' : 'they are.') : ds.g === 'placement' ? ' The 3-week placement wait starts today.' : '') + (!usi ? '' : c.limited ? ' The USI is not included, because personal details are paused for you for now.' : ' The USI is not included: no real USI is saved for them, so you are asked for it next.'), many ? 'Yes, all received' : 'Yes, received')) return;
   DOC_ALL = e.id; if (SR_REDRAW) SR_REDRAW();
   let fail = null;
   try {
@@ -1485,6 +1506,7 @@ async function pressDocsAll(ds, c) {
   DOC_ALL = ''; if (SR_REDRAW) SR_REDRAW();
   if (fail) return showError(fail);
   toast(many ? n + ' documents marked as received' : 'Marked as received', false, false);
+  if (usi && !c.limited) usiAsk(c, e.id, usi.id);
 }
 /* ---------- Missing, Received, Problem (nex_set_doc in scripts/sql/document-states.sql) ---------- */
 const docOf = (list, enrId, docId) => (list || []).find(x => x.enrolment_id === enrId && x.doc_type_id === docId) || null;
@@ -1529,6 +1551,7 @@ async function pressDocState(ds, c) {
   if (to === 'problem') return docProblemModal(c, enrId, docId, doc, prob, row);
   if (to === 'received' ? doc : !doc && !prob) return;   /* already so */
   if (to === 'missing' && !(doc ? await askUntickDoc(c, enrId, docId) : await confirmBox('Mark this document as missing?', 'The problem with "' + lookupDocName(docId) + '" and its note will be removed: ' + prob.note, 'Yes, mark it missing'))) return;
+  if (to === 'received' && isUsiDoc(docId) && !usiSaved(c)) return usiAsk(c, enrId, docId);
   try { await saveDocState(c, enrId, docId, to); } catch (e) { showError(docNotSaved(docId, e)); }
 }
 /* the note for a problem: required, up to 300 characters. Pressing Problem on a problem opens it again to change the note. */
@@ -1934,7 +1957,7 @@ function tabMoney(c) {
     const fee = Number(e.fee || 0); const bal = fee - paid;
     const docs = courseDocsBlock(c, e), name = (qualName(e.qualification_id) || 'Enrolment') + (e.year ? ' · ' + e.year : '');
     return section(name + docs.note,
-      '<div style="padding:16px;display:flex;flex-wrap:wrap;gap:16px;align-items:center"><div><label class="nx-lbl" for="enrSt' + e.id + '">Status</label><select class="nx-sel sm" id="enrSt' + e.id + '" data-stage="' + e.id + '">' + selectOpts(stageOpts(c.isStudent, e.stage, !fuPaidStop(c, e)), e.stage, 'Not set') + '</select>' + (c.isStudent ? '<div class="nx-muted" style="margin-top:4px;font-size:11px">' + (payStOn() ? 'Incomplete docs is set in Payments. Placement sets itself. If the application is already processed, Docs completed moves on to Processed.' : 'Incomplete docs and Placement set themselves.') + '</div>' : '<div class="nx-muted" style="margin-top:4px;font-size:11px">Incomplete docs sets itself when the first document comes in. Leads go up to Docs completed until $200 is paid.</div>') + '</div>' +
+      '<div style="padding:16px;display:flex;flex-wrap:wrap;gap:16px;align-items:center"><div><label class="nx-lbl" for="enrSt' + e.id + '">Status</label><select class="nx-sel sm" id="enrSt' + e.id + '" data-stage="' + e.id + '">' + selectOpts(stageOpts(c.isStudent, e.stage), e.stage, 'Not set') + '</select>' + (c.isStudent ? '<div class="nx-muted" style="margin-top:4px;font-size:11px">' + 'Incomplete docs and Docs completed follow the documents ticked below. Placement sets itself.' + (payStOn() ? ' If the application is already processed, Docs completed moves on to Processed.' : '') + '</div>' : '<div class="nx-muted" style="margin-top:4px;font-size:11px">Incomplete docs and Docs completed follow the documents ticked below. Leads go up to Docs completed until $200 is paid.</div>') + '</div>' +
       '<div><div class="nx-lbl">Agreed fee</div><div class="nx-money">' + (fee ? money(fee) : '–') + '</div></div><div><div class="nx-lbl">Paid</div><div class="nx-money" data-paidof="' + e.id + '" data-v="' + paid + '">' + money(paid) + '</div>' + (pend ? '<div class="nx-muted" style="font-size:11px">' + '<a href="' + payGoHref(ps.find(p => !p.voided_at && p.verify_status === 'pending_verification') || {}) + '" title="Open it in Payments, To verify">' + money(pend) + ' pending verification</a></div>' : '') + '</div><div><div class="nx-lbl">Balance</div><div class="nx-money ' + (bal > 0 ? 'nx-neg' : 'nx-pos') + '">' + (fee ? money(bal) : '–') + '</div></div><div class="nx-grow"></div>' +
       '<div class="nx-btnrow">' + (canCash() ? '<button class="nx-btn sm" data-a="addPay" data-id="' + e.id + '">' + ico('plus') + 'Payment</button>' : '') + '<button class="nx-btn sm" data-a="refund" data-id="' + e.id + '">Refund</button>' + (fee > 0 && paid >= fee ? '<button class="nx-btn sm" data-a="invoice" data-id="' + e.id + '" data-tool="slip" style="display:none">' + ico('notebook') + 'Invoice</button>' : '') + '<button class="nx-btn sm" data-a="editEnr" data-id="' + e.id + '">' + ico('edit') + 'Edit</button><button type="button" class="nx-btn sm' + lockCls(ME.admin) + '" data-a="rmEnr" data-id="' + e.id + '"' + lockIf(ME.admin, LOCK.admin) + '>' + lockIco(ME.admin, 'archive') + 'Remove</button></div></div>' +
       (e.other_college ? '<div style="padding:0 16px 8px"><span class="nx-pill info">Course at a different college</span> <span class="nx-muted">No form needed.</span></div>' : '') +
@@ -2180,7 +2203,7 @@ function enrolmentForm(s, e, isStudent) {
     if ('class_needed' in v && (v.class_needed || 'full') === (e.class_needed || 'full')) delete v.class_needed;   /* same: only sent when it changed (a locked field is never in v) */
     if ('placement_status' in v && plcSame(e, v.placement_status)) delete v.placement_status;   /* same: only sent when it changed, so a stale form never undoes a newer value (a locked field is never in v) */
     if (e.id && v.placement_status !== undefined && !warned) { const w = await plcWarnLookup(e, v.placement_status); if (w) { warned = true; plcWarnBox(m, w, () => { warned = false; }); return false; } }
-    if (e.id) await upd('nex_enrolments', 'id=eq.' + e.id, v); else await ins('nex_enrolments', Object.assign({ student_id: s.id, created_by: ME.name }, v), true);
+    if (e.id) { await upd('nex_enrolments', 'id=eq.' + e.id, v); const w = v.stage ? await stageAfter(e.id, v.stage) : ''; if (w) { toast(w); render(); return; } } else await ins('nex_enrolments', Object.assign({ student_id: s.id, created_by: ME.name }, v), true);
     toast('Saved'); render();
   });
   /* Class needed and Placement status show only for a course that has them. Picking such a course after one that has not puts them back to where a new enrolment starts. */
