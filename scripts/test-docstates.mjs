@@ -30,6 +30,7 @@ function world(o) {
     api: async (p, x) => { W.log.push('call ' + p + ' ' + JSON.stringify(x.body)); W.during = W.btns.map(b => b.disabled); if (W.fail) throw W.fail; return { json: async () => W.reply }; },
     sel: async t => { if (W.probe) throw W.probe; return (W.db && W.db[t]) || []; }
   };
+  g.usiSay = v => ({ v: String(v || ''), ok: v ? v === 'GOODUSI' : null, say: 'x' }); g.usiBind = () => {}; g.$ = g.$ || (() => null); g.formModal = (title, f, run) => { W.log.push('form ' + title); W.form = run; return { el: {} }; };
   vm.createContext(g); { const u_ = fs.readFileSync('pipeline/pl-ui.js', 'utf8'); vm.runInContext(u_.slice(u_.indexOf('const TAKES_GROUPS'), u_.indexOf('function classNeedLabel(')).replace(/^const (\w+) =/gm, 'var $1 =').replace(', TAKES_CLASS =', '; var TAKES_CLASS ='), g); }
   vm.runInContext([
     between(core, 'const DS = {', '/* the record embed for a query'), lift(core, 'docNeed'), 'let SR_REDRAW = null, SR_NOW = null;', line(stu, 'const UUID_RE'), between(stu, 'const docSame =', 'function feedItem'), lift(stu, 'feedItem'),
@@ -164,6 +165,14 @@ await ok('All docs received: everything still missing in one save, after a quest
   assert.match(W.log[0], /^ask Mark this document as received\? .*Passport\. The document with a problem stays as it is\./); assert.equal(W.log[1], 'call nex_enrolment_docs?on_conflict=enrolment_id,doc_type_id [{"enrolment_id":"e1","doc_type_id":"c1"}]'); assert.equal(W.log[2], 'toast Marked as received');
   assert.equal(D.docs.length, 2); assert.equal(D.problems.length, 1); assert.doesNotMatch(W.R('courseDocsBlock')(D, D.enr[0]).html, /docsAll/, 'only the problem is left: no button');
   W.log.length = 0; await W.R('pressDocsAll')({ enr: 'e1', g: 'placement' }, D); assert.match(W.log[0], /Police check <new>\. The 3-week placement wait starts today/); assert.match(W.log[1], /"p2"/); assert.equal(W.log.filter(x => /^call/.test(x)).length, 1);
+});
+await ok('USI: Received asks for a real USI first; All docs received leaves it out and asks next', async () => {
+  const W = world(), D = ctx(), T7 = "REF.docTypes = REF.docTypes.concat({ id: 'c7', group_key: 'care', name: 'USI number' })"; W.db = { nex_enrolment_docs: [], nex_doc_problems: [] }; W.R(T7); D.s = { id: 's1' };
+  await W.press(D, 'c7', 'received'); assert.deepEqual(W.log, ['form What is their USI?']); assert.equal(D.docs.length, 0);
+  W.log.length = 0; W.R('g => { api = g; }')(async (p, x) => { W.log.push('call ' + p + ' ' + JSON.stringify(x.body)); return { json: async () => ({}) }; });
+  await W.R('pressDocsAll')({ enr: 'e1', g: 'course' }, D); assert.match(W.log[0], /^ask Mark 2 documents.*The USI is not included/); assert.ok(W.log.some(x => /^call nex_enrolment_docs/.test(x) && !/c7/.test(x))); assert.equal(W.log.at(-1), 'form What is their USI?');
+  D.d = { usi: 'GOODUSI' }; W.log.length = 0; await W.R('pressDocsAll')({ enr: 'e1', g: 'course' }, D); assert.ok(W.log.some(x => /"c7"/.test(x)), 'with a real USI saved it is one of them'); assert.ok(!W.log.some(x => /^form/.test(x)));
+  await assert.rejects(W.form({ usi: 'None' })); await assert.rejects(W.form({ usi: '' }), /Type the USI/);
 });
 await ok('All docs received: no, a view-only sign-in, a failed save and a failed read change nothing', async () => {
   let W = world({ yes: false }), c = ctx(); W.db = {}; await W.R('pressDocsAll')({ enr: 'e1', g: 'course' }, c); assert.equal(W.log.length, 1); assert.match(W.log[0], /^ask Mark 2 documents/);

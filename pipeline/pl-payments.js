@@ -576,7 +576,7 @@ async function pyStUndo(id, old, v, reload) {
   let u; try { u = (await pyStSet([{ id, from: v }], old))[0] || {}; } catch (e) { if (e && e.unknown) { pyStAgain(reload); throw e; } throw no(undefined, e && e.message ? e.message : 'Try again.'); }
   if (u.stage !== undefined) pyStShow(id, u.stage, reload);
   if (!u.ok) throw no(u.stage, u.reason || 'Try again.');
-  if ((u.stage || '') !== old) throw no(u.stage, u.stage === 'processed' ? 'The application is already marked Processed, so ' + statusLabel('enrolment', old) + ' moves on to Processed by itself.' : 'Yatra moved it on by itself.');
+  if ((u.stage || '') !== old) throw no(u.stage, u.stage === 'processed' ? 'The application is already marked Processed, so ' + statusLabel('enrolment', old) + ' moves on to Processed by itself.' : stageSaid(old, u.stage) ? 'The status follows the documents that are ticked.' : 'Yatra moved it on by itself.');
 }
 /* change one enrolment's status from a row. Undo puts the old one back the same way (only when Payments may set it). */
 async function pyStSave(s, reload) {
@@ -590,7 +590,7 @@ async function pyStSave(s, reload) {
     const r = (await pyStSet([{ id, from: old || null }], v))[0] || {};
     if (!r.ok) { s.value = old; if (r.stage !== undefined) put(r.stage); return showError(new Error(r.reason || 'Try again.'), PY_ST_NO); }
     put(r.stage);
-    toast(r.stage === v ? 'Status saved' : pyStMoved(r.stage), false, r.changed && r.stage === v && PAY_PICK.includes(old) ? () => pyStUndo(id, old, v, reload) : false);
+    toast(r.stage === v ? 'Status saved' : stageSaid(v, r.stage) || pyStMoved(r.stage), false, r.changed && r.stage === v && PAY_PICK.includes(old) ? () => pyStUndo(id, old, v, reload) : false);
   } catch (e) {
     s.value = old; if (e && e.unknown) { showError(e, e.title); pyStAgain(reload); return; }
     showError(new Error('That did not save, so it is back as it was. ' + (e && e.message ? e.message : 'Try again.')), PY_ST_NO);
@@ -740,17 +740,17 @@ async function pyBulkApply(ids, patch, stage, rows) {
     const stay = pyBulkItems(rows).items.filter(x => pyStays(stage || x.from)).length;
     if ((ids.length > 1 || stay) && !(await confirmBox(ids.length > 1 ? 'Mark ' + ids.length + ' rows as Processed?' : 'Mark the application as Processed?', (ids.length > 1 ? pyBulkAsk(ids.length) : '') + (stay ? (ids.length > 1 ? ' ' : '') + pyBulkStay(stay) : ''), 'Mark as Processed'))) return false;
   }
-  let nSt = 0, skipped = [], left = 0;
+  let nSt = 0, nDocs = 0, skipped = [], left = 0;
   if (stage) {
     const b = pyBulkItems(rows), res = b.items.length ? await pyStSet(b.items, stage) : [];
-    nSt = res.filter(r => r.ok).length;
+    nSt = res.filter(r => r.ok).length; nDocs = res.filter(r => r.ok && stageSaid(stage, r.stage)).length;
     skipped = b.unlinked.concat(b.items.filter(x => !(res.find(r => r.id === x.id) || {}).ok).map(x => [b.names[x.id], (res.find(r => r.id === x.id) || {}).reason || 'It did not save. Try again.']));
     if (patch) {   /* what was asked for goes together: a payment whose status was refused keeps its application and tag too */
       const yes = new Set(res.filter(r => r.ok).map(r => r.id)), n0 = ids.length;
       ids = rows.filter(r => ids.indexOf(r.id) >= 0 && r.nex_enrolments && yes.has(r.nex_enrolments.id)).map(r => r.id); left = n0 - ids.length;
     }
   }
-  let said = stage && nSt ? 'Status saved for ' + nSt + (nSt === 1 ? ' enrolment' : ' enrolments') : '', bad = '';
+  let said = stage && nSt ? 'Status saved for ' + nSt + (nSt === 1 ? ' enrolment' : ' enrolments') + (nDocs ? ' (' + nDocs + ' went by the documents ticked)' : '') : '', bad = '';
   if (patch && ids.length) {
     try {
       const done = await updAll('nex_payment_queue', 'id=in.' + inList(ids), Object.assign({}, patch, { updated_by: ME.name }));
