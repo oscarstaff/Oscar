@@ -7,5 +7,5 @@ const cell = (b, n) => ctx.bkListCell(b, '2026-12-26', n).replace(/<[^>]+>/g, ''
 assert.equal(cell([], ['none']), 'Not needed'); assert.equal(cell(undefined, ['none', 'none']), 'Not needed'); assert.equal(cell(bk('cancelled'), ['none']), 'Not needed');
 assert.equal(cell([], ['none', 'full']), 'Not booked', 'another course still needs a class'); assert.equal(cell([], ['full']), 'Not booked'); assert.equal(cell([], ['fcpr_mh']), 'Not booked'); assert.equal(cell([], [null]), 'Not booked', 'no setting is a full class');
 assert.equal(cell([], []), 'Not booked'); assert.equal(cell([], undefined), 'Not booked', 'the setting could not be read'); assert.equal(cell(bk('booked'), ['none']), '2027-01-05', 'a booking they have is still shown');
-assert.ok(st.includes("bkListCell(bkBy[s.id], today, needBy[s.id])")); assert.ok(st.includes("sel('nex_enrolments', 'select=student_id,class_needed&deleted_at=is.null&student_id=in.'"), 'read apart from the filtered rows');
+assert.ok(st.includes("bkListCell(bkBy[s.id], today, needBy[s.id])")); assert.ok(st.includes("sel('nex_enrolments', 'select=id,student_id,stage,class_needed&deleted_at=is.null&student_id=in.'"), 'read apart from the filtered rows');
 console.log('test-classcell: all passed');
