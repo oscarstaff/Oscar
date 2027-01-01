@@ -400,17 +400,25 @@ await t('fix: the lock reason says view-only to a view-only account; people who 
   assert.match(js, /\(chk \? '<th class="nx-chk">' \+ pySelAllHtml\(bulk\) \+ '<\/th>' : ''\)/);
   assert.match(js, /pySelPrune\(bulk \? rows : \[\]\);/);
 });
-await t('the page source: plan rules that live in the route and the bind', () => {
+await t('the page source: plan rules that live in the route and the bind', async () => {
   const js = read('pipeline/pl-payments.js'), html = read('index.html'), css = read('nex.html');
   assert.ok(!/#pyPlc|data-pc=|PY_PLC\.forEach/.test(js), 'the Placement button row and its five counts are gone');
   assert.match(js, /ME\.admin && \(cCash \|\| PY\.view === 'cash'\) \? \[\['cash', 'Cash receipts', cCash\]\]/, 'Cash receipts hidden while empty');
   assert.match(js, /history\.replaceState\(history\.state, '', h\)/); assert.match(js, /if \(raw !== PY\.hq\) pyHashRead\(raw\)/);
-  assert.ok(js.includes("'&order=nex_payments(paid_on).desc.nullslast,nex_payments(created_at).desc.nullslast"), 'Drafts and Processed: the newest payment date is first');
+  assert.ok(js.includes("'&order=nex_payments(paid_on).desc.nullslast,nex_payments(created_at).desc.nullslast"), 'Processed: the newest payment date is first');
+  assert.match(js, /drafts \? await pyDraftPage\(qSel, query, from, to\)/, 'Drafts: the payment verified last is first');
+  { const grab = (x, y) => js.slice(js.indexOf(x), js.indexOf(y)); const F = new Function('selPage', 'sel', 'inList', grab('const pyWhenIn', '/* the filters that are on, as removable chips') + '; return { pyQueueLight, pyDraftPage };');
+    const P = (id, v, c) => ({ id, nex_payments: { verified_at: v, created_at: c, paid_on: '2026-12-29' } }), all = [P('old', '2026-12-29T01:00:00Z', '2026-12-29T00:00:00Z'), P('justnow', '2027-01-01T22:54:51Z', '2026-12-28T00:00:00Z'), P('atonce', null, '2026-12-31T04:00:00Z')], log = [];
+    const q = F(async (t, x, a, b) => { log.push(x); return { rows: all, total: q0.total }; }, async (t, x) => { log.push(x); return all.filter(r => x.includes(r.id)); }, l => '(' + l.join(',') + ')'), q0 = { total: 3 };
+    const full = 'select=*,nex_payments!inner(id,amount,paid_on),nex_enrolments!inner(id,student_id,stage,nex_students!inner(id,first_name,last_name,email,nex_student_paid!inner(paid_total)))';
+    assert.equal(q.pyQueueLight(full), 'select=id,created_at,nex_payments!inner(verified_at,created_at,paid_on),nex_enrolments!inner(id,nex_students!inner(id,nex_student_paid!inner(paid_total)))');
+    const r = await q.pyDraftPage(full, '&x=1', 0, 49); assert.deepEqual(r.rows.map(x => x.id), ['justnow', 'atonce', 'old']); assert.equal(r.total, 3); assert.ok(log[1].includes('&x=1&id=in.(justnow,atonce,old)'));
+    assert.deepEqual((await q.pyDraftPage(full, '', 1, 1)).rows.map(x => x.id), ['atonce'], 'page two carries on in the same order'); q0.total = 5000; await q.pyDraftPage(full, '', 0, 49); assert.match(log.at(-1), /verified_at\)\.desc\.nullslast/); }
   const cols = /function pyQueueSelect[\s\S]*?nex_payments' \+ \(payIn \? '!inner' : ''\) \+ '\(([a-z_,]+)\)/.exec(js)[1].split(',');
   ['created_at', 'paid_on', 'created_by'].forEach(c => assert.ok(cols.includes(c), 'the list is sorted by the payment\'s ' + c + ', so it has to be read too: without it the database refuses the list'));
   assert.match(js, /e\.target\.closest\('select,input,label,a,button'\)\) return; openQueueDrawer/, 'a list or tick box in a row does not open the drawer');
   assert.ok(!/Agreed fee/.test(js)); assert.match(js, /id="pdNote"/); assert.match(js, /Link to student/);
-  assert.match(html, /nex\.html\?v=406/);
+  assert.match(html, /nex\.html\?v=407/);
   ['.nx-fpop{', '.nx-fpop:not(.is-on){display:none}', '.nx-pybulk{', '.nx-pymail{', '.nx-pymeth{', '.nx-table.nx-pytable td[data-l]::before'].forEach(k => assert.ok(css.includes(k), k));
   assert.equal(NET.length, 0, 'no network call was made');
 });
