@@ -147,7 +147,7 @@ function fbRow(cur, b, i, payBy, showSeats) {
   return '<tr class="nx-tr' + (b.conf_sent && !off ? ' nx-conf' : '') + '" data-b="' + b.id + '">' + (showSeats ? '<td class="nx-chk"><input type="checkbox" data-sel="' + b.id + '"' + (FB_SEL.has(b.id) ? ' checked' : '') + ' aria-label="Select ' + esc(b.name) + '"></td>' : '') + '<td class="nx-num">' + (i + 1) + '</td><td class="nx-namecell"><div class="nx-nameline' + (FB_DUP[b.id] || b.rescheduled_from ? ' wrap' : '') + '"><b>' + (b.nex_students ? '<a href="#/students/' + b.nex_students.id + '">' + esc(b.name) + '</a>' : esc(b.name)) + '</b>' + (FB_DUP[b.id] || '') + bkFromTag(b) + (b.booking_type === 'student' || !b.booking_type ? '' : '<span class="nx-tag walk" title="' + esc([b.agent_id ? agentName(b.agent_id) : '', b.created_by ? 'Booked by ' + b.created_by : ''].filter(Boolean).join(' · ')) + '">' + (b.booking_type === 'walk_in' ? 'Walk-in' : 'Agent group') + '</span>') + (bkAgentId(b) && b.booking_type !== 'agent_group' ? (nm => '<span class="nx-tag agent" title="Agent: ' + esc(nm || 'not found') + '">Agent' + (nm ? '<span class="ag-n">: ' + esc(nm) + '</span>' : '') + '</span>')(agentName(bkAgentId(b))) : '') + (cur.kind !== 'renewal' && Array.isArray(b.sections) && b.sections.length ? '<span class="nx-tag part" title="Attends only: ' + esc(FA_SECTIONS.filter(x => b.sections.includes(x[0])).map(x => x[1]).join(', ')) + '">' + esc(FA_SECTIONS.filter(x => b.sections.includes(x[0])).map(x => x[2]).join(' + ')) + '</span>' : '') + bkWhyTag(cur, b) + '</div><span class="nx-sub" title="' + esc([fmtPhone(b.phone), b.email].filter(Boolean).join(' · ')) + '">' + esc([fmtPhone(b.phone), b.email].filter(Boolean).join(' · ') || 'No contact details') + '</span><span class="nx-sub fb-byline">' + esc(bkBookedBy(b)) + '</span></td><td class="fb-bycol"><span>' + esc(b.created_by || 'System (automatic)') + '</span><small>' + esc(b.created_at ? fmtDate(b.created_at) : '') + '</small></td>' +
       '<td class="nx-paytd">' + bookingPayCell(cur, b, payBy[b.student_id], payBy.bad) + '</td>' + (cfOn(b) ? '<td class="nx-cftd">' + cfCell(b) + '</td>' : '') + '<td class="nx-atttd">' + attCell(b) + '</td>' +
       '<td class="nx-flagcell"><div class="nx-flags">' + bookingFlags(cur, b, showSeats && !off) + '</div></td>' +
-      (showSeats && cur.kind !== 'renewal' ? '<td class="nx-seatcell">' + (b.seat_no ? '<b>Seat ' + b.seat_no + '</b>' : (off ? '' : '<button class="nx-btn sm" data-seat="' + b.id + '" title="Give the next free seat">Allocate</button>')) + '</td>' : '') +
+      (showSeats && cur.kind !== 'renewal' ? '<td class="nx-seatcell">' + (b.seat_no ? '<span class="nx-seatv"><b>Seat ' + b.seat_no + '</b>' + (ME.viewOnly ? '' : '<button type="button" class="nx-seatx" data-unseat="' + b.id + '" title="Take back seat ' + b.seat_no + '" aria-label="' + esc('Take back seat ' + b.seat_no + ' from ' + (b.name || 'this person')) + '">' + ico('x') + '</button>') + '</span>' : (off ? '' : '<button class="nx-btn sm" data-seat="' + b.id + '" title="Give the next free seat">Allocate</button>')) + '</td>' : '') +
       '<td class="nx-actcell"><div class="nx-btnrow">' + (cur.kind !== 'renewal' && !off ? (fl => '<button class="nx-btn sm icon' + (b.conf_sent ? ' nx-sentbtn' : lockCls(fl)) + '" data-conf="' + b.id + '"' + (b.conf_sent ? ' disabled title="Confirmation email already sent"' : ' title="' + lockLabel(fl, 'Email confirmation', LOCK.flag) + '"' + lockIf(fl, LOCK.flag)) + ' aria-label="' + (b.conf_sent ? 'Confirmation email already sent to ' + esc(b.name) : lockLabel(fl, 'Email confirmation to ' + b.name, LOCK.flag)) + '">' + ico('mail') + '</button>')(canFlag()) : '') + '<button class="nx-btn sm" data-edit="' + b.id + '">Edit</button></div></td></tr>';
 }
 function fbTable(cur, live, payBy, showSeats) {
@@ -374,6 +374,19 @@ function bindFirstAid(cur, books, ctx) {
     }
     toast('Yatra could not allocate a seat. Try again.', true);
   };
+  /* Take back a seat (Sanny, 2 Jan 2027): the person stays booked, the seat is free for someone else. Only if it is still the seat shown here. Undo gives the same seat back when nobody has taken it. */
+  const freeSeat = async x => {
+    const n = x.seat_no, gone = e => /did not change anything/i.test(e.message); if (!n) return;
+    try {
+      await upd('nex_class_bookings', 'id=eq.' + x.id + '&seat_no=eq.' + n, { seat_no: null }); x.seat_no = null;
+      toast('Seat ' + n + ' taken back from ' + (x.name || 'booking') + '. They are still booked.', false, async () => {
+        try { await upd('nex_class_bookings', 'id=eq.' + x.id + '&seat_no=is.null', { seat_no: n }); x.seat_no = n; }
+        catch (e) { await patchRow(x.id, true); throw /duplicate|unique/i.test(e.message) ? new Error('Seat ' + n + ' has been given to someone else. Press Allocate for the next free one.') : gone(e) ? new Error('The seat was changed again after you took it back.') : e; }
+        await patchRow(x.id, true);
+      });
+    } catch (e) { await patchRow(x.id, true); return showError(gone(e) ? new Error('Someone else has just changed this seat. The list now shows what it is.') : e, 'The seat was not taken back'); }
+    await patchRow(x.id, true); const f = $('[data-seat="' + x.id + '"]'); if (f && (!document.activeElement || document.activeElement === document.body)) f.focus({ preventScroll: true });
+  };
   /* Mass flag setter: tick bookings, then set a flag on all of them at once */
   const massBtn = () => {
     const bt = $('#faMass'); if (!bt || !canFlag()) return;   /* others see it locked for a different reason (set when the page is drawn) */
@@ -414,6 +427,7 @@ function bindFirstAid(cur, books, ctx) {
     $$('[data-flag]', box).forEach(b => b.onclick = e => { e.stopPropagation(); const x = by(b.dataset.fb); if (x) flagClick(x, b.dataset.flag); });
     $$('[data-why]', box).forEach(b => b.onclick = e => { e.stopPropagation(); const x = by(b.dataset.why); if (x) renWhyModal(x, () => patchRow(x.id)); });
     $$('[data-seat]', box).forEach(b => b.onclick = e => { e.stopPropagation(); const x = by(b.dataset.seat); if (x) { b.disabled = true; allocSeat(x).then(() => { if (b.isConnected) b.disabled = false; }); } });
+    $$('[data-unseat]', box).forEach(b => b.onclick = e => { e.stopPropagation(); const x = by(b.dataset.unseat); if (x) { b.disabled = true; freeSeat(x).finally(() => { if (b.isConnected) b.disabled = false; }); } });
     $$('[data-sel]', box).forEach(c => c.onchange = () => { if (c.checked) FB_SEL.add(c.dataset.sel); else FB_SEL.delete(c.dataset.sel); selAllState(); massBtn(); });
     const all = $('#fbSelAll'); if (all) all.onchange = () => { const shown = fbRows(ctx.live || []).map(x => x.id), some = shown.some(id => FB_SEL.has(id)) && !shown.every(id => FB_SEL.has(id));   /* a dash (some ticked): the next press clears them, it does not tick everyone */
       shown.forEach(id => all.checked && !some ? FB_SEL.add(id) : FB_SEL.delete(id)); $$('[data-sel]', box).forEach(c => c.checked = FB_SEL.has(c.dataset.sel)); selAllState(); massBtn(); };

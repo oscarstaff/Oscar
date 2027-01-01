@@ -106,4 +106,7 @@ t('Confirmation: hidden until the column exists; Sent and Yes tick boxes; names 
   assert.match(src, /if \(f && \(!document\.activeElement \|\| document\.activeElement === document\.body\)\) f\.focus/, 'a save never takes the keyboard away from what they are typing');
   ctx.ME.viewOnly = true; assert.equal((cfCell({ id: 'a', confirmed: null }).match(/ disabled/g) || []).length, 2); ctx.ME.viewOnly = false;
 });
+t('a seat can be taken back: a button beside the seat, only if it is still that seat, and Undo gives the same one', () => {
+  assert.match(src, /data-unseat="' \+ b\.id/); assert.match(src, /'&seat_no=eq\.' \+ n, \{ seat_no: null \}/); assert.match(src, /'&seat_no=is\.null', \{ seat_no: n \}/); assert.match(src, /ME\.viewOnly \? '' : '<button type="button" class="nx-seatx"/);
+});
 console.log('test-firstaid: all ' + n + ' tests passed');
