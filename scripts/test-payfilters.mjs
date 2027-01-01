@@ -418,7 +418,7 @@ await t('the page source: plan rules that live in the route and the bind', async
   ['created_at', 'paid_on', 'created_by'].forEach(c => assert.ok(cols.includes(c), 'the list is sorted by the payment\'s ' + c + ', so it has to be read too: without it the database refuses the list'));
   assert.match(js, /e\.target\.closest\('select,input,label,a,button'\)\) return; openQueueDrawer/, 'a list or tick box in a row does not open the drawer');
   assert.ok(!/Agreed fee/.test(js)); assert.match(js, /id="pdNote"/); assert.match(js, /Link to student/);
-  assert.match(html, /nex\.html\?v=408/);
+  assert.match(html, /nex\.html\?v=409/);
   ['.nx-fpop{', '.nx-fpop:not(.is-on){display:none}', '.nx-pybulk{', '.nx-pymail{', '.nx-pymeth{', '.nx-table.nx-pytable td[data-l]::before'].forEach(k => assert.ok(css.includes(k), k));
   assert.equal(NET.length, 0, 'no network call was made');
 });
