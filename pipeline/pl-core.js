@@ -186,6 +186,16 @@ function payReasonErr(v) {
 /* closed enrolments. The list is one constant: change it here. A move or a new payment into a closed enrolment is allowed, with a warning and a tick. */
 const ENR_CLOSED = ['certificate_issued', 'not_interested', 'blended', 'issue'];
 const enrClosed = e => !!(e && (e.closed_at || ENR_CLOSED.indexOf(e.stage) >= 0));
+/* Paid and fee, one line for a person: once a new course is open, a finished course (certificate issued) and the money paid for it are left out of the line. Left as the whole total when it cannot be told apart:
+   no other course open, or any of their course money is on no enrolment. Not interested and the other closed stages still count, because that money is often for the course they moved to.
+   shown: the enrolments on the row. every: all their live enrolments (a Status or Course filter leaves some out of the row). It is only what the line says: who is a Student still goes by everything paid. */
+const enrDone = e => !!e && e.stage === 'certificate_issued';
+const enrNow = list => { const open = (list || []).filter(e => !enrDone(e)); return open.length ? open : (list || []); };
+function courseMoney(shown, every, pays) {
+  const loose = (pays || []).some(p => !p.enrolment_id && !payClass(p) && (payConfirmed(p) || p.verify_status === 'pending_verification')), use = loose ? (shown || []) : enrNow(shown), ids = new Set(use.map(e => e.id)),
+    out = new Set(loose ? [] : (every || []).concat(shown || []).map(e => e.id).filter(id => !ids.has(id)));
+  return { fee: use.reduce((t, e) => t + Number(e.fee || 0), 0), has: x => !out.has(x.enrolment_id) };
+}
 const ENR_CLOSED_WARN = 'This enrolment is closed. The payment will be added to a closed enrolment.';
 /* the key that says two payments may be the same one: same student, date and amount, and the same reference when both have one. Voided and not-received payments are ignored. */
 function payDupKey(p) { return [p.student_id || '', p.paid_on || '', Number(p.amount || 0).toFixed(2)].join('|'); }
