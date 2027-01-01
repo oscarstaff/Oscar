@@ -202,7 +202,19 @@ function pyTableSelect(fq) {
 /* Drafts and Processed: the queue row, its payment, and the enrolment's student. The list is sorted by the payment's created_at or paid_on: a column it is sorted by has to be in this list, or the database refuses the whole read (31 Dec 2026) */
 function pyQueueSelect(fq, drafts, noVoid, plcCol) {
   const payIn = drafts || noVoid || pyHas(fq, 'nex_payments.'), enrIn = pyHas(fq, 'nex_enrolments.'), bel = pyHas(fq, 'nex_enrolments.nex_students.nex_student_paid.');
-  return 'select=*,nex_payments' + (payIn ? '!inner' : '') + '(id,amount,paid_on,created_at,created_by,payer_name,reference,method,student_id,verify_status),nex_enrolments' + (enrIn ? '!inner' : '') + '(id,student_id,qualification_id,stage,fee' + plcCol + ',nex_students' + (bel ? '!inner' : '') + '(id,first_name,last_name,email' + (bel ? ',nex_student_paid!inner(paid_total)' : '') + '))';
+  return 'select=*,nex_payments' + (payIn ? '!inner' : '') + '(id,amount,paid_on,created_at,created_by,payer_name,reference,method,student_id,verify_status,verified_at),nex_enrolments' + (enrIn ? '!inner' : '') + '(id,student_id,qualification_id,stage,fee' + plcCol + ',nex_students' + (bel ? '!inner' : '') + '(id,first_name,last_name,email' + (bel ? ',nex_student_paid!inner(paid_total)' : '') + '))';
+}
+/* Drafts is a work list: the payment verified last is first, whatever its payment date (Sanny, 2 Jan 2027: one just verified was lost in the middle). A payment verified the moment it was added has no
+   verified time saved, so the time it was added counts. The database cannot sort by "one or the other", so a light list of every match (ids and two times) is sorted here and only the page on screen is read in full. */
+const pyWhenIn = r => Date.parse((r.nex_payments || {}).verified_at || (r.nex_payments || {}).created_at || '') || 0;
+const pyNewestIn = L => L.slice().sort((a, b) => pyWhenIn(b) - pyWhenIn(a) || String((b.nex_payments || {}).paid_on || '').localeCompare(String((a.nex_payments || {}).paid_on || '')) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+function pyQueueLight(full) { return full.replace('select=*,', 'select=id,created_at,').replace(/(nex_payments(?:!inner)?)\([^()]*\)/, '$1(verified_at,created_at,paid_on)').replace(/(nex_enrolments(?:!inner)?)\(.*?,(nex_students(?:!inner)?)\(id,first_name,last_name,email/, '$1(id,$2(id'); }
+async function pyDraftPage(select, filters, from, to) {
+  const all = await selPage('nex_payment_queue', pyQueueLight(select) + '&order=created_at.desc,id.asc' + filters, 0, 999);
+  if (all.total > all.rows.length) return selPage('nex_payment_queue', select + '&order=nex_payments(verified_at).desc.nullslast,created_at.desc,id.asc' + filters, from, to);   /* more than one read can bring: the database sorts */
+  const ids = pyNewestIn(all.rows).slice(from, to + 1).map(r => r.id); if (!ids.length) return { rows: [], total: all.total };
+  const got = new Map((await sel('nex_payment_queue', select + filters + '&id=in.' + inList(ids))).map(r => [r.id, r]));
+  return { rows: ids.map(i => got.get(i)).filter(Boolean), total: all.total };
 }
 /* the filters that are on, as removable chips: [keys it clears, words] */
 function pyChips(view) {
@@ -339,14 +351,15 @@ function bindPayments() {
         const drafts = PY.view === 'drafts';   /* Drafts: confirmed payments only, so the payment is embedded as !inner and filtered */
         const noVoid = PAYM.col && !drafts;   /* Processed leaves out voided payments (the Drafts filter already needs a confirmed payment) */
         const fq = pyFilterQ(PY.view, true);
-        let query = pyQueueSelect(fq, drafts, noVoid, plcCol) + '&order=nex_payments(paid_on).desc.nullslast,nex_payments(created_at).desc.nullslast,created_at.desc,id.asc';   /* by the payment date, as on the other tabs */
+        const qSel = pyQueueSelect(fq, drafts, noVoid, plcCol), qOrd = '&order=nex_payments(paid_on).desc.nullslast,nex_payments(created_at).desc.nullslast,created_at.desc,id.asc';   /* Processed: by the payment date, as on the other tabs. Drafts: pyDraftPage */
+        let query = '';
         if (drafts) query += '&' + payQueueFilter(PY.sub);
         else query += '&processing_step=eq.processed' + (noVoid ? '&nex_payments.voided_at=is.null' : '');
         query += fq;
         /* the search runs in the database (not on the 50 rows on screen), so the counts and the page buttons stay right */
         let noMatch = false;
         if (q) { const s = await pySearchFilter(q, PY.view); capNote = s.capped; if (s.filter) query += s.filter; else noMatch = true; }
-        if (noMatch) { rows = []; total = 0; } else ({ rows, total } = await selPage('nex_payment_queue', query, from, to));
+        if (noMatch) { rows = []; total = 0; } else ({ rows, total } = drafts ? await pyDraftPage(qSel, query, from, to) : await selPage('nex_payment_queue', qSel + qOrd + query, from, to));
         if (mine !== seq) return;
         if (PAYT.ok && rows.length) await pmPendingOf(rows.map(r => r.payment_id).filter(Boolean)).catch(() => ({}));   /* a payment waiting for a transfer check cannot be changed: its row has no edit and no tick box */
         if (mine !== seq) return;
