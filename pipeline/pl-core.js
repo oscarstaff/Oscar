@@ -190,7 +190,7 @@ const enrClosed = e => !!(e && (e.closed_at || ENR_CLOSED.indexOf(e.stage) >= 0)
    no other course open, or any of their course money is on no enrolment. Not interested and the other closed stages still count, because that money is often for the course they moved to.
    shown: the enrolments on the row. every: all their live enrolments (a Status or Course filter leaves some out of the row). It is only what the line says: who is a Student still goes by everything paid. */
 const enrDone = e => !!e && e.stage === 'certificate_issued';
-const enrNow = list => { const open = (list || []).filter(e => !enrDone(e)); return open.length ? open : (list || []); };
+const enrNow = list => { const l = list || []; return l.some(e => !enrClosed(e)) ? l.filter(e => !enrDone(e)) : l; };   /* a Not interested course beside a finished one is not a new course */
 function courseMoney(shown, every, pays) {
   const loose = (pays || []).some(p => !p.enrolment_id && !payClass(p) && (payConfirmed(p) || p.verify_status === 'pending_verification')), use = loose ? (shown || []) : enrNow(shown), ids = new Set(use.map(e => e.id)),
     out = new Set(loose ? [] : (every || []).concat(shown || []).map(e => e.id).filter(id => !ids.has(id)));

@@ -3,7 +3,7 @@ import fs from 'node:fs'; import vm from 'node:vm'; import assert from 'node:ass
 const c = fs.readFileSync('pipeline/pl-core.js', 'utf8'), st = fs.readFileSync('pipeline/pl-students.js', 'utf8');
 const pick = (a, b) => c.slice(c.indexOf(a), c.indexOf(b, c.indexOf(a)));
 const ctx = vm.createContext({});
-vm.runInContext('const payClass = p => p.pay_for === "class";' + pick('const payConfirmed =', '\n') + pick('const enrDone =', 'const ENR_CLOSED_WARN') + ';this.courseMoney = courseMoney; this.enrNow = enrNow;', ctx);
+vm.runInContext('const payClass = p => p.pay_for === "class";' + pick('const payConfirmed =', '\n') + pick('const ENR_CLOSED =', 'const ENR_CLOSED_WARN').split('/* Paid and fee')[0] + pick('const enrDone =', 'const ENR_CLOSED_WARN') + ';this.courseMoney = courseMoney; this.enrNow = enrNow;', ctx);
 const old = { id: 'a', stage: 'certificate_issued', fee: 1300 }, now = { id: 'b', stage: 'checklist_sent', fee: 1500 }, other = { id: 'c', stage: 'not_interested', fee: 1000 };
 const P = (amount, enrolment_id, x) => Object.assign({ amount, enrolment_id, verify_status: 'confirmed' }, x);
 const line = (shown, every, pays) => { const m = ctx.courseMoney(shown, every, pays); return [pays.filter(p => p.verify_status === "confirmed" && m.has(p)).reduce((t, p) => t + p.amount, 0), m.fee]; };
@@ -19,6 +19,8 @@ assert.deepEqual(line(both, both, op.concat(P(60, null, { pay_for: 'class' })).f
 assert.equal(ctx.courseMoney(both, both, op.concat(P(60, null, { pay_for: 'class' }))).fee, 1500, 'class money is not course money');
 assert.deepEqual(line([now, other], [now, other], [P(500, 'c')]), [500, 2500], 'not interested still counts');
 assert.deepEqual(line([now, { id: 'd', stage: 'processed', fee: 700 }], undefined, [P(100, 'd'), P(50, 'gone')]), [150, 2200], 'two open courses, and money on a removed enrolment, as before');
+for (const stage of ['not_interested', 'blended', 'issue']) assert.deepEqual(line([{ id: 'c', stage, fee: 1500 }, old], undefined, [P(1300, 'a')]), [1300, 2800], stage + ' is not a new course');
+assert.deepEqual(line([now, old, other], undefined, op.concat(P(500, 'c'))), [500, 2500], 'beside an open course');
 assert.deepEqual(line(undefined, undefined, []), [0, 0]);
 assert.deepEqual([...ctx.enrNow(both)].map(e => e.id), ['b']); assert.deepEqual([...ctx.enrNow([old])].map(e => e.id), ['a']);
 assert.ok(st.includes("const isStudent = grossPaid >= STUDENT_MIN") && st.includes('paidNet: totalPaid'), 'who is a Student, and the placement minimum, still go by everything paid');
