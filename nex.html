@@ -505,6 +505,14 @@ html[data-theme^="pro"] .rd-legend,html[data-theme^="pro"] .rd-sum{padding-left:
 /* The Students card on an aged care (pl-batches.js). Header, quota line, tabs and names all start at the same left edge (--ac-pad).
    A row: name, shift and logbook flag on top, course and stage under it, actions on the right. One filled button at most; Withdraw is red, quiet and set apart. */
 #acStu{--ac-pad:var(--nx-pad,20px)}
+/* the optional roster on an aged care (rgHtml in pl-batches.js) */
+.rg th,.rg td{padding:8px 10px}
+.rg .rg-d{text-align:center;width:52px;padding:0}
+.rg .rg-d label{display:block;padding:9px 0;cursor:pointer}
+.rg .rg-d input{width:16px;height:16px;margin:0;vertical-align:middle;cursor:inherit}
+.rg .rg-d input:disabled{cursor:not-allowed}
+.rg .rg-sh td{background:var(--nx-sunken);padding:7px 10px}
+.rg tfoot td{padding-top:10px;padding-bottom:10px}
 #acStu .ac-quota{padding:10px var(--ac-pad) 0;color:var(--nx-ink-3)}
 #acStu .ac-tabs{border-top:0;padding:10px var(--ac-pad) 4px}
 #acStu .ac-body{padding:0 var(--ac-pad) 12px}
