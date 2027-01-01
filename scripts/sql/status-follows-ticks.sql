@@ -1,3 +1,4 @@
+-- APPLIED to the live project 2 Jan 2027 (18 USI warnings added, 1 enrolment moved).
 -- Asked by Sanny 2 Jan 2027: the status follows the ticks. Every document ticked = Docs completed, not every document ticked = Incomplete docs. Nothing in yet = Checklist sent.
 -- 1. nex_enrol_stage_rules: when a person picks Checklist sent, Incomplete docs or Docs completed, the ticks decide which of the three it is. Any staff member who can edit may pick them, paid or not.
 --    Also for a new enrolment added by hand. Only when a status is changed: an enrolment that is at Docs completed with documents missing today stays as it is. A course with no document list is as before.
