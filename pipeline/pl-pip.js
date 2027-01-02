@@ -51,11 +51,11 @@ const PETS = [
   { id: 'ibby', name: 'Ibby', animal: 'Australian white ibis' },
   { id: 'vipex', name: 'Vipex', animal: 'green pit viper' },
   { id: 'beaky', name: 'Beaky', animal: 'little blue penguin' },
-  { id: 'gappy', name: 'Gappy', animal: 'pig', only: 'Sanskar Pokharel' }   /* only: this person's own pet; nobody else sees it or can have it */
+  { id: 'gappy', name: 'Gappy', animal: 'pig' },
+  { id: 'snowflake', name: 'Snowflake', animal: 'Persian cat' }
 ];
 function petArt(id) { return typeof PET_ART !== 'undefined' && PET_ART && PET_ART[id] || null; }
-function petMine(id) { const p = PETS.find(x => x.id === id); return !p || !p.only || (typeof ME !== 'undefined' && !!ME && ME.name === p.only); }
-function petHas(id) { return id === 'pip' || petMine(id) && !!(petArt(id) && typeof petArt(id).face === 'function'); }
+function petHas(id) { return id === 'pip' || !!(petArt(id) && typeof petArt(id).face === 'function'); }
 /* the chosen pet, as saved in My view; anything unknown or not drawable counts as Pip */
 function petPick() { const id = typeof VW !== 'undefined' && VW.d && VW.d.pet; return PETS.find(p => p.id === id && petHas(p.id)) || PETS[0]; }
 function petName() { return petPick().name; }
