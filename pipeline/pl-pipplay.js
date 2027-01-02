@@ -1,5 +1,5 @@
 'use strict';
-/* pl-pipplay.js · Yatra · the pets that come out to play when nobody has touched Yatra for 10 minutes (Pip, Yognose, Nekky, Ibby, Vipex, Beaky and Gappy).
+/* pl-pipplay.js · Yatra · the pets that come out to play when nobody has touched Yatra for 10 minutes (Pip, Yognose, Nekky, Ibby, Vipex, Beaky, Gappy and Snowflake).
    One of the Yatra files loaded by nex.html (list and order: PL_FILES in the loader). All of them share one global scope.
    It is an extra: if this file does not load, Yatra opens as normal and everyone simply has Pip as the helper (petHas in pl-pip.js).
    The drawings and moves come from Sanny's preview (23 Dec 2026). Each frame is a 72 x 58 grid of colour letters, painted as SVG rects;
@@ -371,6 +371,63 @@ const BK_POSE = {
 };
 const BK_FISH = ['....yyyy......y', '..yyyyyyyy..yyy', '.yEyyyyyyyyyyy.', 'yyyyyYyYyYyyyy.', '.YYYYYYYYY..YYY', '....YYYY......Y'], BK_FISHCOL = { y: '#c3d0da', Y: '#8ea2b2', E: '#0d1620' };
 
+/* ---------- Snowflake, a white Persian cat (2 Jan 2027) ----------
+   All fluff: a round face with a flat nose and blue eyes, a big ruff, short legs under a long coat and a plume of a tail. Same parts and grid as Gappy and Beaky (pzGrid). */
+const SN_COL = { o: '#6d7b91', q: '#bac6d6', W: '#ffffff', g: '#edf2f8', G: '#d5dfea', D: '#bfccdc', i: '#f4b9c4', n: '#e5808f', e: '#63b7ee', E: '#101a2a', s: '#ffffff', m: '#7d8a9f', T: '#ea8391', p: '#f2a9b6' };
+function snDraw(o) {
+  const Z = pzGrid('o', 'q'), { part, oval, put } = Z, G = 56, b = o.b || 0, low = o.lie ? 9 : o.sit ? 2 : o.low || 0, bx = 27, by = 38 + b + low;
+  const coat = (u, v) => v > .62 ? 'D' : v > .25 ? 'G' : v > -.15 || u < -.75 ? 'g' : 'W';
+  /* an oval whose edge is cut into n tufts */
+  const fluff = (add, cx, cy, rx, ry, n, amp, c) => { for (let y = Math.floor(cy - ry * 1.3); y <= cy + ry * 1.3; y++) for (let x = Math.floor(cx - rx * 1.3); x <= cx + rx * 1.3; x++) { const u = (x - cx) / rx, v = (y - cy) / ry, t = ((Math.atan2(v, u) / (2 * Math.PI) + 1) * n) % 1; if (Math.hypot(u, v) <= 1 - amp + amp * 1.9 * t) add(x, y, (c || coat)(u, v)); } };
+  const strands = (list, c) => list.forEach(p => { for (let k = 0; k < p[2]; k++) put(p[0] - (k >> 1), p[1] + k, c); });
+  const leg = (x, dx, up, far) => part(add => { const top = by + 5, foot = G - (up || 0); for (let y = top; y <= foot; y++) { const k = (y - top) / Math.max(1, foot - top), X = x + dx * k; for (let i = 0; i < 6; i++) add(X + i, y, far ? 'D' : i > 3 ? 'G' : 'g'); } for (let i = 0; i < 8; i++) { add(x + dx + i, foot, far ? 'D' : 'G'); add(x + dx + i, foot - 1, far ? 'D' : 'W'); } });
+  /* the tail: a plume. up = how high it stands */
+  const tail = up => { const w = o.w || 0, P = o.lie ? [[8, 51, 4], [13, 54, 4.5], [20, 54, 4], [27, 54, 3]] : o.sit ? [[9, 50, 5], [14, 54, 4.5], [22, 54, 3.6]] : [[12, by - 2, 4], [8 + w * .3, by - 7 - up * .4, 5.5], [7 + w * .7, by - 13 - up * .8, 6.5], [9 + w, by - 19 - up, 5]]; part(add => P.forEach((p, i) => { const n = P[i + 1] || p; for (let k = 0; k < 6; k++) { const q = k / 6; fluff(add, p[0] + (n[0] - p[0]) * q, p[1] + (n[1] - p[1]) * q, p[2] + (n[2] - p[2]) * q, p[2] + (n[2] - p[2]) * q, 9, .16, (u, v) => u > .5 ? 'G' : v > .5 ? 'G' : 'W'); } })); };
+  if (!o.lie && !o.sit) tail(o.up || 0);
+  const n = o.near || [0, 0, 0, 0], f = o.far || [0, 0, 0, 0];
+  if (!o.lie && !o.sit) { leg(bx - 10, f[0], f[1], true); leg(bx + 13, f[2], f[3], true); leg(bx - 15, n[0], n[1]); leg(bx + 7, n[2], n[3]); }
+  if (o.sit) { part(add => fluff(add, 24, 44 + b, 14, 12.5, 21, .1)); part(add => fluff(add, 34, 38 + b, 11, 15, 19, .1)); if (!o.paw) leg(33, 1, 0); leg(39, 1, 0); tail(0); }
+  else if (o.arch) part(add => { fluff(add, bx - 2, by - 5, 15, 13, 19, .2); fluff(add, bx + 9, by - 2, 13, 12, 17, .18); fluff(add, bx - 8, by + 1, 12, 11, 15, .18); });
+  else part(add => fluff(add, bx, by, 20, o.lie ? 10 : 12.5, 27, .1));
+  if (!o.sit) strands(o.lie ? [[16, 44, 4], [22, 42, 3], [28, 45, 4], [12, 48, 3]] : [[14, by - 5, 4], [20, by - 8, 3], [26, by - 4, 4], [18, by + 2, 4], [30, by + 2, 3], [24, by + 4, 4]], 'G');
+  else strands([[18, 40, 4], [22, 46, 4], [28, 42, 4], [16, 48, 3]], 'G');
+  if (o.lie && !o.curl) [[40, 0], [48, 1]].forEach(q => part(add => { for (let i = 0; i < 9; i++) for (let j = 0; j < 3; j++) if (!(j === 0 && (i === 0 || i === 8))) add(q[0] + i, 54 + j, j ? 'G' : 'W'); }));
+  if (o.lie) tail(0);
+  /* head: ruff, ears, face */
+  const hx = (o.sit ? 38 : 48) + (o.hx || 0), hy = by - (o.sit ? 20 : o.lie ? 6 : 10) + (o.hy || 0);
+  part(add => fluff(add, hx, hy + 4, 14.5, 12.5, 23, .13));
+  const ear = (x, d) => part(add => { for (let j = 0; j < 8; j++) { const w = 1.5 + j * .62; for (let k = -w; k <= w; k++) { const c = Math.abs(k) < w - 1.6 && j > 2 ? 'i' : 'W'; add(x + k + d * (o.flat ? 2.2 - j * .3 : (7 - j) * .22), hy - 15 + j + (o.flat ? 3 : 0), c); } } }); ear(hx - 8, -1); ear(hx + 8, 1);
+  part(add => fluff(add, hx, hy, 12.5, 10.5, 25, .07, (u, v) => v > .7 ? 'G' : v > .35 || Math.abs(u) > .82 ? 'g' : 'W'));
+  const ey = hy - 1;
+  [-1, 1].forEach(d => { const x = hx + d * 5.5;
+    if (o.shut) { for (let i = -3; i <= 3; i++) put(x + i, ey + (Math.abs(i) > 1 ? 0 : 1) + (o.happy ? (Math.abs(i) > 1 ? 1 : -1) : 0), 'o'); return; }
+    const r = o.fright ? 3.9 : 3.3; oval(put, x, ey, r + .9, r + .9, 'o'); oval(put, x, ey, r, r, 'e'); const wide = o.fright ? 0 : 1; for (let j = -2; j <= 2; j++) for (let i = -wide; i <= wide; i++) if (!(wide && Math.abs(j) === 2 && i)) put(x + i, ey + j, 'E'); });
+  if (!o.shut) [-1, 1].forEach(d => put(hx + d * 5.5 - 2, ey - 2, 's'));
+  /* flat nose, high between the eyes */
+  put(hx - 1, hy + 2, 'n'); put(hx, hy + 2, 'n'); put(hx + 1, hy + 2, 'n'); put(hx, hy + 3, 'n');
+  if (o.open) { part(add => { for (let j = 0; j < (o.open > 1 ? 4 : 3); j++) for (let i = -2; i <= 2; i++) if (!(j > 1 && Math.abs(i) === 2)) add(hx + i, hy + 5 + j, j ? 'T' : 'n'); }); if (o.fright) { put(hx - 1, hy + 5, 's'); put(hx + 1, hy + 5, 's'); } }
+  else [[0, 4], [-1, 5], [-2, 5], [-3, 4], [1, 5], [2, 5], [3, 4]].forEach(p => put(hx + p[0], hy + p[1], 'm'));
+  [[-8, 4], [-9, 5], [8, 4], [9, 5]].forEach(p => put(hx + p[0], hy + p[1], 'p'));
+  if (o.tongue) { put(hx, hy + 6, 'T'); put(hx + 1, hy + 6, 'T'); put(hx, hy + 7, 'T'); put(hx + 1, hy + 7, 'T'); }
+  if (o.paw) { const q = o.paw, x = hx + q[0], y = hy + q[1]; part(add => { const sx = 36, sy = 42 + b; for (let k = 0; k <= 14; k++) { const t = k / 14; for (let i = -2; i <= 2; i++) for (let j = -1; j <= 1; j++) add(sx + (x - sx) * t + i, sy + (y - sy) * t + j, i > 0 ? 'G' : 'g'); } oval(add, x, y, 3.6, 3.2, 'W'); }); put(x - 1, y - 1, 'p'); put(x + 1, y - 1, 'p'); put(x, y + 1, 'p'); }
+  return Z.g;
+}
+const SN_STEP = (s, l, x) => [{ near: [-s, 0, s, 0], far: [s, 0, -s, 0] }, { near: [0, l, 0, 0], far: [0, 0, 0, l], b: -1, w: 1 }, { near: [s, 0, -s, 0], far: [-s, 0, s, 0], w: 2 }, { near: [0, 0, 0, l], far: [0, l, 0, 0], b: -1, w: 1 }].map(q => snDraw(Object.assign({}, x, q)));
+const SN_POSE = {
+  walk: () => SN_STEP(3, 2), run: () => SN_STEP(7, 5, { flat: 1, up: -4 }),
+  stand: () => [{}, { w: 2 }, { w: 1, shut: 1 }].map(snDraw),
+  sit: () => [{ sit: 1 }, { sit: 1, b: -1 }, { sit: 1, shut: 1 }].map(snDraw),
+  groom: () => [{ sit: 1, paw: [5, 8], tongue: 1, shut: 1, hy: 2 }, { sit: 1, paw: [7, 4], shut: 1, hy: 3, hx: 1 }].map(snDraw),
+  meow: () => [{ sit: 1 }, { sit: 1, open: 2, shut: 1, hy: -2 }].map(snDraw),
+  stalk: () => [{ low: 6, up: -4, w: -3, near: [-2, 0, 2, 0] }, { low: 6, up: -4, w: 4, near: [-2, 0, 2, 0], hy: 1 }].map(snDraw),
+  pounce: () => [{ b: -7, flat: 1, open: 1, near: [-9, 8, 10, 12], far: [-7, 10, 11, 13], up: -2 }].map(snDraw),
+  bat: () => [{ sit: 1, paw: [14, 12], hx: 1 }, { sit: 1, paw: [15, 18], hx: 2, hy: 2, open: 1 }].map(snDraw),
+  loaf: () => [{ lie: 1, shut: 1, happy: 1 }, { lie: 1, shut: 1, happy: 1, b: -1 }].map(snDraw),
+  sleep: () => [{ lie: 1, curl: 1, shut: 1, hy: 5 }, { lie: 1, curl: 1, shut: 1, hy: 5, b: -1 }].map(snDraw),
+  fright: () => [{ arch: 1, fright: 1, flat: 1, open: 2, up: 3, b: -1 }, { arch: 1, fright: 1, flat: 1, open: 2, up: 4, b: -2, w: 1 }].map(snDraw)
+};
+const SN_YARN = ['...rrrrr...', '..rRrrRrr..', '.rRrrRrrRr.', 'rRrrRrrRrrr', 'rrrRrrRrrRr', 'rrRrrRrrRrr', 'rRrrRrrRrrr', '.rrRrrRrrR.', '..rRrrRrr..r', '...rrrrr.rr.'], SN_YARNCOL = { r: '#e25b7a', R: '#b53f5c' };
+
 const PET_ART = {
   pip: { name: 'Pip', kind: 'Tibetan mastiff', col: PP_COL, pose: PP_POSE, fps: { walk: 7, run: 11, stand: 2, sit: 3, bow: 5, chase: 9, lie: 1, sleep: .8, fright: 12 }, sp: [95, 430], order: ['wander', 'fetch', 'wander', 'zoom', 'chase', 'wander', 'nap'],
     acts: {
@@ -418,7 +475,15 @@ const PET_ART = {
       /* round and round the screen on his tummy */
       belly: async a => { await a.pose('flap', 700); for (let i = 0; i < 4; i++) await a.go(i % 2 ? a.spot() : [a.side(), a.spot()[1]], 1, 'slide', 400, 'cubic-bezier(.3,.3,.5,1)'); await a.pose('glide', 1300); await a.pose('stand', 900); },
       fish: async a => { const bx = a.away(); await a.pose('look', 700); a.place(bx); await a.pose('call', 800); await a.go([a.beside(bx), a.y], 1, 'slide', 380, 'cubic-bezier(.2,.5,.4,1)'); a.drop(1); await a.pose('fish', 1500); await a.pose('gulp', 1100); await a.pose('flap', 900); },
-      call: async a => { await a.pose('call', 1700); await a.pose('preen', 2000); }, nap: async a => { await a.pose('sleep', 5600); } }, prop: [BK_FISH, BK_FISHCOL] }
+      call: async a => { await a.pose('call', 1700); await a.pose('preen', 2000); }, nap: async a => { await a.pose('sleep', 5600); } }, prop: [BK_FISH, BK_FISHCOL] },
+  snowflake: { name: 'Snowflake', kind: 'Persian cat', col: SN_COL, pose: SN_POSE, fps: { walk: 6, run: 11, stand: 1.1, sit: 1.1, groom: 3, meow: 2, stalk: 5, pounce: 1, bat: 5, loaf: .8, sleep: .8, fright: 12 }, sp: [55, 340], order: ['wander', 'yarn', 'groom', 'wander', 'zoom', 'loaf', 'nap'],
+    acts: {
+      wander: async a => { await a.go(a.spot(), 0); await a.pose('meow', 1000); await a.pose('sit', 1600); },
+      /* a ball of wool: watch it, creep up, pounce, and bat it about */
+      yarn: async a => { const bx = a.away(); await a.pose('sit', 500); a.toss(bx); await a.pose('sit', 1400); await a.go([a.beside(bx) + (bx > a.x ? -120 : 120), a.y], 0, 'stalk', 60); a.face(bx); await a.pose('stalk', 1100); a.show('pounce'); await a.leap(a.beside(bx)); await a.pose('bat', 2200); a.drop(); await a.pose('sit', 1000); },
+      groom: async a => { await a.pose('groom', 3200); await a.pose('sit', 900); },
+      zoom: async a => { await a.pose('stalk', 900); for (let i = 0; i < 3; i++) await a.go([a.side(), a.spot()[1]], 1); await a.pose('sit', 1500); },
+      loaf: async a => { await a.pose('loaf', 4200); }, nap: async a => { await a.pose('loaf', 1200); await a.pose('sleep', 5600); } }, prop: [SN_YARN, SN_YARNCOL] }
 };
 const ppRects = (rows, col, ox) => rows.map((row, y) => { let r = ''; for (let x = 0; x < row.length;) { const c = row[x]; let e = x + 1; while (e < row.length && row[e] === c) e++; if (c !== '.') r += '<rect x="' + (x + (ox || 0)) + '" y="' + y + '" width="' + (e - x) + '" height="1" fill="' + (col[c] || c) + '"/>'; x = e; } return r; }).join('');
 const ppCache = {};
@@ -442,7 +507,8 @@ const PET_FACE = {
   ibby: { box: [33, 1, 34, 34], awake: () => ibDraw(IBU), shut: () => ibDraw(Object.assign({ shut: 1 }, IBU)), perk: () => ibDraw(Object.assign({ chip: 1 }, IBU)), nap: () => IB_POSE.sleep()[0] },
   vipex: { box: [7, 9, 52, 52], awake: () => vpCoil(34, 19), shut: () => vpCoil(34, 19, { shut: 1 }), perk: () => vpCoil(34, 19, { tongue: 5 }), nap: () => VP_POSE.sleep()[0] },
   gappy: { box: [35, 15, 32, 32], awake: () => gpDraw({}), shut: () => gpDraw({ shut: 1 }), perk: () => gpDraw({ open: 2 }), nap: () => GP_POSE.sleep()[0] },
-  beaky: { box: [20, 4, 36, 36], awake: () => bkPen({}), shut: () => bkPen({ shut: 1 }), perk: () => bkPen({ open: 1 }), nap: () => BK_POSE.sleep()[0] }
+  beaky: { box: [20, 4, 36, 36], awake: () => bkPen({}), shut: () => bkPen({ shut: 1 }), perk: () => bkPen({ open: 1 }), nap: () => BK_POSE.sleep()[0] },
+  snowflake: { box: [31, 11, 34, 34], awake: () => snDraw({}), shut: () => snDraw({ shut: 1 }), perk: () => snDraw({ tongue: 1 }), nap: () => SN_POSE.sleep()[0] }
 };
 /* the layers of one face, as grids ('.' = nothing). Pupils ('E') lift off the eye into their own layer, with the eye's own colour ('e') under them */
 function petFaceParts(id) {
@@ -578,6 +644,7 @@ const PET_ROAM = {
   nekky: ['patrol', 'hunt', 'wander', 'wave', 'visit', 'lick', 'hunt'], ibby: ['patrol', 'bin', 'fly', 'wander', 'visit', 'bin', 'preen'],
   vipex: ['wander', 'perch', 'ambush', 'patrol', 'dangle', 'visit', 'ambush'],
   gappy: ['patrol', 'mud', 'wander', 'root', 'visit', 'zoom', 'wander'], beaky: ['slide', 'belly', 'wander', 'fish', 'slide', 'visit', 'belly'],
+  snowflake: ['patrol', 'yarn', 'wander', 'groom', 'visit', 'zoom', 'loaf'],
   acts: {
     /* along the bottom of the screen, there and back */
     patrol: async a => { const y = a.floor(); await a.go([a.side(), y], 0); await a.go([a.side(), y], 1); await a.pose('stand', 900); },
@@ -585,7 +652,7 @@ const PET_ROAM = {
     visit: async a => { const p = a.mouse(); if (!p) return a.go(a.spot(), 0); const l = a.x + 60 < p[0], X = Math.max(8, Math.min(a.W() - 140, p[0] + (l ? -300 : 180))), Y = Math.max(60, Math.min(a.H() - 110, p[1] - 40)); await a.go([X, Y], 1); a.face(p[0]); await a.pose('stand', 1600); await a.go(a.spot(), 0); }
   }
 };
-const PET_YELP = { pip: 'yip', yognose: 'hiss', nekky: 'chirp', ibby: 'honk', vipex: 'spit', gappy: 'squeal', beaky: 'bray' };
+const PET_YELP = { pip: 'yip', yognose: 'hiss', nekky: 'chirp', ibby: 'honk', vipex: 'spit', gappy: 'squeal', beaky: 'bray', snowflake: 'hiss' };
 
 /* ---------- the pets react ----------
    Pointing at the helper button (mouse or pen) brings the chosen pet up over it for a trick with a speech bubble; the same happens over a pet card in
@@ -603,18 +670,20 @@ const PET_TRICKS = {
   ibby: [['chip', 'My chip!', 'crunch', 1800], ['look', 'HONK! HONK!', 'honk', 1200, 'hop'], ['flap', 'flap flap flap', 'flap', 1500, 'rise'], ['preen', 'So pretty', 'flick', 1700]],
   vipex: [['dangle', 'Just hanging out', 'flick', 1800], ['buzz', '*shakes tail*', 'rustle', 1500], ['strike', 'Snap!', 'snap', 1300, 'hop'], ['perch', 'I am a leaf', 'flick', 1900]],
   gappy: [['oink', 'Oink! Oink!', 'oink', 1400, 'hop'], ['roll', 'Mud! Glorious mud!', 'oink', 1900], ['munch', 'nom nom nom', 'crunch', 1500], ['sit', 'Belly rub?', 'oink', 1600, 'wag']],
-  beaky: [['slide', 'Wheeeee!', 'slip', 1600], ['flap', 'flap flap flap', 'flap', 1500, 'hop'], ['fish', 'Fish!', 'crunch', 1600], ['call', 'Waaark!', 'bray', 1500]]
+  beaky: [['slide', 'Wheeeee!', 'slip', 1600], ['flap', 'flap flap flap', 'flap', 1500, 'hop'], ['fish', 'Fish!', 'crunch', 1600], ['call', 'Waaark!', 'bray', 1500]],
+  snowflake: [['meow', 'Meow!', 'meow', 1300], ['groom', 'I woke up like this', 'mlem', 1800], ['loaf', 'purrrrr', 'purr', 1900], ['bat', 'Boop! Boop!', 'mew', 1500]]
 };
 /* the odd noise by themselves, the thank-you when picked, and what five fast clicks get */
-const PET_MUTTER = { pip: [['woof', 'Woof?'], ['pant', 'heh heh heh']], yognose: [['flick', 'thlp'], ['hiss', 'hsss?']], nekky: [['chirp', 'chirp?'], ['mlem', 'mlem']], ibby: [['honk', 'honk?'], ['bin', '*smells chips*']], vipex: [['flick', 'thlp thlp'], ['spit', 'sss?']], gappy: [['oink', 'oink?'], ['oink', '*sniff sniff*']], beaky: [['bray', 'waark?'], ['slip', '*looks for ice*']] };
-const PET_PETTED = { pip: ['pant', 'Good boy? Good boy!', 'sit'], yognose: ['flick', 'Ssso nice', 'coil'], nekky: ['chirp', 'Happy chirp!', 'look'], ibby: ['honk', 'Got any chips?', 'look'], vipex: ['flick', 'Sssweet', 'coil'], gappy: ['oink', 'Happy oink!', 'sit'], beaky: ['bray', 'Got any fish?', 'flap'] };
-const PET_POKED = { pip: ['howl', 'OK OK, I’m up!', 'chase'], yognose: ['faint', 'That’s it. I’m dead.', 'faint'], nekky: ['rattle', 'Hey! Mind the tail!', 'wiggle'], ibby: ['honk', 'HONK! Personal space!', 'flap'], vipex: ['spit', 'Back off, buddy!', 'buzz'], gappy: ['squeal', 'Wee wee wee!', 'muddy'], beaky: ['bray', 'Mind the feathers!', 'flap'] };
+const PET_MUTTER = { pip: [['woof', 'Woof?'], ['pant', 'heh heh heh']], yognose: [['flick', 'thlp'], ['hiss', 'hsss?']], nekky: [['chirp', 'chirp?'], ['mlem', 'mlem']], ibby: [['honk', 'honk?'], ['bin', '*smells chips*']], vipex: [['flick', 'thlp thlp'], ['spit', 'sss?']], gappy: [['oink', 'oink?'], ['oink', '*sniff sniff*']], beaky: [['bray', 'waark?'], ['slip', '*looks for ice*']], snowflake: [['mew', 'mew?'], ['purr', 'prrrp']] };
+const PET_PETTED = { pip: ['pant', 'Good boy? Good boy!', 'sit'], yognose: ['flick', 'Ssso nice', 'coil'], nekky: ['chirp', 'Happy chirp!', 'look'], ibby: ['honk', 'Got any chips?', 'look'], vipex: ['flick', 'Sssweet', 'coil'], gappy: ['oink', 'Happy oink!', 'sit'], beaky: ['bray', 'Got any fish?', 'flap'], snowflake: ['purr', 'Purrrfect', 'loaf'] };
+const PET_POKED = { pip: ['howl', 'OK OK, I’m up!', 'chase'], yognose: ['faint', 'That’s it. I’m dead.', 'faint'], nekky: ['rattle', 'Hey! Mind the tail!', 'wiggle'], ibby: ['honk', 'HONK! Personal space!', 'flap'], vipex: ['spit', 'Back off, buddy!', 'buzz'], gappy: ['squeal', 'Wee wee wee!', 'muddy'], beaky: ['bray', 'Mind the feathers!', 'flap'], snowflake: ['hiss', 'Not the fluff!', 'fright'] };
 /* while out playing: the noise and words that go with a pose */
 const PET_OUTSAY = {
   pip: { bow: ['woof', 'Woof!'], chase: ['growl', 'Grrr'], sleep: ['snore', 'zzz'] }, yognose: { hiss: ['hiss', 'Hissss!'], dead: ['faint', '*dies*'], dig: ['dig', 'dig dig dig'], pop: ['flick', 'Boop!'] },
   nekky: { munch: ['crunch', 'crunch'], lick: ['mlem', 'mlem'], wiggle: ['rattle', 'wiggle…'], wave: ['chirp', 'chirp!'] }, ibby: { rummage: ['bin', 'rustle rustle'], chip: ['crunch', 'CHIP!'], fly: ['flap', ''], look: ['honk', 'HONK!'] },
   vipex: { buzz: ['rustle', '*shakes tail*'], strike: ['snap', 'Snap!'], perch: ['flick', '*is a leaf*'], dangle: ['flick', 'Just hanging out'] },
-  gappy: { oink: ['oink', 'Oink!'], roll: ['dig', 'Mud!'], munch: ['crunch', 'nom nom'], root: ['dig', 'sniff sniff'], sleep: ['snore', 'zzz'] }, beaky: { slide: ['slip', ''], flap: ['flap', ''], call: ['bray', 'Waaark!'], fish: ['crunch', 'Fish!'] }
+  gappy: { oink: ['oink', 'Oink!'], roll: ['dig', 'Mud!'], munch: ['crunch', 'nom nom'], root: ['dig', 'sniff sniff'], sleep: ['snore', 'zzz'] }, beaky: { slide: ['slip', ''], flap: ['flap', ''], call: ['bray', 'Waaark!'], fish: ['crunch', 'Fish!'] },
+  snowflake: { meow: ['meow', 'Meow!'], groom: ['mlem', 'mlem'], bat: ['mew', 'boop'], loaf: ['purr', 'purrrr'] }
 };
 const PR_MS = { hover: 150, gap: 500, watch: 200, say: 2400, outSay: 1500, pokes: 2500, poked: 2400, petted: 1300, mutMin: 900000, mutMax: 1200000, active: 120000, wake: 250, hello: 1200, owed: 10000 };
 const PR_UP = { hop: .09, swell: .09, rise: .28 };   /* how far each extra movement goes up, as a part of the pet's height, so it stays on screen and off its bubble */
@@ -652,7 +721,10 @@ const PET_NOISE = {
   oink: () => [0, .26].forEach(t => { for (let i = 0; i < 4; i++) prTone(t + i * .04, 150 + i * 22, 120 + i * 18, .045, 'sawtooth', .13, 900); prAir(t, .15, 620, 1.4, .1); }),
   squeal: () => { prTone(0, 700, 1500, .16, 'sawtooth', .07, 2600); prTone(.16, 1500, 850, .24, 'sawtooth', .07, 2600); },
   bray: () => [[0, 300, 420, .16], [.2, 320, 560, .3], [.54, 480, 260, .26]].forEach(q => { prTone(q[0], q[1], q[2], q[3], 'sawtooth', .1, 1500); prTone(q[0], q[1] * 1.5, q[2] * 1.5, q[3], 'square', .03, 1800); }),
-  slip: () => { prAir(0, .7, 2600, .5, .07); prTone(0, 1100, 420, .55, 'sine', .035); }
+  slip: () => { prAir(0, .7, 2600, .5, .07); prTone(0, 1100, 420, .55, 'sine', .035); },
+  meow: () => { prTone(0, 520, 900, .18, 'sawtooth', .08, 2200); prTone(.18, 900, 480, .36, 'sawtooth', .08, 2000); },
+  mew: () => { prTone(0, 700, 1100, .14, 'triangle', .1); prTone(.14, 1100, 720, .22, 'triangle', .1); },
+  purr: () => { for (let i = 0; i < 26; i++) prTone(i * .045, 70, 55, .04, 'sawtooth', .08, 320); }
 };
 const PET_SND = { v: 1, buf: {}, load: {} };
 ['yip', 'snore', 'bounce', 'cricket'].forEach(k => { PET_NOISE[k] = () => { }; });   /* only as recordings */
@@ -663,7 +735,7 @@ function prLoad(k) {
 /* the chosen pet's noises, ahead of time, so the first one is not late */
 function prLoadPet() {
   if (!petSoundOn() || !PR.ctx || !PR.ctx.decodeAudioData || typeof fetch !== 'function') return; const id = petPick().id, s = new Set([PET_YELP[id], PET_PETTED[id][0], PET_POKED[id][0]]);
-  PET_TRICKS[id].forEach(t => s.add(t[2])); PET_MUTTER[id].forEach(m => s.add(m[0])); Object.values(PET_OUTSAY[id]).forEach(m => m[0] && s.add(m[0])); if (id === 'pip') s.add('bounce'); if (id === 'nekky') s.add('cricket');
+  PET_TRICKS[id].forEach(t => s.add(t[2])); PET_MUTTER[id].forEach(m => s.add(m[0])); Object.values(PET_OUTSAY[id]).forEach(m => m[0] && s.add(m[0])); if (id === 'pip' || id === 'snowflake') s.add('bounce'); if (id === 'nekky') s.add('cricket');
   s.forEach(k => { prLoad(k); });
 }
 function prPlay(k) {
