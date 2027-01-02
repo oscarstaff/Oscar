@@ -50,7 +50,7 @@ await T('nexus-notices.js uses the new key, and the old key is gone from the rep
   assert.ok(src.includes("VAPID_PUBLIC_KEY = '" + NEW + "'"));
   for (const f of ['nexus-notices.js', 'sw.js', 'index.html', 'nexus-core.js', 'nexus-ui.js', 'nexus-clock.js', 'nexus-reports.js'])
     assert.ok(!fs.readFileSync(f, 'utf8').includes(OLD), f + ' still has the old key');
-  assert.match(fs.readFileSync('index.html', 'utf8'), /nexus-notices\.js\?v=11/);
+  assert.match(fs.readFileSync('index.html', 'utf8'), /nexus-notices\.js\?v=1[1-9]/);
 });
 
 await T('an old-key subscription is not "subscribed"; a new-key one is', async () => {

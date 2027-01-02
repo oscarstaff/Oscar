@@ -664,7 +664,8 @@ async function maybeShowProfilePrompt(){
   }
   const lock = document.getElementById('onboardLockOverlay');
   if(lock && lock.style.display !== 'none' && lock.style.display !== ''){ return; }
-  setTimeout(showProfilePrompt, 500);
+  if(window.nxPop && !window.nxPop.ok('profile', maybeShowProfilePrompt)) return;   /* clock in first, one popup at a time (nexus-popups.js) */
+  showProfilePrompt();
 }
 
 
@@ -788,6 +789,7 @@ async function maybeBirthdayCelebration(){
     const bDay   = parseInt(parts[2],10);
     if(bMonth !== (today.getMonth()+1) || bDay !== today.getDate()) return;
 
+    if(window.nxPop && !window.nxPop.ok('birthday', maybeBirthdayCelebration)) return;   /* clock in first, one popup at a time (nexus-popups.js) */
     try{ localStorage.setItem(seenKey, todayKey); }catch(e){}
 
     const first = me.split(' ')[0];
