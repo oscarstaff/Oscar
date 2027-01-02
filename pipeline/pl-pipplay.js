@@ -371,45 +371,51 @@ const BK_POSE = {
 };
 const BK_FISH = ['....yyyy......y', '..yyyyyyyy..yyy', '.yEyyyyyyyyyyy.', 'yyyyyYyYyYyyyy.', '.YYYYYYYYY..YYY', '....YYYY......Y'], BK_FISHCOL = { y: '#c3d0da', Y: '#8ea2b2', E: '#0d1620' };
 
-/* ---------- Snowflake, a white Persian cat (2 Jan 2027) ----------
-   All fluff: a round face with a flat nose and blue eyes, a big ruff, short legs under a long coat and a plume of a tail. Same parts and grid as Gappy and Beaky (pzGrid). */
-const SN_COL = { o: '#6d7b91', q: '#bac6d6', W: '#ffffff', g: '#edf2f8', G: '#d5dfea', D: '#bfccdc', i: '#f4b9c4', n: '#e5808f', e: '#63b7ee', E: '#101a2a', s: '#ffffff', m: '#7d8a9f', T: '#ea8391', p: '#f2a9b6' };
+/* ---------- Snowflake, a chonky snowy tabby (2 Jan 2027; redrawn the same day, she was a Persian first) ----------
+   Round all over: a big soft belly on short legs, chubby cheeks, small ears, a thick ringed tail, and pale grey tabby stripes on a cream-white coat. Same parts and grid as Gappy and Beaky (pzGrid). */
+const SN_COL = { o: '#6f6561', q: '#cdc1b8', W: '#fffdfa', g: '#f6f0ea', G: '#e6dcd2', t: '#c3b6ac', r: '#aa9c93', i: '#f5bcc2', n: '#e98b97', e: '#8cc4ea', E: '#1d1a22', s: '#ffffff', m: '#8a7d77', T: '#ee94a0', p: '#f8c9cc' };
 function snDraw(o) {
-  const Z = pzGrid('o', 'q'), { part, oval, put } = Z, G = 56, b = o.b || 0, low = o.lie ? 9 : o.sit ? 2 : o.low || 0, bx = 27, by = 38 + b + low;
-  const coat = (u, v) => v > .62 ? 'D' : v > .25 ? 'G' : v > -.15 || u < -.75 ? 'g' : 'W';
-  /* an oval whose edge is cut into n tufts */
-  const fluff = (add, cx, cy, rx, ry, n, amp, c) => { for (let y = Math.floor(cy - ry * 1.3); y <= cy + ry * 1.3; y++) for (let x = Math.floor(cx - rx * 1.3); x <= cx + rx * 1.3; x++) { const u = (x - cx) / rx, v = (y - cy) / ry, t = ((Math.atan2(v, u) / (2 * Math.PI) + 1) * n) % 1; if (Math.hypot(u, v) <= 1 - amp + amp * 1.9 * t) add(x, y, (c || coat)(u, v)); } };
-  const strands = (list, c) => list.forEach(p => { for (let k = 0; k < p[2]; k++) put(p[0] - (k >> 1), p[1] + k, c); });
-  const leg = (x, dx, up, far) => part(add => { const top = by + 5, foot = G - (up || 0); for (let y = top; y <= foot; y++) { const k = (y - top) / Math.max(1, foot - top), X = x + dx * k; for (let i = 0; i < 6; i++) add(X + i, y, far ? 'D' : i > 3 ? 'G' : 'g'); } for (let i = 0; i < 8; i++) { add(x + dx + i, foot, far ? 'D' : 'G'); add(x + dx + i, foot - 1, far ? 'D' : 'W'); } });
-  /* the tail: a plume. up = how high it stands */
-  const tail = up => { const w = o.w || 0, P = o.lie ? [[8, 51, 4], [13, 54, 4.5], [20, 54, 4], [27, 54, 3]] : o.sit ? [[9, 50, 5], [14, 54, 4.5], [22, 54, 3.6]] : [[12, by - 2, 4], [8 + w * .3, by - 7 - up * .4, 5.5], [7 + w * .7, by - 13 - up * .8, 6.5], [9 + w, by - 19 - up, 5]]; part(add => P.forEach((p, i) => { const n = P[i + 1] || p; for (let k = 0; k < 6; k++) { const q = k / 6; fluff(add, p[0] + (n[0] - p[0]) * q, p[1] + (n[1] - p[1]) * q, p[2] + (n[2] - p[2]) * q, p[2] + (n[2] - p[2]) * q, 9, .16, (u, v) => u > .5 ? 'G' : v > .5 ? 'G' : 'W'); } })); };
-  if (!o.lie && !o.sit) tail(o.up || 0);
+  const Z = pzGrid('o', 'q'), { part, oval, put } = Z, g = Z.g, G = 56, b = o.b || 0, low = o.lie ? 7 : o.low || 0, bx = 27, by = 39 + b + low, w = o.w || 0;
+  const coat = (u, v) => { const k = v + u * u * .35; return k > .82 ? 'G' : k > .5 ? 'g' : 'W'; };
+  /* stripes only go on fur that is already there */
+  const stripe = list => list.forEach(q => { for (let y = q[1]; y <= q[1] + q[2]; y++) { const t = (y - q[1]) / q[2], x = q[0] - Math.sin(t * 1.8) * 1.6, r = 1.7 * (1 - t) + .2; for (let k = -r; k <= r; k++) if ('WgG'.includes((g[y] || [])[Math.round(x + k)] || '!')) put(x + k, y, 't'); } });
+  const leg = (x, dx, up, far) => part(add => { const top = by + 7, foot = G - (up || 0); for (let y = top; y <= foot; y++) { const k = (y - top) / Math.max(1, foot - top), X = x + dx * k; for (let i = 0; i < 7; i++) add(X + i, y, far ? 'G' : i > 4 ? 'g' : 'W'); } for (let i = 0; i < 9; i++) { add(x + dx + i, foot, far ? 'G' : 'g'); if (i < 8) add(x + dx + i, foot - 1, far ? 'G' : 'W'); } });
+  /* a thick tail with rings and a dark tip, along points [x, y] */
+  const tail = P => { const n = P.length - 1, at = k => { const i = Math.min(n - 1, Math.floor(k * n)), t = k * n - i; return [P[i][0] + (P[i + 1][0] - P[i][0]) * t, P[i][1] + (P[i + 1][1] - P[i][1]) * t]; }; part(add => { for (let k = 0; k <= 40; k++) { const q = at(k / 40); oval(add, q[0], q[1], 3.4, 3.4, k > 36 ? 'r' : k % 10 > 5 ? 't' : 'W'); } }); };
   const n = o.near || [0, 0, 0, 0], f = o.far || [0, 0, 0, 0];
-  if (!o.lie && !o.sit) { leg(bx - 10, f[0], f[1], true); leg(bx + 13, f[2], f[3], true); leg(bx - 15, n[0], n[1]); leg(bx + 7, n[2], n[3]); }
-  if (o.sit) { part(add => fluff(add, 24, 44 + b, 14, 12.5, 21, .1)); part(add => fluff(add, 34, 38 + b, 11, 15, 19, .1)); if (!o.paw) leg(33, 1, 0); leg(39, 1, 0); tail(0); }
-  else if (o.arch) part(add => { fluff(add, bx - 2, by - 5, 15, 13, 19, .2); fluff(add, bx + 9, by - 2, 13, 12, 17, .18); fluff(add, bx - 8, by + 1, 12, 11, 15, .18); });
-  else part(add => fluff(add, bx, by, 20, o.lie ? 10 : 12.5, 27, .1));
-  if (!o.sit) strands(o.lie ? [[16, 44, 4], [22, 42, 3], [28, 45, 4], [12, 48, 3]] : [[14, by - 5, 4], [20, by - 8, 3], [26, by - 4, 4], [18, by + 2, 4], [30, by + 2, 3], [24, by + 4, 4]], 'G');
-  else strands([[18, 40, 4], [22, 46, 4], [28, 42, 4], [16, 48, 3]], 'G');
-  if (o.lie && !o.curl) [[40, 0], [48, 1]].forEach(q => part(add => { for (let i = 0; i < 9; i++) for (let j = 0; j < 3; j++) if (!(j === 0 && (i === 0 || i === 8))) add(q[0] + i, 54 + j, j ? 'G' : 'W'); }));
-  if (o.lie) tail(0);
-  /* head: ruff, ears, face */
-  const hx = (o.sit ? 38 : 48) + (o.hx || 0), hy = by - (o.sit ? 20 : o.lie ? 6 : 10) + (o.hy || 0);
-  part(add => fluff(add, hx, hy + 4, 14.5, 12.5, 23, .13));
-  const ear = (x, d) => part(add => { for (let j = 0; j < 8; j++) { const w = 1.5 + j * .62; for (let k = -w; k <= w; k++) { const c = Math.abs(k) < w - 1.6 && j > 2 ? 'i' : 'W'; add(x + k + d * (o.flat ? 2.2 - j * .3 : (7 - j) * .22), hy - 15 + j + (o.flat ? 3 : 0), c); } } }); ear(hx - 8, -1); ear(hx + 8, 1);
-  part(add => fluff(add, hx, hy, 12.5, 10.5, 25, .07, (u, v) => v > .7 ? 'G' : v > .35 || Math.abs(u) > .82 ? 'g' : 'W'));
-  const ey = hy - 1;
-  [-1, 1].forEach(d => { const x = hx + d * 5.5;
-    if (o.shut) { for (let i = -3; i <= 3; i++) put(x + i, ey + (Math.abs(i) > 1 ? 0 : 1) + (o.happy ? (Math.abs(i) > 1 ? 1 : -1) : 0), 'o'); return; }
-    const r = o.fright ? 3.9 : 3.3; oval(put, x, ey, r + .9, r + .9, 'o'); oval(put, x, ey, r, r, 'e'); const wide = o.fright ? 0 : 1; for (let j = -2; j <= 2; j++) for (let i = -wide; i <= wide; i++) if (!(wide && Math.abs(j) === 2 && i)) put(x + i, ey + j, 'E'); });
-  if (!o.shut) [-1, 1].forEach(d => put(hx + d * 5.5 - 2, ey - 2, 's'));
-  /* flat nose, high between the eyes */
-  put(hx - 1, hy + 2, 'n'); put(hx, hy + 2, 'n'); put(hx + 1, hy + 2, 'n'); put(hx, hy + 3, 'n');
-  if (o.open) { part(add => { for (let j = 0; j < (o.open > 1 ? 4 : 3); j++) for (let i = -2; i <= 2; i++) if (!(j > 1 && Math.abs(i) === 2)) add(hx + i, hy + 5 + j, j ? 'T' : 'n'); }); if (o.fright) { put(hx - 1, hy + 5, 's'); put(hx + 1, hy + 5, 's'); } }
-  else [[0, 4], [-1, 5], [-2, 5], [-3, 4], [1, 5], [2, 5], [3, 4]].forEach(p => put(hx + p[0], hy + p[1], 'm'));
-  [[-8, 4], [-9, 5], [8, 4], [9, 5]].forEach(p => put(hx + p[0], hy + p[1], 'p'));
-  if (o.tongue) { put(hx, hy + 6, 'T'); put(hx + 1, hy + 6, 'T'); put(hx, hy + 7, 'T'); put(hx + 1, hy + 7, 'T'); }
-  if (o.paw) { const q = o.paw, x = hx + q[0], y = hy + q[1]; part(add => { const sx = 36, sy = 42 + b; for (let k = 0; k <= 14; k++) { const t = k / 14; for (let i = -2; i <= 2; i++) for (let j = -1; j <= 1; j++) add(sx + (x - sx) * t + i, sy + (y - sy) * t + j, i > 0 ? 'G' : 'g'); } oval(add, x, y, 3.6, 3.2, 'W'); }); put(x - 1, y - 1, 'p'); put(x + 1, y - 1, 'p'); put(x, y + 1, 'p'); }
+  if (!o.lie && !o.sit) {
+    tail(o.up < 0 ? [[12, by], [5, by + 2 - w * .3], [4, by - 5 + w * .4], [7, by - 11 + w * .5]] : [[11, by - 3], [5, by - 7], [4 + w * .4, by - 14 - (o.up || 0)], [6 + w, by - 20 - (o.up || 0)], [10 + w * 1.4, by - 24 - (o.up || 0)]]);
+    leg(bx - 9, f[0], f[1], true); leg(bx + 12, f[2], f[3], true); leg(bx - 15, n[0], n[1]); leg(bx + 5, n[2], n[3]);
+    part(add => { oval(add, bx, by - (o.arch ? 3 : 0), 20, 13.5 + (o.arch ? 2 : 0), coat); });
+    const y = by - 13 - (o.arch ? 4 : 0); stripe([[13, Math.round(y) + 2, 11], [19, Math.round(y), 13], [25, Math.round(y), 12], [31, Math.round(y), 10]]);
+  } else if (o.sit) {
+    tail([[10, 50], [3, 51], [5, 55], [14, 55], [21, 54]]);
+    part(add => { oval(add, 27, 43 + b, 20, 14, coat); oval(add, 30, 36 + b, 14, 14, (u, v) => 'W'); oval(add, 29, 44 + b, 15, 11.5, coat); });
+    stripe([[11, 38 + b, 9], [16, 33 + b, 10], [21, 29 + b, 9]]);
+    if (!o.paw) part(add => { oval(add, 29, 54, 5.4, 2.7, 'W'); }); part(add => oval(add, 40, 54, 5.4, 2.7, 'W'));
+  } else {
+    part(add => oval(add, 29, 46 - b * .6, 22, 11.5 + b * .6, coat)); stripe([[14, 36, 11], [20, 34, 12], [26, 34, 11]]);
+    if (!o.curl) part(add => { oval(add, 42, 54, 5, 2.4, 'W'); }); tail([[10, 51], [13, 54], [21, 55], [o.curl ? 36 : 30, 54]]);
+  }
+  /* head: wide at the cheeks, small round ears */
+  const hx = (o.sit ? 36 : 48) + (o.hx || 0), hy = by - (o.sit ? 17 : o.lie ? 7 : 9) + (o.hy || 0);
+  const ear = d => part(add => { for (let j = 0; j < 9; j++) { const q = .5 + j * .6; for (let k = -q; k <= q; k++) add(hx + d * (8.4 - j * .18 + (o.flat ? 1.6 - j * .1 : 0)) + k, hy - 16 + j + (o.flat ? 3 : 0), Math.abs(k) < q - 1.3 && j > 3 ? 'i' : j < 2 ? 't' : 'W'); } });
+  ear(-1); ear(1);
+  part(add => { oval(add, hx, hy - .5, 11.6, 10, coat); oval(add, hx - 5.5, hy + 3.5, 7.2, 5.8, (u, v) => v > .6 ? 'G' : v > .2 ? 'g' : 'W'); oval(add, hx + 5.5, hy + 3.5, 7.2, 5.8, (u, v) => v > .6 ? 'G' : v > .2 ? 'g' : 'W'); });
+  /* the tabby M, cheek stripes */
+  [[0, -10, 5], [-4, -9, 4], [4, -9, 4]].forEach(q => { for (let j = 0; j < q[2]; j++) { put(hx + q[0], hy + q[1] + j, 't'); put(hx + q[0] + 1, hy + q[1] + j, j < 2 ? 't' : 'g'); } });
+  [[-12, 2], [-11, 2], [-10, 2], [-12, 5], [-11, 5], [12, 2], [11, 2], [10, 2], [12, 5], [11, 5]].forEach(p => put(hx + p[0], hy + p[1], 't'));
+  const ey = hy + 1;
+  [-1, 1].forEach(d => { const x = hx + d * 5;
+    if (o.shut) { for (let i = -2; i <= 2; i++) put(x + i, ey + (o.happy ? (Math.abs(i) === 2 ? 1 : Math.abs(i) ? 0 : -1) : (Math.abs(i) === 2 ? 0 : 1)), 'o'); return; }
+    if (o.fright) { oval(put, x, ey, 3.4, 3.8, 'o'); oval(put, x, ey, 2.6, 3, 'e'); put(x, ey, 'E'); put(x, ey + 1, 'E'); put(x - 1, ey - 2, 's'); return; }
+    /* big dark round eyes, a shine, and blue along the bottom */
+    ['.EEE.', 'EssEE', 'EssEE', 'EEEEE', 'EEesE', '.eee.'].forEach((q, j) => [...q].forEach((c, i) => { if (c !== '.') put(x - 2 + i, ey - 3 + j, c); })); });
+  put(hx - 1, hy + 4, 'n'); put(hx, hy + 4, 'n'); put(hx + 1, hy + 4, 'n'); put(hx, hy + 5, 'n');
+  if (o.open) part(add => { for (let j = 0; j < (o.open > 1 ? 3 : 2); j++) for (let i = -1; i <= 1; i++) add(hx + i, hy + 6 + j, 'T'); }); else [[-1, 6], [-2, 6], [-3, 5], [1, 6], [2, 6], [3, 5]].forEach(p => put(hx + p[0], hy + p[1], 'm'));
+  [[-9, 5], [-8, 5], [-9, 4], [-8, 4], [9, 5], [8, 5], [9, 4], [8, 4]].forEach(p => put(hx + p[0], hy + p[1], 'p'));
+  if (o.tongue) { put(hx, hy + 7, 'T'); put(hx - 1, hy + 7, 'T'); put(hx, hy + 8, 'T'); put(hx - 1, hy + 8, 'T'); }
+  if (o.paw) { const x = hx + o.paw[0], y = hy + o.paw[1]; part(add => { for (let k = 0; k <= 14; k++) { const t = k / 14; oval(add, 33 + (x - 33) * t, 44 + b + (y - 44 - b) * t, 2.8, 2.8, 'W'); } oval(add, x, y, 3.8, 3.4, 'W'); }); put(x - 1, y - 1, 'p'); put(x + 1, y - 1, 'p'); put(x, y + 1, 'p'); put(x + 1, y + 1, 'p'); }
   return Z.g;
 }
 const SN_STEP = (s, l, x) => [{ near: [-s, 0, s, 0], far: [s, 0, -s, 0] }, { near: [0, l, 0, 0], far: [0, 0, 0, l], b: -1, w: 1 }, { near: [s, 0, -s, 0], far: [-s, 0, s, 0], w: 2 }, { near: [0, 0, 0, l], far: [0, l, 0, 0], b: -1, w: 1 }].map(q => snDraw(Object.assign({}, x, q)));
@@ -571,7 +577,7 @@ const PET_ART = {
       belly: async a => { await a.pose('flap', 700); for (let i = 0; i < 4; i++) await a.go(i % 2 ? a.spot() : [a.side(), a.spot()[1]], 1, 'slide', 400, 'cubic-bezier(.3,.3,.5,1)'); await a.pose('glide', 1300); await a.pose('stand', 900); },
       fish: async a => { const bx = a.away(); await a.pose('look', 700); a.place(bx); await a.pose('call', 800); await a.go([a.beside(bx), a.y], 1, 'slide', 380, 'cubic-bezier(.2,.5,.4,1)'); a.drop(1); await a.pose('fish', 1500); await a.pose('gulp', 1100); await a.pose('flap', 900); },
       call: async a => { await a.pose('call', 1700); await a.pose('preen', 2000); }, nap: async a => { await a.pose('sleep', 5600); } }, prop: [BK_FISH, BK_FISHCOL] },
-  snowflake: { name: 'Snowflake', kind: 'Persian cat', col: SN_COL, pose: SN_POSE, fps: { walk: 6, run: 11, stand: 1.1, sit: 1.1, groom: 3, meow: 2, stalk: 5, pounce: 1, bat: 5, loaf: .8, sleep: .8, fright: 12 }, sp: [55, 340], order: ['wander', 'yarn', 'groom', 'wander', 'zoom', 'loaf', 'nap'],
+  snowflake: { name: 'Snowflake', kind: 'snowy tabby', col: SN_COL, pose: SN_POSE, fps: { walk: 6, run: 11, stand: 1.1, sit: 1.1, groom: 3, meow: 2, stalk: 5, pounce: 1, bat: 5, loaf: .8, sleep: .8, fright: 12 }, sp: [55, 340], order: ['wander', 'yarn', 'groom', 'wander', 'zoom', 'loaf', 'nap'],
     acts: {
       wander: async a => { await a.go(a.spot(), 0); await a.pose('meow', 1000); await a.pose('sit', 1600); },
       /* a ball of wool: watch it, creep up, pounce, and bat it about */
@@ -822,7 +828,7 @@ const PET_TRICKS = {
 /* the odd noise by themselves, the thank-you when picked, and what five fast clicks get */
 const PET_MUTTER = { pip: [['woof', 'Woof?'], ['pant', 'heh heh heh']], yognose: [['flick', 'thlp'], ['hiss', 'hsss?']], nekky: [['chirp', 'chirp?'], ['mlem', 'mlem']], ibby: [['honk', 'honk?'], ['bin', '*smells chips*']], vipex: [['flick', 'thlp thlp'], ['spit', 'sss?']], gappy: [['oink', 'oink?'], ['oink', '*sniff sniff*']], beaky: [['bray', 'waark?'], ['slip', '*looks for ice*']], snowflake: [['mew', 'mew?'], ['purr', 'prrrp']], nexi: [['mew', 'Hello? I’m right here'], ['meow', 'Attention please']] };
 const PET_PETTED = { pip: ['pant', 'Good boy? Good boy!', 'sit'], yognose: ['flick', 'Ssso nice', 'coil'], nekky: ['chirp', 'Happy chirp!', 'look'], ibby: ['honk', 'Got any chips?', 'look'], vipex: ['flick', 'Sssweet', 'coil'], gappy: ['oink', 'Happy oink!', 'sit'], beaky: ['bray', 'Got any fish?', 'flap'], snowflake: ['purr', 'Purrrfect', 'loaf'], nexi: ['purr', 'Finally. Keep going', 'purr'] };
-const PET_POKED = { pip: ['howl', 'OK OK, I’m up!', 'chase'], yognose: ['faint', 'That’s it. I’m dead.', 'faint'], nekky: ['rattle', 'Hey! Mind the tail!', 'wiggle'], ibby: ['honk', 'HONK! Personal space!', 'flap'], vipex: ['spit', 'Back off, buddy!', 'buzz'], gappy: ['squeal', 'Wee wee wee!', 'muddy'], beaky: ['bray', 'Mind the feathers!', 'flap'], snowflake: ['hiss', 'Not the fluff!', 'fright'], nexi: ['mew', 'Nibble!', 'nibble'] };
+const PET_POKED = { pip: ['howl', 'OK OK, I’m up!', 'chase'], yognose: ['faint', 'That’s it. I’m dead.', 'faint'], nekky: ['rattle', 'Hey! Mind the tail!', 'wiggle'], ibby: ['honk', 'HONK! Personal space!', 'flap'], vipex: ['spit', 'Back off, buddy!', 'buzz'], gappy: ['squeal', 'Wee wee wee!', 'muddy'], beaky: ['bray', 'Mind the feathers!', 'flap'], snowflake: ['hiss', 'It’s all fluff!', 'fright'], nexi: ['mew', 'Nibble!', 'nibble'] };
 /* while out playing: the noise and words that go with a pose */
 const PET_OUTSAY = {
   pip: { bow: ['woof', 'Woof!'], chase: ['growl', 'Grrr'], sleep: ['snore', 'zzz'] }, yognose: { hiss: ['hiss', 'Hissss!'], dead: ['faint', '*dies*'], dig: ['dig', 'dig dig dig'], pop: ['flick', 'Boop!'] },
