@@ -1,5 +1,5 @@
 'use strict';
-/* pl-pipplay.js · Yatra · the pets that come out to play when nobody has touched Yatra for 10 minutes (Pip, Yognose, Nekky, Ibby and Vipex).
+/* pl-pipplay.js · Yatra · the pets that come out to play when nobody has touched Yatra for 10 minutes (Pip, Yognose, Nekky, Ibby, Vipex, Beaky and Gappy).
    One of the Yatra files loaded by nex.html (list and order: PL_FILES in the loader). All of them share one global scope.
    It is an extra: if this file does not load, Yatra opens as normal and everyone simply has Pip as the helper (petHas in pl-pip.js).
    The drawings and moves come from Sanny's preview (23 Dec 2026). Each frame is a 72 x 58 grid of colour letters, painted as SVG rects;
@@ -247,6 +247,130 @@ const IB_POSE = {
 const IB_BIN = ['...rrrrrrrrrrrrrr...', '..rRRRRRRRRRRRRRRr..', '.rrrrrrrrrrrrrrrrrr.', '.oooooooooooooooooo.', '.oggggggggggggggggo.', '.oghggggggggggggggo.', '..oghgggggggggggGo..', '..oghggggwwggggGGo..', '..oghgggwwwwgggGGo..', '..oghgggwwwwgggGGo..', '..oghggggwwggggGGo..', '..oghgggggggggGGGo..', '...oghggggggggGGo...', '...oghggggggggGGo...', '...oghggggggggGGo...', '...oghggggggggGGo...', '...oghggggggggGGo...', '...oghggggggggGGo...', '...oghggggggggGGo...', '...oggggggggggGGo...', '...okkoggggggokko...', '...okkkooooookkko...', '....ooo......ooo....'];
 const IB_BINCOL = { o: '#1d2b22', g: '#2f6b43', G: '#235234', h: '#4a8f60', r: '#7d1f1f', R: '#c23a34', w: '#dfe9e1', k: '#3a3f42' };
 
+/* ---------- Gappy the pig and Beaky the blue penguin (2 Jan 2027) ----------
+   Built from parts on the same 72 x 58 grid. Each part is drawn by itself and gets its own outline: dark against the page, softer over another part. */
+function pzGrid(edge, seam) {
+  const g = Array.from({ length: 58 }, () => Array(72).fill('.')), R = Math.round;
+  const put = (x, y, c) => { x = R(x); y = R(y); if (x >= 0 && y >= 0 && x < 72 && y < 58) g[y][x] = c; };
+  /* f(add) lists the cells of one part */
+  const part = (f, flat) => {
+    const m = new Map(); f((x, y, c) => { x = R(x); y = R(y); if (x >= 0 && y >= 0 && x < 72 && y < 57) m.set(x + ',' + y, [x, y, c]); });
+    if (!flat) m.forEach(p => [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(d => { const x = p[0] + d[0], y = p[1] + d[1]; if (!m.has(x + ',' + y)) put(x, y, (g[y] || [])[x] === '.' || (g[y] || [])[x] === edge ? edge : seam); }));
+    m.forEach(p => put(p[0], p[1], p[2]));
+  };
+  /* an oval turned by a (radians). c(u, v) gives the colour; u and v run from -1 to 1 along and down it, t is how far down the page */
+  const oval = (add, cx, cy, rx, ry, c, a) => { const r = Math.max(rx, ry) + 1, C = Math.cos(a || 0), S = Math.sin(a || 0); for (let y = Math.floor(cy - r); y <= cy + r; y++) for (let x = Math.floor(cx - r); x <= cx + r; x++) { const dx = x - cx, dy = y - cy, u = (dx * C + dy * S) / rx, v = (dy * C - dx * S) / ry; if (u * u + v * v <= 1) add(x, y, typeof c === 'function' ? c(u, v, dy / Math.max(rx, ry)) : c); } };
+  return { g, put, part, oval };
+}
+/* Gappy, a plain pink pig: round body, floppy ears, big snout, curly tail and trotters. */
+const GP_COL = { o: '#7a3448', q: '#d0708a', P: '#f7aebd', L: '#fccdd7', D: '#e88fa5', S: '#f093a9', s: '#f9bccb', n: '#9c4159', i: '#e27f99', h: '#8a5663', H: '#a9707c', e: '#ffffff', E: '#1c1216', k: '#b8586f', m: '#8a5f3c', M: '#6a4629', T: '#d9566f' };
+function gpDraw(o) {
+  const Z = pzGrid('o', 'q'), { part, oval, put } = Z, b = o.b || 0, G = 56, lie = o.lie ? 9 : o.sit ? 4 : 0, bx = 28, by = 38 + b + lie, tilt = o.sit ? -.3 : o.bow ? .16 : 0;
+  const skin = (u, v) => { const l = v + u * .12; return l < -.5 ? 'L' : l > .55 ? 'D' : 'P'; };
+  const leg = (x, dx, up, far) => part(add => { const top = by + 6, foot = G - (up || 0); for (let y = Math.round(top); y <= foot; y++) { const k = (y - top) / Math.max(1, foot - top), w = k > .75 ? 5 : 6, X = x + dx * k, c = y === Math.round(top) ? 1 : 0; for (let i = c; i < w - c; i++) add(X + i, y, y > foot - 3 ? (i < 2 ? 'H' : 'h') : far ? 'D' : i < 1 ? 'L' : i > 3 ? 'D' : 'P'); } });
+  const n = o.near || [0, 0, 0, 0], f = o.far || [0, 0, 0, 0];
+  /* the curly tail */
+  const tx = bx - 18 + (o.sit ? 2 : 0), ty = by - 5 + (o.sit ? 6 : 0), w = o.w || 0; part(add => [[1, 2], [0, 1], [-1, 0], [-2, -1], [-3, -1], [-4, 0], [-5, 1], [-4, 2], [-3, 3], [-2, 2], [-3, -3], [-4, -4], [-5, -4]].forEach(p => { add(tx + p[0], ty + p[1] + (p[0] < -2 ? w : 0), 'S'); add(tx + p[0], ty + p[1] + 1 + (p[0] < -2 ? w : 0), 'i'); }), true);
+  if (!o.lie) { if (!o.sit) leg(bx - 9, f[0], f[1], true); leg(bx + 12, f[2], f[3], true); }
+  part(add => oval(add, bx, by, 19.5, 13.5, skin, tilt));
+  if (o.sit) { part(add => oval(add, bx - 7, 48 + b, 10, 7.5, skin)); part(add => { oval(add, bx + 2, 54, 5, 2, 'P'); add(bx + 6, 54, 'h'); add(bx + 6, 55, 'h'); add(bx + 7, 54, 'h'); add(bx + 7, 55, 'h'); }); leg(bx + 7, 1, 0); }
+  else if (o.lie) { [[-10, 0], [9, 2]].forEach(q => part(add => { oval(add, bx + q[0], 54, 6, 2, 'P'); for (let i = 0; i < 3; i++) { add(bx + q[0] + 5 + i, 54, 'h'); add(bx + q[0] + 5 + i, 55, 'h'); } })); }
+  else { leg(bx - 14, n[0], n[1]); leg(bx + 6, n[2], n[3]); }
+  /* mud on his back and sides */
+  if (o.mud) [[-9, -7, 5, 2.6], [3, -8, 4, 2.2], [-2, 2, 4.5, 3], [9, 3, 3, 2], [-13, 1, 3, 2.4]].forEach((q, i) => oval((x, y, c) => { if ('PLD'.includes(Z.g[y] && Z.g[y][x] || '!')) put(x, y, c); }, bx + q[0], by + q[1], q[2], q[3], (u, v) => v > .3 ? 'M' : 'm'));
+  /* head */
+  const hx = bx + 21 + (o.hx || 0), hy = by - 9 + (o.hy || 0) + (o.sit ? -3 : 0), ear = (x, far, up) => part(add => { const P = up ? [[0, -7, 2], [0, -6, 3], [-1, -5, 4], [-1, -4, 5], [-2, -3, 6], [-2, -2, 6], [-2, -1, 6], [-2, 0, 6]] : [[1, -5, 3], [-1, -4, 6], [-2, -3, 7], [-3, -2, 7], [-3, -1, 6], [-3, 0, 5], [-3, 1, 4], [-3, 2, 3], [-3, 3, 2]]; P.forEach((r, j) => { for (let i = 0; i < r[2]; i++) add(x + r[0] + i, hy - 7 + r[1], far ? 'D' : i > 0 && i < r[2] - 1 && j > 1 ? 'i' : 'P'); }); });
+  ear(hx + 7, true, o.up);
+  part(add => oval(add, hx, hy, 11, 10.5, skin));
+  ear(hx - 5, false, o.up);
+  /* snout, a little gap-toothed smile, eye */
+  const sx = hx + 9, sy = hy + 2 + (o.sn || 0);
+  if (o.open) { part(add => { for (let j = 0; j < (o.open > 1 ? 5 : 4); j++) for (let i = 0; i < 7 - (j > 2 ? 2 : 0); i++) add(hx + 3 + i, hy + 6 + j, j > 1 ? 'T' : 'n'); }); put(hx + 4, hy + 6, 'e'); put(hx + 6, hy + 6, 'e'); }
+  else [[1, 5], [2, 6], [3, 7], [4, 7], [5, 7], [6, 7]].forEach(p => put(hx + p[0], hy + p[1], 'k'));
+  part(add => oval(add, sx, sy, 5, 5, (u, v) => v < -.45 ? 's' : 'S')); [[-1, -1], [-1, 0], [-1, 1], [2, -1], [2, 0], [2, 1]].forEach(p => put(sx + p[0], sy + p[1], 'n'));
+  oval(put, hx - 3, hy + 4, 2.2, 1.6, 'S');
+  const ex = hx + 1, ey = hy - 4;
+  if (o.shut) { for (let i = -1; i < 4; i++) put(ex + i, ey + (i === -1 || i === 3 ? 0 : 1), 'o'); }
+  else if (o.fright) { oval(put, ex + 1, ey, 3.2, 3.2, 'e'); put(ex + 2, ey, 'E'); put(ex + 2, ey + 1, 'E'); }
+  else { oval(put, ex + 1, ey, 2.3, 2.3, 'e'); for (let j = -1; j < 2; j++) for (let i = 1; i < 3; i++) put(ex + i, ey + j, 'E'); put(ex + 1, ey - 1, 'e'); }
+  if (o.dirt) [[61, 52], [66, 48], [64, 55], [57, 50], [69, 53]].forEach((p, i) => { if ((i + o.dirt) % 2) { put(p[0], p[1], 'm'); put(p[0] + 1, p[1], 'M'); put(p[0], p[1] + 1, 'M'); } });
+  return Z.g;
+}
+/* rolling in the mud: on his back, tummy up, trotters in the air, kicking */
+function gpFlop(k) {
+  const Z = pzGrid('o', 'q'), { part, oval, put } = Z, skin = (u, v) => v < -.45 ? 'L' : v > .5 ? 'D' : 'P';
+  const leg = (x, dx, far) => part(add => { for (let j = 0; j < 15; j++) for (let i = 0; i < 5; i++) add(x + dx * j / 7 + i, 42 - j, j > 11 ? (i < 2 ? 'H' : 'h') : far ? 'D' : i < 1 ? 'L' : 'P'); });
+  leg(17, -k, true); leg(37, k, true); part(add => oval(add, 28, 45, 20, 11, skin)); leg(12, k); leg(32, -k);
+  [[14, 50, 5, 2.6], [30, 52, 6, 2.4], [24, 45, 4, 2.2], [41, 48, 3, 2]].forEach(q => oval(put, q[0], q[1], q[2], q[3], (u, v) => v > .3 ? 'M' : 'm'));
+  const hx = 51, hy = 46; part(add => [[-5, 8], [-6, 7], [-7, 6], [4, 9]].forEach(p => { for (let i = 0; i < 5; i++) add(hx + p[0] + i, hy + p[1], 'i'); }));
+  part(add => oval(add, hx, hy, 10.5, 10, skin)); part(add => { for (let i = 0; i < 6; i++) for (let j = 0; j < 3; j++) add(hx + 1 + i, hy - 8 + j, j ? 'T' : 'n'); });
+  part(add => oval(add, hx + 9, hy - 2, 5, 5, (u, v) => v < -.45 ? 's' : 'S')); [-1, 2].forEach(x => [-1, 0, 1].forEach(y => put(hx + 9 + x, hy - 2 + y, 'n'))); for (let i = -1; i < 4; i++) put(hx + i, hy + (i === -1 || i === 3 ? 3 : 2), 'o');
+  return Z.g;
+}
+const GP_STEP = (s, l, x) => [{ near: [-s, 0, s, 0], far: [s, 0, -s, 0] }, { near: [0, l, 0, 0], far: [0, 0, 0, l], b: -1, w: 1 }, { near: [s, 0, -s, 0], far: [-s, 0, s, 0] }, { near: [0, 0, 0, l], far: [0, l, 0, 0], b: -1, w: 1 }].map(q => gpDraw(Object.assign({}, x, q)));
+const GP_POSE = {
+  walk: () => GP_STEP(3, 3), run: () => GP_STEP(6, 6, { open: 1, up: 1 }),
+  stand: () => [{}, { w: 1, hy: 1 }, { w: -1, shut: 1 }].map(gpDraw),
+  sit: () => [{ sit: 1 }, { sit: 1, w: 1, hy: 1 }].map(gpDraw),
+  oink: () => [{ up: 1, hy: -1 }, { up: 1, hy: -3, open: 2, sn: -1 }].map(gpDraw),
+  root: () => [1, 2].map(k => gpDraw({ bow: 1, hx: 2 + k, hy: 18 + k, dirt: k, w: k - 1, shut: k > 1 })),
+  munch: () => [{ hy: 3, open: 2 }, { hy: 4, shut: 1 }].map(gpDraw),
+  roll: () => [gpFlop(-3), gpFlop(3)],
+  muddy: () => [{ mud: 1, w: 1 }, { mud: 1, hx: -1, open: 1, w: -1 }, { mud: 1, hx: 1, open: 1, w: 1 }].map(gpDraw),
+  sleep: () => [{ lie: 1, shut: 1, hy: 7 }, { lie: 1, shut: 1, hy: 7, b: -1 }].map(gpDraw),
+  fright: () => [{ up: 1, fright: 1, open: 2, hy: -2 }, { up: 1, fright: 1, open: 2, hy: -3, w: 1 }].map(gpDraw)
+};
+const GP_MUD = ['.........................', '.....mmmm....mmmmmm......', '..mmmMMMmmmmmmMMMMmmmm...', '.mmMMMMMMMmmMMMMMMMMmmmm.', 'mmMMMMLMMMMMMMMMMLMMMMmmm', '.mmmMMMMMMMMMMMMMMMMmmmm.', '...mmmmmmmmmmmmmmmmmm....'], GP_MUDCOL = { m: '#8a5f3c', M: '#6a4629', L: '#a77b55' };
+
+/* Beaky, a little blue penguin: slate-blue back and flippers, white front, dark beak, pale pink feet. He gets about on his tummy. */
+const BK_COL = { o: '#17304d', d: '#27588c', B: '#3c7fc4', b: '#6aa8e2', W: '#ffffff', g: '#d9e6f0', G: '#b9cddd', k: '#27303b', l: '#556373', f: '#f0aaa2', F: '#d98880', e: '#eef6fc', E: '#0d1620', T: '#e58a92', i: '#cfeaf8', I: '#a5d4ee', y: '#b8c4cf' };
+function bkPen(o) {
+  const Z = pzGrid('o', 'd'), { part, oval, put } = Z, b = o.b || 0, t = o.t || 0, G = 56;
+  const blue = (u, v) => u < -.55 || v > .75 ? 'd' : v < -.35 && u > -.3 ? 'b' : 'B', white = (u, v) => u < -.72 || v > .7 ? 'g' : 'W';
+  const beak = (x, y, dir, open) => part(add => { const n = 9; for (let i = 0; i < n; i++) { const w = i < 3 ? 2 : i < 6 ? 1 : 0; for (let j = -w; j <= w; j++) { const lo = open && j >= 0 && i < 7; add(x + i, y + dir * i + j + (i === n - 1 ? 1 : 0) - (open ? 1 : 0), j < 0 ? 'l' : 'k'); if (lo) add(x + i, y + dir * i + j + 2 + i * .25, j === 0 ? 'T' : 'k'); } } });
+  const eye = (x, y) => { if (o.shut) { for (let i = -1; i < 3; i++) put(x + i, y + (i === -1 || i === 2 ? 0 : 1), 'o'); return; } const r = o.fright ? 3 : 2.2; oval(put, x + .5, y, r, r, 'e'); put(x + 1, y, 'E'); put(x + 1, y + 1, 'E'); if (!o.fright) { put(x, y, 'E'); put(x, y + 1, 'E'); put(x + 1, y - 1, 'E'); } };
+  if (o.slide) {   /* flat on his tummy, flippers back, feet trailing */
+    const y = 46 + b; [[0, -1], [0, 3]].forEach((q, i) => part(add => { for (let k = 0; k < 7; k++) for (let j = 0; j < 2; j++) add(5 + k + q[0], y + q[1] + j + (i ? 1 : 0) + (o.kick ? (i ? -1 : 1) : 0), j ? 'F' : 'f'); }));
+    part(add => oval(add, 31, y, 21, 8.5, (u, v) => v > .28 ? white(u * .8, v - .2) : blue(u, v), -.04));
+    part(add => oval(add, 53, y - 6, 8.5, 8, (u, v) => v > .22 && u > -.5 ? white(0, v - .3) : blue(u, v)));
+    part(add => { for (let k = 0; k < 15; k++) { const w = k < 3 ? 2 : k > 11 ? 1 : 2.6, X = 39 - k, Y = y - 1 - (o.flip == null ? 3 : o.flip) * k / 7; for (let j = -w; j <= w; j++) add(X, Y + j, j > w - 1.2 ? 'G' : 'd'); } });
+    beak(61, y - 6, 0, o.open); eye(55, y - 9);
+    if (o.spray) { [[2, 50], [7, 44], [1, 40], [12, 53], [20, 55], [5, 55], [27, 55], [14, 38]].forEach((p, i) => { if ((i + o.spray) % 2) { const X = p[0] + o.spray, Y = Math.min(56, p[1]); put(X, Y, 'i'); put(X + 1, Y, 'I'); put(X, Y - 1, 'i'); } }); }
+    return Z.g;
+  }
+  /* upright; L leans him from the feet, for the waddle */
+  const L = o.lean || 0, X = (x, y) => x + (G - y) * L, cy = 37 + b + (o.low || 0), hy = 17 + b + (o.hy || 0) + (o.low || 0) * 1.3, hx = 35 + (o.hx || 0);
+  const foot = (x, up) => part(add => { for (let i = 0; i < 8; i++) { add(x + i, G - up, i % 3 === 2 ? 'F' : 'f'); if (i < 6) add(x + i, G - 1 - up, 'f'); } });
+  const ft = o.feet || [0, 0]; foot(25, ft[0]); foot(36, ft[1]);
+  const flip = (x, y, a, far) => part(add => { const n = 18; for (let k = 0; k <= n; k += .5) { const q = k / n, w = 3.4 * Math.sin(Math.PI * Math.min(1, .28 + q * .72)) + .4, cx = x - Math.sin(a) * k, yy = y + Math.cos(a) * k; for (let j = -w; j <= w; j += .5) { const px = cx + Math.cos(a) * j, py = yy + Math.sin(a) * j; add(X(px, py), py, j < -w + 1.1 ? 'G' : far ? 'd' : k < 5 ? 'B' : 'd'); } } });
+  const a = o.a == null ? .22 : o.a, a2 = o.a2 == null ? -a : o.a2;
+  flip(43, cy - 10, a2, true);
+  part(add => { for (let i = 0; i < 6; i++) for (let j = 0; j < 3; j++) if (j <= i / 2 + 1) add(X(19 + i, 51 + j), 50 + b + j, 'd'); });
+  part(add => oval((x, y, c) => add(X(x, y), y, c), 34, cy, 12, 18, (u, v) => { const q = (u - .28) / .78, r = (v - .06) / .96; return q * q + r * r <= 1 ? (q < -.7 || v > .78 ? 'g' : 'W') : blue(u, v); }));
+  part(add => oval((x, y, c) => add(X(x, y), y, c), hx, hy, 9.5, 8.8, (u, v) => v > .3 && u > -.35 ? (v > .8 ? 'g' : 'W') : blue(u, v)));
+  const HX = X(hx, hy); flip(27, cy - 10, a, false);
+  if (o.preen) { beak(HX + 3, hy + 6, 1, 0); } else beak(HX + 9, hy + 1, o.up ? -.5 : 0, o.open);
+  eye(Math.round(HX) + 3, hy - 2);
+  if (o.fish) { const x = Math.round(HX) + 15, y = Math.round(hy) + 2; part(add => ['..yy...y', '.yyyyyyy', 'yEyyyyy.', '.yyyyyyy', '..yy...y'].forEach((r, j) => [...r].forEach((c, i) => { if (c !== '.') add(x + (o.up ? j : i) - 2, y + (o.up ? 2 - i : j) - 2, c); }))); }
+  return Z.g;
+}
+const BK_WADDLE = (s, x) => [{ lean: -s, feet: [0, 3] }, { b: -1 }, { lean: s, feet: [3, 0] }, { b: -1 }].map(q => bkPen(Object.assign({}, x, q)));
+const BK_POSE = {
+  walk: () => BK_WADDLE(.09), run: () => BK_WADDLE(.13, { a: 1.1, open: 1 }),
+  slide: () => [{ slide: 1, spray: 1 }, { slide: 1, spray: 2, b: -1, kick: 1, flip: 4 }].map(bkPen),
+  glide: () => [{ slide: 1, flip: 1 }, { slide: 1, flip: 2, shut: 1, open: 0 }].map(bkPen),
+  stand: () => [{}, { hx: 1 }, { shut: 1 }, { hx: -1 }].map(bkPen),
+  look: () => [{ hx: 3, hy: 1 }, { hx: -2, hy: -1, up: 1 }].map(bkPen),
+  flap: () => [{ a: .5, b: 0 }, { a: 1.3, b: -1, open: 1, up: 1 }, { a: 1.9, b: -2, open: 1, up: 1 }, { a: 1.3, b: -1, open: 1, up: 1 }].map(bkPen),
+  call: () => [{ up: 1, hy: -1, a: .5 }, { up: 1, hy: -2, a: .8, open: 1 }].map(bkPen),
+  fish: () => [{ fish: 1, hy: 1 }, { fish: 1, up: 1, hy: -1, open: 1 }].map(bkPen),
+  gulp: () => [{ up: 1, hy: -2, shut: 1 }, { hy: 1, shut: 1 }].map(bkPen),
+  preen: () => [{ preen: 1, hx: -1, hy: 3, shut: 1, a: .5 }, { preen: 1, hx: 0, hy: 5, shut: 1, a: .6 }].map(bkPen),
+  sleep: () => [{ low: 5, hy: 3, shut: 1, a: .1 }, { low: 5, hy: 4, shut: 1, a: .1 }].map(bkPen),
+  fright: () => [{ a: 1.6, fright: 1, open: 1, b: -1 }, { a: 1.9, fright: 1, open: 1, b: -2 }].map(bkPen)
+};
+const BK_FISH = ['....yyyy......y', '..yyyyyyyy..yyy', '.yEyyyyyyyyyyy.', 'yyyyyYyYyYyyyy.', '.YYYYYYYYY..YYY', '....YYYY......Y'], BK_FISHCOL = { y: '#c3d0da', Y: '#8ea2b2', E: '#0d1620' };
+
 const PET_ART = {
   pip: { name: 'Pip', kind: 'Tibetan mastiff', col: PP_COL, pose: PP_POSE, fps: { walk: 7, run: 11, stand: 2, sit: 3, bow: 5, chase: 9, lie: 1, sleep: .8, fright: 12 }, sp: [95, 430], order: ['wander', 'fetch', 'wander', 'zoom', 'chase', 'wander', 'nap'],
     acts: {
@@ -278,7 +402,23 @@ const PET_ART = {
       perch: async a => { await a.pose('perch', 5000); await a.pose('stand', 900); },
       dangle: async a => { await a.pose('dangle', 4200); await a.pose('stand', 900); },
       ambush: async a => { await a.pose('coil', 1800); await a.pose('buzz', 1500); await a.pose('strike', 600); await a.pose('coil', 1600); },
-      nap: async a => { await a.pose('sleep', 5600); } } }
+      nap: async a => { await a.pose('sleep', 5600); } } },
+  gappy: { name: 'Gappy', kind: 'pig', col: GP_COL, pose: GP_POSE, fps: { walk: 6, run: 11, stand: 1.3, sit: 1.5, oink: 4, root: 5, munch: 5, roll: 5, muddy: 9, sleep: .8, fright: 12 }, sp: [60, 270], order: ['wander', 'mud', 'root', 'zoom', 'wander', 'nap'],
+    acts: {
+      wander: async a => { await a.go(a.spot(), 0); await a.pose('oink', 1100); await a.pose('stand', 1100); },
+      root: async a => { await a.pose('root', 2600); await a.pose('munch', 1400); await a.pose('oink', 800); },
+      mud: async a => { const bx = a.away(); await a.pose('oink', 700); a.place(bx); await a.pose('stand', 600); await a.go([a.over(bx), a.y], 1); await a.pose('roll', 3000); await a.pose('muddy', 1900); a.drop(); await a.pose('sit', 1500); },
+      zoom: async a => { for (let i = 0; i < 2; i++) await a.go([a.side(), a.spot()[1]], 1); await a.pose('sit', 1800); },
+      nap: async a => { await a.pose('sit', 900); await a.pose('sleep', 5600); } }, prop: [GP_MUD, GP_MUDCOL] },
+  beaky: { name: 'Beaky', kind: 'little blue penguin', col: BK_COL, pose: BK_POSE, fps: { walk: 7, run: 11, slide: 7, glide: 1, stand: 1.3, look: 1.6, flap: 9, call: 3, fish: 2, gulp: 2, preen: 2.5, sleep: .8, fright: 12 }, sp: [48, 190], home: 'slide', order: ['belly', 'wander', 'slide', 'fish', 'call', 'belly', 'nap'],
+    acts: {
+      wander: async a => { await a.go(a.spot(), 0); await a.pose('look', 1400); await a.pose('stand', 900); },
+      /* a short run-up, then flop and slide right across the screen and back */
+      slide: async a => { const s = a.side(), d = s > a.x ? 1 : -1; await a.go([a.keep(a.x + d * 70), a.y], 1); for (let i = 0; i < 2; i++) { await a.go([a.side(), a.spot()[1]], 1, 'slide', 430, 'cubic-bezier(.2,.5,.4,1)'); await a.pose('glide', 500); } await a.pose('flap', 1100); },
+      /* round and round the screen on his tummy */
+      belly: async a => { await a.pose('flap', 700); for (let i = 0; i < 4; i++) await a.go(i % 2 ? a.spot() : [a.side(), a.spot()[1]], 1, 'slide', 400, 'cubic-bezier(.3,.3,.5,1)'); await a.pose('glide', 1300); await a.pose('stand', 900); },
+      fish: async a => { const bx = a.away(); await a.pose('look', 700); a.place(bx); await a.pose('call', 800); await a.go([a.beside(bx), a.y], 1, 'slide', 380, 'cubic-bezier(.2,.5,.4,1)'); a.drop(1); await a.pose('fish', 1500); await a.pose('gulp', 1100); await a.pose('flap', 900); },
+      call: async a => { await a.pose('call', 1700); await a.pose('preen', 2000); }, nap: async a => { await a.pose('sleep', 5600); } }, prop: [BK_FISH, BK_FISHCOL] }
 };
 const ppRects = (rows, col, ox) => rows.map((row, y) => { let r = ''; for (let x = 0; x < row.length;) { const c = row[x]; let e = x + 1; while (e < row.length && row[e] === c) e++; if (c !== '.') r += '<rect x="' + (x + (ox || 0)) + '" y="' + y + '" width="' + (e - x) + '" height="1" fill="' + (col[c] || c) + '"/>'; x = e; } return r; }).join('');
 const ppCache = {};
@@ -300,7 +440,9 @@ const PET_FACE = {
   yognose: { box: [6, 9, 52, 52], awake: () => ygCoil(0, 34, 17), shut: () => ygCoil(0, 34, 17, { shut: 1 }), perk: () => ygCoil(0, 34, 17, { tongue: 5 }), nap: () => YG_POSE.sleep()[0] },
   nekky: { box: [43, 21, 32, 32], awake: () => nkPose({ hy: -3, t: 5 }), shut: () => nkPose({ hy: -3, t: 5, x: { shut: 1 } }), perk: () => nkPose({ hy: -3, t: 5, x: { lick: 2 } }), nap: () => nkCurl(0) },
   ibby: { box: [33, 1, 34, 34], awake: () => ibDraw(IBU), shut: () => ibDraw(Object.assign({ shut: 1 }, IBU)), perk: () => ibDraw(Object.assign({ chip: 1 }, IBU)), nap: () => IB_POSE.sleep()[0] },
-  vipex: { box: [7, 9, 52, 52], awake: () => vpCoil(34, 19), shut: () => vpCoil(34, 19, { shut: 1 }), perk: () => vpCoil(34, 19, { tongue: 5 }), nap: () => VP_POSE.sleep()[0] }
+  vipex: { box: [7, 9, 52, 52], awake: () => vpCoil(34, 19), shut: () => vpCoil(34, 19, { shut: 1 }), perk: () => vpCoil(34, 19, { tongue: 5 }), nap: () => VP_POSE.sleep()[0] },
+  gappy: { box: [35, 15, 32, 32], awake: () => gpDraw({}), shut: () => gpDraw({ shut: 1 }), perk: () => gpDraw({ open: 2 }), nap: () => GP_POSE.sleep()[0] },
+  beaky: { box: [20, 4, 36, 36], awake: () => bkPen({}), shut: () => bkPen({ shut: 1 }), perk: () => bkPen({ open: 1 }), nap: () => BK_POSE.sleep()[0] }
 };
 /* the layers of one face, as grids ('.' = nothing). Pupils ('E') lift off the eye into their own layer, with the eye's own colour ('e') under them */
 function petFaceParts(id) {
@@ -358,7 +500,7 @@ function playMake(layer, btn, id, o) {
     show(p, quick) { prTry(() => a.say(p)); const s = ppStrip(id, p); face.innerHTML = s.svg; dog.classList.toggle('zz', p === 'sleep'); if (fan) fan.cancel(); fan = null; if (s.n > 1) fan = face.firstChild.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(-100%)' }], { duration: s.n / P.fps[p] * 1000 / (quick || 1), iterations: Infinity, easing: 'steps(' + s.n + ')' }); },
     async pose(p, ms) { live(); a.show(p); await a.wait(ms); live(); },
     face(X) { face.style.transform = X < a.x + w / 2 ? 'scaleX(-1)' : ''; },
-    async go(t, fast, p, sp) { live(); const d = Math.hypot(t[0] - a.x, t[1] - a.y); if (d < 6) return; a.show(p || (fast ? 'run' : 'walk')); face.style.transform = t[0] < a.x ? 'scaleX(-1)' : ''; await move([{ transform: at(a.x, a.y) }, { transform: at(t[0], t[1]) }], { duration: d / (sp || P.sp[fast ? 1 : 0]) * 1000 }); a.x = t[0]; a.y = t[1]; },
+    async go(t, fast, p, sp, ease) { live(); const d = Math.hypot(t[0] - a.x, t[1] - a.y); if (d < 6) return; a.show(p || (fast ? 'run' : 'walk')); face.style.transform = t[0] < a.x ? 'scaleX(-1)' : ''; await move([{ transform: at(a.x, a.y) }, { transform: at(t[0], t[1]) }], { duration: d / (sp || P.sp[fast ? 1 : 0]) * 1000, easing: ease || 'linear' }); a.x = t[0]; a.y = t[1]; },
     async leap(X) { const x0 = a.x; await move([{ transform: at(x0, a.y) }, { transform: at((x0 + X) / 2, a.y - 46), offset: .5 }, { transform: at(X, a.y) }], { duration: 380 }); a.x = X; },
     jump(t) { a.x = t[0]; a.y = t[1]; if (an) an.cancel(); an = dog.animate([{ transform: at(a.x, a.y) }, { transform: at(a.x, a.y) }], { duration: 1, fill: 'forwards' }); },
     hide(on) { face.style.visibility = on ? 'hidden' : ''; },
@@ -373,6 +515,7 @@ function playMake(layer, btn, id, o) {
     side: () => a.x > W() / 2 - w / 2 ? 20 : Math.max(20, W() - w - 20),
     away: () => { const c = a.x + w / 2, l = c > W() / 2; return Math.max(40, Math.min(W() - 40, c + (l ? -1 : 1) * (240 + Math.random() * W() * .28))); },
     beside: bx => Math.max(4, Math.min(W() - w - 4, bx > a.x + w / 2 ? bx - w + 22 : bx - 22)),
+    keep: X => Math.max(4, Math.min(W() - w - 4, X)), over: bx => a.keep(bx - w / 2),   /* kept on the screen; standing right on top of something */
     toss(bx, bug) { const x0 = bug ? bx + (bx > a.x ? 160 : -160) : a.x + w / 2, gy = a.y + h - bh - 3 * px, K = []; for (let t = 0; t <= 30; t++) { const q = t / 30, u = bug ? Math.abs(Math.sin(q * 3 * Math.PI)) * 34 : q < .5 ? Math.sin(q * 2 * Math.PI) * 120 : q < .8 ? Math.sin((q - .5) / .3 * Math.PI) * 46 : Math.sin((q - .8) / .2 * Math.PI) * 16; K.push({ transform: at(x0 + (bx - x0) * q - bw / 2, gy - u) + (bug ? '' : ' rotate(' + Math.round(q * 4) * 90 + 'deg)'), opacity: 1 }); } if (ban) ban.cancel(); ban = ball.animate(K, { duration: bug ? 1400 : 1300, fill: 'forwards' }); prTry(() => prNoise(bug ? 'cricket' : 'bounce')); },
     place(bx) { const X = bx - bw / 2, Y = a.y + h - bh - 2 * px; if (ban) ban.cancel(); ban = ball.animate([{ transform: at(X, Y - 26), opacity: 0 }, { transform: at(X, Y), opacity: 1 }], { duration: 260, fill: 'forwards', easing: 'cubic-bezier(.3,0,.3,1)' }); },
     drop(now) { if (ban) { const m = getComputedStyle(ball).transform; ban.cancel(); ball.style.transform = m; ban = ball.animate([{ opacity: now ? 0 : 1 }, { opacity: 0 }], { duration: 250, fill: 'forwards' }); } }
@@ -434,6 +577,7 @@ const PET_ROAM = {
   pip: ['patrol', 'fetch', 'wander', 'zoom', 'chase', 'visit', 'wander'], yognose: ['patrol', 'burrow', 'wander', 'visit', 'drama', 'wander', 'coil'],
   nekky: ['patrol', 'hunt', 'wander', 'wave', 'visit', 'lick', 'hunt'], ibby: ['patrol', 'bin', 'fly', 'wander', 'visit', 'bin', 'preen'],
   vipex: ['wander', 'perch', 'ambush', 'patrol', 'dangle', 'visit', 'ambush'],
+  gappy: ['patrol', 'mud', 'wander', 'root', 'visit', 'zoom', 'wander'], beaky: ['slide', 'belly', 'wander', 'fish', 'slide', 'visit', 'belly'],
   acts: {
     /* along the bottom of the screen, there and back */
     patrol: async a => { const y = a.floor(); await a.go([a.side(), y], 0); await a.go([a.side(), y], 1); await a.pose('stand', 900); },
@@ -441,7 +585,7 @@ const PET_ROAM = {
     visit: async a => { const p = a.mouse(); if (!p) return a.go(a.spot(), 0); const l = a.x + 60 < p[0], X = Math.max(8, Math.min(a.W() - 140, p[0] + (l ? -300 : 180))), Y = Math.max(60, Math.min(a.H() - 110, p[1] - 40)); await a.go([X, Y], 1); a.face(p[0]); await a.pose('stand', 1600); await a.go(a.spot(), 0); }
   }
 };
-const PET_YELP = { pip: 'yip', yognose: 'hiss', nekky: 'chirp', ibby: 'honk', vipex: 'spit' };
+const PET_YELP = { pip: 'yip', yognose: 'hiss', nekky: 'chirp', ibby: 'honk', vipex: 'spit', gappy: 'squeal', beaky: 'bray' };
 
 /* ---------- the pets react ----------
    Pointing at the helper button (mouse or pen) brings the chosen pet up over it for a trick with a speech bubble; the same happens over a pet card in
@@ -457,17 +601,20 @@ const PET_TRICKS = {
   yognose: [['hiss', 'Hissssss!', 'hiss', 1700, 'swell'], ['faint', '*dies dramatically*', 'faint', 2700], ['coil', 'thlp thlp', 'flick', 1500], ['pop', 'Boop!', 'dig', 1700, 'hop']],
   nekky: [['lick', 'mlem', 'mlem', 1500], ['wiggle', 'Wiggle wiggle…', 'rattle', 1500], ['munch', 'crunch crunch', 'crunch', 1400], ['wave', 'chirp! chirp!', 'chirp', 1500, 'hop']],
   ibby: [['chip', 'My chip!', 'crunch', 1800], ['look', 'HONK! HONK!', 'honk', 1200, 'hop'], ['flap', 'flap flap flap', 'flap', 1500, 'rise'], ['preen', 'So pretty', 'flick', 1700]],
-  vipex: [['dangle', 'Just hanging out', 'flick', 1800], ['buzz', '*shakes tail*', 'rustle', 1500], ['strike', 'Snap!', 'snap', 1300, 'hop'], ['perch', 'I am a leaf', 'flick', 1900]]
+  vipex: [['dangle', 'Just hanging out', 'flick', 1800], ['buzz', '*shakes tail*', 'rustle', 1500], ['strike', 'Snap!', 'snap', 1300, 'hop'], ['perch', 'I am a leaf', 'flick', 1900]],
+  gappy: [['oink', 'Oink! Oink!', 'oink', 1400, 'hop'], ['roll', 'Mud! Glorious mud!', 'oink', 1900], ['munch', 'nom nom nom', 'crunch', 1500], ['sit', 'Belly rub?', 'oink', 1600, 'wag']],
+  beaky: [['slide', 'Wheeeee!', 'slip', 1600], ['flap', 'flap flap flap', 'flap', 1500, 'hop'], ['fish', 'Fish!', 'crunch', 1600], ['call', 'Waaark!', 'bray', 1500]]
 };
 /* the odd noise by themselves, the thank-you when picked, and what five fast clicks get */
-const PET_MUTTER = { pip: [['woof', 'Woof?'], ['pant', 'heh heh heh']], yognose: [['flick', 'thlp'], ['hiss', 'hsss?']], nekky: [['chirp', 'chirp?'], ['mlem', 'mlem']], ibby: [['honk', 'honk?'], ['bin', '*smells chips*']], vipex: [['flick', 'thlp thlp'], ['spit', 'sss?']] };
-const PET_PETTED = { pip: ['pant', 'Good boy? Good boy!', 'sit'], yognose: ['flick', 'Ssso nice', 'coil'], nekky: ['chirp', 'Happy chirp!', 'look'], ibby: ['honk', 'Got any chips?', 'look'], vipex: ['flick', 'Sssweet', 'coil'] };
-const PET_POKED = { pip: ['howl', 'OK OK, I’m up!', 'chase'], yognose: ['faint', 'That’s it. I’m dead.', 'faint'], nekky: ['rattle', 'Hey! Mind the tail!', 'wiggle'], ibby: ['honk', 'HONK! Personal space!', 'flap'], vipex: ['spit', 'Back off, buddy!', 'buzz'] };
+const PET_MUTTER = { pip: [['woof', 'Woof?'], ['pant', 'heh heh heh']], yognose: [['flick', 'thlp'], ['hiss', 'hsss?']], nekky: [['chirp', 'chirp?'], ['mlem', 'mlem']], ibby: [['honk', 'honk?'], ['bin', '*smells chips*']], vipex: [['flick', 'thlp thlp'], ['spit', 'sss?']], gappy: [['oink', 'oink?'], ['oink', '*sniff sniff*']], beaky: [['bray', 'waark?'], ['slip', '*looks for ice*']] };
+const PET_PETTED = { pip: ['pant', 'Good boy? Good boy!', 'sit'], yognose: ['flick', 'Ssso nice', 'coil'], nekky: ['chirp', 'Happy chirp!', 'look'], ibby: ['honk', 'Got any chips?', 'look'], vipex: ['flick', 'Sssweet', 'coil'], gappy: ['oink', 'Happy oink!', 'sit'], beaky: ['bray', 'Got any fish?', 'flap'] };
+const PET_POKED = { pip: ['howl', 'OK OK, I’m up!', 'chase'], yognose: ['faint', 'That’s it. I’m dead.', 'faint'], nekky: ['rattle', 'Hey! Mind the tail!', 'wiggle'], ibby: ['honk', 'HONK! Personal space!', 'flap'], vipex: ['spit', 'Back off, buddy!', 'buzz'], gappy: ['squeal', 'Wee wee wee!', 'muddy'], beaky: ['bray', 'Mind the feathers!', 'flap'] };
 /* while out playing: the noise and words that go with a pose */
 const PET_OUTSAY = {
   pip: { bow: ['woof', 'Woof!'], chase: ['growl', 'Grrr'], sleep: ['snore', 'zzz'] }, yognose: { hiss: ['hiss', 'Hissss!'], dead: ['faint', '*dies*'], dig: ['dig', 'dig dig dig'], pop: ['flick', 'Boop!'] },
   nekky: { munch: ['crunch', 'crunch'], lick: ['mlem', 'mlem'], wiggle: ['rattle', 'wiggle…'], wave: ['chirp', 'chirp!'] }, ibby: { rummage: ['bin', 'rustle rustle'], chip: ['crunch', 'CHIP!'], fly: ['flap', ''], look: ['honk', 'HONK!'] },
-  vipex: { buzz: ['rustle', '*shakes tail*'], strike: ['snap', 'Snap!'], perch: ['flick', '*is a leaf*'], dangle: ['flick', 'Just hanging out'] }
+  vipex: { buzz: ['rustle', '*shakes tail*'], strike: ['snap', 'Snap!'], perch: ['flick', '*is a leaf*'], dangle: ['flick', 'Just hanging out'] },
+  gappy: { oink: ['oink', 'Oink!'], roll: ['dig', 'Mud!'], munch: ['crunch', 'nom nom'], root: ['dig', 'sniff sniff'], sleep: ['snore', 'zzz'] }, beaky: { slide: ['slip', ''], flap: ['flap', ''], call: ['bray', 'Waaark!'], fish: ['crunch', 'Fish!'] }
 };
 const PR_MS = { hover: 150, gap: 500, watch: 200, say: 2400, outSay: 1500, pokes: 2500, poked: 2400, petted: 1300, mutMin: 900000, mutMax: 1200000, active: 120000, wake: 250, hello: 1200, owed: 10000 };
 const PR_UP = { hop: .09, swell: .09, rise: .28 };   /* how far each extra movement goes up, as a part of the pet's height, so it stays on screen and off its bubble */
@@ -501,7 +648,11 @@ const PET_NOISE = {
   rattle: () => { for (let i = 0; i < 10; i++) prAir(i * .07, .03, 4200, 4, .08); },
   honk: () => [0, .3].forEach(t => { prTone(t, 235, 185, .24, 'sawtooth', .13, 900); prTone(t, 352, 278, .24, 'square', .04, 1400); }),
   flap: () => [0, .15, .3, .45, .6].forEach(t => prAir(t, .11, 420, .7, .2)),
-  bin: () => { prTone(0, 180, 120, .1, 'square', .06, 700); [.15, .32, .5].forEach(t => prAir(t, .1, 3200, 1, .09)); }
+  bin: () => { prTone(0, 180, 120, .1, 'square', .06, 700); [.15, .32, .5].forEach(t => prAir(t, .1, 3200, 1, .09)); },
+  oink: () => [0, .26].forEach(t => { for (let i = 0; i < 4; i++) prTone(t + i * .04, 150 + i * 22, 120 + i * 18, .045, 'sawtooth', .13, 900); prAir(t, .15, 620, 1.4, .1); }),
+  squeal: () => { prTone(0, 700, 1500, .16, 'sawtooth', .07, 2600); prTone(.16, 1500, 850, .24, 'sawtooth', .07, 2600); },
+  bray: () => [[0, 300, 420, .16], [.2, 320, 560, .3], [.54, 480, 260, .26]].forEach(q => { prTone(q[0], q[1], q[2], q[3], 'sawtooth', .1, 1500); prTone(q[0], q[1] * 1.5, q[2] * 1.5, q[3], 'square', .03, 1800); }),
+  slip: () => { prAir(0, .7, 2600, .5, .07); prTone(0, 1100, 420, .55, 'sine', .035); }
 };
 const PET_SND = { v: 1, buf: {}, load: {} };
 ['yip', 'snore', 'bounce', 'cricket'].forEach(k => { PET_NOISE[k] = () => { }; });   /* only as recordings */

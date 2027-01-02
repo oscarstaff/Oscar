@@ -10,7 +10,7 @@
    - missing placement documents are flagged (a red pill, and asked about when placing) but do not stop anyone (scripts/sql/placement-docs-flag-only.sql); the 3-week wait counts from the day the last one arrived
    - only hub admins can delete a batch or a card */
 const BT_TAB1 = 'confirmed';   /* the first tab on an aged care's page, and the one it opens on */
-const BT = { min: null, past: false, tab: BT_TAB1 };
+const BT = { min: null, past: false, tab: BT_TAB1, roster: '' };   /* roster: the card whose roster is open */
 const BT_OFF = ['withdrawn', 'cancelled', 'denied', 'not_accommodated', 'rejected'];   /* placements that no longer use a place */
 const BT_SHIFTS = [['am', 'AM'], ['pm', 'PM'], ['night', 'Night']];
 /* the shifts a student can be put on for this aged care: only the ones it has places for (quota above 0). keep: a shift the student
@@ -83,6 +83,85 @@ function btEmails(list) {
   const have = [], none = [];
   list.forEach(p => { const s = btStudent(p); if (!s) return; const e = String(s.email || '').trim().toLowerCase(); if (!e) none.push(fullName(s)); else if (!have.includes(e)) have.push(e); });
   return { have, none };
+}
+/* ---------- roster (optional): the days each student can do ----------
+   Behind "Roster (optional)" in the Details bar of an aged care's page, closed until pressed. One row per student going, by shift, with Mon to Sun to tick.
+   Saved on the placement (avail_days, scripts/sql/placement-roster-days.sql): 7 characters, Monday first, null = not asked yet. Nothing else in Yatra goes by it. */
+const RG_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const rgBtn = open => open ? 'Close roster' : ico('plus') + 'Roster (optional)';
+/* want: the days pressed but not saved yet, by placement: 7 places, null = not pressed. Only what this person pressed is put on top of what is saved, so two people can tick the same student.
+   live: the students on the page now. wait: how long after the last press it saves, so a run of ticks is one save */
+const RG = { want: new Map(), busy: new Set(), live: [], wait: 800 };
+const rgRead = v => /^[01]{7}$/.test(v || '') ? v : '';
+const rgMix = (v, ch) => { const t = (rgRead(v) || '0000000').split('').map((c, i) => ch && ch[i] != null ? ch[i] : c).join(''); return t === '0000000' ? '' : t; };
+const rgDays = p => rgMix(p.avail_days, RG.want.get(p.id));
+const rgReady = places => !places.length || 'avail_days' in places[0];   /* the column is there */
+/* the students in the order of the day, then by name */
+function rgGroups(card, live) {
+  const on = live.filter(p => btHolds(p) && btStudent(p)), nm = p => fullName(btStudent(p)).toLowerCase();
+  return BT_SHIFTS.concat([['', 'No shift']]).map(([k, l]) => ({ k, l, time: k ? acSlot(card, k).replace(' – ', ' to ') : '', quota: k ? card['quota_' + k] || 0 : 0, list: on.filter(p => (BT_SHIFT_L[p.shift] ? p.shift : '') === k).sort((a, b) => nm(a).localeCompare(nm(b))) })).filter(g => g.list.length);
+}
+const rgSum = groups => RG_DAYS.map((d, i) => groups.reduce((t, g) => t + g.list.filter(p => rgDays(p)[i] === '1').length, 0));
+/* one save at a time for each student. It saves only over the days this page last read: if someone else changed them first, theirs are read and the pressed days go on top.
+   Sent straight to the database, not with upd(), so the Undo of another change can never take a tick back */
+async function rgSave(id) {
+  if (RG.busy.has(id)) return; RG.busy.add(id); let theirs = false;
+  try {
+    while (RG.want.has(id)) {
+      let seen; do { seen = RG.want.get(id).join(); await new Promise(r => setTimeout(r, RG.wait)); } while (RG.want.get(id).join() !== seen);   /* still pressing */
+      const ch = RG.want.get(id).slice(), on = RG.live.find(p => p.id === id); let was = on ? rgRead(on.avail_days) : '', ok = false, next = '';
+      for (let i = 0; i < 4 && !ok; i++) {
+        next = rgMix(was, ch);
+        ok = next === was || (await (await api('nex_placements?id=eq.' + id + '&avail_days=' + (was ? 'eq.' + was : 'is.null'), { method: 'PATCH', body: { avail_days: next || null }, headers: { Prefer: 'return=representation' } })).json()).length > 0;
+        if (!ok) { const now = (await sel('nex_placements', 'select=id,avail_days&id=eq.' + id))[0]; if (!now) throw new Error('This placement is no longer here.'); was = rgRead(now.avail_days); theirs = true; }
+      }
+      if (!ok) throw new Error('You may not have permission to change it.');
+      const p = RG.live.find(x => x.id === id); if (p) p.avail_days = next || null;
+      const left = RG.want.get(id).map((v, i) => v === ch[i] ? null : v); if (left.some(v => v != null)) RG.want.set(id, left); else RG.want.delete(id);
+    }
+  } catch (e) { RG.want.delete(id); theirs = true; toast('Those days did not save. ' + e.message, true); }
+  finally { RG.busy.delete(id); }
+  if (theirs && $('#acRosterB')) render();   /* show what is really saved */
+}
+const rgHead = (card, start) => [btCardName(card), 'Date of induction: ' + btDate(card.orientation_on || start)];
+/* the same table for a spreadsheet: name, phone, email, 7 days; a shift is a row of its own */
+function rgTable(card, start, groups, yes) {
+  const out = rgHead(card, start).map(x => [x]).concat([['Student', 'Phone', 'Email'].concat(RG_DAYS)]);
+  groups.forEach(g => { out.push([[g.l, g.time].filter(Boolean).join(' ')]); g.list.forEach(p => { const s = btStudent(p), d = rgDays(p); out.push([fullName(s), s.phone ? fmtPhone(s.phone) : '', s.email || ''].concat(RG_DAYS.map((x, i) => d[i] === '1' ? yes : ''))); }); });
+  return out;
+}
+async function rgCopy(card, start, groups) {
+  const t = rgTable(card, start, groups, '✓'), text = t.map(r => r.map(c => String(c).replace(/[\t\r\n]+/g, ' ')).join('\t')).join('\n');
+  const html = '<table border="1" style="border-collapse:collapse">' + t.map(r => '<tr>' + (r.length === 1 ? '<td colspan="10"><b>' + esc(r[0]) + '</b></td>' : r.map((c, i) => '<td' + (i > 2 ? ' style="text-align:center' + (c === '✓' ? ';background:#c6efce' : '') + '"' : '') + '>' + esc(c) + '</td>').join('')) + '</tr>').join('') + '</table>';
+  try {
+    if (typeof ClipboardItem === 'function' && navigator.clipboard.write) await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([text], { type: 'text/plain' }) })]);
+    else await navigator.clipboard.writeText(text);
+    toast('Roster copied. Paste it into a sheet or an email.', false, false);
+  } catch (e) { toast('Your browser did not let Yatra copy. Use Download for Excel.', true); }
+}
+function rgDownload(card, start, groups) {
+  const a = document.createElement('a'), url = URL.createObjectURL(new Blob(['\ufeff' + rgTable(card, start, groups, 'Yes').map(r => r.map(csvCell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+  a.href = url; a.download = 'roster-' + btCardName(card).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '-' + start + '.csv'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+function rgHtml(card, start, live) {
+  const groups = rgGroups(card, live), can = canPlc(), off = can ? '' : ' disabled title="' + LOCK.placement + '"';
+  const head = '<div class="nx-card-h"><div><h3>Roster</h3><div class="nx-muted">' + esc(rgHead(card, start)[1]) + '</div></div>' + (groups.length ? '<div class="nx-btnrow"><button type="button" class="nx-btn sm" id="rgCopy">' + ico('copy') + 'Copy table</button><button type="button" class="nx-btn sm" id="rgDl">Download for Excel</button></div>' : '') + '</div>';
+  if (!groups.length) return '<div class="nx-card" id="acRoster">' + head + '<div class="nx-help" style="padding:12px 16px 16px">Nobody is placed here yet. Add a student below and they show here.</div></div>';
+  return '<div class="nx-card" id="acRoster">' + head + '<div class="nx-tablewrap"><table class="nx-table auto tight rg"><thead><tr><th>Student</th><th>Phone</th><th>Email</th>' + RG_DAYS.map(d => '<th class="rg-d">' + d + '</th>').join('') + '</tr></thead>' +
+    groups.map(g => '<tbody><tr class="rg-sh"><td colspan="10"><b>' + g.l + '</b> <span class="nx-muted">' + esc([g.time, g.quota ? g.list.length + ' of ' + g.quota + ' students' : g.list.length + (g.list.length === 1 ? ' student' : ' students')].filter(Boolean).join(' · ')) + '</span></td></tr>' +
+      g.list.map(p => { const s = btStudent(p), d = rgDays(p), n = fullName(s); return '<tr data-rg="' + p.id + '"><td><a class="ac-name" href="#/students/' + s.id + '"><b>' + esc(n) + '</b></a> <span class="nx-pill warn rg-ask"' + (d ? ' hidden' : '') + '>Not asked yet</span></td><td class="nx-nw">' + esc(fmtPhone(s.phone) || '–') + '</td><td>' + esc(s.email || '–') + '</td>' +
+        RG_DAYS.map((x, i) => '<td class="rg-d"><label><input type="checkbox" data-d="' + i + '"' + (d[i] === '1' ? ' checked' : '') + off + ' aria-label="' + esc(n + ', ' + x) + '"></label></td>').join('') + '</tr>'; }).join('') + '</tbody>').join('') +
+    '<tfoot><tr><td colspan="3" class="nx-muted">Students available</td>' + rgSum(groups).map(n => '<td class="rg-d"><b>' + n + '</b></td>').join('') + '</tr></tfoot></table></div><div class="nx-help" style="padding:8px 16px 14px">' + (can ? 'Tick the days each student can do. It saves by itself.' : 'The Placement team ticks the days each student can do.') + '</div></div>';
+}
+function rgBind(card, start, live) {
+  RG.live = live; const box = $('#acRoster'); if (!box) return; const now = () => rgGroups(card, live), cp = $('#rgCopy'), dl = $('#rgDl');
+  if (cp) cp.onclick = () => rgCopy(card, start, now()); if (dl) dl.onclick = () => rgDownload(card, start, now());
+  box.onchange = e => {
+    const c = e.target.closest('input[data-d]'), tr = c && c.closest('tr[data-rg]'); if (!tr) return; const p = live.find(x => x.id === tr.dataset.rg); if (!p) return;
+    const ch = (RG.want.get(p.id) || Array(7).fill(null)).slice(); ch[Number(c.dataset.d)] = c.checked ? '1' : '0'; RG.want.set(p.id, ch);
+    $('.rg-ask', tr).hidden = !!rgDays(p); const n = rgSum(now()); $$('tfoot .rg-d b', box).forEach((b, i) => { b.textContent = n[i]; });
+    rgSave(p.id);
+  };
 }
 async function btCopyEmails(list) {
   const { have, none } = btEmails(list), miss = none.length ? ' No email on record for ' + none.join(', ') + '.' : '';
@@ -435,6 +514,10 @@ route(/^\/placement\/aged-care\/([0-9a-f-]{36})$/, async m => {
     '<dl class="nx-facts">' + fact('Start date', btDate(start)) + fact('Start time', btTime(card.start_time)) + fact('Orientation', acOrient(card)) + fact('Orientation notes', card.orientation_on || acOrientTimes(card) ? card.orientation_note : '') + fact('Shift times', acShifts(card)) +
     fact('Documents sent to the aged care', card.docs_sent_on ? fmtDate(card.docs_sent_on) : '') + fact('Information sent to students', card.info_sent_on ? fmtDate(card.info_sent_on) : '') + fact('Logbook', card.logbook ? card.logbook.replace('_', ' ') : '') + fact('Note', card.note) + '</dl>';
   afterRender(() => {
+    const rb = $('#acRosterB'); if (rb) {   /* opens and closes in place; nothing is read again */
+      rgBind(card, start, live);
+      rb.onclick = () => { const open = BT.roster !== card.id; BT.roster = open ? card.id : ''; $('#acRosterBox').innerHTML = open ? rgHtml(card, start, live) : ''; rb.innerHTML = rgBtn(open); rb.setAttribute('aria-expanded', String(open)); if (open) rgBind(card, start, live); };
+    }
     $('#acAdd').onclick = () => batchAddStudent(batch, card, places, async () => { if (!card.is_others) BT.tab = 'not_confirmed'; render(); });   /* a student just added is Not Confirmed: show them */
     $('#acEdit').onclick = () => {
       const oth = card.is_others, F = card.is_others ? [{ k: 'note', label: 'Note', type: 'textarea', value: card.note, full: true }] : acFields(Object.assign({}, card, { starts_on: start }));
@@ -508,7 +591,8 @@ route(/^\/placement\/aged-care\/([0-9a-f-]{36})$/, async m => {
     '<div class="nx-achead-t"><div class="nx-eyebrow">' + esc(card.is_others ? 'Others confirmed' : 'Aged care') + ' · ' + esc(w.text) + '</div><h1 class="nx-title">' + esc(btCardName(card)) + '</h1>' +
     ((where || who) ? '<div class="nx-muted">' + esc([where, who].filter(Boolean).join(' · ')) + '</div>' : '') + '</div>' +
     '<div class="nx-btnrow"><button class="nx-btn" id="acEdit">' + ico('edit') + 'Edit details</button></div></div>' +
-    '<div class="nx-card"><div class="nx-card-h"><h3>Details</h3></div><div style="padding:4px 16px 16px">' + details + '</div></div>' +
+    '<div class="nx-card"><div class="nx-card-h"><h3>Details</h3>' + (card.is_others || !rgReady(places) ? '' : '<button type="button" class="nx-btn sm" id="acRosterB" aria-expanded="' + (BT.roster === card.id) + '" aria-controls="acRosterBox">' + rgBtn(BT.roster === card.id) + '</button>') + '</div><div style="padding:4px 16px 16px">' + details + '</div></div>' +
+    '<div id="acRosterBox">' + (!card.is_others && rgReady(places) && BT.roster === card.id ? rgHtml(card, start, live) : '') + '</div>' +
     '<div class="nx-card" id="acStu">' + stu + '</div>' +
     '<div style="margin:14px 0"><button type="button" class="nx-btn sm' + lockCls(canPlc()) + '" id="acDel"' + lockIf(canPlc(), LOCK.placement) + '>' + lockIco(canPlc()) + 'Remove this aged care from the list</button></div>';
 });
