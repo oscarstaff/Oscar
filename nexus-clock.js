@@ -395,6 +395,7 @@ async function checkAutoClockoutNotice(){
     const r = rows[0];
     let seen = null; try{ seen = localStorage.getItem('auto_out_seen_'+me); }catch(e){}
     if(seen === r.id || document.getElementById('autoOutNotice')) return;
+    if(window.nxPop && !window.nxPop.ok('autoout', checkAutoClockoutNotice)) return;   /* clock in first, one popup at a time (nexus-popups.js) */
     const d = new Date(r.ts).toLocaleDateString('en-AU',{timeZone:'Australia/Sydney',weekday:'long',day:'numeric',month:'long'});
     const el = document.createElement('div');
     el.id = 'autoOutNotice';
@@ -415,7 +416,7 @@ async function checkAutoClockoutNotice(){
    Score = 2 per rostered day with no clock-in (not on approved leave) + 2 per 8pm auto clock-out + 1 per clock-in 15+ min after the start.
    Needs at least FORGET_MIN_SHIFTS rostered days in the window. Shown at most once a day; "Not now" hides it for a week. */
 const FORGET_MIN_SCORE = 7, FORGET_MIN_SHIFTS = 5;
-async function checkForgetfulPopup(_try){
+async function checkForgetfulPopup(){
   if(!me || document.getElementById('forgetPopup')) return;
   try{
     const todayK = _tzKey(Date.now());
@@ -426,11 +427,6 @@ async function checkForgetfulPopup(_try){
     if(typeof isPushSubscribed === 'function' && await isPushSubscribed()) return;
     if(!('Notification' in window) || !('PushManager' in window)) return;
     if(Notification.permission === 'denied') return;
-    /* wait for any blocking notice first, then try again */
-    if(document.getElementById('snModal') || document.getElementById('autoOutNotice') || document.getElementById('xmModal') || window._xmBlocking){   /* the Christmas photo game popup goes first */
-      if((_try||0) < 24) setTimeout(function(){ checkForgetfulPopup((_try||0)+1); }, 5000);
-      return;
-    }
     const d = new Date(Date.now()+10*3600*1000); /* Sydney-ish today for date math */
     const dIso = function(n){ const x = new Date(Date.parse(todayK+'T00:00:00Z') + n*864e5); return x.toISOString().slice(0,10); };
     const from = dIso(-28), q = encodeURIComponent(me);
@@ -457,7 +453,8 @@ async function checkForgetfulPopup(_try){
     });
     const autos = (res[2] || []).length;
     if(Object.keys(seen).length < FORGET_MIN_SHIFTS || (2*missed + 2*autos + late) < FORGET_MIN_SCORE) return;
-    if(document.getElementById('snModal') || document.getElementById('forgetPopup')) return;
+    if(document.getElementById('forgetPopup')) return;
+    if(window.nxPop && !window.nxPop.ok('forget', checkForgetfulPopup)) return;   /* clock in first, one popup at a time (nexus-popups.js) */
     try{ localStorage.setItem('forget_shown_'+me, todayK); }catch(e){}
     const bits = [];
     if(missed) bits.push(missed + (missed === 1 ? ' shift with no clock-in' : ' shifts with no clock-in'));

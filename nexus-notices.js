@@ -45,6 +45,7 @@ async function checkShiftChangeNotices(){
         }
       }catch(e){}
     });
+    if(window.nxPop && !window.nxPop.ok('roster',checkShiftChangeNotices)) return;   /* clock in first, one popup at a time (nexus-popups.js) */
     if(fresh.length || !document.getElementById('rcnModal')) _rcnRender(rows);
   }catch(e){ console.warn('checkShiftChangeNotices',e); }
   finally{ _rcnBusy=false; }
@@ -153,6 +154,8 @@ async function checkStaffNotices(){
     if(!pending.length){ if(!(_pv && _pv.dataset.preview==='1')) _snClose(); return; }
     const key=pending.map(function(n){ return n.id; }).join(',');
     if(document.getElementById('snModal') && key===_snKey && !(_pv && _pv.dataset.preview==='1')) return;
+    if(_pv && _pv.dataset.preview==='1') return;
+    if(window.nxPop && !window.nxPop.ok('notice',checkStaffNotices)) return;   /* clock in first, one popup at a time (nexus-popups.js) */
     _snRender(pending, key);
   }catch(e){ console.warn('checkStaffNotices',e); }
   finally{ _snBusy=false; }
@@ -253,7 +256,7 @@ async function snpPost(){
   const tEl=document.getElementById('snpTitle'), bEl=document.getElementById('snpBody'), btn=document.getElementById('snpPost');
   const t=(tEl.value||'').trim(), b=(bEl.value||'').replace(/\s+$/,'');
   if(!t||!b){ _snpErr('Add a title and a message first.'); return; }
-  if(!(await nxConfirm('Nexus will be blocked for everyone until they tap I acknowledge.',{title:'Post “'+t+'” to all staff?',okText:'Post notice'}))) return;
+  if(!(await nxConfirm('Everyone has to tap I acknowledge before they can keep using Nexus. People starting a shift see it just after they clock in.',{title:'Post “'+t+'” to all staff?',okText:'Post notice'}))) return;
   _snpErr(''); _snpBusy=true; btn.disabled=true; btn.textContent='Posting…';
   try{
     const r=await fetch(SB+'/rest/v1/staff_notices',{method:'POST',
