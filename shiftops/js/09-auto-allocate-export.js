@@ -268,6 +268,13 @@ function doExportPDF(){
   exportPDF(dayFilter);
 }
 
+/* The look of the roster PDF: one colour per team (Sanny picked it, 2 Jan 2027). Colours are [red, green, blue]. A new team gets the grey until it is added here. */
+const ROSTER_PDF_TEAMS={Enrolment:[29,78,137],Processing:[15,118,110],Placement:[180,83,9],Evershine:[159,18,57],Accounts:[77,98,28],Education:[91,70,54],'Follow-Up':[14,116,144],Office:[71,85,105]};
+function rosterPdfTeam(name){ return ROSTER_PDF_TEAMS[name]||[71,85,105]; }
+function rosterPdfTint(name){ return rosterPdfTeam(name).map(v=>Math.round(255-(255-v)*0.11)); }
+const ROSTER_PDF={ ink:[28,32,38], soft:[107,114,128], line:[229,231,235],
+  cell:{ work:{ink:[28,32,38],fill:rosterPdfTint}, xteam:{ink:[120,53,15],fill:()=>[254,232,170],bold:true}, leave:{ink:[185,28,28],bold:true}, empty:{ink:[200,203,208]} } };
+
 async function exportPDF(dayFilter=null){
   // Ensure the PDF reflects leaves derived from leave_submissions (same as the
   // on-screen grid) — not stale in-memory blocks. Without this the export can
@@ -344,59 +351,93 @@ async function exportPDF(dayFilter=null){
   }
   showToast('⏳ Generating PDF…');
   const {jsPDF}=window.jspdf;
-  const doc=new jsPDF({orientation:isSingleDay?'portrait':'landscape',unit:'mm',format:'a4'});
+  const newDoc=()=>new jsPDF({orientation:isSingleDay?'portrait':'landscape',unit:'mm',format:'a4'});
+  let doc=newDoc();
   const pageW=doc.internal.pageSize.getWidth();
 
-  // header text
-  const headLabels=['STAFF',...daysToShow.map(d=>DAYS_FULL[d].slice(0,3).toUpperCase()+'  '+fmtDate(addDays(currentWeekStart,d)))];
+  const T=ROSTER_PDF, pageH=doc.internal.pageSize.getHeight(), M=8;
+  const ink=c=>doc.setTextColor(c[0],c[1],c[2]), paint=c=>doc.setFillColor(c[0],c[1],c[2]), font=(size,bold)=>{doc.setFontSize(size);doc.setFont('helvetica',bold?'bold':'normal');};
 
-  // column widths
-  const nameW=isSingleDay?60:34;
-  const dayW=(pageW-10-nameW)/daysToShow.length;
-  const colStyles={0:{cellWidth:nameW,halign:'left',fontStyle:'bold'}};
+  const headLabels=['Staff',...daysToShow.map(d=>DAYS_FULL[d]+'\n'+fmtDate(addDays(currentWeekStart,d)))];
+  const nameW=isSingleDay?64:40;
+  const dayW=(pageW-M*2-nameW)/daysToShow.length;
+  const colStyles={0:{cellWidth:nameW,halign:'left'}};
   for(let i=1;i<=daysToShow.length;i++) colStyles[i]={cellWidth:dayW,halign:'left'};
+  let teamNow='';
+  body.forEach(r=>{ if(r.banner) teamNow=r.banner; r.team=teamNow; });
 
-  doc.autoTable({
-    head:[headLabels],
-    body:body.map(r=>r.banner?[{content:r.banner.toUpperCase(),colSpan:daysToShow.length+1}]:r.cells),
-    startY:18,
-    margin:{left:5,right:5,top:14,bottom:10},
-    theme:'grid',
-    styles:{fontSize:6.5,cellPadding:1.3,overflow:'linebreak',valign:'top',lineColor:[230,230,230],lineWidth:0.1,textColor:[17,17,17]},
-    headStyles:{fillColor:[13,27,42],textColor:[255,255,255],fontSize:6.5,fontStyle:'bold',cellPadding:1.5},
-    columnStyles:colStyles,
-    didParseCell:function(data){
-      const row=body[data.row.index];
-      if(!row) return;
-      if(row.banner){
-        data.cell.styles.fillColor=[13,27,42];
-        data.cell.styles.textColor=[255,255,255];
-        data.cell.styles.fontStyle='bold';
-        data.cell.styles.fontSize=7;
-        data.cell.styles.cellPadding=1.6;
-        return;
+  /* Draws body rows [from, to). pageOf notes which page each row landed on. */
+  let pageOf=[];
+  const drawRows=(from,to)=>{
+    const rows=body.slice(from,to);
+    doc.autoTable({
+      head:[headLabels],
+      body:rows.map(r=>r.banner?[{content:r.banner,colSpan:daysToShow.length+1}]:r.cells),
+      startY:22,
+      margin:{left:M,right:M,top:22,bottom:11},
+      theme:'plain',
+      rowPageBreak:'avoid',
+      styles:{font:'helvetica',fontSize:7.2,cellPadding:{top:isSingleDay?0.95:1.5,bottom:isSingleDay?0.95:1.5,left:2.2,right:1.6},overflow:'linebreak',valign:'middle',textColor:T.ink},
+      headStyles:{fillColor:T.ink,textColor:[255,255,255],fontSize:7,fontStyle:'bold',cellPadding:{top:1.8,bottom:1.8,left:2.2,right:1.6}},
+      columnStyles:colStyles,
+      didParseCell:function(data){
+        if(data.section!=='body') return;
+        const row=rows[data.row.index], st=data.cell.styles;
+        if(!row) return;
+        if(row.banner){
+          st.fillColor=rosterPdfTeam(row.banner); st.textColor=[255,255,255]; st.fontStyle='bold'; st.fontSize=8;
+          st.cellPadding={top:1.5,bottom:1.5,left:2.2,right:2};
+          return;
+        }
+        const kind=row.kinds[data.column.index], k=T.cell[kind];
+        if(kind==='name'){ st.fontSize=7.4; return; }
+        st.textColor=k.ink; if(k.bold) st.fontStyle='bold';
+        if(kind==='empty') data.cell.text=['-'];
+        if(kind==='leave') data.cell.text=data.cell.text.map(t=>t==='LEAVE'?'Leave':t);
+      },
+      willDrawCell:function(data){
+        if(data.section!=='body') return;
+        const row=rows[data.row.index], c=data.cell;
+        if(!row||row.banner) return;
+        const kind=row.kinds[data.column.index], k=T.cell[kind];
+        if(k&&k.fill){ paint(k.fill(row.team)); doc.roundedRect(c.x+0.5,c.y+0.55,c.width-1,c.height-1.1,1.1,1.1,'F'); ink(k.ink); }
+        if(kind==='name'){                                     /* name in bold, role and hours smaller underneath */
+          const t=String(c.raw).split('\n'), y=c.y+c.height/2;
+          font(7.4,true); ink(T.ink); doc.text(t[0],c.x+2.2,y-0.5);
+          font(6,false); ink(T.soft); doc.text(t.slice(1).join(' '),c.x+2.2,y+2.3);
+          c.text=[];
+        }
+      },
+      didDrawCell:function(data){
+        if(data.section==='body') pageOf[from+data.row.index]=doc.internal.getCurrentPageInfo().pageNumber;
+        const row=data.section==='body'?rows[data.row.index]:null, c=data.cell;
+        if(row&&!row.banner){ doc.setDrawColor(T.line[0],T.line[1],T.line[2]); doc.setLineWidth(0.12); doc.line(c.x,c.y+c.height,c.x+c.width,c.y+c.height); }
+      },
+      didDrawPage:function(data){
+        font(15,true); ink(T.ink); doc.text('Oscars Roster',M,12);
+        font(8.5,false); ink(T.soft);
+        doc.text(isSingleDay?(singleDayName+', '+singleDate):('Week of '+weekLabel),M,17);
+        font(8.5,true); ink(T.ink);
+        doc.text(staff.length+' staff, '+Math.round(totalHrs)+' hours',pageW-M,12,{align:'right'});
+        font(7,false); ink(T.soft);
+        doc.text('Made '+new Date().toLocaleDateString('en-AU',{day:'numeric',month:'long',year:'numeric'}),pageW-M,17,{align:'right'});
+        font(6.5,false);
+        doc.text('Confidential, internal use only',M,pageH-5);
       }
-      if(data.section!=='body') return;
-      const kind=row.kinds&&row.kinds[data.column.index];
-      if(kind==='work'){ data.cell.styles.fillColor=[232,245,233]; data.cell.styles.textColor=[27,94,32]; }
-      else if(kind==='xteam'){ data.cell.styles.fillColor=[255,224,160]; data.cell.styles.textColor=[120,53,15]; data.cell.styles.fontStyle='bold'; }
-      else if(kind==='leave'){ data.cell.styles.fillColor=[255,235,238]; data.cell.styles.textColor=[198,40,40]; data.cell.styles.fontStyle='bold'; data.cell.styles.halign='center'; }
-      else if(kind==='empty'){ data.cell.styles.textColor=[200,200,200]; data.cell.styles.halign='center'; }
-      else if(kind==='name'){ data.cell.styles.fontStyle='bold'; data.cell.styles.fontSize=6.8; }
-    },
-    didDrawPage:function(data){
-      doc.setFontSize(13);doc.setTextColor(13,27,42);doc.setFont(undefined,'bold');
-      doc.text('Oscar Roster',5,11);
-      doc.setFontSize(7);doc.setTextColor(80,80,80);doc.setFont(undefined,'normal');
-      const sub=isSingleDay?(singleDayName+' — '+singleDate):('Week of '+weekLabel);
-      doc.text(sub,5,15.5);
-      const summary=`${staff.length} staff  ·  ${Math.round(totalHrs)}h total  ·  Generated ${new Date().toLocaleDateString('en-AU',{day:'numeric',month:'long',year:'numeric'})}`;
-      doc.text(summary,pageW-5,11,{align:'right'});
-      doc.setFontSize(6);doc.setTextColor(120,120,120);
-      doc.text('Oscar Roster — Confidential, Internal Use Only',5,doc.internal.pageSize.getHeight()-5);
-      doc.text('Page '+doc.internal.getNumberOfPages(),pageW-5,doc.internal.pageSize.getHeight()-5,{align:'right'});
-    }
-  });
+    });
+  };
+  /* A team heading must not sit alone at the bottom of a page: start a new page before it and draw again. */
+  const breaks=[];
+  for(let tries=0;tries<12;tries++){
+    doc=newDoc(); pageOf=[];
+    const cuts=[0,...breaks,body.length];
+    for(let c=0;c<cuts.length-1;c++){ if(c) doc.addPage(); drawRows(cuts[c],cuts[c+1]); }
+    const lone=body.findIndex((r,k)=>r.banner&&k+1<body.length&&pageOf[k]!==pageOf[k+1]);
+    if(lone<1) break;
+    breaks.push(lone); breaks.sort((a,b)=>a-b);
+  }
+  const pages=doc.internal.getNumberOfPages();
+  for(let p=1;p<=pages;p++){ doc.setPage(p); font(6.5,false); ink(T.soft); doc.text('Page '+p+' of '+pages,pageW-M,pageH-5,{align:'right'}); }
 
   doc.save(pdfFilename);
   showToast('PDF downloaded');
