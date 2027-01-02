@@ -1,5 +1,5 @@
 'use strict';
-/* pl-pipplay.js · Yatra · the pets that come out to play when nobody has touched Yatra for 10 minutes (Pip, Yognose, Nekky, Ibby, Vipex, Beaky, Gappy and Snowflake).
+/* pl-pipplay.js · Yatra · the pets that come out to play when nobody has touched Yatra for 10 minutes (Pip, Yognose, Nekky, Ibby, Vipex, Beaky, Gappy, Snowflake, and Nexi for one person).
    One of the Yatra files loaded by nex.html (list and order: PL_FILES in the loader). All of them share one global scope.
    It is an extra: if this file does not load, Yatra opens as normal and everyone simply has Pip as the helper (petHas in pl-pip.js).
    The drawings and moves come from Sanny's preview (23 Dec 2026). Each frame is a 72 x 58 grid of colour letters, painted as SVG rects;
@@ -428,6 +428,101 @@ const SN_POSE = {
 };
 const SN_YARN = ['...rrrrr...', '..rRrrRrr..', '.rRrrRrrRr.', 'rRrrRrrRrrr', 'rrrRrrRrrRr', 'rrRrrRrrRrr', 'rRrrRrrRrrr', '.rrRrrRrrR.', '..rRrrRrr..r', '...rrrrr.rr.'], SN_YARNCOL = { r: '#e25b7a', R: '#b53f5c' };
 
+/* ---------- Nexi, the black cat from the Nexus helper (2 Jan 2027) ----------
+   Sleek and black with very big purple ears and lime eyes, like her picture in nexus-agent.js. One person's own pet (only, in PETS), and tame:
+   she does not run from the pointer. Stroke her with it, or click her when she is sitting, and she purrs, rolls over and asks for more (see love() in playMake). */
+const NX_COL = { o: '#08080b', q: '#45454f', B: '#26262b', H: '#383841', D: '#1a1a1e', L: '#54545f', p: '#9088b8', P: '#6b5fa3', n: '#8f86c4', e: '#e2eda0', y: '#c3d84a', E: '#101014', s: '#ffffff', T: '#e7889a', w: '#26262b', c: '#c99a63', C: '#a97b48', k: '#7d5730', t: '#dcb27f' };
+function nxDraw(o) {
+  const Z = pzGrid('o', 'q'), { part, oval, put } = Z, G = 56, b = o.b || 0, low = o.low || 0, by = 37 + b + low;
+  const coat = (u, v) => v < -.5 && u > -.8 && u < .8 ? 'H' : v > .55 ? 'D' : 'B';
+  const line = (add, P, r0, r1, c) => { const n = 40; for (let i = 0; i <= n; i++) { const k = i / n, m = 1 - k, x = m ** 3 * P[0][0] + 3 * m * m * k * P[1][0] + 3 * m * k * k * P[2][0] + k ** 3 * P[3][0], y = m ** 3 * P[0][1] + 3 * m * m * k * P[1][1] + 3 * m * k * k * P[2][1] + k ** 3 * P[3][1], r = r0 + (r1 - r0) * k; oval(add, x, y, r, r, c || 'B'); } };
+  const leg = (x, dx, up, far) => part(add => { const top = by + 4, foot = G - (up || 0); for (let y = top; y <= foot; y++) { const k = (y - top) / Math.max(1, foot - top), X = x + dx * k; for (let i = 0; i < 4; i++) add(X + i, y, far ? 'D' : i < 1 ? 'H' : 'B'); } for (let i = 0; i < 6; i++) add(x + dx + i, foot, far ? 'D' : 'H'); });
+  const arm = (x0, y0, x1, y1) => part(add => { for (let k = 0; k <= 16; k++) { const t = k / 16; oval(add, x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, 2.1, 2.1, t > .8 ? 'H' : 'B'); } oval(add, x1, y1, 2.9, 2.6, 'H'); });
+  const pads = (x, y) => { put(x, y + 1, 'n'); put(x - 1, y - 1, 'n'); put(x + 1, y - 1, 'n'); };
+  /* the head, like her button picture: tall ears, round cheeks, big eyes. flip: she is upside down */
+  const head = (hx, hy) => {
+    const f = o.flip ? -1 : 1, Y = y => hy + y * f;
+    const ear = d => part(add => { for (let j = 0; j < 13; j++) { const w = 1 + j * .36, cx = hx + d * (o.flat ? 10.5 - j * .28 : 8.2 - j * .16), y = o.flat ? -11 + j * .62 : -19 + j; for (let i = -w; i <= w; i++) add(cx + i, Y(y), Math.abs(i) < w - 1.1 && j > 1 ? (i * d < -w * .25 ? 'P' : 'p') : 'B'); } });
+    ear(-1); ear(1);
+    part(add => { oval(add, hx, Y(0), 12, 8.6, (u, v) => v * f < -.6 ? 'H' : v * f > .7 ? 'D' : 'B'); });
+    [[-1, 1], [1, 1]].forEach(([d]) => [[13, 0], [14, -1], [15, -1], [13, 3], [14, 4], [15, 4]].forEach(p => put(hx + d * p[0], Y(p[1]), 'w')));
+    [-1, 1].forEach(d => { const x = hx + d * 5.6, y = -.5;
+      if (o.shut) { for (let i = -3; i <= 3; i++) put(x + i, Y(y + (o.happy ? (Math.abs(i) > 2 ? 1.6 : Math.abs(i) > 1 ? .6 : -.4) : (Math.abs(i) > 2 ? 0 : 1))), 'y'); return; }
+      oval(put, x, Y(y), 4.2, o.sly ? 2.2 : 3.9, (u, v) => v * f > .35 ? 'y' : 'e'); const X = x + (o.look || 0), r = o.sly ? 1 : o.fright ? 1 : 2;
+      for (let j = -r; j <= r; j++) { put(X, Y(y + j), 'E'); if (!o.fright || o.big) put(X + 1, Y(y + j), 'E'); if (o.big) { put(X - 1, Y(y + j * .7), 'E'); put(X + 2, Y(y + j * .7), 'E'); } }
+      if (!o.sly) { put(x + 2, Y(y - 2), 's'); put(x + 1, Y(y - 3), 's'); } });
+    put(hx, Y(3), 'n'); put(hx + 1, Y(3), 'n');
+    if (o.open) part(add => { for (let j = 0; j < (o.open > 1 ? 4 : 2); j++) for (let i = -1; i <= 2; i++) if (!(j > 2 && (i === -1 || i === 2))) add(hx + i, Y(5 + j), 'T'); });
+    else if (o.tongue) { put(hx, Y(5), 'T'); put(hx + 1, Y(5), 'T'); put(hx, Y(6), 'T'); put(hx + 1, Y(6), 'T'); }
+    else [[-1, 5], [-2, 4], [2, 5], [3, 4], [0, 4], [1, 4]].forEach(p => put(hx + p[0], Y(p[1]), 'L'));
+  };
+  const w = o.w || 0;
+  if (o.pose === 'box') {   /* in a cardboard box */
+    head(36, 30 + (o.hy || 0)); [26, 46].forEach(x => part(add => oval(add, x, 40, 3, 2.4, 'H')));
+    part(add => { for (let y = 41; y <= 55; y++) for (let x = 14; x <= 58; x++) add(x, y, y < 43 ? 't' : x > 48 ? 'C' : (x + y) % 11 === 0 ? 'C' : 'c'); });
+    part(add => { for (let j = 0; j < 5; j++) for (let i = 0; i < 9; i++) { add(13 - j * 1.2 - i * .5, 41 + i * .7 + j * .2, 'C'); add(59 + j * 1.2 + i * .5, 41 + i * .7 + j * .2, 'k'); } }); for (let x = 33; x < 40; x++) for (let y = 43; y < 56; y++) put(x, y, y % 4 ? 't' : 'c');
+    return Z.g;
+  }
+  if (o.pose === 'roll') {   /* on her back, tummy up, paws in the air */
+    const k = o.k || 0; part(add => line(add, [[13, 50], [4, 52], [3, 44 + w], [9, 40 + w]], 2, 1.5));
+    part(add => { for (let j = 0; j < 13; j++) for (let i = 0; i < 4; i++) { add(20 - k * j / 8 + i, 44 - j, 'D'); add(38 + k * j / 8 + i, 44 - j, 'D'); } });
+    part(add => oval(add, 27, 48, 18, 8.5, (u, v) => v < -.1 && Math.abs(u) < .75 ? 'L' : v > .5 ? 'D' : 'B'));
+    arm(16, 44, 14 + k, 33); pads(14 + k, 32); arm(33, 43, 34 - k, 32); pads(34 - k, 31); head(50, 46 + (o.hy || 0)); return Z.g;
+  }
+  if (o.pose === 'curl') {   /* a black doughnut */
+    part(add => oval(add, 34, 47 - b, 19, 9 + b, coat)); part(add => line(add, [[17, 50], [20, 58], [38, 58], [46, 53]], 2.6, 1.8, 'H')); head(44, 44); return Z.g;
+  }
+  if (o.pose === 'loaf') {
+    part(add => line(add, [[14, 52], [8, 56], [20, 56], [28, 55]], 2.2, 1.6)); part(add => oval(add, 30, 46 - b, 20, 10 + b, coat)); part(add => oval(add, 47, 53, 6, 2.4, 'H')); head(48, 36 + (o.hy || 0)); return Z.g;
+  }
+  if (o.pose === 'back') {   /* sulking: she shows you her back */
+    part(add => line(add, [[36, 54], [52, 56], [58, 48 + w], [52, 42 - w]], 2.2, 1.6)); part(add => oval(add, 34, 42, 12.5, 14.5, coat)); part(add => oval(add, 34, 24 + b, 11.5, 8.6, coat));
+    [-1, 1].forEach(d => part(add => { for (let j = 0; j < 13; j++) { const q = 1 + j * .36; for (let i = -q; i <= q; i++) add(34 + d * (8 + (o.flat ? (12 - j) * .25 : 0) - j * .16) + i, 5 + j + b, j < 3 ? 'H' : 'B'); } })); return Z.g;
+  }
+  if (o.pose === 'sit') {
+    part(add => line(add, [[14, 52], [4, 54], [3, 42 + w], [9, 38 - w]], 2.2, 1.5)); part(add => oval(add, 23, 46 + b, 11.5, 10.5, coat)); part(add => oval(add, 32, 40 + b, 8.6, 15, coat, -.12));
+    if (!o.paw) { leg(30, 1, 0); leg(36, 1, 0); } else { leg(30, 1, 0); arm(36, 42 + b, 38 + o.paw[0], 36 + o.paw[1]); }
+    head(37 + (o.hx || 0), 22 + b + (o.hy || 0)); if (o.paw && o.pads) pads(38 + o.paw[0], 35 + o.paw[1]); return Z.g;
+  }
+  if (o.pose === 'stretch') {   /* front down, tail end up */
+    part(add => line(add, [[12, 34], [4, 28], [8, 18 + w], [14, 14 - w]], 2.2, 1.5)); leg(13, -2, 0, true); leg(9, -2, 0); part(add => { oval(add, 15, 38, 9, 8.5, coat); oval(add, 27, 44, 13, 7, coat, .35); oval(add, 38, 49, 8, 5.5, coat); }); part(add => { for (let i = 0; i < 20; i++) for (let j = 0; j < 3; j++) add(42 + i, 54 + j - (j > 1 ? 0 : 0), j ? 'B' : 'H'); }); head(50, 42); return Z.g;
+  }
+  /* on her feet */
+  const n = o.near || [0, 0, 0, 0], f = o.far || [0, 0, 0, 0], T = o.tail || 0;
+  part(add => line(add, o.puff ? [[11, by - 4], [4, by - 8], [4, by - 20], [9, by - 27]] : [[11, by - 2], [0, by - 4 + T], [3 + w, by - 16 + T], [10 + w * 2, by - 22 + T]], o.puff ? 4.5 : 2.2, o.puff ? 3 : 1.5, o.puff ? 'H' : 'B'));
+  leg(14, f[0], f[1], true); leg(40, f[2], f[3], true); leg(9, n[0], n[1]); leg(35, n[2], n[3]);
+  part(add => { oval(add, 15, by, 8.5, 8.2, coat); oval(add, 27, by - (o.arch || 0), 15, 7 + (o.arch || 0) * .5, coat); oval(add, 38, by - 1, 8, 8.6, coat); });
+  head(48 + (o.hx || 0), by - 12 + (o.hy || 0)); return Z.g;
+}
+const NX_STEP = (s, l, x) => [{ near: [-s, 0, s, 0], far: [s, 0, -s, 0] }, { near: [0, l, 0, 0], far: [0, 0, 0, l], b: -1, w: 1 }, { near: [s, 0, -s, 0], far: [-s, 0, s, 0], w: 2 }, { near: [0, 0, 0, l], far: [0, l, 0, 0], b: -1, w: 1 }].map(q => nxDraw(Object.assign({}, x, q)));
+const nxF = (pose, list) => list.map(q => nxDraw(Object.assign({ pose }, q)));
+const NX_POSE = {
+  walk: () => NX_STEP(4, 3), run: () => NX_STEP(9, 6, { flat: 1, tail: 9 }),
+  stand: () => [{}, { w: 2, look: 1 }, { w: 1, shut: 1 }].map(nxDraw),
+  sit: () => nxF('sit', [{}, { w: 2, look: -1 }, { w: 1, shut: 1 }]),
+  stalk: () => [{ low: 7, tail: 8, w: -2, big: 1, near: [-2, 0, 3, 0] }, { low: 7, tail: 8, w: 4, big: 1, hy: 1, near: [-2, 0, 3, 0] }].map(nxDraw),
+  pounce: () => [{ b: -8, flat: 1, big: 1, open: 1, near: [-11, 8, 12, 13], far: [-8, 10, 13, 15], tail: 6 }].map(nxDraw),
+  bat: () => nxF('sit', [{ paw: [12, 2], big: 1, hx: 1 }, { paw: [15, 10], big: 1, hx: 2, hy: 1 }]),
+  beg: () => nxF('sit', [{ paw: [11, -4], big: 1, pads: 1 }, { paw: [13, -7], big: 1, pads: 1, open: 1, hy: -1 }]),
+  meow: () => nxF('sit', [{}, { open: 2, shut: 1, hy: -2 }]),
+  groom: () => nxF('sit', [{ paw: [3, -8], shut: 1, tongue: 1, hy: 1 }, { paw: [5, -12], shut: 1, hy: 2 }]),
+  purr: () => nxF('sit', [{ shut: 1, happy: 1, hx: 1 }, { shut: 1, happy: 1, hx: 2, hy: 1, w: 2 }]),
+  nudge: () => [{ hx: 1, hy: 3, shut: 1, happy: 1, w: 2 }, { hx: 4, hy: 1, shut: 1, happy: 1, w: 0 }].map(nxDraw),
+  roll: () => nxF('roll', [{ k: -3, flip: 1, big: 1 }, { k: 3, flip: 1, big: 1, w: 3 }]),
+  belly: () => nxF('roll', [{ k: 2, flip: 1, shut: 1, happy: 1 }, { k: -1, flip: 1, shut: 1, happy: 1, w: 2 }]),
+  knead: () => nxF('loaf', [{ shut: 1, happy: 1 }, { shut: 1, happy: 1, hy: 2 }]),
+  loaf: () => nxF('loaf', [{ sly: 1 }, { shut: 1 }]), stretch: () => nxF('stretch', [{ shut: 1 }, { open: 2, shut: 1, w: 2 }]),
+  back: () => nxF('back', [{}, { w: 4, flat: 1 }]), box: () => nxF('box', [{ big: 1 }, { hy: 5, big: 1, look: 1 }]),
+  nibble: () => nxF('sit', [{ open: 1, flat: 1, sly: 1, hx: 2 }, { open: 2, flat: 1, sly: 1, hx: 4, hy: 1 }]), sly: () => nxF('sit', [{ sly: 1, look: 1 }, { sly: 1, look: -1, w: 2 }]),
+  sleep: () => nxF('curl', [{ shut: 1 }, { shut: 1, b: 1 }]),
+  fright: () => [{ arch: 5, puff: 1, fright: 1, flat: 1, open: 2, b: -1 }, { arch: 6, puff: 1, fright: 1, flat: 1, open: 2, b: -2 }].map(nxDraw)
+};
+const NX_PROPS = {
+  wool: [SN_YARN, { r: '#8d7ce0', R: '#5f4fb3' }],
+  mug: [['wwwwwwwww...', 'wkkkkkkkwww.', 'wWwwwwwGw.w.', 'wWwwwwwGw.w.', 'wWwwwwwGwww.', 'wWwwwwwGw...', 'wWwwwwwGw...', '.wwwwwww....'], { w: '#c9d4e0', W: '#ffffff', G: '#a5b4c4', k: '#4a2f1d' }],
+  mouse: [['.....gg........', '...gggggg......', '..gGgggggggg...', '.gggEggggggggtt', 'nggggggggggg..t', '..gg..ggg....tt'], { g: '#a9b2bf', G: '#d6a9b6', E: '#101014', n: '#e7889a', t: '#d6a9b6' }]
+};
+
 const PET_ART = {
   pip: { name: 'Pip', kind: 'Tibetan mastiff', col: PP_COL, pose: PP_POSE, fps: { walk: 7, run: 11, stand: 2, sit: 3, bow: 5, chase: 9, lie: 1, sleep: .8, fright: 12 }, sp: [95, 430], order: ['wander', 'fetch', 'wander', 'zoom', 'chase', 'wander', 'nap'],
     acts: {
@@ -483,7 +578,27 @@ const PET_ART = {
       yarn: async a => { const bx = a.away(); await a.pose('sit', 500); a.toss(bx); await a.pose('sit', 1400); await a.go([a.beside(bx) + (bx > a.x ? -120 : 120), a.y], 0, 'stalk', 60); a.face(bx); await a.pose('stalk', 1100); a.show('pounce'); await a.leap(a.beside(bx)); await a.pose('bat', 2200); a.drop(); await a.pose('sit', 1000); },
       groom: async a => { await a.pose('groom', 3200); await a.pose('sit', 900); },
       zoom: async a => { await a.pose('stalk', 900); for (let i = 0; i < 3; i++) await a.go([a.side(), a.spot()[1]], 1); await a.pose('sit', 1500); },
-      loaf: async a => { await a.pose('loaf', 4200); }, nap: async a => { await a.pose('loaf', 1200); await a.pose('sleep', 5600); } }, prop: [SN_YARN, SN_YARNCOL] }
+      loaf: async a => { await a.pose('loaf', 4200); }, nap: async a => { await a.pose('loaf', 1200); await a.pose('sleep', 5600); } }, prop: [SN_YARN, SN_YARNCOL] },
+  /* tame: she comes to the pointer instead of running from it, and can be petted (love in playMake) */
+  nexi: { name: 'Nexi', kind: 'black cat', tame: 1, still: ['stand', 'sit', 'beg', 'meow', 'groom', 'purr', 'nudge', 'roll', 'belly', 'knead', 'loaf', 'stretch', 'back', 'box', 'sly', 'sleep'], col: NX_COL, pose: NX_POSE,
+    fps: { walk: 7, run: 12, stand: 1.1, sit: 1.1, stalk: 6, pounce: 1, bat: 6, beg: 3, meow: 2, groom: 3, purr: 3, nudge: 3, roll: 4, belly: 2, knead: 4, loaf: .7, stretch: 1, back: 2, box: 1, nibble: 5, sly: 1, sleep: .8, fright: 12 }, sp: [60, 380],
+    order: ['stretch', 'attention', 'mug', 'hunt', 'attention', 'box', 'gift', 'zoom', 'attention', 'wool', 'groom', 'loaf', 'nap'],
+    acts: {
+      wander: async a => { await a.go(a.spot(), 0); await a.pose('sit', 1500); },
+      stretch: async a => { await a.pose('stretch', 1800); await a.pose('groom', 1500); },
+      /* over to the pointer to ask for a pat. Ignored: she asks again, rolls over, then sulks. A pat at any moment takes over (love) */
+      attention: async a => { const p = a.mouse(); if (p) { const l = a.x + 60 < p[0]; await a.go([a.keep(p[0] + (l ? -190 : 70)), Math.max(60, Math.min(a.floor(), p[1] - 60))], 1); a.face(p[0]); } await a.pose('beg', 2600); await a.pose('roll', 2600); await a.pose('beg', 1700); await a.pose('back', 2200); await a.go(a.spot(), 0); },
+      /* she hunts the pointer */
+      hunt: async a => { let p = a.mouse(); if (!p) return a.go(a.spot(), 0); a.face(p[0]); await a.pose('stalk', 900); await a.go([a.keep(p[0] + (a.x < p[0] ? -260 : 150)), Math.max(60, Math.min(a.floor(), p[1] - 50))], 0, 'stalk', 110); p = a.mouse() || p; a.face(p[0]); await a.pose('stalk', 800); a.show('pounce'); await a.leap(a.keep(p[0] - 60)); await a.pose('bat', 1700); await a.pose('sly', 1300); },
+      /* the mug, slowly, while looking at you */
+      mug: async a => { a.use('mug'); const bx = a.away(); a.place(bx); await a.go([a.beside(bx), a.y], 0); a.face(bx); await a.pose('sly', 1400); await a.pose('bat', 700); await a.pose('sly', 1300); a.show('bat'); await a.shove(bx > a.x + 60 ? 1 : -1); await a.pose('sit', 1500); await a.go([a.side(), a.y], 1); },
+      wool: async a => { a.use('wool'); const bx = a.away(); a.toss(bx); await a.pose('sit', 1500); await a.go([a.beside(bx) + (bx > a.x ? -120 : 120), a.y], 0, 'stalk', 80); a.face(bx); a.show('pounce'); await a.leap(a.beside(bx)); await a.pose('bat', 2200); a.drop(); await a.pose('sit', 900); },
+      /* a toy mouse, laid at your feet */
+      gift: async a => { await a.go([a.side(), a.y], 1); await a.wait(200); const p = a.mouse(), X = a.keep(p ? p[0] + (a.x < p[0] ? -200 : 80) : a.spot()[0]), Y = Math.max(60, Math.min(a.floor(), p ? p[1] - 40 : a.y)); await a.go([X, Y], 0); a.use('mouse'); a.place(a.x + (a.x < (p ? p[0] : 0) ? 150 : -10)); await a.pose('meow', 2200); await a.pose('beg', 2000); a.drop(); },
+      box: async a => { await a.pose('box', 5200); await a.pose('stand', 600); },
+      groom: async a => { await a.pose('groom', 3200); }, loaf: async a => { await a.pose('loaf', 3600); await a.pose('knead', 2600); },
+      zoom: async a => { await a.pose('stalk', 700); for (let i = 0; i < 4; i++) await a.go([a.side(), a.spot()[1]], 1, 'run', 620); await a.pose('sly', 1400); },
+      nap: async a => { await a.pose('stretch', 1300); await a.pose('sleep', 6000); } }, prop: NX_PROPS.wool, props: NX_PROPS }
 };
 const ppRects = (rows, col, ox) => rows.map((row, y) => { let r = ''; for (let x = 0; x < row.length;) { const c = row[x]; let e = x + 1; while (e < row.length && row[e] === c) e++; if (c !== '.') r += '<rect x="' + (x + (ox || 0)) + '" y="' + y + '" width="' + (e - x) + '" height="1" fill="' + (col[c] || c) + '"/>'; x = e; } return r; }).join('');
 const ppCache = {};
@@ -508,7 +623,8 @@ const PET_FACE = {
   vipex: { box: [7, 9, 52, 52], awake: () => vpCoil(34, 19), shut: () => vpCoil(34, 19, { shut: 1 }), perk: () => vpCoil(34, 19, { tongue: 5 }), nap: () => VP_POSE.sleep()[0] },
   gappy: { box: [35, 15, 32, 32], awake: () => gpDraw({}), shut: () => gpDraw({ shut: 1 }), perk: () => gpDraw({ open: 2 }), nap: () => GP_POSE.sleep()[0] },
   beaky: { box: [20, 4, 36, 36], awake: () => bkPen({}), shut: () => bkPen({ shut: 1 }), perk: () => bkPen({ open: 1 }), nap: () => BK_POSE.sleep()[0] },
-  snowflake: { box: [31, 11, 34, 34], awake: () => snDraw({}), shut: () => snDraw({ shut: 1 }), perk: () => snDraw({ tongue: 1 }), nap: () => SN_POSE.sleep()[0] }
+  snowflake: { box: [31, 11, 34, 34], awake: () => snDraw({}), shut: () => snDraw({ shut: 1 }), perk: () => snDraw({ tongue: 1 }), nap: () => SN_POSE.sleep()[0] },
+  nexi: { box: [31, 5, 34, 34], awake: () => nxDraw({}), shut: () => nxDraw({ shut: 1 }), perk: () => nxDraw({ tongue: 1 }), nap: () => NX_POSE.sleep()[0] }
 };
 /* the layers of one face, as grids ('.' = nothing). Pupils ('E') lift off the eye into their own layer, with the eye's own colour ('e') under them */
 function petFaceParts(id) {
@@ -542,16 +658,16 @@ Object.keys(PET_FACE).forEach(id => {
    Movement is transform only, with the Web Animations API. stop(fast, done): fast = gone at once; otherwise it runs back into the button. */
 function playMake(layer, btn, id, o) {
   const P = PET_ART[id], W = () => o.size()[0], H = () => o.size()[1], z = () => o.size()[2];
-  layer.innerHTML = '<div class="pet-prop"></div><div class="pet-me"><div class="pet-face"></div><i class="pet-z">z</i><span class="pet-bang">' + PET_BANG_SVG + '</span></div>';
+  layer.innerHTML = '<div class="pet-prop"></div><div class="pet-me"><div class="pet-face"></div><i class="pet-z">z</i><span class="pet-bang">' + PET_BANG_SVG + '</span>' + (P.tame ? '<b class="pet-hit"></b>' : '') + '</div>';
   const dog = layer.querySelector('.pet-me'), face = layer.querySelector('.pet-face'), ball = layer.querySelector('.pet-prop'), px = innerWidth <= 760 ? 1.5 : o.visit ? 1.75 : 2.5, w = 72 * px, h = 58 * px;
   dog.style.width = w + 'px'; dog.style.height = h + 'px'; let bw = 0, bh = 0;
-  if (P.prop) { bw = P.prop[0][0].length * px; bh = P.prop[0].length * px; ball.innerHTML = '<svg viewBox="0 0 ' + P.prop[0][0].length + ' ' + P.prop[0].length + '" shape-rendering="crispEdges">' + ppRects(P.prop[0], P.prop[1]) + '</svg>'; }
-  ball.style.width = bw + 'px'; ball.style.height = bh + 'px'; ball.style.opacity = '0';
-  let said = null, sayT = 0, dead = false, mode = 'play', napping = false, scared = false, fleeing = false, up = false, an = null, ban = null, fan = null, tm = 0, rej = null, wakeUp = null;
-  const stopErr = { stop: 1 }, restErr = { rest: 1 }, spookErr = { spook: 1 }, why = () => dead ? stopErr : scared ? spookErr : restErr;
+const useProp = q => { bw = q[0][0].length * px; bh = q[0].length * px; ball.innerHTML = '<svg viewBox="0 0 ' + q[0][0].length + ' ' + q[0].length + '" shape-rendering="crispEdges">' + ppRects(q[0], q[1]) + '</svg>'; ball.style.width = bw + 'px'; ball.style.height = bh + 'px'; };
+  if (P.prop) useProp(P.prop); ball.style.opacity = '0';
+  let said = null, sayT = 0, dead = false, mode = 'play', napping = false, scared = false, fleeing = false, pat = false, loving = false, more = 0, rub = 0, lastPat = 0, seat = null, up = false, an = null, ban = null, fan = null, tm = 0, rej = null, wakeUp = null;
+  const stopErr = { stop: 1 }, restErr = { rest: 1 }, spookErr = { spook: 1 }, patErr = { pat: 1 }, why = () => dead ? stopErr : scared ? spookErr : pat && !loving ? patErr : restErr;
   const at = (X, Y, s) => 'translate(' + Math.round(X) + 'px,' + Math.round(Y) + 'px)' + (s == null ? '' : ' scale(' + s + ')');
   const home = () => { const r = btn.getBoundingClientRect(), k = z(); return [(r.left + r.width / 2) / k - w / 2, (r.top + r.height / 2) / k - h / 2]; };
-  const live = () => { if (dead) throw stopErr; if (scared && !fleeing) throw spookErr; if (mode === 'rest' && !napping) throw restErr; };
+  const live = () => { if (dead) throw stopErr; if (scared && !fleeing) throw spookErr; if (pat && !loving) throw patErr; if (mode === 'rest' && !napping) throw restErr; };
   const move = async (k, opt) => { an = dog.animate(k, Object.assign({ fill: 'forwards' }, opt)); try { await an.finished; } catch (e) { throw why(); } live(); };
   const a = {
     x: 0, y: 0, W, H, mouse: () => o.ptr && o.ptr(),
@@ -559,11 +675,11 @@ function playMake(layer, btn, id, o) {
     /* the noise and words of a pose (PET_OUTSAY); a new pose, or being caught, clears them */
     say(p) {
       clearTimeout(sayT); sayT = 0; if (said) said.remove(); said = null; prQuiet(true); const m = p && PET_OUTSAY[id][p]; if (!m) return;
-      prNoise(m[0]); if (!m[1]) return;
-      said = document.createElement('div'); said.className = 'pr-say'; said.textContent = m[1]; dog.appendChild(said); const sw = said.offsetWidth || 0;
+      if (m[0]) prNoise(m[0]); const words = Array.isArray(m[1]) ? m[1][Math.floor(Math.random() * m[1].length)] : m[1]; if (!words) return;
+      said = document.createElement('div'); said.className = 'pr-say'; said.textContent = words; dog.appendChild(said); const sw = said.offsetWidth || 0;
       said.style.left = prIn(a.x + (w - sw) / 2, 4, W() - sw - 4) - a.x + 'px'; said.style.bottom = (1 - ppStrip(id, p).top) * h + 4 + 'px'; sayT = setTimeout(() => { if (said) said.remove(); said = null; sayT = 0; }, PR_MS.outSay);
     },
-    show(p, quick) { prTry(() => a.say(p)); const s = ppStrip(id, p); face.innerHTML = s.svg; dog.classList.toggle('zz', p === 'sleep'); if (fan) fan.cancel(); fan = null; if (s.n > 1) fan = face.firstChild.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(-100%)' }], { duration: s.n / P.fps[p] * 1000 / (quick || 1), iterations: Infinity, easing: 'steps(' + s.n + ')' }); },
+    show(p, quick) { prTry(() => a.say(p)); const s = ppStrip(id, p); face.innerHTML = s.svg; dog.classList.toggle('zz', p === 'sleep'); if (P.tame) dog.classList.toggle('pet-still', P.still.includes(p)); if (fan) fan.cancel(); fan = null; if (s.n > 1) fan = face.firstChild.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(-100%)' }], { duration: s.n / P.fps[p] * 1000 / (quick || 1), iterations: Infinity, easing: 'steps(' + s.n + ')' }); },
     async pose(p, ms) { live(); a.show(p); await a.wait(ms); live(); },
     face(X) { face.style.transform = X < a.x + w / 2 ? 'scaleX(-1)' : ''; },
     async go(t, fast, p, sp, ease) { live(); const d = Math.hypot(t[0] - a.x, t[1] - a.y); if (d < 6) return; a.show(p || (fast ? 'run' : 'walk')); face.style.transform = t[0] < a.x ? 'scaleX(-1)' : ''; await move([{ transform: at(a.x, a.y) }, { transform: at(t[0], t[1]) }], { duration: d / (sp || P.sp[fast ? 1 : 0]) * 1000, easing: ease || 'linear' }); a.x = t[0]; a.y = t[1]; },
@@ -583,6 +699,9 @@ function playMake(layer, btn, id, o) {
     beside: bx => Math.max(4, Math.min(W() - w - 4, bx > a.x + w / 2 ? bx - w + 22 : bx - 22)),
     keep: X => Math.max(4, Math.min(W() - w - 4, X)), over: bx => a.keep(bx - w / 2),   /* kept on the screen; standing right on top of something */
     toss(bx, bug) { const x0 = bug ? bx + (bx > a.x ? 160 : -160) : a.x + w / 2, gy = a.y + h - bh - 3 * px, K = []; for (let t = 0; t <= 30; t++) { const q = t / 30, u = bug ? Math.abs(Math.sin(q * 3 * Math.PI)) * 34 : q < .5 ? Math.sin(q * 2 * Math.PI) * 120 : q < .8 ? Math.sin((q - .5) / .3 * Math.PI) * 46 : Math.sin((q - .8) / .2 * Math.PI) * 16; K.push({ transform: at(x0 + (bx - x0) * q - bw / 2, gy - u) + (bug ? '' : ' rotate(' + Math.round(q * 4) * 90 + 'deg)'), opacity: 1 }); } if (ban) ban.cancel(); ban = ball.animate(K, { duration: bug ? 1400 : 1300, fill: 'forwards' }); prTry(() => prNoise(bug ? 'cricket' : 'bounce')); },
+    /* another prop (P.props), and a prop pushed along until it falls */
+    use(k) { if (ban) ban.cancel(); ban = null; ball.style.transform = ''; useProp(P.props[k]); },
+    async shove(d) { const m = getComputedStyle(ball).transform, b0 = m === 'none' ? '' : m; if (ban) ban.cancel(); ban = ball.animate([{ transform: b0, opacity: 1 }, { transform: 'translate(' + d * 46 + 'px,0) ' + b0, opacity: 1, offset: .45, easing: 'ease-in' }, { transform: 'translate(' + d * 78 + 'px,150px) ' + b0 + ' rotate(' + d * 200 + 'deg)', opacity: 0 }], { duration: 1100, fill: 'forwards' }); await a.wait(700); prTry(() => prNoise('bin')); await a.wait(400); live(); },
     place(bx) { const X = bx - bw / 2, Y = a.y + h - bh - 2 * px; if (ban) ban.cancel(); ban = ball.animate([{ transform: at(X, Y - 26), opacity: 0 }, { transform: at(X, Y), opacity: 1 }], { duration: 260, fill: 'forwards', easing: 'cubic-bezier(.3,0,.3,1)' }); },
     drop(now) { if (ban) { const m = getComputedStyle(ball).transform; ban.cancel(); ball.style.transform = m; ban = ball.animate([{ opacity: now ? 0 : 1 }, { opacity: 0 }], { duration: 250, fill: 'forwards' }); } }
   };
@@ -594,6 +713,25 @@ function playMake(layer, btn, id, o) {
       dog.classList.remove('pet-caught'); await a.go(a.spot(), 1, P.home || 'run', P.sp[1] * 1.3); await a.pose('stand', 500);
     } finally { dog.classList.remove('pet-caught'); fleeing = scared = false; }
   };
+  /* petted (tame pets only): what she was doing stops, and she enjoys it for as long as it goes on. Too much and she nibbles, then tears off */
+  const hearts = () => { for (let i = 0; i < 3; i++) { const h = document.createElement('i'); h.className = 'pr-heart'; h.textContent = '♥'; h.style.left = 25 + Math.random() * 50 + '%'; h.style.top = 5 + Math.random() * 25 + '%'; h.style.animationDelay = i * .12 + 's'; h.style.pointerEvents = 'none'; dog.appendChild(h); setTimeout(() => h.remove(), 1500); } };
+  const love = async () => {
+    loving = true; a.hide(false); a.drop(1); let i = 0, asked = false; const likes = ['nudge', 'belly', 'knead', 'roll', 'purr'];
+    try {
+      do {
+        more = 0; hearts(); if (o.stay) o.stay();
+        if (i >= 7) { await a.pose('nibble', 1300); for (let k = 0; k < 2; k++) await a.go([a.side(), a.spot()[1]], 1, 'run', 620); await a.pose('sly', 1300); return; }
+        await a.pose(i ? likes[(i - 1) % likes.length] : 'purr', 1700); i++; asked = false;
+        if (!more) { asked = true; await a.pose('beg', 2200); }   /* you stopped? */
+      } while (more);
+      if (asked) await a.pose('sit', 900);
+    } finally { loving = pat = false; more = 0; }
+  };
+  const patted = () => {
+    if (dead || !up || o.reduce || scared || napping) return; lastPat = playNow(); if (loving) { if (!more) hearts(); more++; return; } if (pat) return;
+    pat = true; const r = dog.getBoundingClientRect(), k = z(); a.x = r.left / k; a.y = r.top / k; clearTimeout(tm); tm = 0; const j = rej; rej = null; if (an) an.cancel(); a.jump([a.x, a.y]); if (j) j(patErr);
+  };
+  if (P.tame) layer.querySelector('.pet-hit').addEventListener('click', e => { if (e.isTrusted !== false) prTry(patted); });
   /* the nap between plays: back beside the button, asleep, until wake() */
   const nap = async () => {
     napping = true; a.hide(false); a.drop(1); const [hx, hy] = home(), x1 = Math.max(8, hx - w * .8), y1 = Math.min(H() - h - 8, hy);
@@ -609,14 +747,20 @@ function playMake(layer, btn, id, o) {
       await move([{ transform: at(a.x, a.y, .35), opacity: 0 }, { transform: at((a.x + x1) / 2, y1 - 60, .8), opacity: 1, offset: .55 }, { transform: at(x1, y1, 1), opacity: 1 }], { duration: 620, easing: 'cubic-bezier(.2,.7,.2,1)' });
       a.x = x1; a.y = y1; await a.wait(700); live();
       const order = o.visit ? PET_ROAM[id] : P.order, first = o.visit ? Math.floor(Math.random() * order.length) : 0;
-      up = true; for (let i = first; ; i++) { try { await (P.acts[order[i % order.length]] || PET_ROAM.acts[order[i % order.length]])(a); } catch (e) { if (e === spookErr) await flee(); else if (e === restErr) await nap(); else throw e; } }
+      up = true; for (let i = first; ; i++) { try { await (P.acts[order[i % order.length]] || PET_ROAM.acts[order[i % order.length]])(a); } catch (e) { if (e === spookErr) await flee(); else if (e === patErr) { try { await love(); } catch (x) { if (x === restErr) await nap(); else if (x !== patErr) throw x; } } else if (e === restErr) await nap(); else throw e; } }
     } catch (e) { if (e !== stopErr && e !== restErr) o.fail(e); }
   })();
   return {
     rest() { if (dead || o.reduce || mode === 'rest') return; mode = 'rest'; if (napping) return; clearTimeout(tm); tm = 0; if (an) an.cancel(); if (rej) { const j = rej; rej = null; j(restErr); } },
     /* the pointer moved: X, Y in page pixels */
     near() {
-      if (dead || !up || scared || o.reduce) return; const r = dog.getBoundingClientRect(), k = z(), X = r.left / k, Y = r.top / k; if (a.gap(X, Y) > w * .75) return;
+      if (dead || !up || scared || o.reduce) return;
+      if (P.tame) {   /* she stays. The pointer moving over her is a stroke */
+        const q = o.ptr && o.ptr(), g = dog.getBoundingClientRect(), s = z(); if (!q) return; const on = q[0] > g.left / s && q[0] < g.right / s && q[1] > g.top / s && q[1] < g.bottom / s;
+        if (on && seat) rub += Math.min(60, Math.hypot(q[0] - seat[0], q[1] - seat[1])); else if (!on) rub = 0; seat = on ? q : null;
+        if (rub > 110 && playNow() - lastPat > 500) { rub = 0; patted(); } return;
+      }
+      const r = dog.getBoundingClientRect(), k = z(), X = r.left / k, Y = r.top / k; if (a.gap(X, Y) > w * .75) return;
       scared = true; a.x = X; a.y = Y; clearTimeout(tm); tm = 0; const j = rej; rej = null; if (an) an.cancel(); if (j) j(spookErr);
     },
     wake() { if (dead || mode === 'play') return; mode = 'play'; if (wakeUp) wakeUp(); },
@@ -645,6 +789,7 @@ const PET_ROAM = {
   vipex: ['wander', 'perch', 'ambush', 'patrol', 'dangle', 'visit', 'ambush'],
   gappy: ['patrol', 'mud', 'wander', 'root', 'visit', 'zoom', 'wander'], beaky: ['slide', 'belly', 'wander', 'fish', 'slide', 'visit', 'belly'],
   snowflake: ['patrol', 'yarn', 'wander', 'groom', 'visit', 'zoom', 'loaf'],
+  nexi: ['attention', 'mug', 'hunt', 'attention', 'box', 'gift', 'attention', 'zoom', 'wool', 'attention', 'loaf', 'stretch'],
   acts: {
     /* along the bottom of the screen, there and back */
     patrol: async a => { const y = a.floor(); await a.go([a.side(), y], 0); await a.go([a.side(), y], 1); await a.pose('stand', 900); },
@@ -652,7 +797,7 @@ const PET_ROAM = {
     visit: async a => { const p = a.mouse(); if (!p) return a.go(a.spot(), 0); const l = a.x + 60 < p[0], X = Math.max(8, Math.min(a.W() - 140, p[0] + (l ? -300 : 180))), Y = Math.max(60, Math.min(a.H() - 110, p[1] - 40)); await a.go([X, Y], 1); a.face(p[0]); await a.pose('stand', 1600); await a.go(a.spot(), 0); }
   }
 };
-const PET_YELP = { pip: 'yip', yognose: 'hiss', nekky: 'chirp', ibby: 'honk', vipex: 'spit', gappy: 'squeal', beaky: 'bray', snowflake: 'hiss' };
+const PET_YELP = { pip: 'yip', yognose: 'hiss', nekky: 'chirp', ibby: 'honk', vipex: 'spit', gappy: 'squeal', beaky: 'bray', snowflake: 'hiss', nexi: 'mew' };
 
 /* ---------- the pets react ----------
    Pointing at the helper button (mouse or pen) brings the chosen pet up over it for a trick with a speech bubble; the same happens over a pet card in
@@ -671,19 +816,22 @@ const PET_TRICKS = {
   vipex: [['dangle', 'Just hanging out', 'flick', 1800], ['buzz', '*shakes tail*', 'rustle', 1500], ['strike', 'Snap!', 'snap', 1300, 'hop'], ['perch', 'I am a leaf', 'flick', 1900]],
   gappy: [['oink', 'Oink! Oink!', 'oink', 1400, 'hop'], ['roll', 'Mud! Glorious mud!', 'oink', 1900], ['munch', 'nom nom nom', 'crunch', 1500], ['sit', 'Belly rub?', 'oink', 1600, 'wag']],
   beaky: [['slide', 'Wheeeee!', 'slip', 1600], ['flap', 'flap flap flap', 'flap', 1500, 'hop'], ['fish', 'Fish!', 'crunch', 1600], ['call', 'Waaark!', 'bray', 1500]],
-  snowflake: [['meow', 'Meow!', 'meow', 1300], ['groom', 'I woke up like this', 'mlem', 1800], ['loaf', 'purrrrr', 'purr', 1900], ['bat', 'Boop! Boop!', 'mew', 1500]]
+  snowflake: [['meow', 'Meow!', 'meow', 1300], ['groom', 'I woke up like this', 'mlem', 1800], ['loaf', 'purrrrr', 'purr', 1900], ['bat', 'Boop! Boop!', 'mew', 1500]],
+  nexi: [['beg', 'Pet me. Now.', 'mew', 1700], ['roll', 'Look at my tummy!', 'purr', 1900], ['box', 'If I fits, I sits', 'rustle', 1800], ['sly', 'That mug looks lonely…', 'mew', 1700]]
 };
 /* the odd noise by themselves, the thank-you when picked, and what five fast clicks get */
-const PET_MUTTER = { pip: [['woof', 'Woof?'], ['pant', 'heh heh heh']], yognose: [['flick', 'thlp'], ['hiss', 'hsss?']], nekky: [['chirp', 'chirp?'], ['mlem', 'mlem']], ibby: [['honk', 'honk?'], ['bin', '*smells chips*']], vipex: [['flick', 'thlp thlp'], ['spit', 'sss?']], gappy: [['oink', 'oink?'], ['oink', '*sniff sniff*']], beaky: [['bray', 'waark?'], ['slip', '*looks for ice*']], snowflake: [['mew', 'mew?'], ['purr', 'prrrp']] };
-const PET_PETTED = { pip: ['pant', 'Good boy? Good boy!', 'sit'], yognose: ['flick', 'Ssso nice', 'coil'], nekky: ['chirp', 'Happy chirp!', 'look'], ibby: ['honk', 'Got any chips?', 'look'], vipex: ['flick', 'Sssweet', 'coil'], gappy: ['oink', 'Happy oink!', 'sit'], beaky: ['bray', 'Got any fish?', 'flap'], snowflake: ['purr', 'Purrrfect', 'loaf'] };
-const PET_POKED = { pip: ['howl', 'OK OK, I’m up!', 'chase'], yognose: ['faint', 'That’s it. I’m dead.', 'faint'], nekky: ['rattle', 'Hey! Mind the tail!', 'wiggle'], ibby: ['honk', 'HONK! Personal space!', 'flap'], vipex: ['spit', 'Back off, buddy!', 'buzz'], gappy: ['squeal', 'Wee wee wee!', 'muddy'], beaky: ['bray', 'Mind the feathers!', 'flap'], snowflake: ['hiss', 'Not the fluff!', 'fright'] };
+const PET_MUTTER = { pip: [['woof', 'Woof?'], ['pant', 'heh heh heh']], yognose: [['flick', 'thlp'], ['hiss', 'hsss?']], nekky: [['chirp', 'chirp?'], ['mlem', 'mlem']], ibby: [['honk', 'honk?'], ['bin', '*smells chips*']], vipex: [['flick', 'thlp thlp'], ['spit', 'sss?']], gappy: [['oink', 'oink?'], ['oink', '*sniff sniff*']], beaky: [['bray', 'waark?'], ['slip', '*looks for ice*']], snowflake: [['mew', 'mew?'], ['purr', 'prrrp']], nexi: [['mew', 'Hello? I’m right here'], ['meow', 'Attention please']] };
+const PET_PETTED = { pip: ['pant', 'Good boy? Good boy!', 'sit'], yognose: ['flick', 'Ssso nice', 'coil'], nekky: ['chirp', 'Happy chirp!', 'look'], ibby: ['honk', 'Got any chips?', 'look'], vipex: ['flick', 'Sssweet', 'coil'], gappy: ['oink', 'Happy oink!', 'sit'], beaky: ['bray', 'Got any fish?', 'flap'], snowflake: ['purr', 'Purrrfect', 'loaf'], nexi: ['purr', 'Finally. Keep going', 'purr'] };
+const PET_POKED = { pip: ['howl', 'OK OK, I’m up!', 'chase'], yognose: ['faint', 'That’s it. I’m dead.', 'faint'], nekky: ['rattle', 'Hey! Mind the tail!', 'wiggle'], ibby: ['honk', 'HONK! Personal space!', 'flap'], vipex: ['spit', 'Back off, buddy!', 'buzz'], gappy: ['squeal', 'Wee wee wee!', 'muddy'], beaky: ['bray', 'Mind the feathers!', 'flap'], snowflake: ['hiss', 'Not the fluff!', 'fright'], nexi: ['mew', 'Nibble!', 'nibble'] };
 /* while out playing: the noise and words that go with a pose */
 const PET_OUTSAY = {
   pip: { bow: ['woof', 'Woof!'], chase: ['growl', 'Grrr'], sleep: ['snore', 'zzz'] }, yognose: { hiss: ['hiss', 'Hissss!'], dead: ['faint', '*dies*'], dig: ['dig', 'dig dig dig'], pop: ['flick', 'Boop!'] },
   nekky: { munch: ['crunch', 'crunch'], lick: ['mlem', 'mlem'], wiggle: ['rattle', 'wiggle…'], wave: ['chirp', 'chirp!'] }, ibby: { rummage: ['bin', 'rustle rustle'], chip: ['crunch', 'CHIP!'], fly: ['flap', ''], look: ['honk', 'HONK!'] },
   vipex: { buzz: ['rustle', '*shakes tail*'], strike: ['snap', 'Snap!'], perch: ['flick', '*is a leaf*'], dangle: ['flick', 'Just hanging out'] },
   gappy: { oink: ['oink', 'Oink!'], roll: ['dig', 'Mud!'], munch: ['crunch', 'nom nom'], root: ['dig', 'sniff sniff'], sleep: ['snore', 'zzz'] }, beaky: { slide: ['slip', ''], flap: ['flap', ''], call: ['bray', 'Waaark!'], fish: ['crunch', 'Fish!'] },
-  snowflake: { meow: ['meow', 'Meow!'], groom: ['mlem', 'mlem'], bat: ['mew', 'boop'], loaf: ['purr', 'purrrr'] }
+  snowflake: { meow: ['meow', 'Meow!'], groom: ['mlem', 'mlem'], bat: ['mew', 'boop'], loaf: ['purr', 'purrrr'] },
+  nexi: { beg: ['mew', ['Pet me!', 'Hello? Pets please', 'You have a free hand…', 'One more?', 'Don’t stop', 'Work can wait']], roll: ['mew', ['Look at my tummy!', 'Rub here please', 'I’m so cute right now']], belly: ['purr', ['purrrrrr', 'right there', 'best human']], purr: ['purr', ['purrrr', 'Mmm, yes', 'Finally!']], nudge: ['purr', ['*headbutt*', 'mine', 'more']],
+    knead: ['purr', ['making biscuits', 'squish squish']], back: ['', ['Hmph.', 'Fine. Ignore me.', '*not talking to you*']], bat: ['', ['Got it!', 'Boop!', 'Mine!']], sly: ['', ['Oops?', 'It was like that', 'You saw nothing']], nibble: ['mew', 'Nibble!'], box: ['rustle', ['If I fits, I sits', 'My box']], meow: ['meow', ['For you!', 'Meow!']], groom: ['mlem', 'mlem'], stretch: ['mew', ['Big stretch', 'Streeetch']], loaf: ['', ['loaf mode', '*judging you*']] }
 };
 const PR_MS = { hover: 150, gap: 500, watch: 200, say: 2400, outSay: 1500, pokes: 2500, poked: 2400, petted: 1300, mutMin: 900000, mutMax: 1200000, active: 120000, wake: 250, hello: 1200, owed: 10000 };
 const PR_UP = { hop: .09, swell: .09, rise: .28 };   /* how far each extra movement goes up, as a part of the pet's height, so it stays on screen and off its bubble */
@@ -735,7 +883,7 @@ function prLoad(k) {
 /* the chosen pet's noises, ahead of time, so the first one is not late */
 function prLoadPet() {
   if (!petSoundOn() || !PR.ctx || !PR.ctx.decodeAudioData || typeof fetch !== 'function') return; const id = petPick().id, s = new Set([PET_YELP[id], PET_PETTED[id][0], PET_POKED[id][0]]);
-  PET_TRICKS[id].forEach(t => s.add(t[2])); PET_MUTTER[id].forEach(m => s.add(m[0])); Object.values(PET_OUTSAY[id]).forEach(m => m[0] && s.add(m[0])); if (id === 'pip' || id === 'snowflake') s.add('bounce'); if (id === 'nekky') s.add('cricket');
+  PET_TRICKS[id].forEach(t => s.add(t[2])); PET_MUTTER[id].forEach(m => s.add(m[0])); Object.values(PET_OUTSAY[id]).forEach(m => m[0] && s.add(m[0])); if (id === 'pip' || id === 'snowflake' || id === 'nexi') s.add('bounce'); if (id === 'nexi') s.add('bin'); if (id === 'nekky') s.add('cricket');
   s.forEach(k => { prLoad(k); });
 }
 function prPlay(k) {
@@ -874,7 +1022,7 @@ function prMutter() {
    runs off if the pointer comes close, and goes home by itself. My view says how often: all the time, now and then (the standard), or only when away.
    When nobody is around it plays about 75 seconds, naps 2 to 4 minutes beside the button, and plays again; once it has been out 30 minutes it plays once every 10. */
 const PLAY_MS = { idle: 600000, play: 75000, restMin: 120000, restMax: 240000, late: 1800000, gap: 600000, skew: 60000, look: 750, home: PET_MS.fright + PET_MS.dash + 100, busy: 15000,
-  visit: { '': [60000, 240000, 360000], lots: [150000, 15000, 40000] }, vfirst: 45000, vsoon: 1500, vbusy: 4000, typing: 6000 };   /* visit: how long it stays, and the shortest and longest time until the next */
+  visit: { '': [60000, 240000, 360000], lots: [150000, 15000, 40000] }, vfirst: 45000, vsoon: 1500, vbusy: 4000, typing: 6000, stay: 25000 };   /* visit: how long it stays, and the shortest and longest time until the next */
 const PLAY = { bound: false, fab: null, last: 0, sx: null, sy: null, t: 0, due: 0, stage: 'off', out: 0, playAt: 0, next: 0, layer: null, actor: null, dead: false, visit: false, vdue: 0, px: null, py: 0, typed: 0 };
 const PLAY_INPUT = ['pointermove', 'pointerdown', 'keydown', 'touchstart', 'touchmove', 'wheel'];
 const PLAY_BLOCK = ['mfa', 'lock', 'hrsLock', '__gate', 'ogPanel', 'ogCover'];
@@ -934,7 +1082,7 @@ function playOut(visit) {
   document.body.appendChild(L); PLAY.layer = L; PLAY.visit = !!visit; if (visit) L.dataset.visit = '1'; playFit(); window.addEventListener('resize', playFit);
   const reduce = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const tok = PLAY.tok = {};   /* an old pet's late error must not take away a new one */
-  try { PLAY.actor = playMake(L, PLAY.fab, pet.id, { reduce, size: playSize, visit: !!visit, ptr: playPtr, typing: () => playNow() - PLAY.typed < PLAY_MS.typing, fail: e => { if (PLAY.tok === tok) playFail(e); } }); } catch (e) { return playFail(e); }
+  try { PLAY.actor = playMake(L, PLAY.fab, pet.id, { reduce, size: playSize, visit: !!visit, ptr: playPtr, typing: () => playNow() - PLAY.typed < PLAY_MS.typing, stay: () => { if (PLAY.visit) PLAY.next = Math.max(PLAY.next, playNow() + PLAY_MS.stay); }, fail: e => { if (PLAY.tok === tok) playFail(e); } }); } catch (e) { return playFail(e); }
   PLAY.out = PLAY.playAt = n; PLAY.stage = reduce ? 'still' : 'play'; PLAY.next = reduce ? Infinity : n + (visit ? PLAY_MS.visit[petRoam()] || PLAY_MS.visit[''] : [PLAY_MS.play])[0];
   playArm(n + PLAY_MS.look);
 }
@@ -973,6 +1121,8 @@ function playInput(e) {
   if (e.type === 'pointermove') { if (e.screenX === PLAY.sx && e.screenY === PLAY.sy) return; PLAY.sx = e.screenX; PLAY.sy = e.screenY; }
   PLAY.last = PR.seen = playNow(); if (e.type === 'keydown') PLAY.typed = PLAY.last; if (/^pointer/.test(e.type)) { if (e.pointerType === 'touch') PLAY.px = null; else if (e.clientX != null) { PLAY.px = e.clientX; PLAY.py = e.clientY; } }
   if (PLAY.visit) { if (PLAY.actor && PLAY.actor.near && PLAY.px != null && e.type === 'pointermove' && PLAY.last - (PLAY.nearAt || 0) > 80 && (PLAY.nearAt = PLAY.last)) prTry(() => PLAY.actor.near()); return; }   /* a visit is not disturbed by work; it only keeps out of the pointer's way */
+  /* a tame pet is glad you are back: she does not run home, she stays as a visitor */
+  if (PLAY.actor && PLAY.layer && (PLAY.stage === 'play' || PLAY.stage === 'rest') && (PET_ART[PLAY.layer.dataset.pet] || {}).tame && petRoam() !== 'away') { PLAY.visit = true; PLAY.layer.dataset.visit = '1'; PLAY.stage = 'play'; PLAY.next = PLAY.last + PLAY_MS.visit[''][0]; prTry(() => PLAY.actor.wake()); return; }
   if (PLAY.stage === 'play' || PLAY.stage === 'rest' || PLAY.stage === 'still') playHome();
 }
 function playSeenTab() { if (document.hidden) { clearTimeout(PLAY.t); clearTimeout(PR.mt); prStop(); playDrop(); PLAY.stage = 'off'; } else { PLAY.last = playNow(); if (PLAY.vdue) PLAY.vdue = Math.max(PLAY.vdue, PLAY.last + 8000); playWait(); prArm(); } }
