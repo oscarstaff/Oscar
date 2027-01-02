@@ -16,10 +16,16 @@ assert.match(R("rgHtml(card, '2027-01-05', [])"), /Nobody is placed here yet/); 
 const t = R("rgTable(card, '2027-01-05', rgGroups(card, live), 'Yes')"); assert.equal(t[0][0], 'Sample Gardens'); assert.equal(t[1][0], 'Date of induction: 2027-01-05'); assert.equal(t[3][0], 'AM 6:30 AM to 2:30 PM'); assert.deepEqual([...t[5]], ['Zed', '0400', 'Zed@example.com', 'Yes', 'Yes', '', '', '', '', '']);
 // the button: only once the column is there
 assert.equal(R('rgReady([])'), true); assert.equal(R("rgReady([{ id: 1 }])"), false); assert.equal(R("rgReady([{ id: 1, avail_days: null }])"), true);
-// saving: one at a time for a student, the last ticks win, and a page refresh in between shows what was ticked
-let open; gate = new Promise(r => { open = r; }); R("RG.want.set('2', '1000000')"); const a = R("rgSave('2')"); R("RG.want.set('2', '1100000')"); R("rgSave('2')");
-assert.equal(R("rgDays({ id: '2', avail_days: null })"), '1100000'); open(); gate = null; await a; assert.deepEqual(W.upd.map(x => x[2]), ['1000000', '1100000']); assert.equal(R('RG.want.size + RG.busy.size'), 0);
-fail = 'Yatra is closed.'; R("RG.want.set('1', null)"); await R("rgSave('1')"); assert.deepEqual(W.toast, [['Those days did not save. Yatra is closed.', true]]); assert.equal(W.render, 1, 'the page shows what is really saved'); assert.equal(R('RG.want.size + RG.busy.size'), 0);
-assert.match(src, /v === '0000000' \? null : v/, 'nothing ticked is not asked yet'); assert.match(sql, /\^\[01\]\{7\}\$/); assert.match(sql, /avail_days <> '0000000'/);
+// saving: a run of ticks is one save, on top of what is in the database now, and another person's days are kept
+const DBV = { 2: null, 1: '1100000' }; ctx.RGT = 1; R('RG.wait = 5');
+ctx.setTimeout = setTimeout; ctx.api = async (path, o) => { if (fail) throw new Error(fail); const id = /id=eq\.(\w+)/.exec(path)[1], m = /avail_days=(?:eq\.(\d+)|is\.null)/.exec(path), was = m[1] || null; W.upd.push([id, was, o.body.avail_days]); const hit = DBV[id] === was && !deny; if (hit) DBV[id] = o.body.avail_days; return { json: async () => hit ? [{ id }] : [] }; };
+ctx.sel = async (t, q) => { const id = /id=eq\.(\w+)/.exec(q)[1]; return id in DBV ? [{ id, avail_days: DBV[id] }] : []; }; let deny = false;
+R('RG.live = live'); const press = (id, d, v) => R("{ const c = (RG.want.get('" + id + "') || Array(7).fill(null)).slice(); c[" + d + "] = '" + v + "'; RG.want.set('" + id + "', c); rgSave('" + id + "'); }"), idle = async () => { while (R('RG.busy.size')) await new Promise(r => setTimeout(r, 3)); };
+press('2', 0, 1); press('2', 1, 1); assert.equal(R("rgDays({ id: '2', avail_days: null })"), '1100000', 'shown straight away'); await idle(); assert.deepEqual(W.upd, [['2', null, '1100000']]); assert.equal(R('live[1].avail_days'), '1100000'); assert.equal(W.render, 0);
+W.upd.length = 0; DBV[2] = '1100001'; press('2', 2, 1); await idle(); assert.equal(DBV[2], '1110001', 'the Sunday someone else ticked stays'); assert.equal(W.render, 1, 'and is shown');
+press('1', 0, 0); press('1', 1, 0); await idle(); assert.equal(DBV[1], null, 'nothing ticked is not asked yet');
+const rs = W.render; deny = true; press('1', 3, 1); await idle(); assert.match(W.toast.pop()[0], /did not save\. You may not have permission/); assert.equal(W.render, rs + 1); deny = false; fail = 'Yatra is closed.'; press('1', 3, 1); await idle(); assert.deepEqual(W.toast.pop(), ['Those days did not save. Yatra is closed.', true]); assert.equal(R('RG.want.size + RG.busy.size'), 0);
+const st = fs.readFileSync('pipeline/pl-students.js', 'utf8'); assert.match(st, /avail_days: 'days they can do'/); assert.match(st, /if \(k === 'avail_days'\) return/);
+assert.match(sql, /\^\[01\]\{7\}\$/); assert.match(sql, /avail_days <> '0000000'/);
 assert.match(src, /card\.is_others \|\| !rgReady\(places\) \? ''/, 'not on Others confirmed'); assert.match(src, /roster: ''/, 'closed to start with');
 console.log('test-roster: all passed');

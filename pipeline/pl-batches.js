@@ -89,9 +89,12 @@ function btEmails(list) {
    Saved on the placement (avail_days, scripts/sql/placement-roster-days.sql): 7 characters, Monday first, null = not asked yet. Nothing else in Yatra goes by it. */
 const RG_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const rgBtn = open => open ? 'Close roster' : ico('plus') + 'Roster (optional)';
-const RG = { want: new Map(), busy: new Set() };   /* want: ticked but not saved yet, by placement. A page refresh in between shows these, not the old days */
+/* want: the days pressed but not saved yet, by placement: 7 places, null = not pressed. Only what this person pressed is put on top of what is saved, so two people can tick the same student.
+   live: the students on the page now. wait: how long after the last press it saves, so a run of ticks is one save */
+const RG = { want: new Map(), busy: new Set(), live: [], wait: 800 };
 const rgRead = v => /^[01]{7}$/.test(v || '') ? v : '';
-const rgDays = p => RG.want.has(p.id) ? RG.want.get(p.id) || '' : rgRead(p.avail_days);
+const rgMix = (v, ch) => { const t = (rgRead(v) || '0000000').split('').map((c, i) => ch && ch[i] != null ? ch[i] : c).join(''); return t === '0000000' ? '' : t; };
+const rgDays = p => rgMix(p.avail_days, RG.want.get(p.id));
 const rgReady = places => !places.length || 'avail_days' in places[0];   /* the column is there */
 /* the students in the order of the day, then by name */
 function rgGroups(card, live) {
@@ -99,12 +102,26 @@ function rgGroups(card, live) {
   return BT_SHIFTS.concat([['', 'No shift']]).map(([k, l]) => ({ k, l, time: k ? acSlot(card, k).replace(' – ', ' to ') : '', quota: k ? card['quota_' + k] || 0 : 0, list: on.filter(p => (BT_SHIFT_L[p.shift] ? p.shift : '') === k).sort((a, b) => nm(a).localeCompare(nm(b))) })).filter(g => g.list.length);
 }
 const rgSum = groups => RG_DAYS.map((d, i) => groups.reduce((t, g) => t + g.list.filter(p => rgDays(p)[i] === '1').length, 0));
-/* one save at a time for each student, always with the newest ticks */
+/* one save at a time for each student. It saves only over the days this page last read: if someone else changed them first, theirs are read and the pressed days go on top.
+   Sent straight to the database, not with upd(), so the Undo of another change can never take a tick back */
 async function rgSave(id) {
-  if (RG.busy.has(id)) return; RG.busy.add(id);
-  try { while (RG.want.has(id)) { const v = RG.want.get(id); await upd('nex_placements', 'id=eq.' + id, { avail_days: v }); if (RG.want.get(id) === v) RG.want.delete(id); } }
-  catch (e) { RG.want.delete(id); toast('Those days did not save. ' + e.message, true); if ($('#acRoster')) render(); }
+  if (RG.busy.has(id)) return; RG.busy.add(id); let theirs = false;
+  try {
+    while (RG.want.has(id)) {
+      let seen; do { seen = RG.want.get(id).join(); await new Promise(r => setTimeout(r, RG.wait)); } while (RG.want.get(id).join() !== seen);   /* still pressing */
+      const ch = RG.want.get(id).slice(), on = RG.live.find(p => p.id === id); let was = on ? rgRead(on.avail_days) : '', ok = false, next = '';
+      for (let i = 0; i < 4 && !ok; i++) {
+        next = rgMix(was, ch);
+        ok = next === was || (await (await api('nex_placements?id=eq.' + id + '&avail_days=' + (was ? 'eq.' + was : 'is.null'), { method: 'PATCH', body: { avail_days: next || null }, headers: { Prefer: 'return=representation' } })).json()).length > 0;
+        if (!ok) { const now = (await sel('nex_placements', 'select=id,avail_days&id=eq.' + id))[0]; if (!now) throw new Error('This placement is no longer here.'); was = rgRead(now.avail_days); theirs = true; }
+      }
+      if (!ok) throw new Error('You may not have permission to change it.');
+      const p = RG.live.find(x => x.id === id); if (p) p.avail_days = next || null;
+      const left = RG.want.get(id).map((v, i) => v === ch[i] ? null : v); if (left.some(v => v != null)) RG.want.set(id, left); else RG.want.delete(id);
+    }
+  } catch (e) { RG.want.delete(id); theirs = true; toast('Those days did not save. ' + e.message, true); }
   finally { RG.busy.delete(id); }
+  if (theirs && $('#acRosterB')) render();   /* show what is really saved */
 }
 const rgHead = (card, start) => [btCardName(card), 'Date of induction: ' + btDate(card.orientation_on || start)];
 /* the same table for a spreadsheet: name, phone, email, 7 days; a shift is a row of its own */
@@ -137,12 +154,12 @@ function rgHtml(card, start, live) {
     '<tfoot><tr><td colspan="3" class="nx-muted">Students available</td>' + rgSum(groups).map(n => '<td class="rg-d"><b>' + n + '</b></td>').join('') + '</tr></tfoot></table></div><div class="nx-help" style="padding:8px 16px 14px">' + (can ? 'Tick the days each student can do. It saves by itself.' : 'The Placement team ticks the days each student can do.') + '</div></div>';
 }
 function rgBind(card, start, live) {
-  const box = $('#acRoster'); if (!box) return; const now = () => rgGroups(card, live), cp = $('#rgCopy'), dl = $('#rgDl');
+  RG.live = live; const box = $('#acRoster'); if (!box) return; const now = () => rgGroups(card, live), cp = $('#rgCopy'), dl = $('#rgDl');
   if (cp) cp.onclick = () => rgCopy(card, start, now()); if (dl) dl.onclick = () => rgDownload(card, start, now());
   box.onchange = e => {
     const c = e.target.closest('input[data-d]'), tr = c && c.closest('tr[data-rg]'); if (!tr) return; const p = live.find(x => x.id === tr.dataset.rg); if (!p) return;
-    const v = $$('input[data-d]', tr).map(x => x.checked ? '1' : '0').join(''), to = v === '0000000' ? null : v;
-    RG.want.set(p.id, to); p.avail_days = to; $('.rg-ask', tr).hidden = !!to; const n = rgSum(now()); $$('tfoot .rg-d b', box).forEach((b, i) => { b.textContent = n[i]; });
+    const ch = (RG.want.get(p.id) || Array(7).fill(null)).slice(); ch[Number(c.dataset.d)] = c.checked ? '1' : '0'; RG.want.set(p.id, ch);
+    $('.rg-ask', tr).hidden = !!rgDays(p); const n = rgSum(now()); $$('tfoot .rg-d b', box).forEach((b, i) => { b.textContent = n[i]; });
     rgSave(p.id);
   };
 }
