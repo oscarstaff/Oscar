@@ -52,7 +52,7 @@ const PETS = [
   { id: 'vipex', name: 'Vipex', animal: 'green pit viper' },
   { id: 'beaky', name: 'Beaky', animal: 'little blue penguin' },
   { id: 'gappy', name: 'Gappy', animal: 'pig' },
-  { id: 'snowflake', name: 'Snowflake', animal: 'Persian cat' },
+  { id: 'snowflake', name: 'Snowflake', animal: 'chonky snowy tabby' },
   { id: 'nexi', name: 'Nexi', animal: 'your black cat', only: 'Sanskar Pokharel' }   /* only: this person's own pet; nobody else sees it or can have it */
 ];
 function petArt(id) { return typeof PET_ART !== 'undefined' && PET_ART && PET_ART[id] || null; }
